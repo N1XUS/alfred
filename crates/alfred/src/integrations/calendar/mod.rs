@@ -14,6 +14,7 @@
 //! Automations use the `calendar` trigger (`event: start|end`, `offset`), see
 //! `automation::engine::calendar_listener`.
 
+pub mod caldav;
 pub mod feed;
 pub mod ics;
 pub mod local;

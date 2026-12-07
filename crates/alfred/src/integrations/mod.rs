@@ -447,6 +447,7 @@ pub fn builtin() -> Vec<Arc<dyn Integration>> {
     v.extend(helpers_ext::all());
     v.push(Arc::new(calendar::local::LocalCalendar));
     v.push(Arc::new(calendar::feed::IcsCalendar));
+    v.push(Arc::new(calendar::caldav::CalDav));
     v.extend(crate::bluetooth::integrations());
     v
 }

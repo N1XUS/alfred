@@ -25,7 +25,7 @@ Tier 1 — switching blockers
 - ✅ P1 History + statistics API (`/api/history`, `/api/statistics`), AI tools `get_history` / `get_statistics`
 - ✅ P1 Device page: `GET /api/devices/{id}/related` + AI `get_device` (entities, automations/scripts/scenes using it, 24 h activity); device sheet in the entity dialog (readings w/ 24 h charts, entities, used by, activity); ☐ diagnostics download
 - ✅ P1 Helpers: statistics, trend, filter, history_stats (`integrations/helpers_ext/`, HA option names; AI creates them via the helper tools)
-- ◐ P2 Domains: ✅ calendar (`local_calendar` + `ics_calendar` feeds, RRULE, get/create/update/delete_event, `calendar` trigger w/ offset, agenda card); ✅ vacuum (MQTT/Valetudo state schema, demo, controls card); ✅ notify entities (`notify.send_message`, `notify.alfred_ui` + one per target); ✅ humidifier, water_heater, lawn_mower (MQTT discovery + demo + controls cards); ✅ event (demo doorbell, last-event card); ✅ image (MQTT image/url topics, `/api/image_proxy` w/ rotating token, picture card); ☐ CalDAV
+- ✅ P2 Domains: ✅ calendar (`local_calendar` + `ics_calendar` feeds, RRULE, get/create/update/delete_event, `calendar` trigger w/ offset, agenda card); ✅ vacuum (MQTT/Valetudo state schema, demo, controls card); ✅ notify entities (`notify.send_message`, `notify.alfred_ui` + one per target); ✅ humidifier, water_heater, lawn_mower (MQTT discovery + demo + controls cards); ✅ event (demo doorbell, last-event card); ✅ image (MQTT image/url topics, `/api/image_proxy` w/ rotating token, picture card); ✅ CalDAV (`caldav`: principal/home discovery, two-way PUT/DELETE w/ etags, overrides kept)
 - ☐ P3 Config flows: multi-step, OAuth2 application credentials, reauth, options flow
 - ☐ P3 Cloud integrations: Tado, Netatmo, Roborock/Dreame (vacuum), Ecobee, Daikin
 - ☐ P3 Energy producers: SolarEdge, Enphase, Fronius, EV chargers; energy-price feeds (Nord Pool, Octopus, Tibber)
@@ -128,7 +128,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
   - OSM/satellite footprint + roof orientation → outline, compass
   - Fusion: AI merges sources into house.json, asks user only on conflicts
 
-- ◐ Calendars: ✅ local calendar, ICS/webcal feeds, calendar entity + agenda card; ☐ CalDAV, Google (OAuth)
+- ◐ Calendars: ✅ local calendar, ICS/webcal feeds, CalDAV (two-way), calendar entity + agenda card; ☐ Google (OAuth, P3)
 - ✅ Domains: notify entities, vacuum, humidifier, water_heater, lawn_mower, image, event
 - ◐ Helpers: ✅ statistics, trend, filter, history_stats; ☐ generic hygrostat, template helpers in UI, visual schedule editor, YAML import of helper configs
 
