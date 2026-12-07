@@ -257,7 +257,7 @@ OAuth2 integrations list `"oauth2": { "console_url","credentials": bool }` in `/
 
 `ConfigEntry = { "entry_id","domain","title","options":{},"state":"loaded"\|"failed"\|"not_loaded","error"? }`
 
-For non-admins, `options` values of secret fields (schema `format: "password"`, or keys like `password`, `token`, `secret`, `api_key`, `*_key`, `psk`, `auth`) are replaced by `"********"` in `GET /api/integrations` and `GET /api/plugins`.
+Integration secrets are write-only: `options` values of secret fields (schema properties with `format: "password"`; keys outside the schema named like `password`, `token`, `secret`, `api_key`, `*_key`, `psk`, `auth`) are `"********"` in every integration response, admins included (`GET /api/plugins`: non-admins only). Reconfigure (`PUT /api/integrations/entries/:id`) keeps a stored secret when its key is omitted or `"********"`; `null` clears it.
 
 - `GET /api/plugins/registry?refresh=1`: refresh (fetch all registries) for admins only; non-admins always get the cached listing, without `errors`.
 - Plugin store: archive/registry downloads must be https (http only to localhost) on every redirect hop; archives capped at 256 MiB extracted / 20 000 entries; git sources must be `https://` or ssh (`http://` only for localhost; `git://` refused).

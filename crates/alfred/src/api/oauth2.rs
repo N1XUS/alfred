@@ -129,7 +129,10 @@ struct CompleteReq {
 async fn complete(State(s): State<AppState>, _a: Admin, Json(r): Json<CompleteReq>) -> ApiResult<Json<Value>> {
     let (code, state) = oauth2::parse_redirect(&r.url).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
     let e = oauth2::complete(&s.integrations, &state, &code).await.map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
-    Ok(Json(json!(s.integrations.entry_status(&e))))
+    let mut st = s.integrations.entry_status(&e);
+    let schema = s.integrations.get(&e.domain).map(|i| i.config_schema());
+    super::redact_options(&mut st.entry.options, schema.as_ref());
+    Ok(Json(json!(st)))
 }
 
 fn esc(s: &str) -> String {

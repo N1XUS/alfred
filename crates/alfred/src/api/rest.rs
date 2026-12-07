@@ -661,9 +661,7 @@ async fn integrations(State(s): State<AppState>, u: CurrentUser) -> Json<Value> 
                 .filter(|e| e.domain == i.domain())
                 .map(|e| {
                     let mut st = s.integrations.entry_status(e);
-                    if !admin {
-                        super::redact_options(&mut st.entry.options, Some(&schema));
-                    }
+                    super::redact_options(&mut st.entry.options, Some(&schema));
                     let mut v = json!(st);
                     if oauth.is_some() {
                         v["link_state"] = json!(crate::integrations::oauth2::link_state(&s.hub, &e.entry_id));
@@ -702,12 +700,28 @@ struct EntryReq {
 async fn create_entry(State(s): State<AppState>, _a: Admin, Path(domain): Path<String>, Json(r): Json<EntryReq>) -> ApiResult<Json<Value>> {
     let title = r.title.filter(|t| !t.is_empty()).or_else(|| s.integrations.get(&domain).map(|i| i.name().to_owned())).unwrap_or_else(|| domain.clone());
     let e = s.integrations.create_entry(&domain, &title, r.options.unwrap_or_default()).await?;
-    Ok(Json(json!(s.integrations.entry_status(&e))))
+    Ok(Json(json!(redacted_status(&s, &e))))
 }
 
 async fn update_entry(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Json(r): Json<EntryReq>) -> ApiResult<Json<Value>> {
-    let e = s.integrations.update_entry(&id, r.title, r.options, r.enabled).await?;
-    Ok(Json(json!(s.integrations.entry_status(&e))))
+    let options = match (r.options, s.integrations.entries().into_iter().find(|e| e.entry_id == id)) {
+        (Some(mut o), Some(old)) => {
+            let schema = s.integrations.get(&old.domain).map(|i| i.config_schema());
+            super::keep_secrets(&mut o, &old.options, schema.as_ref());
+            Some(o)
+        }
+        (o, _) => o,
+    };
+    let e = s.integrations.update_entry(&id, r.title, options, r.enabled).await?;
+    Ok(Json(json!(redacted_status(&s, &e))))
+}
+
+/// Entry status with secret options redacted (create / update responses).
+fn redacted_status(s: &AppState, e: &crate::integrations::ConfigEntry) -> crate::integrations::EntryStatus {
+    let mut st = s.integrations.entry_status(e);
+    let schema = s.integrations.get(&e.domain).map(|i| i.config_schema());
+    super::redact_options(&mut st.entry.options, schema.as_ref());
+    st
 }
 
 async fn delete_entry(State(s): State<AppState>, _a: Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {

@@ -225,16 +225,46 @@ pub fn is_secret_key(key: &str) -> bool {
 
 pub const REDACTED: &str = "********";
 
-/// Replace secret option values (schema `format: "password"` or secret-looking keys)
-/// with [`REDACTED`]. Used for every options map shown to non-admins.
+/// Whether an option holds a secret: schema properties by `format: "password"`,
+/// other keys by name ([`is_secret_key`]).
+pub fn is_secret_option(key: &str, schema: Option<&serde_json::Value>) -> bool {
+    match schema.and_then(|s| s.get("properties")).and_then(|p| p.get(key)) {
+        Some(p) => p.get("format").and_then(|f| f.as_str()) == Some("password"),
+        None => is_secret_key(key),
+    }
+}
+
+/// Replace secret option values with [`REDACTED`]. Used for every options map
+/// the API or the assistant shows (admins included: secrets are write-only).
 pub fn redact_options(options: &mut serde_json::Map<String, serde_json::Value>, schema: Option<&serde_json::Value>) {
-    let props = schema.and_then(|s| s.get("properties")).and_then(|p| p.as_object());
     for (k, v) in options.iter_mut() {
-        let pw = props.and_then(|p| p.get(k)).and_then(|p| p.get("format")).and_then(|f| f.as_str()) == Some("password");
-        if (pw || is_secret_key(k)) && !v.is_null() {
+        if !v.is_null() && is_secret_option(k, schema) {
             *v = serde_json::Value::String(REDACTED.into());
         }
     }
+}
+
+/// Reconfigure without re-entering secrets: a secret option that is missing
+/// or [`REDACTED`] in `new` keeps its stored value; an explicit `null` clears it.
+pub fn keep_secrets(new: &mut serde_json::Map<String, serde_json::Value>, old: &serde_json::Map<String, serde_json::Value>, schema: Option<&serde_json::Value>) {
+    for (k, v) in old {
+        if !is_secret_option(k, schema) {
+            continue;
+        }
+        match new.get(k) {
+            None => {
+                new.insert(k.clone(), v.clone());
+            }
+            Some(serde_json::Value::String(s)) if s == REDACTED => {
+                new.insert(k.clone(), v.clone());
+            }
+            Some(serde_json::Value::Null) => {
+                new.remove(k);
+            }
+            _ => {}
+        }
+    }
+    new.retain(|_, v| !(v.is_null() || v.as_str() == Some(REDACTED)));
 }
 
 impl FromRequestParts<AppState> for CurrentUser {

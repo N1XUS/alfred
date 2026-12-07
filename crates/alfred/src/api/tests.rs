@@ -114,8 +114,27 @@ async fn integration_secrets_redacted_for_non_admins() {
     assert_eq!(e["options"]["host"], "broker");
     assert_eq!(e["options"]["password"], super::REDACTED);
     assert_eq!(e["options"]["api_token"], super::REDACTED);
+    // Admins too: secrets are write-only.
     let (_, v) = call(&t, "GET", "/api/integrations", Some(&t.admin), None, None).await;
-    assert_eq!(find(&v)["options"]["password"], "hunter2");
+    assert_eq!(find(&v)["options"]["password"], super::REDACTED);
+}
+
+#[test]
+fn reconfigure_keeps_secrets() {
+    let schema = json!({ "properties": { "password": { "format": "password" }, "authentication": { "enum": ["basic", "digest"] }, "host": {} } });
+    let old = json!({ "host": "a", "password": "hunter2", "api_token": "tok", "local_key": "k", "authentication": "digest" }).as_object().unwrap().clone();
+    // The form sends the placeholder back, omits another secret, clears one with null, edits the rest.
+    let mut new = json!({ "host": "b", "password": super::REDACTED, "local_key": null, "authentication": "basic" }).as_object().unwrap().clone();
+    super::keep_secrets(&mut new, &old, Some(&schema));
+    assert_eq!(Value::Object(new), json!({ "host": "b", "password": "hunter2", "api_token": "tok", "authentication": "basic" }));
+    // A new secret replaces the stored one; non-secret schema keys are never redacted.
+    let mut new = json!({ "host": "b", "password": "new" }).as_object().unwrap().clone();
+    super::keep_secrets(&mut new, &old, Some(&schema));
+    assert_eq!(new["password"], "new");
+    let mut shown = old.clone();
+    super::redact_options(&mut shown, Some(&schema));
+    assert_eq!(shown["authentication"], "digest");
+    assert_eq!(shown["password"], super::REDACTED);
 }
 
 #[test]
