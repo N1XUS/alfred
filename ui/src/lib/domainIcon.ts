@@ -96,6 +96,8 @@ const ICONS: Record<string, IconData> = {
   google_calendar: CalendarDays,
   met: CloudSun,
   nordpool: Gauge,
+  tibber: Gauge,
+  octopus_energy: Gauge,
 };
 
 export function domainIcon(domain: string, plugin = false): IconData {

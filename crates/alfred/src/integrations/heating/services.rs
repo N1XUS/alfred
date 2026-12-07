@@ -246,7 +246,7 @@ pub fn suggest_mapping(hub: &Hub, area: Option<&str>) -> Value {
                     push("humidity_sensor", item);
                 } else if dc == "power" {
                     push("power_sensor", item);
-                } else if lname.contains("price") || lname.contains("nordpool") || lname.contains("tibber") || lname.contains("tariff") {
+                } else if st.attributes.contains_key("raw_today") || lname.contains("price") || lname.contains("nordpool") || lname.contains("tibber") || lname.contains("tariff") {
                     push("price_sensor", item);
                 } else if lname.contains("modulation") {
                     push("modulation_sensor", item);
