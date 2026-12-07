@@ -1,0 +1,1 @@
+{"jsonrpc": "2.0", "method": "Player.OnPause", "params": {"data": {"item": {"id": 42, "type": "episode"}, "player": {"playerid": 1, "speed": 0}}, "sender": "xbmc"}}

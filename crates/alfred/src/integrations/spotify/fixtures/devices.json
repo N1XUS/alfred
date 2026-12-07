@@ -1,0 +1,5 @@
+{"devices":[
+ {"id":"dev-kitchen","is_active":true,"is_private_session":false,"is_restricted":false,"name":"Kitchen Speaker","supports_volume":true,"type":"Speaker","volume_percent":42},
+ {"id":"dev-living","is_active":false,"is_private_session":false,"is_restricted":false,"name":"Living Room TV","supports_volume":true,"type":"TV","volume_percent":20},
+ {"id":"","is_active":false,"name":"Broken","type":"Unknown"}
+]}

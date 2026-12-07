@@ -1,0 +1,333 @@
+//! Alfred hub binary.
+
+use alfred::api::{App, AppState};
+use alfred::core::{recorder, storage::Storage, Context, Event, Hub, EVENT_STARTED};
+use anyhow::{Context as _, Result};
+use clap::{Parser, Subcommand};
+use serde_json::json;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
+use tracing_subscriber::EnvFilter;
+
+#[derive(Parser)]
+#[command(name = "alfred", version, about = "Fast, AI-native home automation hub")]
+struct Cli {
+    /// Configuration / data directory.
+    #[arg(short, long, env = "ALFRED_CONFIG", default_value = "./data", global = true)]
+    config: PathBuf,
+    #[command(subcommand)]
+    cmd: Option<Cmd>,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Run the hub (default).
+    Run,
+    /// Create a user (first user may be created from the UI instead).
+    UserAdd {
+        username: String,
+        password: String,
+        #[arg(long)]
+        admin: bool,
+        #[arg(long, default_value = "")]
+        name: String,
+    },
+    /// Reset a user's password.
+    Passwd { username: String, password: String },
+    /// Print the effective configuration file path and exit.
+    Check,
+    /// Restore a backup archive (from Settings → System → Backup) into the
+    /// config dir. Stop the hub first; the current database is kept as
+    /// `alfred.redb.pre-restore`.
+    Restore { archive: PathBuf },
+    /// MCP stdio bridge for AI clients (Claude Desktop, IDEs): stdin/stdout JSON-RPC
+    /// ↔ the hub's `/api/mcp`. Logs go to stderr only.
+    Mcp {
+        #[arg(long, env = "ALFRED_URL", default_value = "http://127.0.0.1:8123")]
+        url: String,
+        /// MCP access token (Settings → AI & MCP).
+        #[arg(long, env = "ALFRED_TOKEN", hide_env_values = true, required_unless_present = "list_tools")]
+        token: Option<String>,
+        /// Print the agent tool catalog (Markdown) and exit.
+        #[arg(long)]
+        list_tools: bool,
+    },
+    /// Voice tools (talk to a running hub's API).
+    Voice {
+        #[command(subcommand)]
+        cmd: VoiceCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum VoiceCmd {
+    /// Benchmark a pipeline's STT providers: latency p50/p95, WER, intent match, CPU.
+    Bench {
+        /// Pipeline id (default: preferred).
+        #[arg(long)]
+        pipeline: Option<String>,
+        /// Directory of `<name>.wav` + `<name>.txt` clips (default: synthesize from your entities).
+        #[arg(long)]
+        corpus: Option<PathBuf>,
+        /// Clips to synthesize when no corpus is given.
+        #[arg(long, default_value_t = 20)]
+        generate: usize,
+        /// `stt.engine=PID` of a local STT service, to report its CPU time (repeatable).
+        #[arg(long = "service-pid")]
+        service_pid: Vec<String>,
+        #[arg(long, env = "ALFRED_URL", default_value = "http://127.0.0.1:8123")]
+        url: String,
+        /// Admin access token (Settings → Account & tokens).
+        #[arg(long, env = "ALFRED_TOKEN", hide_env_values = true)]
+        token: String,
+        /// Print the full JSON report.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Synthesize a corpus of command clips from your entities (pipeline TTS).
+    Corpus {
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long, default_value_t = 20)]
+        count: usize,
+        #[arg(long)]
+        pipeline: Option<String>,
+        #[arg(long, env = "ALFRED_URL", default_value = "http://127.0.0.1:8123")]
+        url: String,
+        #[arg(long, env = "ALFRED_TOKEN", hide_env_values = true)]
+        token: String,
+    },
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    // stdout belongs to the MCP protocol: handle the bridge before logging / config.
+    if let Some(Cmd::Mcp { url, token, list_tools }) = &cli.cmd {
+        if *list_tools {
+            print!("{}", alfred::mcp::stdio::list_tools_markdown());
+            return Ok(());
+        }
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+        return rt.block_on(alfred::mcp::stdio::run(url, token.as_deref().unwrap_or_default()));
+    }
+    std::fs::create_dir_all(&cli.config).with_context(|| format!("creating {}", cli.config.display()))?;
+    let cfg = alfred::config::FileConfig::load(&cli.config)?;
+
+    let filter = EnvFilter::try_from_env("ALFRED_LOG").unwrap_or_else(|_| EnvFilter::new(&cfg.log));
+    tracing_subscriber::registry().with(filter).with(tracing_subscriber::fmt::layer().compact()).with(alfred::logbuf::RingLayer).init();
+
+    // Small thread pool: a Pi 2 has 4 cores and 1 GiB RAM.
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(std::thread::available_parallelism().map(|n| n.get().min(4)).unwrap_or(2)).thread_stack_size(1024 * 1024).enable_all().build()?;
+
+    match cli.cmd.unwrap_or(Cmd::Run) {
+        Cmd::Run => {
+            rt.block_on(run(cli.config, cfg))?;
+            rt.shutdown_timeout(std::time::Duration::from_secs(2));
+            if alfred::RESTART.load(Ordering::SeqCst) {
+                tracing::info!("restart requested");
+                restart();
+            }
+            Ok(())
+        }
+        Cmd::UserAdd { username, password, admin, name } => {
+            let storage = Storage::open(&cli.config.join("alfred.redb"))?;
+            let auth = alfred::auth::Auth::new(storage);
+            let admin = admin || auth.needs_onboarding();
+            let u = auth.create_user(&username, &password, &name, admin)?;
+            println!("created user {} (admin: {})", u.username, u.is_admin);
+            Ok(())
+        }
+        Cmd::Passwd { username, password } => {
+            let storage = Storage::open(&cli.config.join("alfred.redb"))?;
+            let auth = alfred::auth::Auth::new(storage);
+            let u = auth.users().into_iter().find(|u| u.username == username.to_lowercase()).context("user not found")?;
+            auth.set_password(&u.id, &password)?;
+            println!("password updated");
+            Ok(())
+        }
+        Cmd::Restore { archive } => restore(&cli.config, &archive),
+        Cmd::Voice { cmd } => rt.block_on(async {
+            match cmd {
+                VoiceCmd::Bench { pipeline, corpus, generate, service_pid, url, token, json } => alfred::voice::cli::bench(&url, &token, pipeline, corpus.as_deref(), generate, &service_pid, json).await,
+                VoiceCmd::Corpus { out, count, pipeline, url, token } => alfred::voice::cli::corpus(&url, &token, pipeline, count, &out).await,
+            }
+        }),
+        Cmd::Mcp { .. } => Ok(()),
+        Cmd::Check => {
+            println!("config dir: {}\nhttp: {}:{}", cli.config.display(), cfg.http.bind, cfg.http.port);
+            Ok(())
+        }
+    }
+}
+
+fn restore(dir: &std::path::Path, archive: &std::path::Path) -> Result<()> {
+    let db = dir.join("alfred.redb");
+    if db.exists() {
+        // Fails if a running hub holds the database lock.
+        drop(Storage::open(&db).context("database is in use; stop the hub before restoring")?);
+    }
+    let staging = dir.join(".restore");
+    let _ = std::fs::remove_dir_all(&staging);
+    std::fs::create_dir_all(&staging)?;
+    let f = std::fs::File::open(archive).with_context(|| format!("opening {}", archive.display()))?;
+    // tar::Archive::unpack refuses absolute paths and `..` entries.
+    tar::Archive::new(flate2::read::GzDecoder::new(f)).unpack(&staging).context("unpacking backup")?;
+    let new_db = staging.join("alfred.redb");
+    anyhow::ensure!(new_db.exists(), "archive has no alfred.redb; not an Alfred backup");
+    drop(Storage::open(&new_db).context("backup database is corrupt")?);
+    if db.exists() {
+        std::fs::rename(&db, dir.join("alfred.redb.pre-restore"))?;
+    }
+    for e in std::fs::read_dir(&staging)? {
+        let e = e?;
+        let to = dir.join(e.file_name());
+        if to.is_dir() {
+            std::fs::remove_dir_all(&to)?;
+        } else if to.exists() {
+            std::fs::remove_file(&to)?;
+        }
+        std::fs::rename(e.path(), to)?;
+    }
+    std::fs::remove_dir_all(&staging)?;
+    println!("restored {} into {}", archive.display(), dir.display());
+    Ok(())
+}
+
+/// Re-exec ourselves (Unix) or exit 10 so a supervisor restarts us.
+fn restart() -> ! {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        if let Ok(exe) = std::env::current_exe() {
+            let err = std::process::Command::new(exe).args(std::env::args_os().skip(1)).exec();
+            eprintln!("re-exec failed: {err}");
+        }
+    }
+    std::process::exit(10)
+}
+
+async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
+    tracing::info!("Alfred {} starting, config dir {}", env!("CARGO_PKG_VERSION"), dir.display());
+    let storage = Storage::open(&dir.join("alfred.redb")).context("opening database")?;
+    let first_boot = storage.get::<bool>("core/initialized")?.is_none();
+    let hub = Hub::new(storage.clone(), dir.clone())?;
+    hub.restore_states();
+
+    recorder::spawn(
+        hub.clone(),
+        recorder::RecorderConfig { keep_days: cfg.recorder.keep_days, flush_interval: std::time::Duration::from_secs(cfg.recorder.flush_interval_secs.max(1)), exclude: cfg.recorder.exclude.clone() },
+    );
+
+    alfred::core::statistics::spawn(hub.clone());
+
+    let integrations = alfred::integrations::IntegrationManager::new(hub.clone());
+    integrations.start(first_boot).await;
+    // After integrations so the current schedule blocks can be applied right away.
+    let _climate_schedules = alfred::core::climate_schedule::ClimateScheduler::start(hub.clone()).await;
+    alfred::house::register_services(&hub);
+    let engine = alfred::automation::Engine::new(hub.clone());
+    engine.start().await?;
+    let _learning = alfred::learning::Learning::start(hub.clone(), engine.clone()).await;
+    let plugins = alfred::plugins::PluginManager::new(hub.clone());
+    plugins.start().await;
+    let ai = alfred::ai::Assistant::new(hub.clone(), engine.clone());
+    alfred::voice::Voice::init(&hub, ai.clone(), cfg.http.port, &cfg.voice);
+    // After integrations + plugins: their matchers feed the shared watchers.
+    let discovery = alfred::discovery::Discovery::new(hub.clone(), integrations.clone(), plugins.clone(), cfg.discovery.clone());
+    discovery.start();
+    let auth = Arc::new(alfred::auth::Auth::new(storage.clone()));
+    if let Some(code) = auth.onboarding_setup_code() {
+        // Required to create the first admin from another machine (loopback needs none).
+        tracing::warn!("no users yet: onboarding setup code is {code}");
+        eprintln!("\n  Alfred onboarding setup code: {code}\n  (enter it on the welcome screen; not needed from this machine)\n");
+    }
+    let remote = alfred::remote::Remote::new(hub.clone(), cfg.http.port);
+    remote.start();
+    if first_boot {
+        storage.set("core/initialized", &true)?;
+    }
+
+    let state = AppState(Arc::new(App { hub: hub.clone(), engine, integrations: integrations.clone(), plugins: plugins.clone(), store: alfred::plugins::registry::Registry::new(plugins.clone()), ai, auth, remote: remote.clone(), cfg: cfg.clone(), discovery: discovery.clone() }));
+    let app = alfred::api::router(state);
+    let listener = bind(&cfg.http.bind, cfg.http.port).await?;
+    let addr = listener.local_addr()?;
+    tracing::info!("listening on http://{addr}");
+
+    hub.bus.fire(Event::new(EVENT_STARTED, json!({}), Context::new()));
+
+    let mut sd = hub.shutdown_signal();
+    let hub2 = hub.clone();
+    let shutdown = async move {
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = terminate() => {}
+            _ = sd.wait_for(|v| *v) => {}
+        }
+        tracing::info!("shutting down");
+        hub2.trigger_shutdown();
+    };
+    // Local HTTPS next to HTTP (secure-context features: microphone, location). Optional: a failure only logs.
+    if cfg.http.https_port != 0 {
+        match start_https(&hub.config_dir, &cfg.http, app.clone(), hub.shutdown_signal()).await {
+            Ok(a) => tracing::info!("listening on https://{a} (local CA)"),
+            Err(e) => tracing::warn!("https disabled: {e:#}"),
+        }
+    }
+    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(shutdown).await?;
+
+    remote.stop();
+    discovery.shutdown();
+    plugins.shutdown().await;
+    integrations.shutdown();
+    hub.snapshot_states();
+    // Give the recorder a moment to flush.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    tracing::info!("bye");
+    Ok(())
+}
+
+async fn start_https(config_dir: &std::path::Path, http: &alfred::config::HttpConfig, app: axum::Router, mut sd: tokio::sync::watch::Receiver<bool>) -> Result<SocketAddr> {
+    let tls = alfred::tls::LocalTls::load_or_create(&config_dir.join("tls"), &http.https_hosts, http.https_port)?;
+    tls.spawn_refresh();
+    let tcp = bind(&http.bind, http.https_port).await?;
+    let listener = alfred::tls::TlsListener::new(tcp, tls.server_config()?)?;
+    let addr = axum::serve::Listener::local_addr(&listener)?;
+    tokio::spawn(async move {
+        let shutdown = async move {
+            let _ = sd.wait_for(|v| *v).await;
+        };
+        let app = alfred::tls::with_peer_addr(app);
+        if let Err(e) = axum::serve(listener, app.into_make_service_with_connect_info::<alfred::tls::TlsPeer>()).with_graceful_shutdown(shutdown).await {
+            tracing::warn!("https server stopped: {e}");
+        }
+    });
+    Ok(addr)
+}
+
+/// Bind the HTTP listener. `0.0.0.0` (the default) tries dual-stack `[::]`
+/// first so IPv6 clients (and `localhost` → ::1) work, falling back to IPv4.
+async fn bind(host: &str, port: u16) -> Result<tokio::net::TcpListener> {
+    if host == "0.0.0.0" {
+        if let Ok(l) = tokio::net::TcpListener::bind(SocketAddr::from((std::net::Ipv6Addr::UNSPECIFIED, port))).await {
+            return Ok(l);
+        }
+    }
+    let addr: SocketAddr = format!("{host}:{port}").parse().or_else(|_| format!("[{host}]:{port}").parse()).context("invalid http.bind/port")?;
+    tokio::net::TcpListener::bind(addr).await.with_context(|| format!("binding {addr}"))
+}
+
+#[cfg(unix)]
+async fn terminate() {
+    if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+        s.recv().await;
+    }
+}
+
+#[cfg(not(unix))]
+async fn terminate() {
+    std::future::pending::<()>().await
+}

@@ -1,0 +1,6 @@
+[Unit]
+Description=Install a staged Alfred hub binary (health-checked, rolls back on failure)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/alfred/apply-update.sh

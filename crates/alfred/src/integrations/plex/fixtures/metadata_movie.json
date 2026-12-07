@@ -1,0 +1,4 @@
+{"MediaContainer": {"size": 1, "Metadata": [
+  {"ratingKey": "101", "key": "/library/metadata/101", "type": "movie", "title": "Big Buck Bunny", "year": 2008, "duration": 596000,
+   "Media": [{"id": 1, "duration": 596000, "container": "mp4", "videoCodec": "h264", "Part": [{"id": 11, "key": "/library/parts/11/1700000000/file.mp4", "file": "/media/movies/bbb.mp4", "container": "mp4", "size": 123456}]}]}
+]}}

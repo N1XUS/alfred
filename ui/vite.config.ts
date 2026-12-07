@@ -1,0 +1,16 @@
+import { defineConfig } from "vite";
+import tailwindcss from "@tailwindcss/vite";
+import { rivet } from "@rivetjs/compiler/vite";
+
+// Client-rendered SPA (no SSR): the Rust hub serves dist/ as static files, at `/` or behind the relay at `/h/<hub_id>/`.
+// `base: "./"` keeps every asset URL relative so the same build works under any path prefix; routing is hash based.
+const hub = process.env.ALFRED_HUB ?? "http://127.0.0.1:8124";
+const proxy = { "/api": { target: hub, ws: true, changeOrigin: true } };
+
+export default defineConfig({
+  base: "./",
+  plugins: [rivet({ locales: ["en-US"] }), tailwindcss()],
+  build: { outDir: "dist", emptyOutDir: true, target: "es2022", chunkSizeWarningLimit: 900 },
+  server: { proxy },
+  preview: { proxy, port: 5173 },
+});

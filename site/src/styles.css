@@ -1,0 +1,530 @@
+/* Tailwind first, then the @rivetjs/ui styles (Rivet theme). */
+@import "tailwindcss";
+@import "@rivetjs/ui/styles";
+/* Component sheets the build would otherwise drop: buttonVariants() is evaluated at build time (comptime), so its CSS
+   side-effect import is gone; the Tabs and Accordion sheets only travel with their browser chunks. */
+@import "@rivetjs/ui/styles/out/button.css";
+@import "@rivetjs/ui/styles/out/tabs.css";
+@import "@rivetjs/ui/styles/out/accordion.css";
+@source "./**/*.{ts,tsx}";
+
+/* ==========================================================================================
+   Alfred tokens: the same warm neutrals and clay accent as the hub UI (ui/src/styles.css).
+   Unlayered, so they override the layered @rivetjs/ui theme. `.dark` = the hub's "neon night".
+   ========================================================================================== */
+:root,
+.light {
+  /* The hub's clay (0.6 0.135 42), a step deeper so white button labels pass WCAG AA (4.5:1). */
+  --accent: oklch(0.555 0.135 42);
+  --accent-foreground: oklch(0.99 0.004 80);
+  --focus: oklch(0.555 0.135 42);
+  --background: oklch(0.985 0.004 85);
+  --foreground: oklch(0.24 0.012 60);
+  --surface: oklch(0.995 0.002 85);
+  --surface-foreground: oklch(0.24 0.012 60);
+  --surface-secondary: oklch(0.962 0.006 80);
+  --surface-secondary-foreground: oklch(0.24 0.012 60);
+  --surface-tertiary: oklch(0.94 0.007 80);
+  --surface-tertiary-foreground: oklch(0.24 0.012 60);
+  --default: oklch(0.945 0.007 80);
+  --default-foreground: oklch(0.24 0.012 60);
+  --muted: oklch(0.5 0.012 70);
+  --border: oklch(0.9 0.008 80);
+  --separator: oklch(0.9 0.007 80);
+  --surface-shadow: 0 1px 2px 0 oklch(0.3 0.02 60 / 0.05), 0 0 1px 0 oklch(0.3 0.02 60 / 0.08);
+
+  /* site roles */
+  --heat: oklch(0.66 0.17 45);
+  --cool: oklch(0.64 0.12 230);
+  --ok: oklch(0.52 0.13 150);
+  --stage: radial-gradient(120% 90% at 50% 0%, var(--surface) 0%, var(--background) 55%, var(--surface-secondary) 100%);
+  --frame-shadow:
+    0 1px 1px oklch(0.3 0.02 60 / 0.04), 0 24px 60px -24px oklch(0.3 0.02 60 / 0.28), 0 60px 120px -60px oklch(0.45 0.08 45 / 0.25);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  color-scheme: light;
+}
+
+.dark {
+  --accent: oklch(0.74 0.13 55);
+  --accent-foreground: oklch(0.17 0.02 265);
+  --focus: oklch(0.78 0.12 220);
+  --background: oklch(0.155 0.018 268);
+  --foreground: oklch(0.95 0.008 260);
+  --surface: oklch(0.2 0.022 268);
+  --surface-foreground: oklch(0.95 0.008 260);
+  --surface-secondary: oklch(0.23 0.024 268);
+  --surface-secondary-foreground: oklch(0.95 0.008 260);
+  --surface-tertiary: oklch(0.27 0.026 268);
+  --surface-tertiary-foreground: oklch(0.95 0.008 260);
+  --default: oklch(0.26 0.026 268);
+  --default-foreground: oklch(0.95 0.008 260);
+  --segment: oklch(0.32 0.03 268);
+  --segment-foreground: oklch(0.95 0.008 260);
+  --muted: oklch(0.72 0.025 265);
+  --border: oklch(0.3 0.03 268);
+  --separator: oklch(0.27 0.028 268);
+  --frame-shadow: 0 0 0 1px oklch(1 0 0 / 0.05), 0 30px 80px -30px oklch(0 0 0 / 0.8), 0 0 80px -30px oklch(0.7 0.12 250 / 0.35);
+  color-scheme: dark;
+}
+
+@theme {
+  /* Same display stack as the hub app: SF Pro Rounded on Apple devices, no font files downloaded. */
+  --font-display: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+    scroll-padding-top: 4.5rem;
+    font-feature-settings: "cv11", "ss01";
+    text-rendering: optimizeLegibility;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+  body {
+    @apply m-0 bg-background font-sans text-foreground antialiased;
+  }
+  :focus-visible {
+    outline-offset: 3px;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--accent) 28%, transparent);
+  }
+}
+
+/* ---------- type ---------- */
+/* Display: the app's rounded face; headlines 600, big numerals 300, tracking -0.04em. */
+.t-hero {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 0.95;
+  font-size: clamp(3.4rem, 10.5vw, 7.25rem);
+  text-wrap: balance;
+}
+/* Chapter statement: one per screen. */
+.t-h2 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 0.98;
+  font-size: clamp(3rem, 8.5vw, 6.5rem);
+  text-wrap: balance;
+}
+/* Signature number: a reading, at poster size. */
+.t-number {
+  font-family: var(--font-display);
+  font-weight: 300;
+  letter-spacing: -0.04em;
+  line-height: 0.8;
+  font-size: clamp(7rem, 30vw, 19rem);
+  font-variant-numeric: tabular-nums;
+}
+.t-h3 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  font-size: 1.25rem;
+}
+.t-lead {
+  font-size: clamp(1.125rem, 2.2vw, 1.375rem);
+  line-height: 1.5;
+  color: var(--muted);
+  text-wrap: pretty;
+  max-width: 38rem;
+}
+.t-body {
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- layout ---------- */
+.wrap {
+  width: min(100% - 2.5rem, 72rem);
+  margin-inline: auto;
+}
+@media (min-width: 640px) {
+  .wrap {
+    width: min(100% - 4rem, 72rem);
+  }
+}
+.section {
+  padding-block: clamp(5.5rem, 13vw, 10rem);
+}
+/* Chapter: one statement, one visual, one line, filling the screen on tablets and up. */
+.chapter {
+  padding-block: clamp(5.5rem, 12vw, 9rem);
+}
+@media (min-width: 768px) {
+  .chapter {
+    min-height: 100svh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+}
+/* Warm terracotta-tinted surface, alternating with the plain one. */
+.bg-tint {
+  background-color: color-mix(in oklab, var(--accent) 9%, var(--background));
+}
+.bg-clay {
+  background-color: oklch(0.5 0.12 40);
+  color: oklch(0.985 0.006 80);
+  --muted: oklch(0.9 0.03 60);
+  --foreground: oklch(0.985 0.006 80);
+}
+
+/* ---------- top bar ---------- */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background-color: color-mix(in oklab, var(--background) 82%, transparent);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  border-bottom: 1px solid color-mix(in oklab, var(--foreground) 7%, transparent);
+}
+.topbar__link {
+  color: var(--muted);
+  transition: color 160ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .topbar__link:hover {
+    color: var(--foreground);
+  }
+}
+
+/* ---------- product frames ---------- */
+.frame {
+  border-radius: clamp(0.75rem, 1.6vw, 1.25rem);
+  overflow: hidden;
+  box-shadow: var(--frame-shadow);
+  background: var(--surface);
+  outline: 1px solid color-mix(in oklab, var(--foreground) 8%, transparent);
+  outline-offset: -1px;
+}
+.frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+/* Phone: a plain rounded slab, no fake hardware details. */
+.phone {
+  border-radius: clamp(1.5rem, 4vw, 2.5rem);
+  padding: clamp(0.3rem, 0.7vw, 0.5rem);
+  background: oklch(0.2 0.01 60);
+  box-shadow: var(--frame-shadow);
+}
+.phone img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: calc(clamp(1.5rem, 4vw, 2.5rem) - clamp(0.3rem, 0.7vw, 0.5rem));
+}
+
+/* Hero visual: the real home-screen render, edges feathered into the stage so it reads as full bleed. */
+/* Two masks on two elements (no mask-composite, which Chromium resolves to empty for a single element here). */
+.hero-visual {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+}
+.hero-visual img {
+  display: block;
+  width: 100%;
+  height: auto;
+  -webkit-mask-image: linear-gradient(180deg, #000 70%, transparent);
+  mask-image: linear-gradient(180deg, #000 70%, transparent);
+}
+
+/* Live dot: a reading that is current. Breathes only without reduced motion. */
+.live-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--ok);
+  box-shadow: 0 0 0 0 color-mix(in oklab, var(--ok) 50%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .live-dot {
+    animation: live 2.4s ease-out infinite;
+  }
+}
+@keyframes live {
+  70%,
+  100% {
+    box-shadow: 0 0 0 0.6rem color-mix(in oklab, var(--ok) 0%, transparent);
+  }
+}
+
+/* Rooms plan (Presence): an illustrated floor plan, rooms placed by grid areas. */
+.plan {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  grid-template-rows: repeat(4, minmax(5.5rem, 1fr));
+  grid-template-areas:
+    "living living living kitchen kitchen office"
+    "living living living kitchen kitchen office"
+    "hall hall hall hall bath office"
+    "bed bed bed kids bath office";
+  gap: 0.375rem;
+  padding: 0.375rem;
+  border-radius: 1.75rem;
+  background: color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+@media (max-width: 639px) {
+  .plan {
+    grid-template-columns: repeat(4, 1fr);
+    grid-template-rows: repeat(6, minmax(4.75rem, auto));
+    grid-template-areas:
+      "living living living kitchen"
+      "living living living kitchen"
+      "hall hall hall hall"
+      "bed bed kids kids"
+      "bath office office office"
+      "bath office office office";
+  }
+}
+.room {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.85rem 1rem;
+  border-radius: 1.4rem;
+  background: var(--surface);
+  overflow: hidden;
+  isolation: isolate;
+}
+.room--home {
+  background: color-mix(in oklab, var(--heat) 10%, var(--surface));
+}
+.room--home::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(70% 80% at 30% 100%, color-mix(in oklab, var(--heat) 30%, transparent), transparent 70%);
+}
+.room__name {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.room__temp {
+  font-family: var(--font-display);
+  font-weight: 300;
+  letter-spacing: -0.04em;
+  font-size: clamp(1.25rem, 2.6vw, 1.75rem);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.room__who {
+  position: absolute;
+  top: 0.7rem;
+  right: 0.75rem;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--heat);
+}
+/* Rooms arrive one after another as the plan scrolls in (CSS scroll-driven; static where unsupported). */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .plan .room {
+      animation: room-in linear both;
+      animation-timeline: view();
+      animation-range: entry calc(10% + var(--i) * 7%) entry calc(45% + var(--i) * 7%);
+    }
+    .plan .room--home::before {
+      animation: room-warm linear both;
+      animation-timeline: view();
+      animation-range: entry 55% cover 45%;
+    }
+  }
+}
+@keyframes room-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.96);
+  }
+}
+@keyframes room-warm {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Photos: full-bleed, softly rounded on wide screens. */
+.photo {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: cover;
+}
+
+/* Hero stage: the hub's own home-screen backdrop. */
+.stage {
+  background: var(--stage);
+}
+.stage-glow {
+  background: radial-gradient(50% 60% at 50% 40%, oklch(0.88 0.06 50 / 0.55), transparent 70%);
+}
+
+/* ---------- mock UI cards (HTML, clearly illustrations of the app, not screenshots) ---------- */
+.card {
+  background: var(--surface);
+  border: 1px solid color-mix(in oklab, var(--foreground) 8%, transparent);
+  border-radius: 1.5rem;
+  box-shadow:
+    var(--surface-shadow),
+    0 20px 50px -30px oklch(0.3 0.02 60 / 0.25);
+}
+.bubble-user {
+  background: var(--surface-tertiary);
+  border-radius: 1.25rem 1.25rem 0.375rem 1.25rem;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: 999px;
+  padding: 0.4rem 0.85rem;
+  font-size: 0.875rem;
+  line-height: 1.2;
+  background: var(--surface);
+  border: 1px solid color-mix(in oklab, var(--foreground) 9%, transparent);
+  white-space: nowrap;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0.55rem 1rem;
+  font-size: 0.9375rem;
+  background: var(--surface);
+  border: 1px solid color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+.pill--quiet {
+  background: transparent;
+  color: var(--muted);
+}
+
+/* 24 h heating plan: hour track with blocks positioned by --from / --to (hours). */
+.plan-track {
+  position: relative;
+  height: 1.75rem;
+  border-radius: 0.5rem;
+  background: var(--surface-secondary);
+  overflow: hidden;
+}
+.plan-block {
+  position: absolute;
+  inset-block: 0.25rem;
+  left: calc(var(--from) / 24 * 100%);
+  width: calc((var(--to) - var(--from)) / 24 * 100%);
+  border-radius: 0.3rem;
+  background: var(--heat);
+}
+.plan-block--soft {
+  background: color-mix(in oklab, var(--heat) 45%, var(--surface));
+}
+.plan-price {
+  position: absolute;
+  inset-block: 0;
+  left: calc(var(--from) / 24 * 100%);
+  width: calc((var(--to) - var(--from)) / 24 * 100%);
+  background: repeating-linear-gradient(-45deg, transparent 0 5px, color-mix(in oklab, var(--foreground) 7%, transparent) 5px 6px);
+}
+
+/* Install code */
+.code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9375rem;
+  background: oklch(0.22 0.012 60);
+  color: oklch(0.95 0.006 80);
+  border-radius: 1rem;
+  padding: 1rem 1.25rem;
+  overflow-x: auto;
+  white-space: pre;
+}
+.code code {
+  white-space: pre;
+}
+
+/* ---------- motion ---------- */
+/* One orchestrated moment: the hero settles in on load. */
+@media (prefers-reduced-motion: no-preference) {
+  .hero-in {
+    animation: hero-in 900ms var(--ease-out) both;
+    animation-delay: calc(var(--i, 0) * 80ms);
+  }
+  .hero-shot {
+    animation: hero-shot 1200ms var(--ease-out) 200ms both;
+  }
+  .hero-phone {
+    animation: hero-phone 1200ms var(--ease-out) 450ms both;
+  }
+}
+@keyframes hero-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+@keyframes hero-shot {
+  from {
+    opacity: 0;
+    transform: translateY(40px) scale(0.97);
+  }
+}
+@keyframes hero-phone {
+  from {
+    opacity: 0;
+    transform: translateY(60px);
+  }
+}
+
+/* Scroll reveal for imagery only, CSS scroll-driven (no JS); browsers without support show it as is. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .reveal {
+      animation: reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 60%;
+    }
+  }
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(32px) scale(0.985);
+  }
+}
+
+/* FAQ accordion: larger, calmer than the default. */
+.faq .accordion__trigger {
+  font-size: 1.0625rem;
+  font-weight: 550;
+  padding-block: 1.25rem;
+  text-align: start;
+}
+.faq .accordion__body {
+  color: var(--muted);
+  line-height: 1.6;
+  padding-bottom: 1.25rem;
+  max-width: 44rem;
+}

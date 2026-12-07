@@ -1,0 +1,245 @@
+//! Read tools (states, history, logbook, statistics, search) and control tools
+//! (call_service, run_script, activate_scene).
+
+use super::{obj_arg, str_arg, Grant, Toolbox};
+use crate::core::{value_to_list, Hub, Target};
+use anyhow::{anyhow, bail, Result};
+use chrono::Utc;
+use serde_json::{json, Map, Value};
+use std::sync::Arc;
+
+const NAMES: &[&str] = &[
+    "get_entities", "get_state", "get_history", "get_logbook", "get_statistics", "search", "list_areas", "list_services", "list_automations", "get_automation", "render_template", "list_scripts", "list_scenes", "call_service", "run_script",
+    "activate_scene",
+];
+
+pub fn handles(name: &str) -> bool {
+    NAMES.contains(&name)
+}
+
+/// Every entity a `call_service`-shaped argument object resolves to (targets in
+/// `data` included).
+pub fn resolve_targets(hub: &Hub, args: &Value) -> Vec<String> {
+    let mut t = Target { entity_id: value_to_list(args.get("entity_id").unwrap_or(&Value::Null)), area_id: value_to_list(args.get("area_id").unwrap_or(&Value::Null)), device_id: vec![] };
+    if let Some(d) = args.get("data").and_then(Value::as_object) {
+        t.entity_id.extend(value_to_list(d.get("entity_id").unwrap_or(&Value::Null)));
+        t.area_id.extend(value_to_list(d.get("area_id").unwrap_or(&Value::Null)));
+        t.device_id.extend(value_to_list(d.get("device_id").unwrap_or(&Value::Null)));
+    }
+    hub.resolve_target(&t)
+}
+
+fn hours(args: &Value, default: f64, max: f64) -> chrono::Duration {
+    let h = args.get("hours").and_then(Value::as_f64).unwrap_or(default).clamp(0.05, max);
+    chrono::Duration::minutes((h * 60.0) as i64)
+}
+
+fn entity_row(hub: &Hub, st: &crate::core::State) -> Value {
+    json!({
+        "entity_id": st.entity_id,
+        "name": st.name(),
+        "state": st.state,
+        "unit": st.attributes.get("unit_of_measurement"),
+        "area": hub.registry.entity_area(&st.entity_id),
+    })
+}
+
+fn check_visible(t: &Toolbox, grant: &Grant, id: &str) -> Result<()> {
+    if !grant.allows(&t.hub, id) {
+        bail!("entity not found");
+    }
+    Ok(())
+}
+
+pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> Result<Value> {
+    let hub = &t.hub;
+    let s = |k: &str| str_arg(args, k);
+    match name {
+        "get_entities" => {
+            let (domain, area, q, state) = (s("domain"), s("area"), s("query").map(|q| q.to_lowercase()), s("state"));
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(200).min(500) as usize;
+            let all = hub.states.all();
+            let matched: Vec<&crate::core::State> = all
+                .iter()
+                .filter(|st| grant.allows(hub, &st.entity_id))
+                .filter(|st| domain.as_deref().is_none_or(|d| st.domain() == d))
+                .filter(|st| area.as_deref().is_none_or(|a| hub.registry.entity_area(&st.entity_id).as_deref() == Some(a)))
+                .filter(|st| state.as_deref().is_none_or(|x| st.state == x))
+                .filter(|st| {
+                    q.as_deref().is_none_or(|q| st.entity_id.contains(q) || st.name().to_lowercase().contains(q) || hub.registry.entity(&st.entity_id).is_some_and(|e| e.aliases.iter().any(|a| a.to_lowercase().contains(q))))
+                })
+                .collect();
+            let rows: Vec<Value> = matched.iter().take(limit).map(|st| entity_row(hub, st)).collect();
+            Ok(json!({ "entities": rows, "total": matched.len(), "truncated": matched.len() > limit }))
+        }
+        "get_state" => {
+            let id = s("entity_id").unwrap_or_default();
+            check_visible(t, grant, &id)?;
+            let st = hub.states.get(&id).ok_or_else(|| anyhow!("entity not found"))?;
+            let mut v = serde_json::to_value(&st)?;
+            v["area"] = json!(hub.registry.entity_area(&id));
+            v["labels"] = json!(super::labels::entity_labels(hub, &id));
+            Ok(v)
+        }
+        "get_history" => {
+            let id = s("entity_id").unwrap_or_default();
+            check_visible(t, grant, &id)?;
+            let start = Utc::now() - hours(args, 24.0, 720.0);
+            let points = args.get("points").and_then(Value::as_u64).unwrap_or(60).clamp(2, 500) as usize;
+            let st = hub.storage.clone();
+            let id2 = id.clone();
+            let pts = tokio::task::spawn_blocking(move || st.history(&id2, start, Utc::now(), 100_000)).await??;
+            let step = pts.len().div_ceil(points).max(1);
+            let numeric = pts.iter().all(|p| p.state.parse::<f64>().is_ok() || p.state == "unavailable" || p.state == "unknown");
+            let out: Vec<Value> = if numeric && step > 1 {
+                // Bucket mean/min/max for numeric series.
+                pts.chunks(step)
+                    .map(|c| {
+                        let vals: Vec<f64> = c.iter().filter_map(|p| p.state.parse().ok()).collect();
+                        let mean = if vals.is_empty() { None } else { Some((vals.iter().sum::<f64>() / vals.len() as f64 * 100.0).round() / 100.0) };
+                        json!({ "t": c[0].last_changed, "mean": mean, "min": vals.iter().cloned().reduce(f64::min), "max": vals.iter().cloned().reduce(f64::max) })
+                    })
+                    .collect()
+            } else {
+                pts.iter().step_by(step).map(|p| json!({ "t": p.last_changed, "state": p.state })).collect()
+            };
+            Ok(json!({ "entity_id": id, "points": out, "total_changes": pts.len(), "downsampled": step > 1 }))
+        }
+        "get_logbook" => {
+            let start = Utc::now() - hours(args, 6.0, 24.0 * 7.0);
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(100).min(500) as usize;
+            let ent = s("entity_id");
+            if let Some(e) = &ent {
+                check_visible(t, grant, e)?;
+            }
+            let e = hub.storage.logbook(start, Utc::now(), ent.as_deref(), limit * 2)?;
+            let rows: Vec<Value> = e
+                .iter()
+                .filter(|x| x.entity_id.as_deref().is_none_or(|id| grant.allows(hub, id)))
+                .filter(|x| !grant.restricted() || x.entity_id.is_some())
+                .take(limit)
+                .map(|x| json!({ "when": x.when, "entity_id": x.entity_id, "name": x.name, "message": x.message, "user_id": x.context_user_id }))
+                .collect();
+            Ok(json!({ "entries": rows }))
+        }
+        "get_statistics" => {
+            let ids: Vec<String> = value_to_list(args.get("entity_id").unwrap_or(&Value::Null)).into_iter().take(20).collect();
+            if ids.is_empty() {
+                bail!("entity_id required");
+            }
+            for id in &ids {
+                check_visible(t, grant, id)?;
+            }
+            let period = crate::core::statistics::Period::parse(s("period").as_deref().unwrap_or("hour")).ok_or_else(|| anyhow!("period must be hour, day, week or month"))?;
+            let days = args.get("days").and_then(Value::as_f64).unwrap_or(7.0).clamp(0.1, 400.0);
+            let end = Utc::now();
+            let start = end - chrono::Duration::minutes((days * 1440.0) as i64);
+            let hub2 = hub.clone();
+            let out = tokio::task::spawn_blocking(move || crate::core::statistics::query(&hub2, &ids, start, end, period)).await??;
+            Ok(Value::Object(out))
+        }
+        "search" => {
+            let q = s("query").unwrap_or_default().to_lowercase();
+            if q.is_empty() {
+                bail!("query required");
+            }
+            let kinds: Vec<String> = args.get("kinds").map(value_to_list).unwrap_or_default();
+            let want = |k: &str| kinds.is_empty() || kinds.iter().any(|x| x == k);
+            let hit = |x: &str| x.to_lowercase().contains(&q);
+            let mut out = Map::new();
+            if want("entity") {
+                let v: Vec<Value> = hub.states.all().iter().filter(|st| grant.allows(hub, &st.entity_id)).filter(|st| hit(&st.entity_id) || hit(&st.name())).take(50).map(|st| entity_row(hub, st)).collect();
+                out.insert("entities".into(), json!(v));
+            }
+            if !grant.restricted() {
+                if want("device") {
+                    let v: Vec<Value> = hub.registry.devices().into_iter().filter(|d| hit(&d.name) || d.model.as_deref().is_some_and(hit) || d.manufacturer.as_deref().is_some_and(hit)).take(30).map(|d| json!({ "id": d.id, "name": d.name, "model": d.model, "manufacturer": d.manufacturer, "area_id": d.area_id, "entities": hub.registry.entities_of_device(&d.id) })).collect();
+                    out.insert("devices".into(), json!(v));
+                }
+                if want("area") {
+                    out.insert("areas".into(), json!(hub.registry.areas().into_iter().filter(|a| hit(&a.name) || hit(&a.id)).collect::<Vec<_>>()));
+                }
+                if want("automation") {
+                    out.insert("automations".into(), json!(t.engine.list().into_iter().filter(|a| hit(&a.alias) || hit(&a.id) || hit(&a.description)).map(|a| json!({ "id": a.id, "alias": a.alias, "enabled": a.enabled })).collect::<Vec<_>>()));
+                }
+                if want("script") {
+                    out.insert("scripts".into(), json!(t.engine.scripts().into_iter().filter(|x| hit(&x.alias) || hit(&x.id)).map(|x| json!({ "id": x.id, "alias": x.alias })).collect::<Vec<_>>()));
+                }
+                if want("scene") {
+                    out.insert("scenes".into(), json!(t.engine.scenes().into_iter().filter(|x| hit(&x.name) || hit(&x.id)).map(|x| json!({ "id": x.id, "name": x.name })).collect::<Vec<_>>()));
+                }
+            }
+            Ok(Value::Object(out))
+        }
+        "list_areas" => Ok(json!({ "areas": hub.registry.areas(), "floors": super::labels::floors(hub), "labels": super::labels::labels(hub) })),
+        "list_services" => {
+            let d = s("domain");
+            Ok(json!(hub.describe_services().into_iter().filter(|x| d.as_deref().is_none_or(|d| x.domain == d)).map(|x| json!({ "service": format!("{}.{}", x.domain, x.service), "description": x.description, "fields": x.fields })).collect::<Vec<_>>()))
+        }
+        "list_automations" => Ok(json!(t.engine.list().iter().filter(|a| grant.allows(hub, &format!("automation.{}", crate::core::slugify(&a.id)))).map(|a| json!({ "id": a.id, "alias": a.alias, "enabled": a.enabled, "last_triggered": a.last_triggered })).collect::<Vec<_>>())),
+        "get_automation" => {
+            let id = s("id").unwrap_or_default();
+            check_visible(t, grant, &format!("automation.{}", crate::core::slugify(&id)))?;
+            let a = t.engine.get(&id).ok_or_else(|| anyhow!("automation not found"))?;
+            let yaml = serde_yaml::to_string(&a).unwrap_or_default();
+            Ok(json!({ "automation": a, "yaml": yaml }))
+        }
+        "render_template" => Ok(json!(crate::template::render_untrusted(hub, s("template").unwrap_or_default(), Map::new()).await?)),
+        "list_scripts" => Ok(json!(t.engine.scripts().iter().map(|x| json!({ "id": x.id, "alias": x.alias, "description": x.description, "fields": x.fields })).collect::<Vec<_>>())),
+        "list_scenes" => Ok(json!(t.engine.scenes())),
+        "call_service" => call_service(t, grant, args).await,
+        "run_script" => {
+            let id = s("id").unwrap_or_default();
+            let id = id.strip_prefix("script.").unwrap_or(&id).to_owned();
+            let r = t.engine.run_script(&id, obj_arg(args, "variables"), grant.ctx(), true).await?;
+            Ok(json!({ "ok": true, "response": r }))
+        }
+        "activate_scene" => {
+            let id = s("id").unwrap_or_default();
+            let id = id.strip_prefix("scene.").unwrap_or(&id).to_owned();
+            t.engine.activate_scene(&id, grant.ctx()).await?;
+            Ok(json!({ "ok": true, "scene": id }))
+        }
+        other => bail!("unknown tool {other}"),
+    }
+}
+
+/// After a house edit that changed the stored plan, show the plan preview card in chat.
+fn house_saved_hint(hub: &Hub, domain: &str, service: &str) -> Option<Value> {
+    if domain != "house" || matches!(service, "get" | "describe" | "validate" | "clear" | "import") {
+        return None;
+    }
+    let plan = crate::house::load(hub)?;
+    Some(json!({ "kind": "house_plan", "draft_id": null, "floors": plan.floors.len(), "rooms": plan.rooms().count() }))
+}
+
+async fn call_service(t: &Arc<Toolbox>, grant: &Grant, args: &Value) -> Result<Value> {
+    let hub = &t.hub;
+    let domain = str_arg(args, "domain").ok_or_else(|| anyhow!("domain required"))?;
+    let service = str_arg(args, "service").ok_or_else(|| anyhow!("service required"))?;
+    let mut target = Target { entity_id: value_to_list(args.get("entity_id").unwrap_or(&Value::Null)), area_id: value_to_list(args.get("area_id").unwrap_or(&Value::Null)), device_id: vec![] };
+    for e in &target.entity_id {
+        if hub.states.get(e).is_none() || !grant.allows(hub, e) {
+            bail!("unknown entity {e}");
+        }
+    }
+    let mut data = obj_arg(args, "data");
+    for (key, list) in [("entity_id", &mut target.entity_id), ("area_id", &mut target.area_id), ("device_id", &mut target.device_id)] {
+        if let Some(v) = data.remove(key) {
+            list.extend(value_to_list(&v));
+        }
+    }
+    let r = hub.call_service(&domain, &service, target, data, grant.ctx().child()).await?;
+    let states: Vec<Value> = r.changed_states.iter().filter(|s| grant.allows(hub, &s.entity_id)).map(|s| json!({ "entity_id": s.entity_id, "name": s.name(), "state": s.state })).collect();
+    let mut response = r.response;
+    // A service may suggest its own chat card (`response.ui_hint`); lift it to the tool result.
+    let svc_hint = response.as_object_mut().and_then(|o| o.remove("ui_hint"));
+    let svc_hint = svc_hint.or_else(|| house_saved_hint(hub, &domain, &service));
+    let mut out = json!({ "ok": true, "states": states, "response": response });
+    if let Some(h) = svc_hint {
+        out = super::with_hint(out, h);
+    } else if !states.is_empty() {
+        out = super::with_hint(out, json!({ "kind": "entities_changed", "entities": states }));
+    }
+    Ok(out)
+}

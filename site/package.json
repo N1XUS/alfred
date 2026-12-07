@@ -1,0 +1,36 @@
+{
+  "name": "alfred-site",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && vite build --ssr && node prerender.js",
+    "preview": "node serve.js",
+    "check": "rivet sync && rivet-check && tsgo --noEmit",
+    "images": "node scripts/optimize-images.mjs"
+  },
+  "dependencies": {
+    "@rivetjs/kit": "0.1.0-alpha.6",
+    "@rivetjs/reactivity": "0.1.0-alpha.6",
+    "@rivetjs/router": "0.1.0-alpha.6",
+    "@rivetjs/runtime": "0.1.0-alpha.6",
+    "@rivetjs/ui": "0.1.0-alpha.6",
+    "lucide": "^1.52.0"
+  },
+  "devDependencies": {
+    "@rivetjs/compiler": "0.1.0-alpha.6",
+    "@rivetjs/language-core": "0.1.0-alpha.6",
+    "@rivetjs/typescript-plugin": "0.1.0-alpha.6",
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^24.0.0",
+    "@typescript/native-preview": "7.0.0-dev.20260707.2",
+    "sharp": "^0.35.5",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.2"
+  }
+}

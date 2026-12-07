@@ -1,0 +1,1427 @@
+//! Automation engine: trigger listeners, run modes, traces, scripts & scenes.
+
+use super::actions::{Flow, Runner, SharedTrace, Trace};
+use super::blueprint::BlueprintStore;
+use super::conditions;
+use super::model::*;
+use crate::core::bus::recv;
+use crate::core::{slugify, Context, EntityOwner, Event, Hub, ServiceCall, State, Target, EVENT_AUTOMATION_TRIGGERED, EVENT_MQTT_MESSAGE, EVENT_STATE_CHANGED, EVENT_WEBHOOK};
+use crate::template;
+use anyhow::{anyhow, bail, Result};
+use async_trait::async_trait;
+use chrono::{DateTime, TimeZone, Timelike, Utc};
+use parking_lot::Mutex;
+use serde_json::{json, Map, Value};
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Weak};
+use std::time::Duration;
+use tokio::task::JoinHandle;
+
+const K_AUTO: &str = "automations/";
+const K_SCRIPT: &str = "scripts/";
+const K_SCENE: &str = "scenes/";
+const MAX_TRACES: usize = 10;
+
+struct AutoRuntime {
+    def: Automation,
+    listeners: Vec<JoinHandle<()>>,
+    /// Active runs (for single/restart modes).
+    runs: Vec<JoinHandle<()>>,
+    queue: Arc<tokio::sync::Mutex<()>>,
+}
+
+type ScriptRuntime = (Script, Vec<JoinHandle<()>>);
+
+pub struct Engine {
+    hub: Arc<Hub>,
+    me: Weak<Engine>,
+    autos: Mutex<HashMap<String, AutoRuntime>>,
+    scripts: Mutex<HashMap<String, ScriptRuntime>>,
+    scenes: Mutex<HashMap<String, Scene>>,
+    traces: Mutex<HashMap<String, VecDeque<SharedTrace>>>,
+    pub blueprints: BlueprintStore,
+}
+
+/// Storage form of a blueprint instance: only id/alias/description/enabled and
+/// `use_blueprint`; the rest is re-derived from the blueprint at load.
+fn stored_automation(a: &Automation) -> Automation {
+    if a.use_blueprint.is_none() {
+        return a.clone();
+    }
+    Automation {
+        triggers: vec![],
+        conditions: vec![],
+        actions: vec![],
+        variables: Map::new(),
+        trigger_variables: Map::new(),
+        mode: Mode::default(),
+        ..a.clone()
+    }
+}
+
+fn stored_script(s: &Script) -> Script {
+    if s.use_blueprint.is_none() {
+        return s.clone();
+    }
+    Script { sequence: vec![], fields: Map::new(), mode: Mode::default(), ..s.clone() }
+}
+
+impl Engine {
+    pub fn new(hub: Arc<Hub>) -> Arc<Self> {
+        Arc::new_cyclic(|me| Self {
+            me: me.clone(),
+            autos: Mutex::new(HashMap::new()),
+            scripts: Mutex::new(HashMap::new()),
+            scenes: Mutex::new(HashMap::new()),
+            traces: Mutex::new(HashMap::new()),
+            blueprints: BlueprintStore::new(hub.clone()),
+            hub,
+        })
+    }
+
+    fn arc(&self) -> Arc<Engine> {
+        self.me.upgrade().expect("engine alive")
+    }
+
+    /// Load everything from storage, register entities/services, fire start triggers.
+    pub async fn start(self: &Arc<Self>) -> Result<()> {
+        self.register_services();
+        for (_, s) in self.hub.storage.scan::<Scene>(K_SCENE)? {
+            self.install_scene(s);
+        }
+        for (_, s) in self.hub.storage.scan::<Script>(K_SCRIPT)? {
+            match self.resolve_script(&s) {
+                Ok(r) => self.install_script(r),
+                Err(e) => {
+                    tracing::error!("script {}: {e:#}", s.id);
+                    self.hub.notify("Script error", &format!("{}: {e:#}", s.id));
+                    self.install_script(s);
+                }
+            }
+        }
+        let autos: Vec<Automation> = self.hub.storage.scan::<Automation>(K_AUTO)?.into_iter().map(|(_, a)| a).collect();
+        for a in autos {
+            let id = a.id.clone();
+            if let Err(e) = self.resolve(&a).and_then(|r| self.install(r)) {
+                tracing::error!("automation {id}: {e:#}");
+                self.hub.notify("Automation error", &format!("{id}: {e:#}"));
+                if a.use_blueprint.is_some() {
+                    // Keep it listed (and editable) even though it cannot run.
+                    self.install_inert(a);
+                }
+            }
+        }
+        // Start triggers.
+        let starts: Vec<String> = self
+            .autos
+            .lock()
+            .values()
+            .filter(|r| r.def.enabled && r.def.triggers.iter().any(|t| matches!(parse_trigger(t), Ok(Trigger::Start))))
+            .map(|r| r.def.id.clone())
+            .collect();
+        for id in starts {
+            self.trigger(&id, json!({ "platform": "homeassistant", "event": "start" }), Context::new(), false);
+        }
+        Ok(())
+    }
+
+    // ------------------------------------------------------------------ CRUD
+
+    pub fn list(&self) -> Vec<Automation> {
+        let mut v: Vec<Automation> = self.autos.lock().values().map(|r| r.def.clone()).collect();
+        v.sort_by_key(|a| a.alias.to_lowercase());
+        v
+    }
+
+    pub fn get(&self, id: &str) -> Option<Automation> {
+        self.autos.lock().get(id).map(|r| r.def.clone())
+    }
+
+    pub fn save(&self, mut a: Automation) -> Result<Automation> {
+        if a.id.is_empty() {
+            let base = slugify(if a.alias.is_empty() { "automation" } else { &a.alias });
+            let taken = |id: &str| self.autos.lock().contains_key(id);
+            a.id = if taken(&base) { (2..).map(|n| format!("{base}_{n}")).find(|c| !taken(c)).unwrap_or(base) } else { base };
+        }
+        if a.alias.is_empty() {
+            a.alias = a.id.replace('_', " ");
+        }
+        if let Some(old) = self.get(&a.id) {
+            a.last_triggered = a.last_triggered.or(old.last_triggered);
+        }
+        let a = self.resolve(&a)?;
+        validate(&a)?;
+        self.hub.storage.set(&format!("{K_AUTO}{}", a.id), &stored_automation(&a))?;
+        self.install(a.clone())?;
+        Ok(a)
+    }
+
+    /// Effective automation: blueprint instances are instantiated, others returned as is.
+    pub fn resolve(&self, a: &Automation) -> Result<Automation> {
+        let Some(ub) = &a.use_blueprint else { return Ok(a.clone()) };
+        let bp = self.blueprints.get("automation", &ub.path).ok_or_else(|| anyhow!("blueprint automation/{} not found", ub.path))?;
+        super::blueprint::instantiate_automation(Some(&self.hub), &bp, a)
+    }
+
+    pub fn resolve_script(&self, s: &Script) -> Result<Script> {
+        let Some(ub) = &s.use_blueprint else { return Ok(s.clone()) };
+        let bp = self.blueprints.get("script", &ub.path).ok_or_else(|| anyhow!("blueprint script/{} not found", ub.path))?;
+        super::blueprint::instantiate_script(Some(&self.hub), &bp, s)
+    }
+
+    /// Ids of automations (domain "automation") or scripts using a blueprint.
+    pub fn blueprint_users(&self, domain: &str, path: &str) -> Vec<String> {
+        let uses = |u: &Option<super::blueprint::UseBlueprint>| u.as_ref().is_some_and(|u| u.path == path);
+        let mut ids: Vec<String> = match domain {
+            "automation" => self.autos.lock().values().filter(|r| uses(&r.def.use_blueprint)).map(|r| r.def.id.clone()).collect(),
+            _ => self.scripts.lock().values().filter(|(s, _)| uses(&s.use_blueprint)).map(|(s, _)| s.id.clone()).collect(),
+        };
+        ids.sort();
+        ids
+    }
+
+    /// Re-instantiate every user of a blueprint after it changed. Returns per-id errors.
+    pub fn reload_blueprint_users(&self, domain: &str, path: &str) -> Vec<(String, String)> {
+        let mut errors = vec![];
+        for id in self.blueprint_users(domain, path) {
+            let r = if domain == "automation" {
+                match self.get(&id) {
+                    Some(a) => self.resolve(&stored_automation(&a)).and_then(|r| self.install(r)).map_err(|e| (a, e)).map(|_| ()),
+                    None => Ok(()),
+                }
+                .map_err(|(a, e)| {
+                    self.install_inert(stored_automation(&a));
+                    e
+                })
+            } else {
+                match self.scripts().into_iter().find(|s| s.id == id) {
+                    Some(s) => self.resolve_script(&stored_script(&s)).map(|r| self.install_script(r)),
+                    None => Ok(()),
+                }
+            };
+            if let Err(e) = r {
+                errors.push((id, format!("{e:#}")));
+            }
+        }
+        errors
+    }
+
+    /// List an automation without running it (blueprint missing / inputs invalid).
+    fn install_inert(&self, a: Automation) {
+        self.uninstall(&a.id);
+        let entity_id = format!("automation.{}", slugify(&a.id));
+        self.hub.services.set_owner(&entity_id, Arc::new(AutoOwner(self.me.clone())));
+        self.hub.registry.get_or_create_entity("automation", Some(&a.id), &entity_id, None, None);
+        let mut attrs = Map::new();
+        attrs.insert("friendly_name".into(), json!(a.alias));
+        attrs.insert("id".into(), json!(a.id));
+        self.hub.set_state(&entity_id, "unavailable", attrs, Context::new());
+        self.autos.lock().insert(a.id.clone(), AutoRuntime { def: a, listeners: vec![], runs: vec![], queue: Arc::new(tokio::sync::Mutex::new(())) });
+    }
+
+    pub fn delete(&self, id: &str) -> Result<bool> {
+        let existed = self.hub.storage.delete(&format!("{K_AUTO}{id}"))?;
+        self.uninstall(id);
+        let eid = format!("automation.{}", slugify(id));
+        self.hub.states.remove(&eid, Context::new());
+        self.hub.services.remove_owner(&eid);
+        self.traces.lock().remove(id);
+        Ok(existed)
+    }
+
+    pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<Automation> {
+        let mut a = self.get(id).ok_or_else(|| anyhow!("automation not found"))?;
+        a.enabled = enabled;
+        self.save(a)
+    }
+
+    pub fn traces(&self, id: &str) -> Vec<Trace> {
+        self.traces.lock().get(id).map(|q| q.iter().rev().map(|t| t.lock().clone()).collect()).unwrap_or_default()
+    }
+
+    fn install(&self, a: Automation) -> Result<()> {
+        validate(&a)?;
+        self.uninstall(&a.id);
+        let entity_id = format!("automation.{}", slugify(&a.id));
+        let owner: Arc<dyn EntityOwner> = Arc::new(AutoOwner(self.me.clone()));
+        self.hub.services.set_owner(&entity_id, owner);
+        self.hub.registry.get_or_create_entity("automation", Some(&a.id), &entity_id, None, None);
+        self.publish_entity(&a, 0);
+        let listeners = if a.enabled { self.spawn_listeners(&a) } else { vec![] };
+        self.autos.lock().insert(a.id.clone(), AutoRuntime { def: a, listeners, runs: vec![], queue: Arc::new(tokio::sync::Mutex::new(())) });
+        Ok(())
+    }
+
+    fn uninstall(&self, id: &str) {
+        if let Some(r) = self.autos.lock().remove(id) {
+            for h in r.listeners.into_iter().chain(r.runs) {
+                h.abort();
+            }
+        }
+    }
+
+    fn publish_entity(&self, a: &Automation, running: usize) {
+        let entity_id = format!("automation.{}", slugify(&a.id));
+        let mut attrs = Map::new();
+        attrs.insert("friendly_name".into(), json!(a.alias));
+        attrs.insert("id".into(), json!(a.id));
+        attrs.insert("mode".into(), serde_json::to_value(&a.mode).unwrap_or(Value::Null));
+        attrs.insert("last_triggered".into(), json!(a.last_triggered));
+        attrs.insert("current".into(), json!(running));
+        self.hub.set_state(&entity_id, if a.enabled { "on" } else { "off" }, attrs, Context::new());
+    }
+
+    // ------------------------------------------------------------------ triggers
+
+    fn spawn_listeners(&self, a: &Automation) -> Vec<JoinHandle<()>> {
+        let triggers: Vec<(usize, Trigger, Value)> = a.triggers.iter().enumerate().filter_map(|(i, t)| parse_trigger(t).ok().map(|p| (i, p, t.clone()))).collect();
+        let mut handles = vec![];
+        let id = a.id.clone();
+        let has_bus = triggers.iter().any(|(_, t, _)| matches!(t, Trigger::State { .. } | Trigger::NumericState { .. } | Trigger::Event { .. } | Trigger::Webhook { .. } | Trigger::Template { .. } | Trigger::Mqtt { .. }));
+        if has_bus {
+            let eng = self.me.clone();
+            let hub = self.hub.clone();
+            let trig = triggers.clone();
+            let id = id.clone();
+            let rx = hub.bus.subscribe();
+            let tvars = Map::from_iter(a.trigger_variables.iter().map(|(k, v)| (k.clone(), template::render_json(&self.hub, v, &Map::new()).unwrap_or_else(|_| v.clone()))));
+            handles.push(tokio::spawn(async move { bus_listener(eng, hub, id, trig, tvars, rx).await }));
+        }
+        for (idx, t, raw) in triggers {
+            let user_id = raw.get("id").cloned().unwrap_or_else(|| json!(idx.to_string()));
+            let eng = self.me.clone();
+            let hub = self.hub.clone();
+            let id = id.clone();
+            match t {
+                Trigger::Time { at } => handles.push(tokio::spawn(async move { time_listener(eng, hub, id, at, user_id).await })),
+                Trigger::TimePattern { hours, minutes, seconds } => {
+                    handles.push(tokio::spawn(async move { pattern_listener(eng, hub, id, (hours, minutes, seconds), user_id).await }))
+                }
+                Trigger::Sun { event, offset } => handles.push(tokio::spawn(async move { sun_listener(eng, hub, id, event, offset, user_id).await })),
+                Trigger::Mqtt { topic, .. } => crate::integrations::mqtt::add_trigger_topic(&topic),
+                _ => {}
+            }
+        }
+        handles
+    }
+
+    /// Run an automation. `skip_conditions` for manual triggers.
+    pub fn trigger(&self, id: &str, trigger: Value, ctx: Context, skip_conditions: bool) {
+        let eng = self.arc();
+        let (def, queue) = {
+            let autos = self.autos.lock();
+            let Some(r) = autos.get(id) else { return };
+            (r.def.clone(), r.queue.clone())
+        };
+        if !def.enabled && !skip_conditions {
+            return;
+        }
+        let mut autos = self.autos.lock();
+        let Some(rt) = autos.get_mut(id) else { return };
+        rt.runs.retain(|h| !h.is_finished());
+        match def.mode {
+            Mode::Single if !rt.runs.is_empty() => {
+                tracing::debug!("automation {id} already running (single mode), skipping");
+                return;
+            }
+            Mode::Restart => {
+                for h in rt.runs.drain(..) {
+                    h.abort();
+                }
+            }
+            _ => {}
+        }
+        let id2 = id.to_owned();
+        let handle = tokio::spawn(async move {
+            let _guard = if def.mode == Mode::Queued { Some(queue.lock().await) } else { None };
+            eng.execute(&id2, def, trigger, ctx, skip_conditions).await;
+        });
+        rt.runs.push(handle);
+    }
+
+    async fn execute(&self, id: &str, def: Automation, trigger: Value, ctx: Context, skip_conditions: bool) {
+        let hub = self.hub.clone();
+        let trace = Arc::new(Mutex::new(Trace::new(trigger.clone())));
+        let mut vars: Map<String, Value> = Map::new();
+        vars.insert("trigger".into(), trigger.clone());
+        vars.insert("this".into(), json!({ "entity_id": format!("automation.{}", slugify(id)), "id": id }));
+        for (k, v) in def.trigger_variables.iter().chain(def.variables.iter()) {
+            match template::render_json(&hub, v, &vars) {
+                Ok(r) => {
+                    vars.insert(k.clone(), r);
+                }
+                Err(e) => tracing::warn!("automation {id} variable {k}: {e:#}"),
+            }
+        }
+        if !skip_conditions {
+            match conditions::check_all(&hub, &def.conditions, &vars) {
+                Ok(true) => {}
+                Ok(false) => {
+                    trace.lock().outcome = "conditions_failed".into();
+                    self.store_trace(id, trace, true);
+                    return;
+                }
+                Err(e) => {
+                    let mut t = trace.lock();
+                    t.outcome = "error".into();
+                    t.error = Some(format!("condition: {e:#}"));
+                    drop(t);
+                    self.store_trace(id, trace, true);
+                    return;
+                }
+            }
+        }
+        // Mark triggered.
+        let now = Utc::now();
+        let updated = {
+            let mut autos = self.autos.lock();
+            autos.get_mut(id).map(|r| {
+                r.def.last_triggered = Some(now);
+                (r.def.clone(), r.runs.iter().filter(|h| !h.is_finished()).count())
+            })
+        };
+        if let Some((d, running)) = updated {
+            let _ = hub.storage.set(&format!("{K_AUTO}{id}"), &stored_automation(&d));
+            self.publish_entity(&d, running.max(1));
+        }
+        let source = trigger.get("description").and_then(Value::as_str).unwrap_or_else(|| trigger.get("platform").and_then(Value::as_str).unwrap_or("")).to_owned();
+        let run_ctx = ctx.child();
+        hub.bus.fire(Event::new(
+            EVENT_AUTOMATION_TRIGGERED,
+            json!({ "name": def.alias, "entity_id": format!("automation.{}", slugify(id)), "source": source }),
+            run_ctx.clone(),
+        ));
+        self.store_trace(id, trace.clone(), false);
+        let runner = Runner { hub: hub.clone(), trace: trace.clone(), context: run_ctx };
+        let result = runner.run(&def.actions, &mut vars, "action").await;
+        {
+            let mut t = trace.lock();
+            t.finished = Some(Utc::now());
+            match result {
+                Ok(Flow::Continue) => t.outcome = "finished".into(),
+                Ok(Flow::Stop) => t.outcome = "stopped".into(),
+                Err(e) => {
+                    tracing::warn!("automation {} failed: {e:#}", def.alias);
+                    t.outcome = "error".into();
+                    t.error = Some(format!("{e:#}"));
+                }
+            }
+        }
+        if let Some(d) = self.get(id) {
+            let running = self.autos.lock().get(id).map(|r| r.runs.iter().filter(|h| !h.is_finished()).count().saturating_sub(1)).unwrap_or(0);
+            self.publish_entity(&d, running);
+        }
+    }
+
+    fn store_trace(&self, id: &str, trace: SharedTrace, finish: bool) {
+        if finish {
+            trace.lock().finished = Some(Utc::now());
+        }
+        let mut traces = self.traces.lock();
+        let q = traces.entry(id.to_owned()).or_default();
+        if !q.iter().any(|t| Arc::ptr_eq(t, &trace)) {
+            q.push_back(trace);
+            while q.len() > MAX_TRACES {
+                q.pop_front();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ scripts
+
+    pub fn scripts(&self) -> Vec<Script> {
+        let mut v: Vec<Script> = self.scripts.lock().values().map(|(s, _)| s.clone()).collect();
+        v.sort_by(|a, b| a.alias.cmp(&b.alias));
+        v
+    }
+
+    pub fn save_script(&self, mut s: Script) -> Result<Script> {
+        if s.id.is_empty() {
+            s.id = slugify(if s.alias.is_empty() { "script" } else { &s.alias });
+        }
+        s.id = slugify(&s.id);
+        if s.alias.is_empty() {
+            s.alias = s.id.replace('_', " ");
+        }
+        let s = self.resolve_script(&s)?;
+        validate_actions(&s.sequence, "step")?;
+        self.hub.storage.set(&format!("{K_SCRIPT}{}", s.id), &stored_script(&s))?;
+        self.install_script(s.clone());
+        Ok(s)
+    }
+
+    pub fn delete_script(&self, id: &str) -> Result<bool> {
+        let existed = self.hub.storage.delete(&format!("{K_SCRIPT}{id}"))?;
+        if let Some((_, runs)) = self.scripts.lock().remove(id) {
+            for r in runs {
+                r.abort();
+            }
+        }
+        self.hub.services.unregister("script", id);
+        self.hub.states.remove(&format!("script.{id}"), Context::new());
+        Ok(existed)
+    }
+
+    fn install_script(&self, s: Script) {
+        let entity_id = format!("script.{}", s.id);
+        self.hub.services.set_owner(&entity_id, Arc::new(ScriptOwner(self.me.clone())));
+        self.hub.registry.get_or_create_entity("script", Some(&s.id), &entity_id, None, None);
+        let mut attrs = Map::new();
+        attrs.insert("friendly_name".into(), json!(s.alias));
+        if let Some(i) = &s.icon {
+            attrs.insert("icon".into(), json!(i));
+        }
+        attrs.insert("fields".into(), Value::Object(s.fields.clone()));
+        self.hub.set_state(&entity_id, "off", attrs, Context::new());
+        // `script.<id>` service with fields as variables.
+        let me = self.me.clone();
+        let sid = s.id.clone();
+        self.hub.services.register(
+            crate::core::ServiceDesc { domain: "script".into(), service: s.id.clone(), name: s.alias.clone(), description: s.description.clone(), fields: s.fields.clone() },
+            Arc::new(move |_hub, call: ServiceCall| {
+                let me = me.clone();
+                let sid = sid.clone();
+                Box::pin(async move {
+                    let eng = me.upgrade().ok_or_else(|| anyhow!("engine gone"))?;
+                    eng.run_script(&sid, call.data, call.context, true).await
+                })
+            }),
+        );
+        let mut scripts = self.scripts.lock();
+        if let Some((_, runs)) = scripts.remove(&s.id) {
+            for r in runs {
+                r.abort();
+            }
+        }
+        scripts.insert(s.id.clone(), (s, vec![]));
+    }
+
+    /// Run a script. `wait` = await completion (service call) vs fire-and-forget (turn_on).
+    pub async fn run_script(&self, id: &str, vars_in: Map<String, Value>, ctx: Context, wait: bool) -> Result<Value> {
+        let s = self.scripts.lock().get(id).map(|(s, _)| s.clone()).ok_or_else(|| anyhow!("script {id} not found"))?;
+        let hub = self.hub.clone();
+        let entity_id = format!("script.{id}");
+        let eng = self.arc();
+        let id2 = id.to_owned();
+        let fut = async move {
+            let trace = Arc::new(Mutex::new(Trace::new(json!({ "platform": "script" }))));
+            eng.store_trace(&format!("script.{id2}"), trace.clone(), false);
+            if let Some(st) = hub.states.get(&entity_id) {
+                hub.set_state(&entity_id, "on", st.attributes, ctx.clone());
+            }
+            let mut vars = vars_in;
+            let runner = Runner { hub: hub.clone(), trace: trace.clone(), context: ctx.child() };
+            let r = runner.run(&s.sequence, &mut vars, "sequence").await;
+            {
+                let mut t = trace.lock();
+                t.finished = Some(Utc::now());
+                t.outcome = if r.is_ok() { "finished".into() } else { "error".into() };
+                if let Err(e) = &r {
+                    t.error = Some(format!("{e:#}"));
+                }
+            }
+            if let Some(st) = hub.states.get(&entity_id) {
+                hub.set_state(&entity_id, "off", st.attributes, ctx);
+            }
+            r.map(|_| vars.get("response").cloned().unwrap_or(Value::Null))
+        };
+        if wait {
+            fut.await
+        } else {
+            let h = tokio::spawn(async move {
+                if let Err(e) = fut.await {
+                    tracing::warn!("script failed: {e:#}");
+                }
+            });
+            if let Some((_, runs)) = self.scripts.lock().get_mut(id) {
+                runs.retain(|r| !r.is_finished());
+                runs.push(h);
+            }
+            Ok(Value::Null)
+        }
+    }
+
+    // ------------------------------------------------------------------ scenes
+
+    pub fn scenes(&self) -> Vec<Scene> {
+        let mut v: Vec<Scene> = self.scenes.lock().values().cloned().collect();
+        v.sort_by(|a, b| a.name.cmp(&b.name));
+        v
+    }
+
+    pub fn save_scene(&self, mut s: Scene) -> Result<Scene> {
+        if s.id.is_empty() {
+            s.id = slugify(&s.name);
+        }
+        s.id = slugify(&s.id);
+        self.hub.storage.set(&format!("{K_SCENE}{}", s.id), &s)?;
+        self.install_scene(s.clone());
+        Ok(s)
+    }
+
+    pub fn delete_scene(&self, id: &str) -> Result<bool> {
+        let existed = self.hub.storage.delete(&format!("{K_SCENE}{id}"))?;
+        self.scenes.lock().remove(id);
+        self.hub.states.remove(&format!("scene.{id}"), Context::new());
+        Ok(existed)
+    }
+
+    fn install_scene(&self, s: Scene) {
+        let entity_id = format!("scene.{}", s.id);
+        self.hub.services.set_owner(&entity_id, Arc::new(SceneOwner(self.me.clone())));
+        self.hub.registry.get_or_create_entity("scene", Some(&s.id), &entity_id, None, None);
+        let prev = self.hub.states.get(&entity_id).map(|st| st.state).unwrap_or_else(|| "unknown".into());
+        let mut attrs = Map::new();
+        attrs.insert("friendly_name".into(), json!(s.name));
+        attrs.insert("entity_id".into(), json!(s.entities.keys().collect::<Vec<_>>()));
+        if let Some(i) = &s.icon {
+            attrs.insert("icon".into(), json!(i));
+        }
+        self.hub.set_state(&entity_id, &prev, attrs, Context::new());
+        self.scenes.lock().insert(s.id.clone(), s);
+    }
+
+    pub async fn activate_scene(&self, id: &str, ctx: Context) -> Result<()> {
+        let s = self.scenes.lock().get(id).cloned().ok_or_else(|| anyhow!("scene {id} not found"))?;
+        apply_scene_states(&self.hub, &s.entities, ctx.clone()).await;
+        let eid = format!("scene.{id}");
+        if let Some(st) = self.hub.states.get(&eid) {
+            self.hub.set_state(&eid, &Utc::now().to_rfc3339(), st.attributes, ctx);
+        }
+        Ok(())
+    }
+
+    /// Snapshot current states of `entity_ids` into a new/updated scene.
+    pub fn snapshot_scene(&self, id: &str, name: &str, entity_ids: &[String]) -> Result<Scene> {
+        let mut entities = Map::new();
+        for e in entity_ids {
+            if let Some(s) = self.hub.states.get(e) {
+                let mut v = Map::new();
+                v.insert("state".into(), json!(s.state));
+                for k in ["brightness", "color_temp_kelvin", "rgb_color", "percentage", "current_position", "temperature", "hvac_mode", "volume_level"] {
+                    if let Some(a) = s.attributes.get(k) {
+                        v.insert(k.into(), a.clone());
+                    }
+                }
+                entities.insert(e.clone(), Value::Object(v));
+            }
+        }
+        self.save_scene(Scene { id: id.to_owned(), name: name.to_owned(), icon: None, entities })
+    }
+
+    fn register_services(&self) {
+        let me = self.me.clone();
+        self.hub.register_service(
+            "scene",
+            "create",
+            "Create scene",
+            "Snapshot entities into a scene",
+            json!({"scene_id": {"required": true}, "snapshot_entities": {"description": "entity ids"}}),
+            Arc::new(move |_hub, call: ServiceCall| {
+                let me = me.clone();
+                Box::pin(async move {
+                    let eng = me.upgrade().ok_or_else(|| anyhow!("engine gone"))?;
+                    let id = call.get_str("scene_id").ok_or_else(|| anyhow!("scene_id required"))?.to_owned();
+                    let ents = crate::core::value_to_list(call.data.get("snapshot_entities").unwrap_or(&Value::Null));
+                    let s = eng.snapshot_scene(&id, &id.replace('_', " "), &ents)?;
+                    Ok(json!({ "scene": s.id }))
+                })
+            }),
+        );
+        let me = self.me.clone();
+        self.hub.register_service(
+            "scene",
+            "apply",
+            "Apply states",
+            "Apply entity states without saving a scene",
+            json!({"entities": {"required": true}}),
+            Arc::new(move |hub, call: ServiceCall| {
+                let _ = &me;
+                Box::pin(async move {
+                    let ents = call.data.get("entities").and_then(Value::as_object).cloned().ok_or_else(|| anyhow!("entities required"))?;
+                    apply_scene_states(&hub, &ents, call.context).await;
+                    Ok(Value::Null)
+                })
+            }),
+        );
+    }
+}
+
+/// Translate desired states into service calls.
+pub async fn apply_scene_states(hub: &Arc<Hub>, entities: &Map<String, Value>, ctx: Context) {
+    let futs = entities.iter().map(|(eid, desired)| {
+        let hub = hub.clone();
+        let ctx = ctx.clone();
+        async move {
+            let (state, mut data) = match desired {
+                Value::Object(o) => {
+                    let mut d = o.clone();
+                    let st = d.remove("state").map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string()));
+                    (st, d)
+                }
+                Value::String(s) => (Some(s.clone()), Map::new()),
+                Value::Bool(b) => (Some(if *b { "on" } else { "off" }.into()), Map::new()),
+                other => (Some(other.to_string()), Map::new()),
+            };
+            let Some((domain, _)) = crate::core::split_entity_id(eid) else { return };
+            let st = state.unwrap_or_default();
+            let svc: Option<(&str, Map<String, Value>)> = match (domain, st.as_str()) {
+                ("cover", "open") if data.contains_key("current_position") => {
+                    let mut d = Map::new();
+                    d.insert("position".into(), data.remove("current_position").unwrap_or(json!(100)));
+                    Some(("set_cover_position", d))
+                }
+                ("cover", "open") => Some(("open_cover", Map::new())),
+                ("cover", "closed") => Some(("close_cover", Map::new())),
+                ("lock", "locked") => Some(("lock", Map::new())),
+                ("lock", "unlocked") => Some(("unlock", Map::new())),
+                ("climate", mode) => {
+                    let mut d = Map::new();
+                    d.insert("hvac_mode".into(), json!(mode));
+                    if let Some(t) = data.remove("temperature") {
+                        d.insert("temperature".into(), t);
+                        Some(("set_temperature", d))
+                    } else {
+                        Some(("set_hvac_mode", d))
+                    }
+                }
+                ("input_number" | "number", v) => Some(("set_value", Map::from_iter([("value".to_owned(), json!(v.parse::<f64>().unwrap_or(0.0)))]))),
+                ("input_select" | "select", v) => Some(("select_option", Map::from_iter([("option".to_owned(), json!(v))]))),
+                ("input_text", v) => Some(("set_value", Map::from_iter([("value".to_owned(), json!(v))]))),
+                ("media_player", "playing") => Some(("media_play", data.clone())),
+                ("media_player", "paused") => Some(("media_pause", Map::new())),
+                (_, "on") => {
+                    data.retain(|k, _| matches!(k.as_str(), "brightness" | "color_temp_kelvin" | "rgb_color" | "percentage" | "brightness_pct" | "transition" | "effect"));
+                    Some(("turn_on", data))
+                }
+                (_, "off") => Some(("turn_off", Map::new())),
+                _ => None,
+            };
+            if let Some((service, d)) = svc {
+                if let Err(e) = hub.call_service(domain, service, Target::entities([eid.clone()]), d, ctx).await {
+                    tracing::warn!("scene: {eid} → {service}: {e:#}");
+                }
+            }
+        }
+    });
+    futures::future::join_all(futs).await;
+}
+
+// ------------------------------------------------------------------ owners
+
+struct AutoOwner(Weak<Engine>);
+
+#[async_trait]
+impl EntityOwner for AutoOwner {
+    fn owner_name(&self) -> String {
+        "automation".into()
+    }
+    async fn handle_service(&self, _hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
+        let eng = self.0.upgrade().ok_or_else(|| anyhow!("engine gone"))?;
+        for eid in &call.entity_ids {
+            let id = eng.autos.lock().values().find(|r| format!("automation.{}", slugify(&r.def.id)) == *eid).map(|r| r.def.id.clone());
+            let Some(id) = id else { continue };
+            match call.service.as_str() {
+                "turn_on" => {
+                    eng.set_enabled(&id, true)?;
+                }
+                "turn_off" => {
+                    eng.set_enabled(&id, false)?;
+                }
+                "trigger" => {
+                    let skip = !call.data.get("skip_condition").and_then(Value::as_bool).unwrap_or(true);
+                    eng.trigger(&id, json!({ "platform": null, "description": "manual" }), call.context.clone(), !skip);
+                }
+                other => bail!("automation.{other} not supported"),
+            }
+        }
+        Ok(Value::Null)
+    }
+}
+
+struct ScriptOwner(Weak<Engine>);
+
+#[async_trait]
+impl EntityOwner for ScriptOwner {
+    fn owner_name(&self) -> String {
+        "script".into()
+    }
+    async fn handle_service(&self, _hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
+        let eng = self.0.upgrade().ok_or_else(|| anyhow!("engine gone"))?;
+        for eid in &call.entity_ids {
+            let id = eid.trim_start_matches("script.");
+            match call.service.as_str() {
+                "turn_on" => {
+                    let vars = call.data.get("variables").and_then(Value::as_object).cloned().unwrap_or_default();
+                    eng.run_script(id, vars, call.context.clone(), false).await?;
+                }
+                "turn_off" => {
+                    if let Some((_, runs)) = eng.scripts.lock().get_mut(id) {
+                        for r in runs.drain(..) {
+                            r.abort();
+                        }
+                    }
+                    if let Some(st) = eng.hub.states.get(eid) {
+                        eng.hub.set_state(eid, "off", st.attributes, call.context.clone());
+                    }
+                }
+                other => bail!("script.{other} not supported"),
+            }
+        }
+        Ok(Value::Null)
+    }
+}
+
+struct SceneOwner(Weak<Engine>);
+
+#[async_trait]
+impl EntityOwner for SceneOwner {
+    fn owner_name(&self) -> String {
+        "scene".into()
+    }
+    async fn handle_service(&self, _hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
+        let eng = self.0.upgrade().ok_or_else(|| anyhow!("engine gone"))?;
+        if call.service != "turn_on" {
+            bail!("scene.{} not supported", call.service);
+        }
+        for eid in &call.entity_ids {
+            eng.activate_scene(eid.trim_start_matches("scene."), call.context.clone()).await?;
+        }
+        Ok(Value::Null)
+    }
+}
+
+// ------------------------------------------------------------------ listeners
+
+/// Match one bus event against an event-driven trigger, ignoring `for:`.
+/// Used by the `wait_for_trigger` action. `tmpl_last` tracks template edges.
+pub(crate) fn match_wait_trigger(hub: &Arc<Hub>, t: &Trigger, ev: &crate::core::Event, tmpl_last: &mut bool) -> Option<Value> {
+    match t {
+        Trigger::State { entity_ids, from, to, attribute, .. } if ev.event_type == EVENT_STATE_CHANGED => {
+            let ch = ev.state_change()?;
+            if !entity_ids.contains(&ch.entity_id) {
+                return None;
+            }
+            let new = ch.new_state.as_ref()?;
+            let val = |s: &State| match attribute {
+                Some(a) => s.attributes.get(a).map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string())),
+                None => Some(s.state.clone()),
+            };
+            let (oldv, newv) = (ch.old_state.as_ref().and_then(val), val(new));
+            (oldv != newv && list_match(from, oldv.as_deref()) && list_match(to, newv.as_deref()))
+                .then(|| json!({ "platform": "state", "entity_id": ch.entity_id, "from_state": state_json(&ch.old_state), "to_state": state_json(&ch.new_state) }))
+        }
+        Trigger::NumericState { entity_ids, attribute, above, below, value_template, .. } if ev.event_type == EVENT_STATE_CHANGED => {
+            let ch = ev.state_change()?;
+            if !entity_ids.contains(&ch.entity_id) {
+                return None;
+            }
+            let nv = numeric_value(hub, ch.new_state.as_ref()?, attribute, value_template)?;
+            let was = ch.old_state.as_ref().and_then(|o| numeric_value(hub, o, attribute, value_template)).is_some_and(|ov| in_range(hub, ov, above, below));
+            (!was && in_range(hub, nv, above, below)).then(|| json!({ "platform": "numeric_state", "entity_id": ch.entity_id, "from_state": state_json(&ch.old_state), "to_state": state_json(&ch.new_state) }))
+        }
+        Trigger::Event { event_type, event_data } => {
+            (event_type.iter().any(|t| t == &ev.event_type || t == "*") && event_data.iter().all(|(k, v)| ev.data.get(k) == Some(v)))
+                .then(|| json!({ "platform": "event", "event": { "event_type": ev.event_type, "data": ev.data } }))
+        }
+        Trigger::Webhook { webhook_id } if ev.event_type == EVENT_WEBHOOK => {
+            (ev.data.get("webhook_id").and_then(Value::as_str) == Some(webhook_id)).then(|| {
+                let mut v = ev.data.clone();
+                v["platform"] = json!("webhook");
+                v
+            })
+        }
+        Trigger::Mqtt { topic, payload } if ev.event_type == EVENT_MQTT_MESSAGE => {
+            let tp = ev.data.get("topic").and_then(Value::as_str).unwrap_or("");
+            let pl = ev.data.get("payload").and_then(Value::as_str).unwrap_or("");
+            (mqtt_match(topic, tp) && payload.as_deref().is_none_or(|p| p == pl)).then(|| {
+                let mut v = ev.data.clone();
+                v["platform"] = json!("mqtt");
+                v
+            })
+        }
+        Trigger::Template { value_template, .. } if ev.event_type == EVENT_STATE_CHANGED => {
+            let now = template::render_bool(hub, value_template, &Map::new()).unwrap_or(false);
+            let fire = now && !*tmpl_last;
+            *tmpl_last = now;
+            fire.then(|| json!({ "platform": "template" }))
+        }
+        _ => None,
+    }
+}
+
+fn state_json(s: &Option<State>) -> Value {
+    s.as_ref().map(|s| serde_json::to_value(s).unwrap_or(Value::Null)).unwrap_or(Value::Null)
+}
+
+fn list_match(list: &Option<Vec<String>>, v: Option<&str>) -> bool {
+    match list {
+        None => true,
+        Some(l) => v.is_some_and(|v| l.iter().any(|x| x == v)),
+    }
+}
+
+fn in_range(hub: &Arc<Hub>, v: f64, above: &Option<NumRef>, below: &Option<NumRef>) -> bool {
+    let r = |n: &NumRef| match n {
+        NumRef::Num(x) => Some(*x),
+        NumRef::Entity(e) => hub.states.get(e).and_then(|s| s.as_f64()),
+    };
+    above.as_ref().is_none_or(|a| r(a).is_some_and(|a| v > a)) && below.as_ref().is_none_or(|b| r(b).is_some_and(|b| v < b))
+}
+
+fn numeric_value(hub: &Arc<Hub>, s: &State, attribute: &Option<String>, tmpl: &Option<String>) -> Option<f64> {
+    if let Some(t) = tmpl {
+        let mut vars = Map::new();
+        vars.insert("state".into(), serde_json::to_value(s).ok()?);
+        return template::render(hub, t, &vars).ok()?.trim().parse().ok();
+    }
+    match attribute {
+        Some(a) => s.attr_f64(a),
+        None => s.as_f64(),
+    }
+}
+
+async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Vec<(usize, Trigger, Value)>, tvars: Map<String, Value>, mut rx: tokio::sync::broadcast::Receiver<std::sync::Arc<crate::core::Event>>) {
+    // template trigger last values
+    let mut tmpl_last: HashMap<usize, bool> = HashMap::new();
+    for (i, t, _) in &triggers {
+        if let Trigger::Template { value_template, .. } = t {
+            tmpl_last.insert(*i, template::render_bool(&hub, value_template, &tvars).unwrap_or(false));
+        }
+    }
+    let mut pending_for: HashMap<(usize, String), JoinHandle<()>> = HashMap::new();
+    while let Some(ev) = recv(&mut rx).await {
+        let Some(engine) = eng.upgrade() else { return };
+        for (idx, t, raw) in &triggers {
+            let tid = raw.get("id").cloned().unwrap_or_else(|| json!(idx.to_string()));
+            let fire = |vars: Value, ctx: &Context| {
+                let mut v = vars;
+                v["id"] = tid.clone();
+                v["idx"] = json!(idx.to_string());
+                engine.trigger(&id, v, ctx.child(), false);
+            };
+            match t {
+                Trigger::State { entity_ids, from, to, attribute, r#for } if ev.event_type == EVENT_STATE_CHANGED => {
+                    let Some(ch) = ev.state_change() else { continue };
+                    if !entity_ids.contains(&ch.entity_id) {
+                        continue;
+                    }
+                    let Some(new) = &ch.new_state else { continue };
+                    let (oldv, newv) = match attribute {
+                        Some(a) => (
+                            ch.old_state.as_ref().and_then(|s| s.attributes.get(a)).map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string())),
+                            new.attributes.get(a).map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string())),
+                        ),
+                        None => (ch.old_state.as_ref().map(|s| s.state.clone()), Some(new.state.clone())),
+                    };
+                    if oldv == newv {
+                        continue;
+                    }
+                    let key = (*idx, ch.entity_id.clone());
+                    if let Some(h) = pending_for.remove(&key) {
+                        h.abort();
+                    }
+                    if !list_match(from, oldv.as_deref()) || !list_match(to, newv.as_deref()) {
+                        continue;
+                    }
+                    // Ignore transitions out of/into unavailable unless explicitly asked.
+                    if to.is_none() && from.is_none() && (newv.as_deref() == Some("unavailable") || oldv.as_deref() == Some("unavailable")) {
+                        continue;
+                    }
+                    let vars = json!({ "platform": "state", "entity_id": ch.entity_id, "from_state": state_json(&ch.old_state), "to_state": state_json(&ch.new_state), "description": format!("state of {}", ch.entity_id) });
+                    match r#for {
+                        None => fire(vars, &ev.context),
+                        Some(d) => {
+                            let (d, eng2, hub2, id2, eid, changed, tid2, ctx) = (*d, eng.clone(), hub.clone(), id.clone(), ch.entity_id.clone(), new.last_updated, tid.clone(), ev.context.clone());
+                            let attr = attribute.clone();
+                            let want = newv.clone();
+                            let h = tokio::spawn(async move {
+                                tokio::time::sleep(d).await;
+                                let still = hub2.states.get(&eid).is_some_and(|s| match &attr {
+                                    Some(a) => s.attributes.get(a).map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string())) == want,
+                                    None => Some(s.state.clone()) == want && s.last_changed <= changed,
+                                });
+                                if still {
+                                    if let Some(e) = eng2.upgrade() {
+                                        let mut v = vars;
+                                        v["id"] = tid2;
+                                        v["for"] = json!(d.as_secs());
+                                        e.trigger(&id2, v, ctx.child(), false);
+                                    }
+                                }
+                            });
+                            pending_for.insert(key, h);
+                        }
+                    }
+                }
+                Trigger::NumericState { entity_ids, attribute, above, below, value_template, r#for } if ev.event_type == EVENT_STATE_CHANGED => {
+                    let Some(ch) = ev.state_change() else { continue };
+                    if !entity_ids.contains(&ch.entity_id) {
+                        continue;
+                    }
+                    let Some(new) = &ch.new_state else { continue };
+                    let Some(nv) = numeric_value(&hub, new, attribute, value_template) else { continue };
+                    let was = ch.old_state.as_ref().and_then(|o| numeric_value(&hub, o, attribute, value_template)).is_some_and(|ov| in_range(&hub, ov, above, below));
+                    let key = (*idx, ch.entity_id.clone());
+                    let now_in = in_range(&hub, nv, above, below);
+                    if !now_in {
+                        if let Some(h) = pending_for.remove(&key) {
+                            h.abort();
+                        }
+                        continue;
+                    }
+                    if was {
+                        continue;
+                    }
+                    let vars = json!({ "platform": "numeric_state", "entity_id": ch.entity_id, "from_state": state_json(&ch.old_state), "to_state": state_json(&ch.new_state), "description": format!("numeric state of {}", ch.entity_id) });
+                    match r#for {
+                        None => fire(vars, &ev.context),
+                        Some(d) => {
+                            let (d, eng2, hub2, id2, eid, tid2, ctx) = (*d, eng.clone(), hub.clone(), id.clone(), ch.entity_id.clone(), tid.clone(), ev.context.clone());
+                            let (attr, ab, be, vt) = (attribute.clone(), above.clone(), below.clone(), value_template.clone());
+                            let h = tokio::spawn(async move {
+                                tokio::time::sleep(d).await;
+                                let still = hub2.states.get(&eid).and_then(|s| numeric_value(&hub2, &s, &attr, &vt)).is_some_and(|v| in_range(&hub2, v, &ab, &be));
+                                if still {
+                                    if let Some(e) = eng2.upgrade() {
+                                        let mut v = vars;
+                                        v["id"] = tid2;
+                                        e.trigger(&id2, v, ctx.child(), false);
+                                    }
+                                }
+                            });
+                            pending_for.insert(key, h);
+                        }
+                    }
+                }
+                Trigger::Event { event_type, event_data } => {
+                    if !event_type.iter().any(|t| t == &ev.event_type || t == "*") {
+                        continue;
+                    }
+                    if !event_data.iter().all(|(k, v)| ev.data.get(k) == Some(v)) {
+                        continue;
+                    }
+                    fire(json!({ "platform": "event", "event": serde_json::to_value(&*ev).unwrap_or_default(), "description": format!("event {}", ev.event_type) }), &ev.context);
+                }
+                Trigger::Webhook { webhook_id } if ev.event_type == EVENT_WEBHOOK => {
+                    if ev.data.get("webhook_id").and_then(Value::as_str) != Some(webhook_id) {
+                        continue;
+                    }
+                    let mut v = ev.data.clone();
+                    v["platform"] = json!("webhook");
+                    v["description"] = json!(format!("webhook {webhook_id}"));
+                    fire(v, &ev.context);
+                }
+                Trigger::Mqtt { topic, payload } if ev.event_type == EVENT_MQTT_MESSAGE => {
+                    let t = ev.data.get("topic").and_then(Value::as_str).unwrap_or("");
+                    if !mqtt_match(topic, t) {
+                        continue;
+                    }
+                    let p = ev.data.get("payload").and_then(Value::as_str).unwrap_or("");
+                    if payload.as_deref().is_some_and(|want| want != p) {
+                        continue;
+                    }
+                    let payload_json: Value = serde_json::from_str(p).unwrap_or(Value::Null);
+                    fire(json!({ "platform": "mqtt", "topic": t, "payload": p, "payload_json": payload_json, "description": format!("mqtt {t}") }), &ev.context);
+                }
+                Trigger::Template { value_template, r#for } if ev.event_type == EVENT_STATE_CHANGED => {
+                    let refs = template::referenced_entities(value_template);
+                    let changed = ev.data.get("entity_id").and_then(Value::as_str).unwrap_or("");
+                    if !refs.is_empty() && !refs.iter().any(|r| r == changed) {
+                        continue;
+                    }
+                    let now = template::render_bool(&hub, value_template, &tvars).unwrap_or(false);
+                    let before = tmpl_last.insert(*idx, now).unwrap_or(false);
+                    let key = (*idx, String::new());
+                    if !now {
+                        if let Some(h) = pending_for.remove(&key) {
+                            h.abort();
+                        }
+                    }
+                    if now && !before {
+                        let vars = json!({ "platform": "template", "entity_id": changed, "description": "template" });
+                        match r#for {
+                            None => fire(vars, &ev.context),
+                            Some(d) => {
+                                let (d, eng2, hub2, id2, vt, tid2, ctx, tv) = (*d, eng.clone(), hub.clone(), id.clone(), value_template.clone(), tid.clone(), ev.context.clone(), tvars.clone());
+                                pending_for.insert(
+                                    key,
+                                    tokio::spawn(async move {
+                                        tokio::time::sleep(d).await;
+                                        if template::render_bool(&hub2, &vt, &tv).unwrap_or(false) {
+                                            if let Some(e) = eng2.upgrade() {
+                                                let mut v = vars;
+                                                v["id"] = tid2;
+                                                e.trigger(&id2, v, ctx.child(), false);
+                                            }
+                                        }
+                                    }),
+                                );
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// MQTT topic filter match with `+` and `#`.
+pub fn mqtt_match(filter: &str, topic: &str) -> bool {
+    let mut f = filter.split('/');
+    let mut t = topic.split('/');
+    loop {
+        match (f.next(), t.next()) {
+            (Some("#"), _) => return true,
+            (Some("+"), Some(_)) => {}
+            (Some(a), Some(b)) if a == b => {}
+            (None, None) => return true,
+            _ => return false,
+        }
+    }
+}
+
+async fn sleep_until(at: DateTime<Utc>) {
+    let d = (at - Utc::now()).to_std().unwrap_or(Duration::ZERO);
+    tokio::time::sleep(d).await;
+}
+
+async fn time_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, at: Vec<TimeAt>, tid: Value) {
+    loop {
+        let tz = hub.core_config().tz();
+        let now_local = Utc::now().with_timezone(&tz);
+        // Next occurrence among all `at` values.
+        let mut next: Option<(DateTime<Utc>, String)> = None;
+        for a in &at {
+            let t = match a {
+                TimeAt::Fixed(t) => Some(*t),
+                TimeAt::Entity(e) => hub.states.get(e).and_then(|s| {
+                    parse_time(&s.state).ok().or_else(|| chrono::DateTime::parse_from_rfc3339(&s.state).ok().map(|d| d.with_timezone(&tz).time()))
+                }),
+            };
+            let Some(t) = t else { continue };
+            for day in 0..2 {
+                let date = now_local.date_naive() + chrono::Duration::days(day);
+                let Some(cand) = tz.from_local_datetime(&date.and_time(t)).earliest() else { continue };
+                let cand = cand.with_timezone(&Utc);
+                if cand > Utc::now() {
+                    if next.as_ref().is_none_or(|(n, _)| cand < *n) {
+                        next = Some((cand, t.format("%H:%M:%S").to_string()));
+                    }
+                    break;
+                }
+            }
+        }
+        let Some((when, label)) = next else {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            continue;
+        };
+        // Wake at least every 5 min to pick up entity/timezone changes.
+        let cap = Utc::now() + chrono::Duration::minutes(5);
+        if when > cap {
+            sleep_until(cap).await;
+            continue;
+        }
+        sleep_until(when).await;
+        let Some(e) = eng.upgrade() else { return };
+        e.trigger(&id, json!({ "platform": "time", "now": Utc::now(), "at": label, "id": tid, "description": format!("time {label}") }), Context::new(), false);
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+    }
+}
+
+async fn pattern_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, (h, m, s): (Pattern, Pattern, Pattern), tid: Value) {
+    loop {
+        let tz = hub.core_config().tz();
+        let now = Utc::now().with_timezone(&tz);
+        // Find next matching second within 24h.
+        let mut cand = now.with_nanosecond(0).unwrap_or(now) + chrono::Duration::seconds(1);
+        let limit = now + chrono::Duration::hours(25);
+        while cand < limit && !(h.matches(cand.hour()) && m.matches(cand.minute()) && s.matches(cand.second())) {
+            // Skip fast when the hour/minute doesn't match.
+            if !h.matches(cand.hour()) {
+                cand = (cand + chrono::Duration::hours(1)).with_minute(0).and_then(|c| c.with_second(0)).unwrap_or(cand + chrono::Duration::hours(1));
+            } else if !m.matches(cand.minute()) {
+                cand = (cand + chrono::Duration::minutes(1)).with_second(0).unwrap_or(cand + chrono::Duration::minutes(1));
+            } else {
+                cand += chrono::Duration::seconds(1);
+            }
+        }
+        if cand >= limit {
+            tokio::time::sleep(Duration::from_secs(3600)).await;
+            continue;
+        }
+        sleep_until(cand.with_timezone(&Utc)).await;
+        let Some(e) = eng.upgrade() else { return };
+        e.trigger(&id, json!({ "platform": "time_pattern", "now": Utc::now(), "id": tid, "description": "time pattern" }), Context::new(), false);
+    }
+}
+
+async fn sun_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, event: String, offset: chrono::Duration, tid: Value) {
+    loop {
+        let cfg = hub.core_config();
+        let ev = if event == "sunrise" { crate::integrations::sun::SunEvent::Sunrise } else { crate::integrations::sun::SunEvent::Sunset };
+        // Search from (now - offset) so negative offsets still find today's event.
+        let base = Utc::now() - offset;
+        let Some(next) = crate::integrations::sun::next_sun_event(cfg.latitude, cfg.longitude, ev, base) else {
+            tokio::time::sleep(Duration::from_secs(3600)).await;
+            continue;
+        };
+        let at = next + offset;
+        let cap = Utc::now() + chrono::Duration::minutes(10);
+        if at > cap {
+            sleep_until(cap).await;
+            continue;
+        }
+        sleep_until(at).await;
+        let Some(e) = eng.upgrade() else { return };
+        e.trigger(&id, json!({ "platform": "sun", "event": event, "offset": offset.num_seconds(), "id": tid, "description": event }), Context::new(), false);
+        tokio::time::sleep(Duration::from_secs(61)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::storage::Storage;
+    use crate::integrations::demo::virtual_owner;
+
+    fn hub() -> (Arc<Hub>, tempfile::TempDir) {
+        let (s, d) = Storage::temp();
+        (Hub::new(s, d.path().to_owned()).unwrap(), d)
+    }
+
+    #[test]
+    fn mqtt_wildcards() {
+        assert!(mqtt_match("zigbee/+/action", "zigbee/btn/action"));
+        assert!(mqtt_match("zigbee/#", "zigbee/a/b/c"));
+        assert!(!mqtt_match("zigbee/+", "zigbee/a/b"));
+        assert!(!mqtt_match("a/b", "a/c"));
+    }
+
+    async fn wait_for(cond: impl Fn() -> bool) -> bool {
+        for _ in 0..100 {
+            if cond() {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        false
+    }
+
+    #[tokio::test]
+    async fn blueprint_automation_runs_and_follows_blueprint_updates() {
+        let (h, _d) = hub();
+        h.services.set_owner("light.l", virtual_owner("t"));
+        h.set_state("light.l", "off", Default::default(), Context::new());
+        h.set_state("binary_sensor.m", "off", Default::default(), Context::new());
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        // Built-in HA-compatible motion light, short wait.
+        let a: Automation = serde_json::from_value(json!({
+            "alias": "BP light",
+            "use_blueprint": { "path": "homeassistant/motion_light.yaml", "input": {
+                "motion_entity": "binary_sensor.m", "light_target": { "entity_id": "light.l" }, "no_motion_wait": 0 } }
+        }))
+        .unwrap();
+        let saved = eng.save(a).unwrap();
+        assert_eq!(saved.mode, Mode::Restart);
+        assert_eq!(eng.blueprint_users("automation", "homeassistant/motion_light.yaml"), vec!["bp_light"]);
+        h.set_state("binary_sensor.m", "on", Default::default(), Context::new());
+        assert!(wait_for(|| h.states.is_state("light.l", "on")).await, "{:?}", eng.traces("bp_light"));
+        h.set_state("binary_sensor.m", "off", Default::default(), Context::new());
+        assert!(wait_for(|| h.states.is_state("light.l", "off")).await, "{:?}", eng.traces("bp_light"));
+
+        // Missing required input → save fails with a readable error.
+        let bad: Automation = serde_json::from_value(json!({ "alias": "Bad", "use_blueprint": { "path": "homeassistant/motion_light.yaml", "input": {} } })).unwrap();
+        assert!(eng.save(bad).unwrap_err().to_string().contains("required"));
+
+        // Override the blueprint (new required input): the user becomes inert but stays listed.
+        let y = super::super::blueprint::BlueprintStore::is_builtin("automation", "homeassistant/motion_light.yaml");
+        assert!(y);
+        let v2 = "blueprint:\n  name: v2\n  domain: automation\n  input:\n    motion_entity: {}\n    light_target: {}\n    no_motion_wait: {default: 1}\n    extra: {}\ntriggers:\n  - trigger: state\n    entity_id: !input motion_entity\nactions:\n  - action: light.toggle\n    target: !input light_target\n  - delay: !input no_motion_wait\n  - event: !input extra\n";
+        let bp = super::super::blueprint::parse(v2, "homeassistant/motion_light.yaml").unwrap();
+        eng.blueprints.save(&bp, true).unwrap();
+        let errs = eng.reload_blueprint_users("automation", "homeassistant/motion_light.yaml");
+        assert_eq!(errs.len(), 1, "{errs:?}");
+        assert!(eng.get("bp_light").is_some(), "still listed");
+        assert_eq!(h.states.get("automation.bp_light").unwrap().state, "unavailable");
+        // Reverting to the shipped version heals it.
+        eng.blueprints.delete("automation", "homeassistant/motion_light.yaml").unwrap();
+        assert!(eng.reload_blueprint_users("automation", "homeassistant/motion_light.yaml").is_empty());
+        assert_eq!(h.states.get("automation.bp_light").unwrap().state, "on");
+    }
+
+    #[tokio::test]
+    async fn state_trigger_runs_actions_and_records_trace() {
+        let (h, _d) = hub();
+        h.services.set_owner("light.l", virtual_owner("t"));
+        h.set_state("light.l", "off", Default::default(), Context::new());
+        h.set_state("binary_sensor.m", "off", Default::default(), Context::new());
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        let a: Automation = serde_json::from_value(json!({
+            "alias": "Motion light",
+            "trigger": [{"platform": "state", "entity_id": "binary_sensor.m", "to": "on"}],
+            "condition": [{"condition": "state", "entity_id": "light.l", "state": "off"}],
+            "action": [
+                {"service": "light.turn_on", "target": {"entity_id": "light.l"}, "data": {"brightness": "{{ 40 + 60 }}"}},
+                {"choose": [{"conditions": ["{{ trigger.to_state.state == 'on' }}"], "sequence": [{"event": "chosen"}]}]}
+            ]
+        }))
+        .unwrap();
+        let saved = eng.save(a).unwrap();
+        assert_eq!(saved.id, "motion_light");
+        assert!(h.states.get("automation.motion_light").is_some());
+        h.set_state("binary_sensor.m", "on", Default::default(), Context::new());
+        assert!(wait_for(|| h.states.is_state("light.l", "on")).await, "light should turn on: {:?}", eng.traces("motion_light"));
+        assert_eq!(h.states.get("light.l").unwrap().attributes["brightness"], json!(100));
+        assert!(wait_for(|| eng.traces("motion_light").first().is_some_and(|t| t.outcome == "finished")).await);
+        let t = &eng.traces("motion_light")[0];
+        assert!(t.steps.iter().any(|s| s.path == "action/1" && s.result["choice"] == json!(0)), "choose branch recorded: {:?}", t.steps);
+        // Condition now false (light on) → no second run.
+        h.set_state("binary_sensor.m", "off", Default::default(), Context::new());
+        h.set_state("binary_sensor.m", "on", Default::default(), Context::new());
+        assert!(wait_for(|| eng.traces("motion_light").first().is_some_and(|t| t.outcome == "conditions_failed")).await);
+    }
+
+    #[tokio::test]
+    async fn numeric_state_fires_on_crossing_only() {
+        let (h, _d) = hub();
+        h.set_state("sensor.t", "20", Default::default(), Context::new());
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        eng.save(serde_json::from_value(json!({
+            "id": "hot", "mode": "parallel",
+            "trigger": {"platform": "numeric_state", "entity_id": "sensor.t", "above": 25},
+            "action": {"service": "counter_test.inc"}
+        })).unwrap())
+        .unwrap();
+        let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let h2 = hits.clone();
+        h.register_service("counter_test", "inc", "", "", json!({}), Arc::new(move |_h, _c| {
+            let h2 = h2.clone();
+            Box::pin(async move {
+                h2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(Value::Null)
+            })
+        }));
+        for v in ["26", "27", "24", "30"] {
+            h.set_state("sensor.t", v, Default::default(), Context::new());
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        assert!(wait_for(|| hits.load(std::sync::atomic::Ordering::SeqCst) == 2).await, "got {}", hits.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn scene_apply_and_script_run() {
+        let (h, _d) = hub();
+        for e in ["light.a", "switch.b"] {
+            h.services.set_owner(e, virtual_owner("t"));
+            h.set_state(e, "off", Default::default(), Context::new());
+        }
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        eng.save_scene(serde_json::from_value(json!({"name": "Movie", "entities": {"light.a": {"state": "on", "brightness": 50}, "switch.b": "on"}})).unwrap()).unwrap();
+        eng.save_script(serde_json::from_value(json!({"alias": "Movie time", "sequence": [{"scene": "scene.movie"}, {"variables": {"response": "{{ 'ok' }}"}}]})).unwrap()).unwrap();
+        let r = h.call_service("script", "movie_time", Target::default(), Map::new(), Context::new()).await.unwrap();
+        assert_eq!(r.response, json!("ok"));
+        assert!(h.states.is_state("light.a", "on") && h.states.is_state("switch.b", "on"));
+        assert_eq!(h.states.get("light.a").unwrap().attributes["brightness"], json!(50));
+    }
+
+    #[tokio::test]
+    async fn single_mode_skips_while_running_restart_replaces() {
+        let (h, _d) = hub();
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        eng.save(serde_json::from_value(json!({"id": "slow", "trigger": {"platform": "event", "event_type": "go"}, "action": [{"delay": 0.2}]})).unwrap()).unwrap();
+        h.bus.fire(Event::new("go", json!({}), Context::new()));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        h.bus.fire(Event::new("go", json!({}), Context::new()));
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(eng.traces("slow").len(), 1, "single mode must drop the overlapping run");
+    }
+
+    #[tokio::test]
+    async fn nested_action_shapes_run() {
+        let (h, _d) = hub();
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        let mut rx = h.bus.subscribe();
+        eng.save(serde_json::from_value(json!({
+            "id": "shapes", "trigger": {"platform": "event", "event_type": "go"},
+            "action": [
+                {"if": [{"condition": "template", "value_template": "{{ false }}"}], "then": [{"event": "then"}], "else": [{"event": "else"}]},
+                {"parallel": [{"event": "p1"}, {"sequence": [{"delay": {"milliseconds": 20}}, {"event": "p2"}]}]},
+                {"repeat": {"count": 2, "sequence": [{"event": "rep"}]}},
+                {"choose": [{"conditions": ["{{ false }}"], "sequence": [{"event": "nope"}]}], "default": [{"event": "dflt"}]},
+                {"variables": {"x": "{{ 2 * 3 }}"}},
+                {"event": "var", "event_data": {"x": "{{ x }}"}},
+                {"stop": "done"},
+                {"event": "never"}
+            ]
+        })).unwrap())
+        .unwrap();
+        eng.trigger("shapes", json!({}), Context::new(), false);
+        assert!(wait_for(|| eng.traces("shapes").first().is_some_and(|t| t.outcome != "running" && !t.outcome.is_empty())).await);
+        let t = &eng.traces("shapes")[0];
+        assert_eq!(t.outcome, "stopped", "{:?}", t.error);
+        let mut seen = vec![];
+        let mut var_data = Value::Null;
+        while let Ok(ev) = rx.try_recv() {
+            if ev.event_type == "var" {
+                var_data = ev.data.clone();
+            }
+            seen.push(ev.event_type.clone());
+        }
+        assert_eq!(var_data["x"], json!(6), "variables rendered into event data");
+        for want in ["else", "p1", "p2", "rep", "dflt", "var"] {
+            assert!(seen.iter().any(|e| e == want), "missing {want} in {seen:?}");
+        }
+        assert_eq!(seen.iter().filter(|e| *e == "rep").count(), 2);
+        assert!(!seen.iter().any(|e| e == "then" || e == "nope" || e == "never"), "{seen:?}");
+        // Validation recurses into nested branches.
+        let bad: Automation = serde_json::from_value(json!({"id": "bad", "trigger": {"platform": "event", "event_type": "x"}, "action": [{"if": [], "then": [{"bogus": 1}]}]})).unwrap();
+        assert!(eng.save(bad).is_err());
+    }
+
+    #[tokio::test]
+    async fn wait_for_trigger_waits_and_times_out() {
+        let (h, _d) = hub();
+        h.set_state("binary_sensor.door", "off", Default::default(), Context::new());
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        let mut rx = h.bus.subscribe();
+        eng.save(serde_json::from_value(json!({
+            "id": "w", "mode": "parallel", "trigger": {"platform": "event", "event_type": "go"},
+            "action": [
+                {"wait_for_trigger": [{"platform": "state", "entity_id": "binary_sensor.door", "to": "on"}], "timeout": 2},
+                {"event": "after", "event_data": {"to": "{{ wait.trigger.to_state.state if wait.trigger else 'timeout' }}"}}
+            ]
+        })).unwrap())
+        .unwrap();
+        eng.trigger("w", json!({}), Context::new(), false);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        h.set_state("binary_sensor.door", "on", Default::default(), Context::new());
+        let got = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let ev = rx.recv().await.unwrap();
+                if ev.event_type == "after" {
+                    return ev.data["to"].clone();
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(got, json!("on"));
+        // Timeout path.
+        eng.save(serde_json::from_value(json!({
+            "id": "w2", "trigger": {"platform": "event", "event_type": "go"},
+            "action": [{"wait_for_trigger": {"platform": "event", "event_type": "never"}, "timeout": {"milliseconds": 100}, "continue_on_timeout": false}, {"event": "unreachable"}]
+        })).unwrap())
+        .unwrap();
+        eng.trigger("w2", json!({}), Context::new(), false);
+        assert!(wait_for(|| eng.traces("w2").first().is_some_and(|t| t.outcome == "stopped")).await);
+    }
+}

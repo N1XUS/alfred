@@ -1,0 +1,32 @@
+id = "openweather"
+name = "OpenWeather (Open-Meteo)"
+version = "1.0.0"
+description = "Weather entity plus outdoor temperature/humidity sensors from Open-Meteo. No API key needed."
+author = "Alfred examples"
+homepage = "https://open-meteo.com"
+command = ["python3", "main.py"]
+
+[env]
+PYTHONUNBUFFERED = "1"
+
+[config_schema]
+type = "object"
+required = ["latitude", "longitude"]
+
+[config_schema.properties.latitude]
+type = "number"
+title = "Latitude"
+minimum = -90
+maximum = 90
+
+[config_schema.properties.longitude]
+type = "number"
+title = "Longitude"
+minimum = -180
+maximum = 180
+
+[config_schema.properties.interval]
+type = "integer"
+title = "Update interval (seconds)"
+minimum = 60
+default = 600

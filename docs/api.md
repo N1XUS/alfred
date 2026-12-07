@@ -1,0 +1,346 @@
+# Alfred HTTP / WebSocket API (v1)
+
+Contract between hub (`crates/alfred`), UI (`ui/`), relay, mobile clients and plugins.
+All paths relative to hub base. UI must call them **relative** (`api/...`, never `/api/...`) so it works behind a path-prefix proxy (relay serves hub at `/h/<hub_id>/`).
+
+## Auth
+
+- Header `Authorization: Bearer <token>` on every `/api/*` call except: `GET /api/onboarding`, `POST /api/onboarding`, `POST /api/auth/login`, `GET /api/health`, `POST /api/webhook/:id`.
+- `?access_token=<token>` query is accepted **only** on `GET /api/websocket` and `POST /api/ai/conversation/stream`; elsewhere it is ignored (→ 401).
+- Token types: session (from login, 30 day sliding) and long-lived (created by user, for scripts/mobile).
+- Password change (own or admin reset) revokes **all** of the user's tokens incl. long-lived; a self-change keeps the token used for the request.
+- Login throttling: per (client IP, username) 5 free failures, per client IP 20; then backoff 30 s doubling to 1 h → 429. Client IP = TCP peer, or last `X-Forwarded-For` hop from `http.trusted_proxies`.
+- 401 → UI shows login.
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/health` | – | `{ "status":"ok", "version":"x.y.z" }` |
+| GET | `/api/onboarding` | – | `{ "needs_onboarding": bool, "setup_code_required": bool }` |
+| POST | `/api/onboarding` | `{ "username","password","name","setup_code"?, "location_name"?, "latitude"?, "longitude"?, "time_zone"? }` | `{ "token": "...", "user": User }`; 403 if already onboarded or `setup_code` wrong/missing. `setup_code` = one-time code printed to the hub's console/log at boot while no user exists; not needed when the request comes from loopback **without** a proxy hop (proxied / relay requests carry `X-Forwarded-For` and need the code). Atomic: exactly one first admin. |
+| POST | `/api/auth/login` | `{ "username","password" }` | `{ "token","user": User }` |
+| POST | `/api/auth/logout` | – | `{}` |
+| GET | `/api/auth/me` | – | `User` |
+| GET | `/api/auth/tokens` | – | `[{ "id","name","created_at","last_used_at","kind":"session"\|"long_lived" }]` |
+| POST | `/api/auth/tokens` | `{ "name" }` | `{ "id","name","token" }` (token shown once) |
+| DELETE | `/api/auth/tokens/:id` | – | `{}` |
+| POST | `/api/auth/password` | `{ "password" }` | `{}`; revokes all other tokens of the caller (sessions + long-lived) |
+| POST | `/api/auth/revoke_all` | – | `{ "revoked": n }`; revokes all of the caller's tokens except the one used |
+| GET | `/api/users` (admin) | – | `[User]` |
+| POST | `/api/users` (admin) | `{ "username","password","name","is_admin" }` | `User` |
+| PUT | `/api/users/:id` (admin) | `{ "name"?, "is_admin"?, "password"? }` | `User`; 400 `cannot demote the last admin`; password change revokes all that user's tokens (sessions + long-lived) |
+| DELETE | `/api/users/:id` (admin) | – | `{}` |
+
+`User = { "id","username","name","is_admin" }`
+
+## Core model
+
+```jsonc
+// State
+{ "entity_id": "light.kitchen", "state": "on",
+  "attributes": { "friendly_name": "Kitchen", "brightness": 200, "icon": "lightbulb", "unit_of_measurement": "°C", "device_class": "temperature", "supported_color_modes": ["color_temp","xy"], "supported_features": 44 },
+  "last_changed": "2026-12-05T10:00:00Z", "last_updated": "2026-12-05T10:00:00Z",
+  "context": { "id": "01J...", "user_id": null, "parent_id": null } }
+
+// Event
+{ "event_type": "state_changed", "data": { "entity_id": "...", "old_state": State|null, "new_state": State|null },
+  "origin": "local"|"remote", "time_fired": "...", "context": Context }
+
+// EntityEntry (registry)
+{ "entity_id","unique_id","platform","name","icon","area_id","device_id","disabled","hidden","aliases"?: [string],
+  "options": { "<namespace>": { ... } } }   // e.g. options.ui.widget, options.ui.widget_options; never merged into state
+// Area
+{ "id","name","icon","floor" }
+// Device
+{ "id","name","manufacturer","model","sw_version","area_id","platform","identifiers":[...] }
+// Service description
+{ "domain":"light","service":"turn_on","name":"Turn on","description":"...","fields":{ "brightness": { "description":"0-255","example":200,"required":false } } }
+```
+
+Entity domains with UI controls: `light` (on/off, brightness 0-255, color_temp kelvin, rgb_color), `switch`, `fan` (percentage), `cover` (open/close/stop, position 0-100), `climate` (hvac_mode, target temperature, current_temperature), `lock` (lock/unlock), `media_player` (play/pause/volume_set 0-1), `sensor` (read-only, numeric with unit), `binary_sensor` (on/off read-only + device_class), `button` (press), `number` (set_value min/max/step), `select` (select_option, attribute `options`), `input_boolean`, `scene` (turn_on), `script` (turn_on), `automation` (on/off/trigger), `camera` (attribute `entity_picture` URL; proxy / stream / WebRTC / `sign_path` endpoints: docs/cameras.md), `weather`, `sun`, `person`.
+
+States `unavailable` / `unknown` render disabled.
+
+### Capability attributes (HA-standard)
+
+Producers (demo, MQTT discovery, ESPHome, Hue, Shelly, Tuya…) describe what an entity can do with HA's attribute names; `supported_features` is HA's bitmask (same values as HA's `*EntityFeature`, see `core/features.rs`).
+
+| Domain | Attributes | `supported_features` bits |
+|---|---|---|
+| light | `supported_color_modes`, `color_mode`, `min_color_temp_kelvin`, `max_color_temp_kelvin`, `effect_list`, `effect`; Hue: `gradient_points_capable`, `dynamics_speed` | EFFECT 4, FLASH 8, TRANSITION 32 |
+| climate | `hvac_modes`, `hvac_action`, `min_temp`, `max_temp`, `target_temp_step`, `temperature` or `target_temp_low`/`target_temp_high`, `preset_modes`/`preset_mode`, `fan_modes`/`fan_mode`, `swing_modes`/`swing_mode`, `humidity`, `current_humidity`, `min_humidity`/`max_humidity`; `native_schedule: true` if the device runs its own schedule | TARGET_TEMPERATURE 1, TARGET_TEMPERATURE_RANGE 2, TARGET_HUMIDITY 4, FAN_MODE 8, PRESET_MODE 16, SWING_MODE 32, TURN_OFF 128, TURN_ON 256 |
+| fan | `percentage`, `percentage_step`, `preset_modes`/`preset_mode`, `oscillating`, `direction` | SET_SPEED 1, OSCILLATE 2, DIRECTION 4, PRESET_MODE 8, TURN_OFF 16, TURN_ON 32 |
+| cover | `current_position`, `current_tilt_position`, `device_class` | OPEN 1, CLOSE 2, SET_POSITION 4, STOP 8, OPEN_TILT 16, CLOSE_TILT 32, STOP_TILT 64, SET_TILT_POSITION 128 |
+| media_player | `volume_level`, `volume_step`, `is_volume_muted`, `source_list`/`source`, `shuffle`, `repeat`, `media_*` | PAUSE 1, SEEK 2, VOLUME_SET 4, VOLUME_MUTE 8, PREVIOUS_TRACK 16, NEXT_TRACK 32, TURN_ON 128, TURN_OFF 256, PLAY_MEDIA 512, VOLUME_STEP 1024, SELECT_SOURCE 2048, STOP 4096, PLAY 16384, SHUFFLE_SET 32768, REPEAT_SET 262144 |
+| remote | `commands: { "<device>": [command, ...] }` (learned/known commands), `learning`, `last_command` | LEARN_COMMAND 1, DELETE_COMMAND 2, ACTIVITY 4 |
+
+Entity services beyond on/off (fields as in HA): `light.turn_on` `brightness`, `brightness_pct`, `color_temp_kelvin`, `rgb_color`, `xy_color`, `hs_color`, `effect` (one of `effect_list`), `transition` (s), `flash` (`short` or `long`); `climate.set_temperature` (`temperature` or `target_temp_low`+`target_temp_high`, optional `hvac_mode`), `set_hvac_mode`, `set_preset_mode`, `set_fan_mode`, `set_swing_mode`, `set_humidity`; `fan.set_percentage`, `set_preset_mode`, `oscillate`, `set_direction`; `cover.*_cover_tilt`, `set_cover_tilt_position`; `media_player.media_stop`, `volume_up`/`down`, `select_source`, `shuffle_set`, `repeat_set`; `remote.send_command` / `learn_command` / `delete_command` (`device`, `command`).
+
+The demo integration showcases all of these: `climate.thermostat` (heat_cool range, presets, fan/swing modes, humidity), `climate.bedroom_radiator` (TRV with a hub schedule), `light.hue_go` (xy + effects), `cover.living_room_blinds` (tilt), `fan.ceiling_fan` (presets, oscillation, direction), `media_player.kitchen_speaker` (sources, shuffle/repeat), `remote.demo_ir` (IR commands; `learn_command` completes after 3 s, `learning` shows progress).
+
+## Errors
+
+Every error: HTTP status + `{ "error": "not_found"|"unauthorized"|"forbidden"|"invalid"|"rate_limited"|"error", "message": "..." }`.
+AI SSE stream errors: `event: error`, data `{ "message" }`.
+
+## REST
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/config` | – | `{ "location_name","latitude","longitude","elevation","time_zone","unit_system":"metric"\|"imperial","version","components":[...] }` |
+| PATCH | `/api/config` (admin) | partial of above | config |
+| GET | `/api/states` | – | `[State]` |
+| GET | `/api/states/:entity_id` | – | `State` / 404 |
+| POST | `/api/states/:entity_id` (admin) | `{ "state","attributes"? }` | `State` |
+| DELETE | `/api/states/:entity_id` (admin) | – | `{}` |
+| GET | `/api/services` | – | `[ServiceDesc]` |
+| POST | `/api/services/:domain/:service` | `{ "entity_id"?: string\|[string], "area_id"?: string\|[string], ...data }` | `{ "changed_states": [State], "response": any }`; 403 for non-admins on sensitive services (below) |
+| POST | `/api/events/:event_type` | data object | `{}` |
+| GET | `/api/history?entity_id=a,b&start=ISO&end=ISO` | – | `{ "<entity_id>": [ { "state","attributes","last_changed" } ] }` |
+| GET | `/api/logbook?start=ISO&end=ISO&entity_id=` | – | `[{ "when","entity_id","name","message","domain","context_user_id" }]` |
+| POST | `/api/template` | `{ "template","variables"? }` | `{ "result": string }`; limits: 2 M instructions (fuel), 256 KiB output, 5 s |
+| GET/POST | `/api/areas` | `{ "name","icon"?,"floor"? }` | `[Area]` / `Area` |
+| PATCH/DELETE | `/api/areas/:id` | partial | `Area` / `{}` |
+| GET | `/api/devices` | – | `[Device]` |
+| PATCH | `/api/devices/:id` | `{ "name"?,"area_id"? }` | `Device` |
+| GET | `/api/entities` | – | `[EntityEntry]` |
+| GET | `/api/entities/:entity_id` | – | `EntityEntry` (404 if neither registered nor live) |
+| PATCH | `/api/entities/:entity_id` (admin) | `{ "name"?,"icon"?,"area_id"?,"hidden"?,"disabled"?,"aliases"?: [string],"options"?: { "<ns>": object\|null } }` (aliases used by the offline assistant) | `EntityEntry` |
+| GET | `/api/dashboards` | – | `[Dashboard]` |
+| PUT | `/api/dashboards/:id` | `Dashboard` | `Dashboard` |
+
+`Dashboard = { "id","title","icon","views":[ { "title","cards":[ { "type":"entities"\|"tile"\|"sensor_graph"\|"area"\|"markdown", "entities":[...], "title"?, "content"? } ] } ] }`. When no dashboard stored, UI renders an auto-generated one grouped by area.
+
+### Automations
+
+```jsonc
+Automation = {
+  "id": "morning_lights", "alias": "Morning lights", "description": "", "enabled": true,
+  "mode": "single" | "restart" | "queued" | "parallel",
+  "triggers": [
+    { "platform": "state", "entity_id": "binary_sensor.motion", "from"?: "off", "to"?: "on", "for"?: "00:01:00" },
+    { "platform": "numeric_state", "entity_id": "sensor.temp", "above"?: 25, "below"?: 30 },
+    { "platform": "time", "at": "07:30:00" },
+    { "platform": "time_pattern", "hours"?: "*", "minutes"?: "/5", "seconds"?: "0" },
+    { "platform": "sun", "event": "sunset" | "sunrise", "offset"?: "-00:30:00" },
+    { "platform": "event", "event_type": "...", "event_data"?: {} },
+    { "platform": "webhook", "webhook_id": "abc" },
+    { "platform": "homeassistant" | "start" },
+    { "platform": "template", "value_template": "{{ states('sensor.x') | float > 3 }}" },
+    { "platform": "mqtt", "topic": "zigbee2mqtt/button", "payload"?: "single" },
+    { "platform": "device", "domain": "mqtt", "device_id": "mqtt_zigbee2mqtt_0x…", "type": "action", "subtype": "on_press_release" }  // MQTT device_automation triggers (= event trigger on mqtt_device_trigger)
+  ],
+  "conditions": [
+    { "condition": "state", "entity_id": "...", "state": "on" | ["on","home"] },
+    { "condition": "numeric_state", "entity_id": "...", "above"?: 1, "below"?: 5 },
+    { "condition": "time", "after"?: "08:00", "before"?: "22:00", "weekday"?: ["mon","tue"] },
+    { "condition": "sun", "after"?: "sunset", "before"?: "sunrise" },
+    { "condition": "template", "value_template": "..." },
+    { "condition": "and" | "or" | "not", "conditions": [ ... ] }
+  ],
+  "actions": [
+    { "service": "light.turn_on", "target"?: { "entity_id": "...", "area_id": "..." }, "data"?: { } },
+    { "delay": "00:00:05" },
+    { "wait_template": "...", "timeout"?: "00:01:00" },
+    { "condition": ... },                       // stops sequence when false
+    { "event": "my_event", "event_data": {} },
+    { "choose": [ { "conditions": [...], "sequence": [...] } ], "default": [...] },
+    { "repeat": { "count": 3, "sequence": [...] } },
+    { "scene": "scene.movie" },
+    { "notify": "message text", "title"?: "..." },
+    { "ai": "Prompt for the assistant; it may call tools" },
+    { "variables": { "x": "{{ ... }}" } }
+  ],
+  "last_triggered": "ISO" | null
+}
+```
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/automations` | – | `[Automation]` |
+| POST | `/api/automations` | `Automation` (id optional) | `Automation` |
+| GET/PUT/DELETE | `/api/automations/:id` | `Automation` | `Automation` / `{}` |
+| POST | `/api/automations/:id/trigger` | – | `{}` |
+| GET | `/api/automations/:id/traces` | – | `[{ "run_id","started","finished","trigger","steps":[{"path","result","error"}],"error" }]` |
+| GET/POST/PUT/DELETE | `/api/scripts[/:id]` | `{ "id","alias","icon","sequence":[actions],"fields"? }` | same pattern |
+| GET/POST/PUT/DELETE | `/api/scenes[/:id]` | `{ "id","name","icon","entities": { "light.x": { "state":"on","brightness":100 } } }` | same pattern |
+
+### Blueprints (HA-compatible)
+
+- Instance: automation / script with `"use_blueprint": { "path": "homeassistant/motion_light.yaml", "input": { … } }`; body (triggers, conditions, actions, variables, trigger_variables, mode / sequence, fields) derived at load. Storage keeps only id/alias/description/enabled + `use_blueprint`; GET returns the instantiated form plus `use_blueprint`. Save fails on missing required input / selector mismatch.
+- Built-ins: `automation/homeassistant/motion_light.yaml`, `automation/homeassistant/notify_leaving_zone.yaml` (HA paths, so imported HA automations resolve), `automation/alfred/low_battery_notify.yaml`, `script/alfred/announce.yaml`.
+
+```jsonc
+Blueprint = { "domain": "automation"|"script", "path", "name", "description", "author", "min_version", "source_url",
+  "builtin": bool, "stored": bool, "imported_at", "input_count", "used_by": [id],
+  // details only:
+  "inputs": [{ "key","name","description"?,"default"?,"selector": { "<type>": {…} } | null,"section"?,"required" }],
+  "sections": [{ "key","name","icon"?,"description"?,"collapsed" }], "yaml" }
+```
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/blueprints?domain=` | – | `[Blueprint summary]` |
+| GET | `/api/blueprints/:domain/*path` | – | `Blueprint` details |
+| POST | `/api/blueprints/import` (admin) | `{ "url"? \| "yaml"?, "path"?, "overwrite"?, "dry_run"? }` | `{ "blueprint", "saved", "errors"?: [{id,error}] }` |
+| POST | `/api/blueprints/reimport` (admin) | `{ "domain","path" }` (re-fetch `source_url`, re-instantiate users) | same |
+| POST | `/api/blueprints/validate` | `{ "domain","path","input" }` | `{ "valid", "error"?, "resolved"? }` |
+| DELETE | `/api/blueprints/:domain/*path` (admin) | – | `{ "deleted": true }`; 409 if in use; built-ins refused |
+
+- URL import: https only; GitHub blob → raw, gist → raw, `community.home-assistant.io/t/…` → first post's YAML code block, `my.home-assistant.io/redirect/blueprint_import?blueprint_url=` → target. Resolved IPs must be public (loopback / private / link-local / CGNAT / ULA blocked, also on redirects) unless `alfred.toml` `[blueprints] allow_private_hosts = true`; no proxy; 20 s timeout; 1 MiB cap.
+- YAML: 256 KiB cap, 50 000-node budget incl. alias expansion; only the `!input` tag is accepted.
+
+### Entity options
+
+`options` is free-form per-entity UI/feature configuration, namespaced by top-level key (UI uses `ui`: `{ "widget": "thermostat_dial", "widget_options": {...} }`). PATCH semantics: each namespace in the patch replaces the stored namespace; `null` deletes it; namespaces not mentioned are kept. Namespace names: 1–64 chars `[A-Za-z0-9_.-]`, values must be objects. Total serialized size ≤ 16 KiB (400 otherwise). Stored in the entity registry, returned by `GET /api/entities[/:id]`, never merged into state attributes.
+
+### Climate schedules (hub feature; HA has no native equivalent)
+
+```jsonc
+// climate.set_schedule
+{ "entity_id": "climate.bedroom_radiator",
+  "schedule": {
+    "mon": [ { "from": "06:30", "to": "08:30", "temperature": 21 },
+             { "from": "17:00", "to": "24:00", "target_temp_low": 19, "target_temp_high": 24, "hvac_mode": "heat_cool", "preset": "comfort" } ],
+    "tue": [...], "wed": [...], "thu": [...], "fri": [...], "sat": [...], "sun": [...],   // missing days = no blocks
+    "default": { "temperature": 17 } | null,   // target outside blocks; null = leave the thermostat alone
+    "enabled": true } }
+// → { "native": ["climate.x", ...] }  (entities forwarded to their integration)
+// climate.clear_schedule { "entity_id": "climate.bedroom_radiator" }
+```
+
+- Block: `from`/`to` `"HH:MM"` local hub time (`to` may be `"24:00"`, exclusive); one of `temperature` or `target_temp_low`+`target_temp_high`, and/or `hvac_mode`, `preset`. Validation: sorted, non-overlapping, `from < to`, ≤ 48 blocks/day, temperatures within the entity's `min_temp`/`max_temp`, `hvac_mode` ∈ `hvac_modes`, `preset` ∈ `preset_modes`; unknown keys rejected.
+- Blocks don't span midnight: split as `sun 22:00-24:00` + `mon 00:00-06:00` (same target → no change at midnight).
+- Applied at every change point in the hub time zone (DST-safe: times skipped by spring-forward apply at the end of the gap, repeated fall-back times apply once) by calling `climate.set_hvac_mode`, `climate.set_temperature`, `climate.set_preset_mode`; calls use a context whose id starts with `schedule:`. On hub start the current block is applied. Setting a schedule applies the current block immediately.
+- Manual change (any `climate.set_temperature|set_hvac_mode|set_preset_mode|turn_on|turn_off|toggle` not from the scheduler, or the device itself changing its target away from the schedule) = temporary override until the next change point; survives restarts.
+- State attributes added to the entity (hub overlay, independent of the integration): `schedule` (as stored, normalized), `schedule_active_block` (block + `"day"`, or null), `schedule_next_change` (ISO 8601 with offset, or null), `schedule_override_until` (ISO or null). Disabled schedules (`enabled: false`) are kept and shown but not applied.
+- Entities with attribute `native_schedule: true` whose integration registered `<platform>.set_schedule` / `<platform>.clear_schedule` get the (validated) call forwarded as `{ entity_id, schedule }` instead of the hub scheduler.
+
+### Hue
+
+- Lights: `effect_list`/`effect` (v1 `colorloop`; with API v2 also `candle`, `fire`, `prism`, `sparkle`, `opal`, `glisten`, `underwater`, `cosmos`, `sunbeam`, `enchant`, timed `sunrise`/`sunset` — whatever the bulb reports), `supported_features` (FLASH, TRANSITION, EFFECT), `gradient_points_capable` (gradient strips, v2). `light.turn_on` handles `effect`, `transition`, `flash`. API v2 (`https://<bridge>/clip/v2`, same username) is used automatically when reachable; otherwise v1 only.
+- `hue.set_gradient` `{ "entity_id": "light.lightstrip", "colors": [[255,0,0],[0,0,255], ...] }` — 2..`gradient_points_capable` colours, v2 only.
+- Scenes: every room/zone scene on the bridge is a `scene.<group>_<scene>` entity (attributes `hue_group`, `hue_scene_id`, `hue_type` room, zone, …, `entity_id` member lights); `scene.turn_on` (optional `transition`) recalls it on the bridge.
+
+**Sensitive services** (REST + WS `call_service`: admin only; AI: only with `ai.allow_sensitive` and an admin caller): `rest.*`, `rest_command.*`, `shell_command.*`, `command_line.*`, `python_script.*`, `mqtt.publish`, `mqtt.dump`, `scene.create`, `ai.*` (except `ai.ask`), `system.*`, `homeassistant.restart|stop|reload_*`.
+
+`rest.call` refuses loopback / unspecified / link-local targets (127.0.0.0/8, ::1, 0.0.0.0, 169.254.0.0/16, fe80::/10), also via DNS or redirects, unless `"allow_local": true`. LAN addresses are allowed.
+
+### Integrations & plugins
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/integrations` | – | `[{ "domain","name","description","kind":"builtin"\|"plugin","config_schema": JSONSchema, "configured": bool, "entries":[ConfigEntry] }]` |
+| POST | `/api/integrations/:domain/entries` | `{ "title","options":{} }` | `ConfigEntry` |
+| PUT/DELETE | `/api/integrations/entries/:entry_id` | `{ "title","options" }` | `ConfigEntry` / `{}` |
+| GET | `/api/integrations/esphome/discover` | – (admin; ~5 s mDNS scan of `_esphomelib._tcp`) | `[{ "name","host","port" }]`, without devices whose host or `<name>.local` is already an `esphome` entry |
+| GET | `/api/discovery` | – (admin) | `[{ "id":"domain:unique_id","domain","integration","kind","name","host","port","unique_id","sources":["mdns"\|"ssdp"\|"tuya"\|"mqtt"],"properties":{},"first_seen","last_seen","ignored" }]`; configured devices omitted; ignored ones flagged (also when not currently seen). Live: bus event `discovery_updated` `{ "count": n }` (debounced; refetch the list) |
+| POST | `/api/discovery/scan` | – (admin) | `{}`; immediate SSDP M-SEARCH |
+| POST/DELETE | `/api/discovery/:id/ignore` | – (admin) | `{}`; ignore list persists across restarts |
+| POST | `/api/discovery/:id/flow` | – (admin) | `{ "discovery_id","domain","kind","title","options":{},"entry_id"? }`: pre-filled form for the normal entry / plugin-options endpoints; creates nothing. `entry_id` set for single-instance integrations (Tuya: device appended to the existing entry's `devices`) |
+| GET | `/api/zigbee2mqtt` | – (admin) | Zigbee panel: `{ "configured","mqtt_connected","bridge":{base_topic,state,version,commit,coordinator:{type,ieee_address,revision},network,log_level,permit_join,permit_join_end (epoch ms),restart_required,frontend_url},"devices":[{ieee_address,friendly_name,type,model,vendor,description,model_id,manufacturer,power_source,software_build_id,date_code,supported,disabled,interview_state,lqi,battery,last_seen,availability,update,device_id,frontend_url,triggers}],"events":[{time,type,data}] }`; `configured:false` when not set up. Live: `zigbee2mqtt_updated` `{}` (debounced), `zigbee2mqtt_event` `{type,data}` (bridge/event). Actions: `zigbee2mqtt.*` services (docs/zigbee.md) |
+| POST | `/api/zigbee2mqtt/networkmap` | `{ "routes"? }` (admin) | Z2M raw network map `{ "nodes":[…],"links":[…] }` (up to 180 s) |
+| GET | `/api/homekit/:entry_id` | – | HomeKit Bridge status `{ "name","port","mode","entity_id","paired","pairing_id","config_num","category","connections","accessories":[{aid,entity_id,name,kind}],"needs_accessory_mode":[],"truncated" }`; admins also get `setup_code`, `setup_uri` (`X-HM://`), `controllers:[{id,admin}]` (docs/homekit.md) |
+| POST | `/api/homekit/:entry_id/reset` | – (admin) | reset pairing (new identity + setup code); returns status |
+| POST | `/api/homekit/accessory` | `{ "entity_id" }` (admin) | create an accessory-mode HomeKit entry (TVs) on the next free port; returns the entry |
+| GET | `/api/plugins` | – | `[{ "id","name","version","description","author","status":"running"\|"stopped"\|"crashed"\|"disabled","pid","restarts","entities":n,"last_error","homepage" }]` |
+| POST | `/api/plugins/install` | `{ "source": "git URL or local path" }` | Plugin |
+| POST | `/api/plugins/:id/(start\|stop\|restart\|enable\|disable)` | – | Plugin |
+| DELETE | `/api/plugins/:id` | – | `{}` |
+| GET | `/api/plugins/:id/logs` | – | `[{ "time","level","message" }]` |
+
+`ConfigEntry = { "entry_id","domain","title","options":{},"state":"loaded"\|"failed"\|"not_loaded","error"? }`
+
+For non-admins, `options` values of secret fields (schema `format: "password"`, or keys like `password`, `token`, `secret`, `api_key`, `*_key`, `psk`, `auth`) are replaced by `"********"` in `GET /api/integrations` and `GET /api/plugins`.
+
+- `GET /api/plugins/registry?refresh=1`: refresh (fetch all registries) for admins only; non-admins always get the cached listing, without `errors`.
+- Plugin store: archive/registry downloads must be https (http only to localhost) on every redirect hop; archives capped at 256 MiB extracted / 20 000 entries; git sources must be `https://` or ssh (`http://` only for localhost; `git://` refused).
+
+### AI
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/ai/config` | – | `{ "provider":"anthropic"\|"openai"\|"ollama"\|"none","model","base_url","api_key_set":bool,"allow_control":bool,"allow_sensitive":bool,"system_prompt_extra" }`; `base_url` and `system_prompt_extra` omitted for non-admins |
+| PUT | `/api/ai/config` (admin) | same + `"api_key"?` | same |
+| POST | `/api/ai/conversation` | `{ "text","conversation_id"? }` | `{ "conversation_id","reply","tool_calls":[{ "name","input","output" }] }` |
+| POST | `/api/ai/conversation/stream` | same | `text/event-stream`: `event: delta` `data: {"text":"..."}`; `event: tool` `data: {name,input,output}`; `event: done` `data: {conversation_id, reply}` |
+| GET | `/api/ai/conversations` | – | `[{ "id","title","updated_at" }]` |
+| GET | `/api/ai/conversations/:id` | – | `{ "id","messages":[{ "role":"user"\|"assistant","text","tool_calls"? }] }`; owner or admin, else 404 |
+| DELETE | `/api/ai/conversations/:id` | – | `{}`; owner or admin, else 404 |
+| POST | `/api/ai/automation` (admin) | `{ "prompt" }` | `{ "automation": Automation, "explanation" }` (draft, not saved) |
+| POST | `/api/ai/insights` (admin) | – | `{ "insights":[{ "title","body","severity":"info"\|"warning","suggested_automation"?:Automation }] }` |
+
+AI permissions: continuing someone else's `conversation_id` fails (owner or admin only). Tools `create_automation` / `set_automation_enabled` are offered to admins only. With `allow_control`, `call_service` is offered, but sensitive actions are refused unless `allow_sensitive` (default false): `lock.*`, `alarm_control_panel.*`, `automation.*`, `notify.*`, `rest.*`, `mqtt.*`, `scene.*`, shell services, opening covers/valves (any service except close/stop/turn_off), and any service whose target resolves to a lock/alarm/automation entity (e.g. `homeassistant.toggle`). Entity data is sent to the model as an escaped, truncated `<home_data>` block, not in the system prompt. `ai.ask` (automations/scripts) runs read-only (no control tools).
+
+### Remote access
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/remote` | – | `{ "enabled","relay_url","hub_id","status":"connected"\|"connecting"\|"disconnected"\|"disabled","public_url","shared_origin":bool,"registration_token_set":bool,"last_error" }`; `public_url` = URL advertised by the relay (own origin `https://<hub_id>.<domain>/` when the relay has a domain), else `<relay>/h/<hub_id>/`; `shared_origin` true for the path form |
+| PUT | `/api/remote` (admin) | `{ "enabled","relay_url","registration_token"? }` (token: omit = keep, `""` = clear) | same |
+| POST | `/api/remote/pair` | `{ "name", "base_url"? }` | `{ "url": "<base>#token=...", "token", "remote": bool }` → QR code; phone opens UI logged in. `<base>` = relay public_url when connected, else `base_url` (LAN pairing; http/https only, hash/query stripped); 400 if neither |
+
+### Webhooks / system
+
+- `POST /api/webhook/:webhook_id` (no auth) → fires `webhook` trigger, body available as `trigger.json`.
+- `GET /api/system` → `{ "version","uptime_s","memory_rss_kb","cpu_count","arch","os","entities":n,"automations":n,"plugins":n,"db_size_bytes","config_dir" }` (`config_dir` admin only)
+- `POST /api/system/restart` (admin), `GET /api/system/logs?limit=200` → `[{ "time","level","target","message" }]` newest first.
+- `POST /api/import/homeassistant` (admin) `{ "automations"?: yaml, "scripts"?: yaml, "scenes"?: yaml, "blueprints"?: { "automation/<path>.yaml": yaml }, "config_dir"?: "/path/to/ha/config", "dry_run": bool }` → `{ "blueprints"|"automations"|"scripts"|"scenes": { "imported": [id], "skipped": [{id,alias,reason}], "errors": [{index,alias,error}] }, "warnings": [string] }`. Accepts HA automations.yaml (old `platform`/`service` and new `trigger`/`action` keys), scripts.yaml, scenes.yaml. Numeric HA ids → id from alias. Blueprint files imported first (existing paths skipped), then `use_blueprint` automations/scripts validated against them. `config_dir` reads automations.yaml, scripts.yaml, scenes.yaml and `blueprints/{automation,script}/**` from the hub's disk. `!secret`/`!include` → literal + warning. Existing ids skipped.
+- `GET /api/backup` → `.tar.gz` of config dir.
+
+### Heating (see docs/heating.md)
+
+- `GET /api/heating` → full glance status:
+  - `{configured, mode, effective_mode, headline, price{current,unit}, tariff{price,level,unit}, power_w, power_measured, today{kwh,cost,baseline_cost,saved}, sources[], zones[], plan}`
+  - **`power_w`** is the one canonical "heating power now" figure: the total heating draw in W = Σ sources' input power + Σ direct electric emitters.
+    - Source input power: measured, or modulation × nominal / efficiency, or stages × stage kW.
+    - Direct electric emitters: mats, IR panels, convectors.
+  - Use it for every "heating now" chip. `sources[].power_w` and `zones[].power_w` are breakdowns: per-zone values are attributed by valve demand and add up to `power_w`.
+  - `power_measured` is true only when every part comes from a power sensor.
+- `GET /api/heating/live` → compact per-room render data for the 3D home:
+  - `{zones[{id,name,area_id,operative,target,band,state,power_w,power_measured,emitters[]}], sources[], power_w, updated}`
+  - `power_w` has the same meaning as above.
+- `GET /api/heating/automations` → built-in smart behaviours `[{id,name,enabled,plain}]`.
+- `GET /api/heating/suggest?area_id=` (admin) → entity candidates per heating role.
+- **WebSocket event `heating_updated`**:
+  - Payload = the same object as `GET /api/heating`.
+  - Fired whenever the plan, mode, or a zone's/source's visible state (state, felt temperature, target, power, window) changes; checked every control tick and immediately on window/door/presence changes.
+  - Subscribe with `{"type":"subscribe_events","event_type":"heating_updated"}` instead of polling.
+
+## MCP & agent endpoints
+- `/api/mcp` (MCP Streamable HTTP), `/api/mcp/{info,tokens,audit,confirmations}`, `/api/ai/undo`, `/api/oauth/requests/{id}`, `/oauth/*`, `/.well-known/oauth-*`: see docs/mcp.md
+- Scoped MCP / OAuth tokens are rejected by every other endpoint
+
+## WebSocket `GET /api/websocket`
+
+JSON text frames. HA-compatible flavour.
+
+```
+S→C {"type":"auth_required","version":"..."}
+C→S {"type":"auth","access_token":"..."}
+S→C {"type":"auth_ok"} | {"type":"auth_invalid","message":"..."}
+```
+Token also accepted as `?access_token=` query (browser) — first frame then skipped and server sends `auth_ok` directly.
+
+Limits per connection: 256 subscriptions (`too_many_subscriptions`); reusing a subscription `id` replaces (stops) the previous one; 32 concurrent `call_service` (`too_many_calls`). `call_service` of a sensitive service by a non-admin → `unauthorized`. `render_template` has the `/api/template` limits.
+
+Commands (every command carries an integer `id`, response echoes it):
+
+```
+C→S {"id":1,"type":"get_states"}                                → {"id":1,"type":"result","success":true,"result":[State]}
+C→S {"id":2,"type":"subscribe_events","event_type":"state_changed"?}  → result null, then
+S→C {"id":2,"type":"event","event":Event}
+C→S {"id":3,"type":"unsubscribe_events","subscription":2}
+C→S {"id":4,"type":"call_service","domain":"light","service":"toggle","service_data":{},"target":{"entity_id":"light.x"}}
+C→S {"id":5,"type":"subscribe_entities"}  → S→C {"id":5,"type":"event","event":{"a":{entity_id:State}}} initially, then {"c":{entity_id:State}} changes, {"r":[entity_id]} removals
+C→S {"id":6,"type":"ping"}                → {"id":6,"type":"pong"}
+C→S {"id":7,"type":"render_template","template":"..."} → result string
+errors: {"id":n,"type":"result","success":false,"error":{"code":"not_found","message":"..."}}
+```
+
+## Process plugin protocol (stdio, JSON lines, JSON-RPC 2.0)
+
+See `docs/plugins.md`.
+
+## Relay tunnel protocol
+
+See `docs/remote.md`.

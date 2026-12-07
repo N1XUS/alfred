@@ -1,0 +1,1 @@
+{"id": 3, "jsonrpc": "2.0", "result": {"item": {"album": "", "artist": [], "episode": 2, "fanart": "image://%2fmnt%2ftv%2ffanart.jpg/", "file": "/mnt/tv/Example Show/S01E02.mkv", "id": 42, "label": "The Second One", "season": 1, "showtitle": "Example Show", "thumbnail": "image://%2fmnt%2ftv%2fs01e02-thumb.jpg/", "title": "The Second One", "tvshowid": 7, "type": "episode"}}}

@@ -1,0 +1,4 @@
+{"id": 8, "jsonrpc": "2.0", "result": {"limits": {"end": 2, "start": 0, "total": 2}, "movies": [
+  {"label": "Big Buck Bunny", "movieid": 12, "thumbnail": "image://%2fmnt%2fmovies%2fbbb-poster.jpg/", "title": "Big Buck Bunny", "year": 2008},
+  {"label": "Sintel", "movieid": 13, "thumbnail": "", "title": "Sintel", "year": 0}
+]}}

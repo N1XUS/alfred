@@ -1,0 +1,103 @@
+# Alfred
+
+Fast, AI-native home automation hub written in Rust. Home Assistant–style model (entities, services, events, automations, scenes, scripts), single static binary, runs on a Raspberry Pi 2.
+
+- **Core:** event bus, state machine, entity/device/area registry, history + logbook (redb, SD-card friendly batching), Jinja templates (`states()`, `is_state()`, `state_attr()`, …).
+- **Automations:** HA-compatible YAML/JSON (import your HA `automations.yaml`/`scripts.yaml`/`scenes.yaml` in Settings → Import) — triggers (state, numeric_state, time, time_pattern, sun, event, template, mqtt, webhook, homeassistant start), conditions, actions (service, choose, if, repeat, parallel, sequence, wait_template, wait_for_trigger, delay, scene, notify, ai, variables, stop), modes, traces.
+- **AI:** Claude (default `claude-opus-5-5`), OpenAI, or local Ollama. Chat assistant that can read and control the house, draft automations from plain language, `ai.ask` service for automations.
+- **Integrations:** demo, helpers (input_*/counter), MQTT + discovery (Zigbee2MQTT, Tasmota, ESPHome), sun, time/date, system monitor, template, command_line, REST, wake-on-LAN, notify (ntfy, Telegram, Pushover, webhook), zone/person/device_tracker, Philips Hue, Tuya local (LAN protocol 3.1–3.5, incl. IR blasters; see [docs/tuya.md](docs/tuya.md)).
+- **Capability-driven devices:** HA-standard capability attributes everywhere (`supported_features` bitmasks, colour modes, effects, HVAC/preset/fan/swing modes, temperature/humidity ranges, tilt…); per-entity UI options (`options.ui.widget`); hub-side weekly **climate schedules** with temporary manual override (`climate.set_schedule`); Hue effects, gradients and bridge scenes; a demo house exercising all of it (heat_cool thermostat, scheduled TRV, effect light, IR remote with learning).
+- **Plugins:** any language, JSON-RPC over stdio. SDKs: Python, Node, Rust. Install from git or a folder. See [docs/plugin-guide.md](docs/plugin-guide.md).
+- **Remote access:** built-in tunnel to a self-hostable relay (`alfred-relay`) — no port forwarding. Or put it behind Caddy / Cloudflare Tunnel / Tailscale. See [docs/remote.md](docs/remote.md).
+- **UI:** Rivet (`@rivetjs` + `@rivetjs/ui`) PWA, embedded in the binary.
+- **API:** REST + WebSocket, HA-flavoured. See [docs/api.md](docs/api.md).
+
+## Quick start (dev)
+
+Rust via Homebrew rustup puts tools in `/opt/homebrew/opt/rustup/bin`; add it to `PATH` if `cargo` is not found:
+
+```bash
+export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"
+```
+
+```bash
+(cd ui && npm ci && npm run build)   # optional: embeds the UI
+cargo run -p alfred -- -c ./data
+```
+
+Open http://localhost:8123 and create the admin user. Or from the CLI: `alfred -c ./data user-add admin 'a-strong-password' --admin`.
+
+## Install on a Raspberry Pi (one line)
+
+On a Pi 2 or newer (or any Linux box with systemd), from a released build:
+
+```bash
+curl -fsSL https://github.com/N1XUS/alfred/releases/latest/download/install.sh | sudo sh
+```
+
+Downloads the build for the CPU (ARMv7 / ARM64 / x86_64), checks its SHA-256, creates the `alfred` user, installs the service and the no-sudo update helper, starts the hub and prints its address. Running it again upgrades in place (data in `/var/lib/alfred` is kept; a new version that does not come up is rolled back). Options after `sh -s --`: `--version X`, `--uninstall`, `--uninstall --purge`.
+
+Publishing a release (GitHub Releases):
+- `GITHUB_REPO=owner/repo scripts/release.sh` builds the installed musl targets into `dist/release/v<version>/`: `alfred-linux-<arch>.tar.gz`, `install.sh` (repo baked in), `SHA256SUMS`.
+- Add `PUBLISH=1` to create the `v<version>` release with `gh` and upload those assets; `SKIP_BUILD=1` repackages the existing binaries.
+- `scripts/test-get.sh` runs the installer end to end in Docker against a local server with GitHub's URL layout (install, upgrade, bad checksum, rollback, uninstall).
+
+## Raspberry Pi 2 (from source)
+
+```bash
+rustup target add armv7-unknown-linux-musleabihf
+brew install zig && cargo install cargo-zigbuild
+./scripts/build-pi.sh
+ssh pi@raspberrypi 'mkdir -p scripts deploy/hub'
+scp target/armv7-unknown-linux-musleabihf/release/alfred pi@raspberrypi:
+scp scripts/install.sh scripts/apply-update.sh pi@raspberrypi:scripts/
+scp deploy/hub/alfred.service deploy/hub/alfred-update.path deploy/hub/alfred-update.service pi@raspberrypi:deploy/hub/
+ssh -t pi@raspberrypi 'sudo ./scripts/install.sh ./alfred'
+```
+
+Updates after that need no sudo: `install.sh` also sets up a root update helper (`alfred-update.path` → `/usr/local/lib/alfred/apply-update.sh`). A build placed in `/var/lib/alfred/update/alfred` (by `scripts/deploy-pi.sh` over SSH, or uploaded in Settings → System → Update hub) is checked (Linux ELF for this CPU, `--version` run as the `alfred` user, never as root), installed, the hub restarted, and the previous build restored if `/api/health` does not answer within a minute. Result: `/usr/local/lib/alfred/update-status.json`, `journalctl -t alfred-update`.
+
+```bash
+ALFRED_HOST=alfred@alfred.local ./scripts/deploy-pi.sh
+```
+
+Static musl binary, no runtime deps. Data in `/var/lib/alfred`, config in `/var/lib/alfred/alfred.toml`, secrets (e.g. `ANTHROPIC_API_KEY`) in `/etc/alfred/env`.
+
+Docker (multi-arch): `docker buildx build --platform linux/arm/v7,linux/arm64,linux/amd64 -f deploy/hub/Dockerfile .`
+
+## Backup / restore
+
+Settings → System → Backup downloads a `.tar.gz` (consistent database snapshot + config + plugins). Restore with the hub stopped:
+
+```bash
+sudo systemctl stop alfred
+sudo -u alfred alfred -c /var/lib/alfred restore alfred-backup-YYYYMMDD-HHMM.tar.gz
+sudo systemctl start alfred
+```
+
+## Remote / mobile access
+
+1. **Alfred relay (recommended):** run `alfred-relay` on any VPS (see `deploy/relay/`), then in the UI → Settings → Remote, enter the relay URL. With `--domain relay.example.com` (wildcard DNS + cert) your hub gets its own origin `https://<hub-id>.relay.example.com/` — **required if the relay serves more than one hub owner**. Without `--domain` the relay runs in single-tenant path mode (`https://relay.example.com/h/<hub-id>/`, one hub only): hubs under `/h/` share a browser origin and could read each other's login tokens, so multi-hub path mode needs the explicit `--allow-path-mode` and is only for mutually trusting owners. See [docs/remote.md](docs/remote.md#relay-modes-security). Install it as a PWA on your phone.
+2. **LAN pairing:** Settings → Remote → Pair phone works without a relay; the QR code logs your phone in on the home network.
+3. **Tailscale:** install on the Pi, use `http://<pi>.ts.net:8123`.
+4. **Cloudflare Tunnel / Caddy:** reverse-proxy to `127.0.0.1:8123`; add the proxy IP to `http.trusted_proxies`.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `crates/alfred` | hub binary + library |
+| `crates/alfred-tunnel` | hub-side tunnel client |
+| `crates/alfred-relay` | relay server |
+| `crates/alfred-plugin` | Rust plugin SDK |
+| `sdk/` | Python / Node plugin SDKs, fake hub for testing |
+| `plugins/examples` | example plugins |
+| `ui/` | Rivet web UI |
+| `deploy/`, `scripts/` | systemd, Docker, Caddy, install/build scripts |
+
+## Tests
+
+```bash
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+```

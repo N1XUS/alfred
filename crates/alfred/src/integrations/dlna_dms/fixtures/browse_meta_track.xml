@@ -1,0 +1,3 @@
+<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dlna="urn:schemas-dlna-org:metadata-1-0/">
+<item id="1$4$34" parentID="1$4" restricted="1"><dc:title>So What</dc:title><upnp:class>object.item.audioItem.musicTrack</upnp:class><upnp:artist>Miles Davis</upnp:artist><upnp:albumArtURI>/AlbumArt/12-34.jpg</upnp:albumArtURI><res protocolInfo="http-get:*:audio/x-flac:*">/MediaItems/34.flac</res></item>
+</DIDL-Lite>

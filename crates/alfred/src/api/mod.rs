@@ -1,0 +1,282 @@
+//! HTTP API (REST + WebSocket + SSE) and UI static files. Contract: docs/api.md.
+
+mod blueprints;
+mod bluetooth;
+mod camera;
+mod discovery;
+mod heating;
+mod homekit;
+mod house;
+mod media;
+mod rest;
+#[cfg(test)]
+mod tests;
+mod ui;
+mod voice;
+mod wifi;
+mod ws;
+mod zigbee2mqtt;
+mod zwave_matter;
+
+use crate::ai::Assistant;
+use crate::auth::{Auth, User};
+use crate::automation::Engine;
+use crate::config::FileConfig;
+use crate::core::Hub;
+use crate::integrations::IntegrationManager;
+use crate::plugins::PluginManager;
+use crate::remote::Remote;
+use axum::extract::{ConnectInfo, FromRequestParts};
+use axum::http::{request::Parts, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::json;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
+
+#[derive(Clone)]
+pub struct AppState(pub Arc<App>);
+
+pub struct App {
+    pub hub: Arc<Hub>,
+    pub engine: Arc<Engine>,
+    pub integrations: Arc<IntegrationManager>,
+    pub plugins: Arc<PluginManager>,
+    pub store: Arc<crate::plugins::registry::Registry>,
+    pub ai: Arc<Assistant>,
+    pub auth: Arc<Auth>,
+    pub remote: Arc<Remote>,
+    pub cfg: FileConfig,
+    pub discovery: Arc<crate::discovery::Discovery>,
+}
+
+impl std::ops::Deref for AppState {
+    type Target = App;
+    fn deref(&self) -> &App {
+        &self.0
+    }
+}
+
+pub fn router(state: AppState) -> axum::Router {
+    let cors = {
+        use tower_http::cors::{AllowOrigin, CorsLayer};
+        let origins: Vec<axum::http::HeaderValue> = state.cfg.http.cors_origins.iter().filter_map(|o| o.parse().ok()).collect();
+        CorsLayer::new()
+            .allow_origin(AllowOrigin::list(origins))
+            .allow_methods(tower_http::cors::Any)
+            .allow_headers([axum::http::header::AUTHORIZATION, axum::http::header::CONTENT_TYPE])
+    };
+    let ui = ui::service(state.cfg.ui_dir.clone());
+    // Late-bound services for the shared agent tool registry (assistant + MCP).
+    state.ai.toolbox.attach(crate::ai::tools::Ext {
+        integrations: state.integrations.clone(),
+        discovery: state.discovery.clone(),
+        auth: state.auth.clone(),
+        plugins: state.plugins.clone(),
+        remote: state.remote.clone(),
+        allow_private_blueprints: state.cfg.blueprints.allow_private_hosts,
+    });
+    let mcp = crate::mcp::routes(&state);
+    rest::routes()
+        .merge(mcp)
+        .merge(blueprints::routes())
+        .merge(bluetooth::routes())
+        .merge(camera::routes())
+        .merge(discovery::routes())
+        .merge(heating::routes())
+        .merge(homekit::routes())
+        .merge(house::routes())
+        .merge(media::routes())
+        .merge(voice::routes())
+        .merge(zwave_matter::routes())
+        .merge(zigbee2mqtt::routes())
+        .merge(wifi::routes())
+        .route("/api/websocket", axum::routing::get(ws::handler))
+        .with_state(state)
+        .fallback_service(ui)
+        .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024))
+        .layer(tower_http::compression::CompressionLayer::new().compress_when({
+            // Live MJPEG / video must not be buffered by the gzip encoder.
+            use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
+            DefaultPredicate::new().and(NotForContentType::const_new("multipart/")).and(NotForContentType::const_new("video/"))
+        }))
+        .layer(cors)
+}
+
+// ---------------------------------------------------------------- errors
+
+#[derive(Debug)]
+pub struct ApiError(pub StatusCode, pub String);
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let code = match self.0 {
+            StatusCode::NOT_FOUND => "not_found",
+            StatusCode::UNAUTHORIZED => "unauthorized",
+            StatusCode::FORBIDDEN => "forbidden",
+            StatusCode::BAD_REQUEST => "invalid",
+            StatusCode::TOO_MANY_REQUESTS => "rate_limited",
+            _ => "error",
+        };
+        (self.0, Json(json!({ "error": code, "message": self.1 }))).into_response()
+    }
+}
+
+impl From<anyhow::Error> for ApiError {
+    fn from(e: anyhow::Error) -> Self {
+        let msg = format!("{e:#}");
+        let status = if msg.contains("not found") {
+            StatusCode::NOT_FOUND
+        } else if msg.contains("too many") {
+            StatusCode::TOO_MANY_REQUESTS
+        } else {
+            StatusCode::BAD_REQUEST
+        };
+        ApiError(status, msg)
+    }
+}
+
+impl From<serde_json::Error> for ApiError {
+    fn from(e: serde_json::Error) -> Self {
+        ApiError(StatusCode::BAD_REQUEST, e.to_string())
+    }
+}
+
+pub type ApiResult<T> = Result<T, ApiError>;
+
+pub fn not_found(what: &str) -> ApiError {
+    ApiError(StatusCode::NOT_FOUND, format!("{what} not found"))
+}
+
+// ---------------------------------------------------------------- auth
+
+/// Authenticated user (Bearer header, or `access_token` query param on the
+/// WebSocket / streaming endpoints only).
+pub struct CurrentUser(pub User);
+
+/// Authenticated admin.
+pub struct Admin(pub User);
+
+/// Endpoints where clients cannot always set headers (browser WebSocket / EventSource),
+/// so `?access_token=` is accepted. Everywhere else tokens in URLs would leak into
+/// logs, history and Referer headers.
+const QUERY_TOKEN_PATHS: &[&str] = &["/api/websocket", "/api/ai/conversation/stream"];
+
+pub fn bearer(parts: &Parts) -> Option<String> {
+    if let Some(h) = parts.headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
+        if let Some(t) = h.strip_prefix("Bearer ").or_else(|| h.strip_prefix("bearer ")) {
+            return Some(t.trim().to_owned());
+        }
+    }
+    if !QUERY_TOKEN_PATHS.contains(&parts.uri.path()) {
+        return None;
+    }
+    parts.uri.query().and_then(|q| url::form_urlencoded::parse(q.as_bytes()).find(|(k, _)| k == "access_token").map(|(_, v)| v.into_owned()))
+}
+
+/// Services that reach outside the home's entity model (network requests, raw MQTT,
+/// shell, persistent config). Via REST/WS they require an admin; the AI never calls
+/// them unless `ai.allow_sensitive` is set (and then only for admins).
+pub fn is_sensitive_service(domain: &str, service: &str) -> bool {
+    matches!(
+        (domain, service),
+        ("rest", _)
+            | ("rest_command", _)
+            | ("shell_command", _)
+            | ("command_line", _)
+            | ("python_script", _)
+            | ("mqtt", "publish")
+            | ("mqtt", "dump")
+            | ("scene", "create")
+            | ("ai", _)
+            | ("zwave_js", _)
+            | ("matter", _)
+            | ("system", _)
+            | ("homeassistant", "restart" | "stop" | "reload_all" | "reload_core_config")
+    )
+}
+
+/// Configuration services that need an admin but are not "sensitive" (the AI
+/// may call them for admins without `allow_sensitive`).
+pub fn is_admin_only_service(domain: &str, service: &str) -> bool {
+    (domain == crate::integrations::heating::DOMAIN && crate::integrations::heating::is_admin_only(service)) || (domain == crate::integrations::wifi_sensing::DOMAIN && crate::integrations::wifi_sensing::is_admin_only(service))
+        || (domain == crate::integrations::xiaomi_miwifi::DOMAIN && crate::integrations::xiaomi_miwifi::is_admin_only(service))
+}
+
+/// Non-admins may not call sensitive or admin-only services.
+pub fn check_service_allowed(user: &User, domain: &str, service: &str) -> Result<(), ApiError> {
+    if (is_sensitive_service(domain, service) || is_admin_only_service(domain, service)) && !user.is_admin && !(domain == "ai" && service == "ask") {
+        return Err(ApiError(StatusCode::FORBIDDEN, format!("{domain}.{service} requires an admin")));
+    }
+    Ok(())
+}
+
+/// Option keys treated as secrets even without `format: "password"` in the schema.
+pub fn is_secret_key(key: &str) -> bool {
+    let k = key.to_ascii_lowercase();
+    ["password", "passwd", "secret", "token", "api_key", "apikey", "access_key", "private_key", "psk", "credential", "auth"]
+        .iter()
+        .any(|p| k.contains(p))
+        || k == "key"
+        || k.ends_with("_key")
+}
+
+pub const REDACTED: &str = "********";
+
+/// Replace secret option values (schema `format: "password"` or secret-looking keys)
+/// with [`REDACTED`]. Used for every options map shown to non-admins.
+pub fn redact_options(options: &mut serde_json::Map<String, serde_json::Value>, schema: Option<&serde_json::Value>) {
+    let props = schema.and_then(|s| s.get("properties")).and_then(|p| p.as_object());
+    for (k, v) in options.iter_mut() {
+        let pw = props.and_then(|p| p.get(k)).and_then(|p| p.get("format")).and_then(|f| f.as_str()) == Some("password");
+        if (pw || is_secret_key(k)) && !v.is_null() {
+            *v = serde_json::Value::String(REDACTED.into());
+        }
+    }
+}
+
+impl FromRequestParts<AppState> for CurrentUser {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let t = bearer(parts).ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "missing token".into()))?;
+        state.auth.validate(&t).map(CurrentUser).ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "invalid or expired token".into()))
+    }
+}
+
+impl FromRequestParts<AppState> for Admin {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let CurrentUser(u) = CurrentUser::from_request_parts(parts, state).await?;
+        if !u.is_admin {
+            return Err(ApiError(StatusCode::FORBIDDEN, "admin only".into()));
+        }
+        Ok(Admin(u))
+    }
+}
+
+/// Client IP, honouring X-Forwarded-For only from trusted proxies.
+pub struct ClientIp(pub String);
+
+impl ClientIp {
+    /// Request originates on this machine (not merely proxied through a local proxy or
+    /// the relay tunnel, which always add the real client to X-Forwarded-For).
+    pub fn is_loopback(&self) -> bool {
+        self.0.parse::<IpAddr>().is_ok_and(|ip| ip.to_canonical().is_loopback())
+    }
+}
+
+impl FromRequestParts<AppState> for ClientIp {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let peer: Option<IpAddr> = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip().to_canonical());
+        let trusted = peer.is_some_and(|p| state.cfg.http.trusted_proxies.iter().any(|t| t.parse::<IpAddr>().ok() == Some(p)));
+        if trusted {
+            if let Some(xff) = parts.headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+                if let Some(last) = xff.split(',').map(str::trim).rfind(|s| !s.is_empty()) {
+                    return Ok(ClientIp(last.to_owned()));
+                }
+            }
+        }
+        Ok(ClientIp(peer.map(|p| p.to_string()).unwrap_or_else(|| "unknown".into())))
+    }
+}

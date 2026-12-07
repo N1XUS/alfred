@@ -1,0 +1,5 @@
+<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">
+<container id="1" parentID="0" restricted="1" childCount="4"><dc:title>Music</dc:title><upnp:class>object.container.storageFolder</upnp:class></container>
+<container id="2" parentID="0" restricted="1" childCount="2"><dc:title>Video</dc:title><upnp:class>object.container.storageFolder</upnp:class></container>
+<container id="3" parentID="0" restricted="1" childCount="9"><dc:title>Pictures</dc:title><upnp:class>object.container.storageFolder</upnp:class></container>
+</DIDL-Lite>

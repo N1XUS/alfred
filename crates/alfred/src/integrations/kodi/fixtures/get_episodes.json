@@ -1,0 +1,4 @@
+{"id": 11, "jsonrpc": "2.0", "result": {"episodes": [
+  {"episode": 1, "episodeid": 41, "label": "1x01. Pilot", "season": 1, "showtitle": "Example Show", "thumbnail": "", "title": "Pilot"},
+  {"episode": 2, "episodeid": 42, "label": "1x02. The Second One", "season": 1, "showtitle": "Example Show", "thumbnail": "", "title": "The Second One"}
+], "limits": {"end": 2, "start": 0, "total": 2}}}

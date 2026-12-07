@@ -1,0 +1,1 @@
+{"id": 987654, "code": "abcd1234efgh5678ijkl9012", "product": "Alfred", "trusted": false, "qr": "https://plex.tv/api/v2/pins/qr/abcd", "clientIdentifier": "alfred-x", "location": {"code": "DE"}, "expiresIn": 1800, "createdAt": "2026-12-06T10:00:00Z", "expiresAt": "2026-12-06T10:30:00Z", "authToken": null, "newRegistration": null}

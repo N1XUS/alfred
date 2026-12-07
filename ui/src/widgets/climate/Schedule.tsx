@@ -1,0 +1,306 @@
+// Weekly thermostat schedule: per-day time blocks with a target temperature.
+// Reads the `schedule` attribute ({mon: [{from, to, temperature}], …}) and saves with `climate.set_schedule`.
+import { TimeInput } from "../../components/DateTimeInputs.tsx";
+import { Icon } from "@rivetjs/kit/icon";
+import { computed, signal, untrack } from "@rivetjs/reactivity";
+import { clientEffect, For } from "@rivetjs/runtime/dom";
+import { Button } from "@rivetjs/ui/button";
+import { NumberField } from "@rivetjs/ui/number-field";
+import { CalendarClock, Copy, Plus, RotateCcw, Save, Trash2 } from "lucide";
+import { callService } from "../../api/store.ts";
+import type { State } from "../../api/types.ts";
+import { entity } from "../../api/ws.ts";
+import { climateLimits, climateTarget } from "../caps.ts";
+import { TONE } from "../arc.tsx";
+import { FIELD, FIELD_CLASS } from "../../components/common.tsx";
+import { Tip } from "../../components/Tip.tsx";
+
+export const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+export type Day = (typeof DAYS)[number];
+const DAY_LABEL: Record<Day, string> = {
+  mon: "Monday",
+  tue: "Tuesday",
+  wed: "Wednesday",
+  thu: "Thursday",
+  fri: "Friday",
+  sat: "Saturday",
+  sun: "Sunday",
+};
+const DAY_SHORT: Record<Day, string> = {
+  mon: "Mon",
+  tue: "Tue",
+  wed: "Wed",
+  thu: "Thu",
+  fri: "Fri",
+  sat: "Sat",
+  sun: "Sun",
+};
+
+export interface Block {
+  from: string;
+  to: string;
+  temperature: number;
+}
+type DraftBlock = Block & { k: number };
+type Draft = Record<Day, DraftBlock[]>;
+
+let seq = 0;
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const minutes = (t: string) => (TIME.test(t) ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) : t === "24:00" ? 1440 : NaN);
+const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+export function readSchedule(st: State | undefined): Record<Day, Block[]> {
+  const raw = st?.attributes.schedule as Record<string, unknown> | undefined;
+  const out = {} as Record<Day, Block[]>;
+  for (const d of DAYS) {
+    const list = Array.isArray(raw?.[d]) ? (raw![d] as Record<string, unknown>[]) : [];
+    out[d] = list
+      .filter((b) => b && typeof b.from === "string" && typeof b.to === "string" && Number.isFinite(Number(b.temperature)))
+      .map((b) => ({
+        from: String(b.from),
+        to: String(b.to),
+        temperature: Number(b.temperature),
+      }))
+      .sort((a, b) => minutes(a.from) - minutes(b.from));
+  }
+  return out;
+}
+
+function toDraft(s: Record<Day, Block[]>): Draft {
+  const out = {} as Draft;
+  for (const d of DAYS) out[d] = s[d].map((b) => ({ ...b, k: ++seq }));
+  return out;
+}
+
+/** Problems of one day: bad times, empty / reversed blocks, overlaps. */
+export function dayErrors(blocks: Block[]): string[] {
+  const errs: string[] = [];
+  const sorted = [...blocks].sort((a, b) => minutes(a.from) - minutes(b.from));
+  sorted.forEach((b, i) => {
+    const f = minutes(b.from);
+    const t = minutes(b.to);
+    if (Number.isNaN(f) || Number.isNaN(t)) errs.push(`Block ${i + 1}: use HH:MM times.`);
+    else if (t <= f) errs.push(`${b.from}–${b.to}: the end must be after the start.`);
+    if (i > 0 && minutes(sorted[i - 1].to) > f) errs.push(`${sorted[i - 1].from}–${sorted[i - 1].to} overlaps ${b.from}–${b.to}.`);
+  });
+  return errs;
+}
+
+/** Color of a target temperature on a blue → orange scale between the entity limits. */
+export function tempColor(t: number, min: number, max: number): string {
+  const f = Math.max(0, Math.min(1, (t - min) / Math.max(1, max - min)));
+  return `color-mix(in oklab, ${TONE.heat} ${Math.round(f * 100)}%, ${TONE.cool})`;
+}
+
+export function ScheduleEditor(props: { entityId: string }) {
+  const st = entity(props.entityId);
+  const limits = computed(() => climateLimits(st()));
+  const remote = computed(() => readSchedule(st()));
+  const draft = signal<Draft>(toDraft(untrack(remote)));
+  const dirty = signal(false);
+  const day = signal<Day>("mon");
+  const saving = signal(false);
+  const hasAny = computed(() => DAYS.some((d) => remote()[d].length));
+
+  // Follow the hub while nothing is edited.
+  clientEffect(() => {
+    const r = remote();
+    if (!untrack(dirty)) draft.set(toDraft(r));
+  });
+
+  const blocks = computed(() => [...draft()[day()]].sort((a, b) => minutes(a.from) - minutes(b.from)));
+  const errors = computed(() => DAYS.flatMap((d) => dayErrors(draft()[d]).map((e) => `${DAY_SHORT[d]}: ${e}`)));
+
+  const setDay = (d: Day, list: DraftBlock[]) => {
+    draft.set({ ...draft(), [d]: list });
+    dirty.set(true);
+  };
+  const patch = (k: number, p: Partial<Block>) =>
+    setDay(
+      day(),
+      draft()[day()].map((b) => (b.k === k ? { ...b, ...p } : b)),
+    );
+  const remove = (k: number) =>
+    setDay(
+      day(),
+      draft()[day()].filter((b) => b.k !== k),
+    );
+  const add = () => {
+    const list = blocks();
+    const start = list.length ? Math.min(minutes(list[list.length - 1].to), 1380) : 420;
+    const end = Math.min(start + 120, 1439);
+    const t = climateTarget(st()) ?? 20;
+    setDay(day(), [
+      ...draft()[day()],
+      {
+        from: hhmm(start),
+        to: end >= 1439 ? "23:59" : hhmm(end),
+        temperature: t,
+        k: ++seq,
+      },
+    ]);
+  };
+  const copyTo = (targets: Day[]) => {
+    const src = draft()[day()];
+    const next = { ...draft() };
+    for (const d of targets) if (d !== day()) next[d] = src.map((b) => ({ ...b, k: ++seq }));
+    draft.set(next);
+    dirty.set(true);
+  };
+  const reset = () => {
+    draft.set(toDraft(remote()));
+    dirty.set(false);
+  };
+  const save = async () => {
+    if (errors().length) return;
+    saving.set(true);
+    const schedule: Record<string, Block[]> = {};
+    for (const d of DAYS)
+      schedule[d] = [...draft()[d]].sort((a, b) => minutes(a.from) - minutes(b.from)).map(({ from, to, temperature }) => ({ from, to, temperature }));
+    const ok = await callService("climate", "set_schedule", {
+      entity_id: props.entityId,
+      schedule,
+    });
+    saving.set(false);
+    if (ok) dirty.set(false);
+  };
+
+  return (
+    <div class="flex flex-col gap-4">
+      {!hasAny() && !dirty() && (
+        <p class="flex items-center gap-2 rounded-xl bg-surface-secondary px-3 py-2 text-sm text-muted">
+          <Icon icon={CalendarClock} size={16} />
+          No schedule yet. Pick a day and add time blocks.
+        </p>
+      )}
+      {/* week overview: one 24 h bar per day; also the day picker */}
+      <div role="radiogroup" aria-label="Day" class="flex flex-col gap-1.5">
+        {DAYS.map((d) => (
+          <button
+            type="button"
+            role="radio"
+            aria-checked={day() === d ? "true" : "false"}
+            class={[
+              "grid grid-cols-[2.5rem_1fr] items-center gap-2 rounded-lg px-1.5 py-1 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus",
+              day() === d ? "bg-accent-soft" : "hover:bg-surface-secondary",
+            ]}
+            onClick={() => day.set(d)}
+          >
+            <span class={["text-xs font-medium", day() === d ? "text-accent-soft-foreground" : "text-muted"]}>{DAY_SHORT[d]}</span>
+            <span class="relative h-4 overflow-hidden rounded bg-surface-tertiary">
+              {draft()[d].map((b) => {
+                const f = minutes(b.from);
+                const t = minutes(b.to);
+                if (Number.isNaN(f) || Number.isNaN(t) || t <= f) return null;
+                return (
+                  <span
+                    class="absolute inset-y-0 rounded-sm"
+                    title={`${b.from}–${b.to} · ${b.temperature}°`}
+                    style={{
+                      left: `${(f / 1440) * 100}%`,
+                      width: `${((t - f) / 1440) * 100}%`,
+                      background: tempColor(b.temperature, limits().min, limits().max),
+                    }}
+                  />
+                );
+              })}
+            </span>
+          </button>
+        ))}
+        <div class="grid grid-cols-[2.5rem_1fr] gap-2 px-1.5 text-[10px] text-muted" aria-hidden="true">
+          <span />
+          <span class="flex justify-between">
+            <span>0</span>
+            <span>6</span>
+            <span>12</span>
+            <span>18</span>
+            <span>24</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2 rounded-2xl border border-separator p-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h4 class="text-sm font-semibold">{DAY_LABEL[day()]}</h4>
+          <div class="flex flex-wrap gap-1">
+            <Button size="sm" variant="ghost" onPress={() => copyTo(["mon", "tue", "wed", "thu", "fri"])}>
+              <Icon icon={Copy} size={14} />
+              To weekdays
+            </Button>
+            <Button size="sm" variant="ghost" onPress={() => copyTo(["sat", "sun"])}>
+              <Icon icon={Copy} size={14} />
+              To weekend
+            </Button>
+            <Button size="sm" variant="ghost" onPress={() => copyTo([...DAYS])}>
+              <Icon icon={Copy} size={14} />
+              To all
+            </Button>
+          </div>
+        </div>
+        {() => (!blocks().length ? <p class="py-2 text-sm text-muted">No blocks: the thermostat keeps its normal target.</p> : null)}
+        <For each={blocks()} by={(b) => b.k}>
+          {(b) => (
+            <div class="grid grid-cols-[1fr_1fr] items-end gap-2 sm:grid-cols-[7rem_7rem_1fr_auto]">
+              <label class="flex flex-col gap-1 text-xs text-muted">
+                From
+                <TimeInput aria-label="Block start" value={() => b().from} onChange={(s) => s && patch(b().k, { from: s })} />
+              </label>
+              <label class="flex flex-col gap-1 text-xs text-muted">
+                To
+                <TimeInput aria-label="Block end" value={() => b().to} onChange={(s) => s && patch(b().k, { to: s })} />
+              </label>
+              <NumberField
+                class={FIELD_CLASS.numberField}
+                aria-label="Temperature"
+                value={b().temperature}
+                minValue={limits().min}
+                maxValue={limits().max}
+                step={limits().step}
+                formatOptions={{ maximumFractionDigits: 1 }}
+                onChange={(v: number) => Number.isFinite(v) && patch(b().k, { temperature: v })}
+              >
+                <NumberField.Group>
+                  <NumberField.DecrementButton />
+                  <NumberField.Input class="w-16 text-center" />
+                  <NumberField.IncrementButton />
+                </NumberField.Group>
+              </NumberField>
+              <Tip label="Remove block">
+                <Button isIconOnly size="sm" variant="ghost" aria-label={`Remove block ${b().from}–${b().to}`} onPress={() => remove(b().k)}>
+                  <Icon icon={Trash2} size={14} />
+                </Button>
+              </Tip>
+            </div>
+          )}
+        </For>
+        <div>
+          <Button size="sm" variant="secondary" onPress={add}>
+            <Icon icon={Plus} size={14} />
+            Add block
+          </Button>
+        </div>
+      </div>
+
+      {() =>
+        errors().length ? (
+          <ul class="rounded-xl bg-danger-soft px-3 py-2 text-xs text-danger-soft-foreground" role="alert">
+            {errors().map((e) => (
+              <li>{e}</li>
+            ))}
+          </ul>
+        ) : null
+      }
+      <div class="flex flex-wrap items-center gap-2">
+        <Button variant="primary" isPending={saving()} isDisabled={!dirty() || errors().length > 0} onPress={save}>
+          <Icon icon={Save} size={16} />
+          Save schedule
+        </Button>
+        <Button variant="ghost" isDisabled={!dirty()} onPress={reset}>
+          <Icon icon={RotateCcw} size={14} />
+          Discard changes
+        </Button>
+        {dirty() && <span class="text-xs text-muted">Unsaved changes</span>}
+      </div>
+    </div>
+  );
+}

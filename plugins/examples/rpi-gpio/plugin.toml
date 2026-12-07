@@ -1,0 +1,60 @@
+id = "rpi_gpio"
+name = "Raspberry Pi GPIO"
+version = "1.0.0"
+description = "Expose GPIO pins as switch (outputs) and binary_sensor (inputs) entities via Linux sysfs."
+author = "Alfred examples"
+homepage = "https://github.com/alfred/alfred/tree/main/plugins/examples/rpi-gpio"
+# Fallback for development hosts (cargo build in this dir).
+command = ["./target/debug/alfred-rpi-gpio"]
+
+# Prebuilt binaries, picked by std::env::consts::ARCH of the hub. See README for build commands.
+[command_by_arch]
+arm = ["./bin/alfred-rpi-gpio-armv7"]
+aarch64 = ["./bin/alfred-rpi-gpio-arm64"]
+
+[config_schema]
+type = "object"
+required = ["pins"]
+
+[config_schema.properties.pins]
+type = "array"
+title = "Pins"
+[config_schema.properties.pins.items]
+type = "object"
+required = ["pin", "mode"]
+[config_schema.properties.pins.items.properties.pin]
+type = "integer"
+title = "BCM pin number"
+minimum = 0
+maximum = 53
+[config_schema.properties.pins.items.properties.mode]
+type = "string"
+enum = ["output", "input"]
+[config_schema.properties.pins.items.properties.name]
+type = "string"
+[config_schema.properties.pins.items.properties.invert]
+type = "boolean"
+default = false
+title = "Active low"
+[config_schema.properties.pins.items.properties.device_class]
+type = "string"
+title = "binary_sensor device_class (inputs), e.g. door, motion"
+[config_schema.properties.pins.items.properties.initial]
+type = "string"
+enum = ["on", "off"]
+title = "Initial output state"
+
+[config_schema.properties.poll_interval_ms]
+type = "integer"
+title = "Input poll interval (ms)"
+minimum = 10
+default = 100
+
+[config_schema.properties.chip_base]
+type = "integer"
+title = "sysfs GPIO number offset (auto-detected when empty; 512 on newer Pi kernels)"
+
+[config_schema.properties.simulate]
+type = "boolean"
+title = "Simulate pins in memory (for testing without hardware)"
+default = false

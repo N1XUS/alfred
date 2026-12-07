@@ -1,0 +1,462 @@
+//! Action sequence runner (shared by automations and scripts).
+
+use super::conditions;
+use super::model::parse_duration;
+use crate::core::{bus::recv, Context, Hub, Target, EVENT_STATE_CHANGED};
+use crate::template;
+use anyhow::{anyhow, bail, Result};
+use chrono::{DateTime, Utc};
+use futures::future::BoxFuture;
+use parking_lot::Mutex;
+use serde::Serialize;
+use serde_json::{json, Map, Value};
+use std::sync::Arc;
+use std::time::Duration;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TraceStep {
+    pub path: String,
+    pub at: DateTime<Utc>,
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub result: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Trace {
+    pub run_id: String,
+    pub started: DateTime<Utc>,
+    pub finished: Option<DateTime<Utc>>,
+    pub trigger: Value,
+    pub steps: Vec<TraceStep>,
+    pub error: Option<String>,
+    /// "finished" | "conditions_failed" | "stopped" | "error" | "aborted" | "running"
+    pub outcome: String,
+}
+
+impl Trace {
+    pub fn new(trigger: Value) -> Self {
+        Self { run_id: ulid::Ulid::new().to_string(), started: Utc::now(), finished: None, trigger, steps: vec![], error: None, outcome: "running".into() }
+    }
+}
+
+pub type SharedTrace = Arc<Mutex<Trace>>;
+
+#[derive(Debug, PartialEq)]
+pub enum Flow {
+    Continue,
+    Stop,
+}
+
+pub struct Runner {
+    pub hub: Arc<Hub>,
+    pub trace: SharedTrace,
+    pub context: Context,
+}
+
+const MAX_STEPS: usize = 500;
+
+/// HA device actions (`device_id` + `domain` + `type`, as used by blueprints) mapped to
+/// service calls: `notify` → the device's `notify.mobile_app_<name>` (else `notify.notify`),
+/// `turn_on` / `turn_off` / `toggle` → the entity's (or the device's) service.
+fn device_action(hub: &Arc<Hub>, o: &Map<String, Value>, kind: &str, dev_id: &str, vars: &Map<String, Value>) -> Result<(String, String, Target, Map<String, Value>)> {
+    let mut data = Map::new();
+    match kind {
+        "notify" => {
+            for k in ["message", "title", "data"] {
+                if let Some(v) = o.get(k) {
+                    data.insert(k.into(), template::render_json(hub, v, vars)?);
+                }
+            }
+            let svc = hub.registry.device(dev_id).map(|d| format!("mobile_app_{}", crate::core::slugify(&d.name))).filter(|s| hub.services.has("notify", s)).unwrap_or_else(|| "notify".into());
+            Ok(("notify".into(), svc, Target::default(), data))
+        }
+        "turn_on" | "turn_off" | "toggle" => {
+            let entity = o.get("entity_id").map(|e| template::render_json(hub, e, vars)).transpose()?;
+            let ids = entity.as_ref().map(crate::core::value_to_list).unwrap_or_default();
+            let domain = ids.first().and_then(|e| e.split_once('.')).map(|(d, _)| d.to_owned()).unwrap_or_else(|| "homeassistant".into());
+            let target = if ids.is_empty() { Target { device_id: vec![dev_id.to_owned()], ..Default::default() } } else { Target { entity_id: ids, ..Default::default() } };
+            Ok((domain, kind.to_owned(), target, data))
+        }
+        other => bail!("device action type '{other}' is not supported"),
+    }
+}
+
+impl Runner {
+    fn step(&self, path: &str, result: Value, error: Option<String>) {
+        let mut t = self.trace.lock();
+        if t.steps.len() < MAX_STEPS {
+            t.steps.push(TraceStep { path: path.to_owned(), at: Utc::now(), result, error });
+        }
+    }
+
+    pub fn run<'a>(&'a self, actions: &'a [Value], vars: &'a mut Map<String, Value>, path: &'a str) -> BoxFuture<'a, Result<Flow>> {
+        Box::pin(async move {
+            for (i, a) in actions.iter().enumerate() {
+                let p = format!("{path}/{i}");
+                let enabled = a.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+                if !enabled {
+                    continue;
+                }
+                let continue_on_error = a.get("continue_on_error").and_then(Value::as_bool).unwrap_or(false);
+                match self.one(a, vars, &p).await {
+                    Ok(Flow::Continue) => {}
+                    Ok(Flow::Stop) => return Ok(Flow::Stop),
+                    Err(e) if continue_on_error => self.step(&p, Value::Null, Some(format!("{e:#} (continued)"))),
+                    Err(e) => {
+                        self.step(&p, Value::Null, Some(format!("{e:#}")));
+                        return Err(e);
+                    }
+                }
+            }
+            Ok(Flow::Continue)
+        })
+    }
+
+    async fn one(&self, a: &Value, vars: &mut Map<String, Value>, p: &str) -> Result<Flow> {
+        let o = a.as_object().ok_or_else(|| anyhow!("action must be an object"))?;
+        let hub = &self.hub;
+
+        if let Some(svc) = o.get("service").or_else(|| o.get("action")).and_then(Value::as_str) {
+            let svc = template::render(hub, svc, vars)?;
+            let (domain, service) = svc.split_once('.').ok_or_else(|| anyhow!("service must be 'domain.service', got '{svc}'"))?;
+            let target: Target = match o.get("target") {
+                Some(t) => serde_json::from_value(template::render_json(hub, t, vars)?)?,
+                None => Target::default(),
+            };
+            let data = match o.get("data").or_else(|| o.get("data_template")) {
+                Some(d) => template::render_json(hub, d, vars)?.as_object().cloned().unwrap_or_default(),
+                None => Map::new(),
+            };
+            let mut data = data;
+            if let Some(e) = o.get("entity_id") {
+                data.insert("entity_id".into(), template::render_json(hub, e, vars)?);
+            }
+            let res = hub.call_service(domain, service, target, data, self.context.child()).await?;
+            if let Some(var) = o.get("response_variable").and_then(Value::as_str) {
+                vars.insert(var.to_owned(), res.response.clone());
+            }
+            self.step(p, json!({ "service": svc, "changed": res.changed_states.iter().map(|s| format!("{}={}", s.entity_id, s.state)).collect::<Vec<_>>() }), None);
+            return Ok(Flow::Continue);
+        }
+
+        if let (Some(dev), Some(kind)) = (o.get("device_id"), o.get("type").and_then(Value::as_str)) {
+            let dev = template::render_json(hub, dev, vars)?;
+            let dev_id = dev.as_str().unwrap_or_default().to_owned();
+            let (domain, service, target, data) = device_action(hub, o, kind, &dev_id, vars)?;
+            let res = hub.call_service(&domain, &service, target, data, self.context.child()).await?;
+            self.step(p, json!({ "service": format!("{domain}.{service}"), "device_id": dev_id, "changed": res.changed_states.iter().map(|s| format!("{}={}", s.entity_id, s.state)).collect::<Vec<_>>() }), None);
+            return Ok(Flow::Continue);
+        }
+
+        if let Some(d) = o.get("delay") {
+            let d = match d {
+                Value::String(s) if s.contains("{{") => parse_duration(&Value::String(template::render(hub, s, vars)?))?,
+                other => parse_duration(other)?,
+            };
+            self.step(p, json!({ "delay_s": d.as_secs_f64() }), None);
+            tokio::time::sleep(d).await;
+            return Ok(Flow::Continue);
+        }
+
+        if let Some(t) = o.get("wait_template").and_then(Value::as_str) {
+            let timeout = o.get("timeout").map(parse_duration).transpose()?;
+            let completed = self.wait_template(t, vars, timeout).await?;
+            vars.insert("wait".into(), json!({ "completed": completed }));
+            self.step(p, json!({ "completed": completed }), None);
+            let cont = o.get("continue_on_timeout").and_then(Value::as_bool).unwrap_or(true);
+            return Ok(if completed || cont { Flow::Continue } else { Flow::Stop });
+        }
+
+        if let Some(trigs) = o.get("wait_for_trigger") {
+            let timeout = o.get("timeout").map(parse_duration).transpose()?;
+            let (fired, remaining) = self.wait_for_trigger(trigs, timeout).await?;
+            let completed = !fired.is_null();
+            vars.insert("wait".into(), json!({ "trigger": fired, "remaining": remaining, "completed": completed }));
+            self.step(p, json!({ "trigger": fired }), None);
+            let cont = o.get("continue_on_timeout").and_then(Value::as_bool).unwrap_or(true);
+            return Ok(if completed || cont { Flow::Continue } else { Flow::Stop });
+        }
+
+        if o.contains_key("condition") {
+            let ok = conditions::check(hub, a, vars)?;
+            self.step(p, json!({ "result": ok }), None);
+            return Ok(if ok { Flow::Continue } else { Flow::Stop });
+        }
+
+        if let Some(ev) = o.get("event").and_then(Value::as_str) {
+            let data = match o.get("event_data") {
+                Some(d) => template::render_json(hub, d, vars)?,
+                None => json!({}),
+            };
+            hub.bus.fire(crate::core::Event::new(ev, data, self.context.child()));
+            self.step(p, json!({ "event": ev }), None);
+            return Ok(Flow::Continue);
+        }
+
+        if let Some(opts) = o.get("choose") {
+            let opts: Vec<Value> = match opts {
+                Value::Array(a) => a.clone(),
+                other => vec![other.clone()],
+            };
+            for (i, opt) in opts.iter().enumerate() {
+                let conds = as_list(opt.get("conditions"));
+                if conditions::check_all(hub, &conds, vars)? {
+                    self.step(p, json!({ "choice": i }), None);
+                    let seq = as_list(opt.get("sequence"));
+                    return self.run(&seq, vars, &format!("{p}/choose/{i}")).await;
+                }
+            }
+            if let Some(def) = o.get("default") {
+                self.step(p, json!({ "choice": "default" }), None);
+                let seq = as_list(Some(def));
+                return self.run(&seq, vars, &format!("{p}/default")).await;
+            }
+            self.step(p, json!({ "choice": null }), None);
+            return Ok(Flow::Continue);
+        }
+
+        if let Some(cond) = o.get("if") {
+            let conds = as_list(Some(cond));
+            let ok = conditions::check_all(hub, &conds, vars)?;
+            self.step(p, json!({ "if": ok }), None);
+            let branch = if ok { o.get("then") } else { o.get("else") };
+            if let Some(b) = branch {
+                let seq = as_list(Some(b));
+                return self.run(&seq, vars, &format!("{p}/{}", if ok { "then" } else { "else" })).await;
+            }
+            return Ok(Flow::Continue);
+        }
+
+        if let Some(r) = o.get("repeat") {
+            return self.repeat(r, vars, p).await;
+        }
+
+        if let Some(par) = o.get("parallel").and_then(Value::as_array) {
+            let futs = par.iter().enumerate().map(|(i, branch)| {
+                let seq = as_list(Some(branch));
+                let mut v = vars.clone();
+                let path = format!("{p}/parallel/{i}");
+                async move { self.run(&seq, &mut v, &path).await }
+            });
+            for r in futures::future::join_all(futs).await {
+                r?;
+            }
+            return Ok(Flow::Continue);
+        }
+
+        // HA `sequence` action: run a nested list in order (common inside `parallel`).
+        if let Some(seq) = o.get("sequence") {
+            let seq = as_list(Some(seq));
+            return self.run(&seq, vars, &format!("{p}/sequence")).await;
+        }
+
+        if let Some(scene) = o.get("scene").and_then(Value::as_str) {
+            hub.call_service("scene", "turn_on", Target::entities([scene]), Map::new(), self.context.child()).await?;
+            self.step(p, json!({ "scene": scene }), None);
+            return Ok(Flow::Continue);
+        }
+
+        if let Some(msg) = o.get("notify") {
+            let message = template::render(hub, msg.as_str().unwrap_or(&msg.to_string()), vars)?;
+            let title = o.get("title").and_then(Value::as_str).map(|t| template::render(hub, t, vars)).transpose()?;
+            let mut data = Map::new();
+            data.insert("message".into(), json!(message));
+            if let Some(t) = &title {
+                data.insert("title".into(), json!(t));
+            }
+            let target = o.get("target").and_then(Value::as_str).unwrap_or("notify");
+            if hub.services.has("notify", target) {
+                hub.call_service("notify", target, Target::default(), data, self.context.child()).await?;
+            } else {
+                hub.notify(title.as_deref().unwrap_or("Alfred"), &message);
+            }
+            self.step(p, json!({ "message": message }), None);
+            return Ok(Flow::Continue);
+        }
+
+        if let Some(prompt) = o.get("ai").and_then(Value::as_str) {
+            let prompt = template::render(hub, prompt, vars)?;
+            if !hub.services.has("ai", "ask") {
+                bail!("AI is not configured");
+            }
+            let mut data = Map::new();
+            data.insert("prompt".into(), json!(prompt));
+            let res = hub.call_service("ai", "ask", Target::default(), data, self.context.child()).await?;
+            vars.insert("ai_response".into(), res.response.clone());
+            self.step(p, res.response, None);
+            return Ok(Flow::Continue);
+        }
+
+        if let Some(v) = o.get("variables").and_then(Value::as_object) {
+            for (k, val) in v {
+                let r = template::render_json(hub, val, vars)?;
+                vars.insert(k.clone(), r);
+            }
+            self.step(p, json!({ "variables": v.keys().collect::<Vec<_>>() }), None);
+            return Ok(Flow::Continue);
+        }
+
+        if let Some(reason) = o.get("stop") {
+            let error = o.get("error").and_then(Value::as_bool).unwrap_or(false);
+            self.step(p, json!({ "stop": reason }), None);
+            if error {
+                bail!("stopped: {}", reason.as_str().unwrap_or("error"));
+            }
+            return Ok(Flow::Stop);
+        }
+
+        bail!("unknown action: {}", Value::Object(o.clone()))
+    }
+
+    async fn repeat(&self, r: &Value, vars: &mut Map<String, Value>, p: &str) -> Result<Flow> {
+        let seq = as_list(r.get("sequence"));
+        let max_iter = 10_000usize;
+        let hub = &self.hub;
+        let set_index = |vars: &mut Map<String, Value>, i: usize, item: Option<&Value>| {
+            let mut rep = json!({ "index": i + 1, "first": i == 0 });
+            if let Some(item) = item {
+                rep["item"] = item.clone();
+            }
+            vars.insert("repeat".into(), rep);
+        };
+        if let Some(count) = r.get("count") {
+            let n = match count {
+                Value::String(s) => template::render(hub, s, vars)?.trim().parse::<f64>()? as usize,
+                other => other.as_f64().unwrap_or(0.0) as usize,
+            };
+            for i in 0..n.min(max_iter) {
+                set_index(vars, i, None);
+                if self.run(&seq, vars, &format!("{p}/repeat/{i}")).await? == Flow::Stop {
+                    return Ok(Flow::Stop);
+                }
+            }
+        } else if let Some(items) = r.get("for_each") {
+            let items = match template::render_json(hub, items, vars)? {
+                Value::Array(a) => a,
+                other => vec![other],
+            };
+            for (i, item) in items.iter().enumerate().take(max_iter) {
+                set_index(vars, i, Some(item));
+                if self.run(&seq, vars, &format!("{p}/repeat/{i}")).await? == Flow::Stop {
+                    return Ok(Flow::Stop);
+                }
+            }
+        } else if let Some(w) = r.get("while") {
+            let conds = as_list(Some(w));
+            for i in 0..max_iter {
+                set_index(vars, i, None);
+                if !conditions::check_all(hub, &conds, vars)? {
+                    break;
+                }
+                if self.run(&seq, vars, &format!("{p}/repeat/{i}")).await? == Flow::Stop {
+                    return Ok(Flow::Stop);
+                }
+            }
+        } else if let Some(u) = r.get("until") {
+            let conds = as_list(Some(u));
+            for i in 0..max_iter {
+                set_index(vars, i, None);
+                if self.run(&seq, vars, &format!("{p}/repeat/{i}")).await? == Flow::Stop {
+                    return Ok(Flow::Stop);
+                }
+                if conditions::check_all(hub, &conds, vars)? {
+                    break;
+                }
+            }
+        } else {
+            bail!("repeat needs count, for_each, while or until");
+        }
+        Ok(Flow::Continue)
+    }
+
+    /// Wait until one of `trigs` fires (event-driven triggers only). Returns the
+    /// trigger variables (Null on timeout) and seconds remaining.
+    async fn wait_for_trigger(&self, trigs: &Value, timeout: Option<Duration>) -> Result<(Value, Option<f64>)> {
+        let hub = &self.hub;
+        let parsed: Vec<super::model::Trigger> = as_list(Some(trigs)).iter().map(super::model::parse_trigger).collect::<Result<_>>()?;
+        let mut topics = vec![];
+        for t in &parsed {
+            match t {
+                super::model::Trigger::Time { .. } | super::model::Trigger::TimePattern { .. } | super::model::Trigger::Sun { .. } | super::model::Trigger::Start => bail!("wait_for_trigger supports state, numeric_state, event, webhook, mqtt and template triggers"),
+                super::model::Trigger::Mqtt { topic, .. } => {
+                    crate::integrations::mqtt::add_trigger_topic(topic);
+                    topics.push(topic.clone());
+                }
+                _ => {}
+            }
+        }
+        let mut last: Vec<bool> = parsed.iter().map(|t| match t {
+            super::model::Trigger::Template { value_template, .. } => template::render_bool(hub, value_template, &Map::new()).unwrap_or(false),
+            _ => false,
+        }).collect();
+        let mut rx = hub.bus.subscribe();
+        let start = std::time::Instant::now();
+        let wait = async {
+            while let Some(ev) = recv(&mut rx).await {
+                for (i, t) in parsed.iter().enumerate() {
+                    if let Some(v) = super::engine::match_wait_trigger(hub, t, &ev, &mut last[i]) {
+                        // `for:` — the entity must keep that state for the duration.
+                        let hold = match t {
+                            super::model::Trigger::State { r#for: Some(d), .. } | super::model::Trigger::NumericState { r#for: Some(d), .. } => Some(*d),
+                            _ => None,
+                        };
+                        let Some(d) = hold else { return v };
+                        let eid = v["entity_id"].as_str().unwrap_or("").to_owned();
+                        let mut rx2 = hub.bus.subscribe();
+                        let changed = tokio::time::timeout(d, async {
+                            while let Some(e) = recv(&mut rx2).await {
+                                if e.state_change().is_some_and(|c| c.entity_id == eid && c.old_state.as_ref().map(|s| &s.state) != c.new_state.as_ref().map(|s| &s.state)) {
+                                    return;
+                                }
+                            }
+                        })
+                        .await;
+                        if changed.is_err() {
+                            return v;
+                        }
+                    }
+                }
+            }
+            Value::Null
+        };
+        let fired = match timeout {
+            Some(d) => tokio::time::timeout(d, wait).await.unwrap_or(Value::Null),
+            None => wait.await,
+        };
+        for t in topics {
+            crate::integrations::mqtt::remove_trigger_topic(&t);
+        }
+        let remaining = timeout.map(|d| d.saturating_sub(start.elapsed()).as_secs_f64());
+        Ok((fired, remaining))
+    }
+
+    async fn wait_template(&self, t: &str, vars: &Map<String, Value>, timeout: Option<Duration>) -> Result<bool> {
+        let hub = &self.hub;
+        if template::render_bool(hub, t, vars)? {
+            return Ok(true);
+        }
+        let mut rx = hub.bus.subscribe();
+        let wait = async {
+            while let Some(ev) = recv(&mut rx).await {
+                if ev.event_type == EVENT_STATE_CHANGED && template::render_bool(hub, t, vars).unwrap_or(false) {
+                    return true;
+                }
+            }
+            false
+        };
+        Ok(match timeout {
+            Some(d) => tokio::time::timeout(d, wait).await.unwrap_or(false),
+            None => wait.await,
+        })
+    }
+}
+
+pub fn as_list(v: Option<&Value>) -> Vec<Value> {
+    match v {
+        None | Some(Value::Null) => vec![],
+        Some(Value::Array(a)) => a.clone(),
+        Some(other) => vec![other.clone()],
+    }
+}

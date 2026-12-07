@@ -1,0 +1,7 @@
+{"href":"https://api.spotify.com/v1/playlists/37i9dQZF1DXcBWIGoYBM5M/tracks?offset=0&limit=100","limit":100,"next":null,"offset":0,"previous":null,"total":3,
+ "items":[
+  {"added_at":"2024-11-01T10:00:00Z","is_local":false,"track":{"name":"Bohemian Rhapsody","uri":"spotify:track:4u7EnebtmKWzUH433cf5Qv","type":"track","duration_ms":354320,"artists":[{"name":"Queen"}],"album":{"name":"A Night at the Opera","images":[{"url":"https://i.scdn.co/image/large","width":640,"height":640},{"url":"https://i.scdn.co/image/medium","width":300,"height":300}]}}},
+  {"added_at":"2024-11-02T10:00:00Z","is_local":false,"track":{"name":"Under Pressure","uri":"spotify:track:2fuCquhmrzHpu5xcA1ci9x","type":"track","duration_ms":248000,"artists":[{"name":"Queen"},{"name":"David Bowie"}],"album":{"name":"Hot Space","images":[]}}},
+  {"added_at":"2024-11-03T10:00:00Z","is_local":true,"track":{"name":"Local file","uri":"spotify:local:::Local+file:200","type":"track","artists":[],"album":{"name":"","images":[]}}},
+  {"added_at":"2024-11-04T10:00:00Z","is_local":false,"track":null}
+ ]}

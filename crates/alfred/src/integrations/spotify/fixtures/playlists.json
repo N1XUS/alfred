@@ -1,0 +1,5 @@
+{"href":"https://api.spotify.com/v1/me/playlists?offset=0&limit=50","limit":50,"next":null,"offset":0,"previous":null,"total":2,
+ "items":[
+  {"collaborative":false,"description":"","id":"37i9dQZF1DXcBWIGoYBM5M","images":[{"height":null,"url":"https://i.scdn.co/image/pl1","width":null}],"name":"Today's Top Hits","owner":{"display_name":"Spotify","id":"spotify"},"public":true,"tracks":{"total":50},"type":"playlist","uri":"spotify:playlist:37i9dQZF1DXcBWIGoYBM5M"},
+  {"collaborative":true,"description":"road trip","id":"5Rrf7mqN8uus2AaQQQNdc1","images":null,"name":"Road Trip","owner":{"display_name":"Jane Doe","id":"janedoe"},"public":false,"tracks":{"total":2},"type":"playlist","uri":"spotify:playlist:5Rrf7mqN8uus2AaQQQNdc1"}
+ ]}

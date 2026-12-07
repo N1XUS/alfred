@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<root xmlns="urn:schemas-upnp-org:device-1-0">
+  <specVersion><major>1</major><minor>0</minor></specVersion>
+  <device>
+    <deviceType>urn:schemas-upnp-org:device:MediaServer:1</deviceType>
+    <friendlyName>NAS Media</friendlyName>
+    <manufacturer>Justin Maggard</manufacturer>
+    <modelName>Windows Media Connect compatible (MiniDLNA)</modelName>
+    <modelNumber>1</modelNumber>
+    <UDN>uuid:4d696e69-444c-164e-9d41-001122334455</UDN>
+    <serviceList>
+      <service>
+        <serviceType>urn:schemas-upnp-org:service:ContentDirectory:1</serviceType>
+        <serviceId>urn:upnp-org:serviceId:ContentDirectory</serviceId>
+        <SCPDURL>/ContentDir.xml</SCPDURL>
+        <controlURL>/ctl/ContentDir</controlURL>
+        <eventSubURL>/evt/ContentDir</eventSubURL>
+      </service>
+      <service>
+        <serviceType>urn:schemas-upnp-org:service:ConnectionManager:1</serviceType>
+        <serviceId>urn:upnp-org:serviceId:ConnectionManager</serviceId>
+        <SCPDURL>/ConnectionMgr.xml</SCPDURL>
+        <controlURL>/ctl/ConnectionMgr</controlURL>
+        <eventSubURL>/evt/ConnectionMgr</eventSubURL>
+      </service>
+    </serviceList>
+  </device>
+</root>

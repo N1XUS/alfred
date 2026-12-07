@@ -1,0 +1,383 @@
+//! Jinja templates (Home Assistant flavoured) via minijinja.
+//!
+//! Supports: `states('x')`, `states.light.x.state`, `state_attr`, `is_state`,
+//! `is_state_attr`, `has_value`, `now()`, `utcnow()`, `as_timestamp`,
+//! `area_entities`, `area_name`, `iif`, `float(default)`, `int(default)`,
+//! `bool`, plus all minijinja builtins.
+
+use crate::core::{Hub, State as EntityState};
+use anyhow::{anyhow, Result};
+use chrono::{DateTime, Datelike, Timelike, Utc};
+use minijinja::value::{Kwargs, Object, ObjectRepr, Rest};
+use minijinja::{Environment, Error, ErrorKind, State, Value};
+use once_cell::sync::Lazy;
+use serde_json::Map;
+use std::fmt;
+use std::sync::Arc;
+
+static ENV: Lazy<Environment<'static>> = Lazy::new(build_env);
+
+/// Instruction budget per render (minijinja fuel): bounds CPU of runaway loops.
+pub const FUEL: u64 = 2_000_000;
+/// Max rendered output.
+pub const MAX_OUTPUT: usize = 256 * 1024;
+/// Wall-clock limit for renders of user-supplied templates (API / WS / AI).
+pub const UNTRUSTED_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// `io::Write` sink that fails once `MAX_OUTPUT` would be exceeded.
+struct CappedWriter(Vec<u8>);
+
+impl std::io::Write for CappedWriter {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        if self.0.len() + b.len() > MAX_OUTPUT {
+            return Err(std::io::Error::other("template output too large"));
+        }
+        self.0.extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Render `template` with extra variables (`trigger`, automation variables...).
+/// Bounded by [`FUEL`] and [`MAX_OUTPUT`].
+pub fn render(hub: &Arc<Hub>, template: &str, vars: &Map<String, serde_json::Value>) -> Result<String> {
+    if !template.contains("{{") && !template.contains("{%") {
+        return Ok(template.to_owned());
+    }
+    let mut ctx: std::collections::BTreeMap<String, Value> = vars.iter().map(|(k, v)| (k.clone(), Value::from_serialize(v))).collect();
+    ctx.insert("states".into(), Value::from_object(StatesObj(hub.clone())));
+    let tmpl = ENV.template_from_str(template).map_err(|e| anyhow!("template syntax: {e}"))?;
+    let mut out = CappedWriter(Vec::new());
+    match tmpl.render_captured_to(Value::from(ctx), &mut out) {
+        Ok(_) => Ok(String::from_utf8_lossy(&out.0).into_owned()),
+        Err(e) if e.kind() == ErrorKind::WriteFailure => Err(anyhow!("template error: output exceeds {} KiB", MAX_OUTPUT / 1024)),
+        Err(e) if e.kind() == ErrorKind::OutOfFuel => Err(anyhow!("template error: too much work (loop limit reached)")),
+        Err(e) => Err(anyhow!("template error: {e}")),
+    }
+}
+
+/// Render a user-supplied template (REST `/api/template`, WS `render_template`, AI tool)
+/// off the async workers, with a wall-clock timeout on top of the fuel/output limits.
+pub async fn render_untrusted(hub: &Arc<Hub>, template: String, vars: Map<String, serde_json::Value>) -> Result<String> {
+    let hub = hub.clone();
+    let task = tokio::task::spawn_blocking(move || render(&hub, &template, &vars));
+    match tokio::time::timeout(UNTRUSTED_TIMEOUT, task).await {
+        Ok(r) => r.map_err(|e| anyhow!("template task failed: {e}"))?,
+        Err(_) => Err(anyhow!("template error: rendering timed out")),
+    }
+}
+
+/// Render and coerce to bool (HA semantics).
+pub fn render_bool(hub: &Arc<Hub>, template: &str, vars: &Map<String, serde_json::Value>) -> Result<bool> {
+    Ok(truthy(&render(hub, template, vars)?))
+}
+
+pub fn truthy(s: &str) -> bool {
+    let s = s.trim().to_lowercase();
+    match s.as_str() {
+        "true" | "on" | "yes" | "enable" | "1" | "open" | "home" => true,
+        "" | "false" | "off" | "no" | "disable" | "0" | "none" | "unknown" | "unavailable" => false,
+        _ => s.parse::<f64>().map(|f| f != 0.0).unwrap_or(false),
+    }
+}
+
+/// Render every string inside a JSON value (used for service data in actions).
+pub fn render_json(hub: &Arc<Hub>, v: &serde_json::Value, vars: &Map<String, serde_json::Value>) -> Result<serde_json::Value> {
+    Ok(match v {
+        serde_json::Value::String(s) if s.contains("{{") || s.contains("{%") => {
+            let out = render(hub, s, vars)?;
+            // Native types: "{{ 5 }}" → 5, "{{ [1,2] }}" → array, else string.
+            let trimmed = out.trim();
+            match serde_json::from_str::<serde_json::Value>(trimmed) {
+                Ok(j) if !j.is_string() => j,
+                _ => serde_json::Value::String(out),
+            }
+        }
+        serde_json::Value::Array(a) => serde_json::Value::Array(a.iter().map(|x| render_json(hub, x, vars)).collect::<Result<_>>()?),
+        serde_json::Value::Object(o) => {
+            serde_json::Value::Object(o.iter().map(|(k, x)| Ok((k.clone(), render_json(hub, x, vars)?))).collect::<Result<_>>()?)
+        }
+        other => other.clone(),
+    })
+}
+
+/// Entity ids referenced by a template (for listener filtering). Heuristic.
+pub fn referenced_entities(template: &str) -> Vec<String> {
+    static RE: Lazy<regex::Regex> = Lazy::new(|| regex::Regex::new(r"\b([a-z_]+\.[a-z0-9_]+)\b").expect("regex"));
+    let mut v: Vec<String> = RE
+        .captures_iter(template)
+        .filter(|c| c.get(1).is_some_and(|m| m.start() == 0 || &template[m.start() - 1..m.start()] != "."))
+        .map(|c| c[1].to_owned())
+        .filter(|id| !id.starts_with("states.") && !id.starts_with("trigger.") && !id.contains("attributes"))
+        .collect();
+    // `states.light.x` form
+    static RE2: Lazy<regex::Regex> = Lazy::new(|| regex::Regex::new(r"states\.([a-z_]+)\.([a-z0-9_]+)").expect("regex"));
+    v.extend(RE2.captures_iter(template).map(|c| format!("{}.{}", &c[1], &c[2])));
+    v.sort();
+    v.dedup();
+    v
+}
+
+fn hub_of(state: &State) -> Result<Arc<Hub>, Error> {
+    state
+        .lookup("states")
+        .and_then(|v| v.downcast_object::<StatesObj>())
+        .map(|o| o.0.clone())
+        .ok_or_else(|| Error::new(ErrorKind::InvalidOperation, "hub not available"))
+}
+
+fn state_value(s: &EntityState) -> Value {
+    Value::from_serialize(s)
+}
+
+#[derive(Debug)]
+struct StatesObj(Arc<Hub>);
+
+impl Object for StatesObj {
+    fn repr(self: &Arc<Self>) -> ObjectRepr {
+        ObjectRepr::Plain
+    }
+    fn get_value(self: &Arc<Self>, key: &Value) -> Option<Value> {
+        Some(Value::from_object(DomainObj(self.0.clone(), key.as_str()?.to_owned())))
+    }
+    fn call(self: &Arc<Self>, _state: &State<'_, '_>, args: &[Value]) -> Result<Value, Error> {
+        let id = args.first().and_then(|v| v.as_str()).ok_or_else(|| Error::new(ErrorKind::MissingArgument, "states(entity_id)"))?;
+        Ok(Value::from(self.0.states.get(id).map(|s| s.state).unwrap_or_else(|| "unknown".into())))
+    }
+    fn render(self: &Arc<Self>, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "<states>")
+    }
+}
+
+#[derive(Debug)]
+struct DomainObj(Arc<Hub>, String);
+
+impl Object for DomainObj {
+    fn repr(self: &Arc<Self>) -> ObjectRepr {
+        ObjectRepr::Seq
+    }
+    fn get_value(self: &Arc<Self>, key: &Value) -> Option<Value> {
+        let id = format!("{}.{}", self.1, key.as_str()?);
+        self.0.states.get(&id).map(|s| state_value(&s))
+    }
+    fn enumerate(self: &Arc<Self>) -> minijinja::value::Enumerator {
+        let v: Vec<Value> = self.0.states.domain(&self.1).iter().map(state_value).collect();
+        minijinja::value::Enumerator::Values(v)
+    }
+}
+
+#[derive(Debug)]
+struct DateTimeObj(DateTime<chrono::FixedOffset>);
+
+impl Object for DateTimeObj {
+    fn repr(self: &Arc<Self>) -> ObjectRepr {
+        ObjectRepr::Plain
+    }
+    fn get_value(self: &Arc<Self>, key: &Value) -> Option<Value> {
+        let d = &self.0;
+        Some(match key.as_str()? {
+            "year" => d.year().into(),
+            "month" => d.month().into(),
+            "day" => d.day().into(),
+            "hour" => d.hour().into(),
+            "minute" => d.minute().into(),
+            "second" => d.second().into(),
+            "weekday" => d.weekday().num_days_from_monday().into(),
+            "isoweekday" => d.weekday().number_from_monday().into(),
+            "timestamp" => (d.timestamp() as f64).into(),
+            "date" => d.format("%Y-%m-%d").to_string().into(),
+            "time" => d.format("%H:%M:%S").to_string().into(),
+            _ => return None,
+        })
+    }
+    fn call_method(self: &Arc<Self>, _state: &State<'_, '_>, method: &str, args: &[Value]) -> Result<Value, Error> {
+        match method {
+            "isoformat" => Ok(self.0.to_rfc3339().into()),
+            "timestamp" => Ok((self.0.timestamp() as f64).into()),
+            "strftime" => {
+                let fmt = args.first().and_then(|v| v.as_str()).unwrap_or("%Y-%m-%d %H:%M:%S");
+                Ok(self.0.format(fmt).to_string().into())
+            }
+            _ => Err(Error::new(ErrorKind::UnknownMethod, method.to_owned())),
+        }
+    }
+    fn render(self: &Arc<Self>, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0.format("%Y-%m-%d %H:%M:%S%.6f%:z"))
+    }
+}
+
+fn build_env() -> Environment<'static> {
+    let mut env = Environment::new();
+    env.set_undefined_behavior(minijinja::UndefinedBehavior::Lenient);
+    env.set_fuel(Some(FUEL));
+
+    env.add_function("state_attr", |state: &State, id: String, attr: String| -> Result<Value, Error> {
+        let hub = hub_of(state)?;
+        Ok(hub.states.get(&id).and_then(|s| s.attributes.get(&attr).cloned()).map(|v| Value::from_serialize(&v)).unwrap_or(Value::from(())))
+    });
+    env.add_function("is_state", |state: &State, id: String, val: Value| -> Result<bool, Error> {
+        let hub = hub_of(state)?;
+        let cur = hub.states.get(&id).map(|s| s.state).unwrap_or_default();
+        Ok(match val.as_str() {
+            Some(s) => cur == s,
+            None => val.try_iter().map(|mut it| it.any(|v| v.as_str() == Some(cur.as_str()))).unwrap_or(false),
+        })
+    });
+    env.add_function("is_state_attr", |state: &State, id: String, attr: String, val: Value| -> Result<bool, Error> {
+        let hub = hub_of(state)?;
+        let cur = hub.states.get(&id).and_then(|s| s.attributes.get(&attr).cloned());
+        Ok(cur.map(|c| Value::from_serialize(&c) == val).unwrap_or(false))
+    });
+    env.add_function("has_value", |state: &State, id: String| -> Result<bool, Error> {
+        let hub = hub_of(state)?;
+        Ok(hub.states.get(&id).is_some_and(|s| !s.is_unavailable()))
+    });
+    env.add_function("now", |state: &State| -> Result<Value, Error> {
+        let hub = hub_of(state)?;
+        Ok(Value::from_object(DateTimeObj(hub.now_local().fixed_offset())))
+    });
+    env.add_function("utcnow", || Value::from_object(DateTimeObj(Utc::now().fixed_offset())));
+    env.add_function("as_timestamp", |v: Value| -> Value {
+        if let Some(o) = v.downcast_object_ref::<DateTimeObj>() {
+            return Value::from(o.0.timestamp() as f64);
+        }
+        v.as_str()
+            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+            .map(|d| Value::from(d.timestamp() as f64))
+            .unwrap_or(Value::from(()))
+    });
+    env.add_function("as_datetime", |v: String| -> Value {
+        DateTime::parse_from_rfc3339(&v).map(|d| Value::from_object(DateTimeObj(d))).unwrap_or(Value::from(()))
+    });
+    env.add_function("area_entities", |state: &State, area: String| -> Result<Vec<String>, Error> {
+        let hub = hub_of(state)?;
+        let id = hub.registry.area_by_name(&area).map(|a| a.id).unwrap_or(area);
+        Ok(hub.registry.entities_in_area(&id))
+    });
+    env.add_function("area_name", |state: &State, id: String| -> Result<Value, Error> {
+        let hub = hub_of(state)?;
+        let area = hub.registry.entity_area(&id).or(Some(id)).and_then(|a| hub.registry.area(&a));
+        Ok(area.map(|a| Value::from(a.name)).unwrap_or(Value::from(())))
+    });
+    env.add_function("iif", |cond: Value, a: Option<Value>, b: Option<Value>| -> Value {
+        if cond.is_true() {
+            a.unwrap_or(Value::from(true))
+        } else {
+            b.unwrap_or(Value::from(false))
+        }
+    });
+    env.add_function("expand", |state: &State, ids: Rest<Value>| -> Result<Vec<Value>, Error> {
+        let hub = hub_of(state)?;
+        let mut out = Vec::new();
+        for v in ids.iter() {
+            let list: Vec<String> = match v.as_str() {
+                Some(s) => vec![s.to_owned()],
+                None => v.try_iter().map(|it| it.filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
+            };
+            for id in list {
+                if let Some(s) = hub.states.get(&id) {
+                    out.push(state_value(&s));
+                }
+            }
+        }
+        Ok(out)
+    });
+
+    // Filters with HA-style defaults.
+    env.add_filter("float", |v: Value, default: Option<Value>| -> Result<Value, Error> {
+        let parsed = match v.as_str() {
+            Some(s) => s.trim().parse::<f64>().ok(),
+            None => f64::try_from(v.clone()).ok(),
+        };
+        match (parsed, default) {
+            (Some(f), _) => Ok(Value::from(f)),
+            (None, Some(d)) => Ok(d),
+            (None, None) => Err(Error::new(ErrorKind::InvalidOperation, format!("float got invalid input '{v}' and no default"))),
+        }
+    });
+    env.add_filter("int", |v: Value, default: Option<Value>| -> Result<Value, Error> {
+        let parsed = match v.as_str() {
+            Some(s) => s.trim().parse::<f64>().ok(),
+            None => f64::try_from(v.clone()).ok(),
+        };
+        match (parsed, default) {
+            (Some(f), _) => Ok(Value::from(f.trunc() as i64)),
+            (None, Some(d)) => Ok(d),
+            (None, None) => Err(Error::new(ErrorKind::InvalidOperation, format!("int got invalid input '{v}' and no default"))),
+        }
+    });
+    env.add_filter("bool", |v: Value| -> bool { v.as_str().map(truthy).unwrap_or_else(|| v.is_true()) });
+    env.add_filter("timestamp_custom", |v: Value, fmt: Option<String>, kw: Kwargs| -> Result<String, Error> {
+        let ts = f64::try_from(v)?;
+        let _ = kw.get::<Option<bool>>("local");
+        let d = DateTime::from_timestamp(ts as i64, 0).unwrap_or_default();
+        Ok(d.format(fmt.as_deref().unwrap_or("%Y-%m-%d %H:%M:%S")).to_string())
+    });
+    env.add_filter("multiply", |v: Value, m: f64| -> Result<f64, Error> { Ok(f64::try_from(v)? * m) });
+    env.add_filter("is_defined", |v: Value| -> bool { !v.is_undefined() });
+    env
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::{storage::Storage, Context};
+    use serde_json::json;
+
+    fn hub() -> (Arc<Hub>, tempfile::TempDir) {
+        let (s, d) = Storage::temp();
+        (Hub::new(s, d.path().to_owned()).unwrap(), d)
+    }
+
+    #[tokio::test]
+    async fn renders_ha_style_templates() {
+        let (h, _d) = hub();
+        let mut a = crate::core::Attributes::new();
+        a.insert("unit_of_measurement".into(), json!("°C"));
+        h.states.set("sensor.temp", "21.5", a, false, Context::new());
+        h.states.set("light.x", "on", Default::default(), false, Context::new());
+        let v = Map::new();
+        assert_eq!(render(&h, "{{ states('sensor.temp') | float + 1 }}", &v).unwrap(), "22.5");
+        assert_eq!(render(&h, "{{ states.sensor.temp.state }}", &v).unwrap(), "21.5");
+        assert_eq!(render(&h, "{{ state_attr('sensor.temp','unit_of_measurement') }}", &v).unwrap(), "°C");
+        assert_eq!(render(&h, "{{ states('sensor.nope') | float(7) }}", &v).unwrap(), "7");
+        assert!(render_bool(&h, "{{ is_state('light.x', 'on') }}", &v).unwrap());
+        assert!(render_bool(&h, "{{ is_state('light.x', ['off','on']) }}", &v).unwrap());
+        assert!(!render_bool(&h, "{{ is_state('light.x', 'off') }}", &v).unwrap());
+        assert_eq!(render(&h, "{{ states.light | list | length }}", &v).unwrap(), "1");
+        let hour: u32 = render(&h, "{{ now().hour }}", &v).unwrap().parse().unwrap();
+        assert!(hour < 24);
+        let mut vars = Map::new();
+        vars.insert("trigger".into(), json!({"to_state": {"state": "on"}}));
+        assert_eq!(render(&h, "{{ trigger.to_state.state }}", &vars).unwrap(), "on");
+    }
+
+    #[tokio::test]
+    async fn render_json_keeps_native_types() {
+        let (h, _d) = hub();
+        let out = render_json(&h, &json!({"b": "{{ 100 + 55 }}", "s": "x{{ 1 }}", "n": 3}), &Map::new()).unwrap();
+        assert_eq!(out, json!({"b": 155, "s": "x1", "n": 3}));
+    }
+
+    #[tokio::test]
+    async fn untrusted_templates_are_bounded() {
+        let (h, _d) = hub();
+        let v = Map::new();
+        // CPU: nested loops run out of fuel instead of spinning.
+        let e = render_untrusted(&h, "{% for i in range(10000) %}{% for j in range(10000) %}{% endfor %}{% endfor %}".into(), v.clone()).await.unwrap_err();
+        assert!(e.to_string().contains("too much work"), "{e}");
+        // Memory: output is capped.
+        let e = render(&h, "{% for i in range(2000) %}{{ 'x' * 1000 }}{% endfor %}", &v).unwrap_err();
+        assert!(e.to_string().contains("exceeds"), "{e}");
+        // Normal templates still work.
+        assert_eq!(render_untrusted(&h, "{{ 1 + 1 }}".into(), v).await.unwrap(), "2");
+    }
+
+    #[test]
+    fn finds_referenced_entities() {
+        let r = referenced_entities("{{ states('sensor.a') | float > states.sensor.b.state | float and is_state('light.c','on') }}");
+        assert_eq!(r, vec!["light.c", "sensor.a", "sensor.b"]);
+    }
+}

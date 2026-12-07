@@ -1,0 +1,318 @@
+//! API authorization regression tests (in-process router, no network).
+
+use super::{router, App, AppState};
+use crate::auth::{Auth, TokenKind};
+use crate::core::{storage::Storage, Hub};
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt as _;
+use serde_json::{json, Value};
+use std::net::SocketAddr;
+use std::sync::Arc;
+use tower::ServiceExt as _;
+
+struct T {
+    app: axum::Router,
+    state: AppState,
+    admin: String,
+    user: String,
+    _dir: tempfile::TempDir,
+}
+
+fn setup_with(users: bool) -> T {
+    let (storage, dir) = Storage::temp();
+    let hub = Hub::new(storage.clone(), dir.path().to_owned()).unwrap();
+    let engine = crate::automation::Engine::new(hub.clone());
+    let integrations = crate::integrations::IntegrationManager::new(hub.clone());
+    let plugins = crate::plugins::PluginManager::new(hub.clone());
+    let store = crate::plugins::registry::Registry::new(plugins.clone());
+    let ai = crate::ai::Assistant::new(hub.clone(), engine.clone());
+    let auth = Arc::new(Auth::new(storage));
+    let remote = crate::remote::Remote::new(hub.clone(), 0);
+    let discovery = crate::discovery::Discovery::new(hub.clone(), integrations.clone(), plugins.clone(), Default::default());
+    let (mut admin, mut user) = (String::new(), String::new());
+    if users {
+        let a = auth.create_user("admin", "password123", "Admin", true).unwrap();
+        let u = auth.create_user("bob", "password123", "Bob", false).unwrap();
+        admin = auth.issue(&a.id, "t", TokenKind::Session).unwrap();
+        user = auth.issue(&u.id, "t", TokenKind::Session).unwrap();
+    }
+    let state = AppState(Arc::new(App { hub, engine, integrations, plugins, store, ai, auth, remote, cfg: Default::default(), discovery }));
+    T { app: router(state.clone()), state, admin, user, _dir: dir }
+}
+
+fn setup() -> T {
+    setup_with(true)
+}
+
+async fn call(t: &T, method: &str, uri: &str, token: Option<&str>, body: Option<Value>, peer: Option<&str>) -> (StatusCode, Value) {
+    let mut b = Request::builder().method(method).uri(uri);
+    if let Some(tok) = token {
+        b = b.header("authorization", format!("Bearer {tok}"));
+    }
+    let mut req = match body {
+        Some(v) => b.header("content-type", "application/json").body(Body::from(v.to_string())).unwrap(),
+        None => b.body(Body::empty()).unwrap(),
+    };
+    if let Some(p) = peer {
+        req.extensions_mut().insert(ConnectInfo(p.parse::<SocketAddr>().unwrap()));
+    }
+    let res = t.app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn query_token_only_on_stream_endpoints() {
+    let t = setup();
+    let (st, _) = call(&t, "GET", &format!("/api/states?access_token={}", t.admin), None, None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, _) = call(&t, "GET", "/api/states", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn states_write_is_admin_only() {
+    let t = setup();
+    let body = json!({ "state": "on" });
+    let (st, _) = call(&t, "POST", "/api/states/sensor.x", Some(&t.user), Some(body.clone()), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = call(&t, "POST", "/api/states/sensor.x", Some(&t.admin), Some(body), None).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _) = call(&t, "DELETE", "/api/states/sensor.x", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn sensitive_services_are_admin_only() {
+    let t = setup();
+    let (st, v) = call(&t, "POST", "/api/services/rest/call", Some(&t.user), Some(json!({ "url": "http://169.254.169.254/" })), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{v}");
+    let (st, _) = call(&t, "POST", "/api/services/mqtt/publish", Some(&t.user), Some(json!({ "topic": "x" })), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    // Ordinary services are fine (homeassistant.turn_on on nothing).
+    let (st, v) = call(&t, "POST", "/api/services/homeassistant/turn_on", Some(&t.user), Some(json!({})), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+}
+
+#[tokio::test]
+async fn integration_secrets_redacted_for_non_admins() {
+    let t = setup();
+    let entry = crate::integrations::ConfigEntry {
+        entry_id: "e1".into(),
+        domain: "mqtt".into(),
+        title: "MQTT".into(),
+        options: json!({ "host": "broker", "password": "hunter2", "api_token": "tok" }).as_object().unwrap().clone(),
+        enabled: false,
+    };
+    t.state.hub.storage.set("config_entries/e1", &entry).unwrap();
+    let find = |v: &Value| v.as_array().unwrap().iter().find(|i| i["domain"] == "mqtt").unwrap()["entries"][0].clone();
+    let (_, v) = call(&t, "GET", "/api/integrations", Some(&t.user), None, None).await;
+    let e = find(&v);
+    assert_eq!(e["options"]["host"], "broker");
+    assert_eq!(e["options"]["password"], super::REDACTED);
+    assert_eq!(e["options"]["api_token"], super::REDACTED);
+    let (_, v) = call(&t, "GET", "/api/integrations", Some(&t.admin), None, None).await;
+    assert_eq!(find(&v)["options"]["password"], "hunter2");
+}
+
+#[test]
+fn redaction_rules() {
+    let mut o = json!({ "user": "a", "pass_phrase": "x", "local_key": "k", "secret": "s", "name": "n" }).as_object().unwrap().clone();
+    let schema = json!({ "properties": { "pass_phrase": { "format": "password" } } });
+    super::redact_options(&mut o, Some(&schema));
+    assert_eq!(o["user"], "a");
+    assert_eq!(o["name"], "n");
+    for k in ["pass_phrase", "local_key", "secret"] {
+        assert_eq!(o[k], super::REDACTED, "{k}");
+    }
+}
+
+#[tokio::test]
+async fn non_admin_info_is_limited() {
+    let t = setup();
+    let (_, v) = call(&t, "GET", "/api/system", Some(&t.user), None, None).await;
+    assert!(v.get("config_dir").is_none());
+    let (_, v) = call(&t, "GET", "/api/system", Some(&t.admin), None, None).await;
+    assert!(v.get("config_dir").is_some());
+    let (_, v) = call(&t, "GET", "/api/ai/config", Some(&t.user), None, None).await;
+    assert!(v.get("base_url").is_none() && v.get("system_prompt_extra").is_none(), "{v}");
+    let (st, _) = call(&t, "POST", "/api/ai/automation", Some(&t.user), Some(json!({ "prompt": "x" })), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = call(&t, "POST", "/api/ai/insights", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn conversations_are_private() {
+    let t = setup();
+    // Admin's conversation via the offline engine (no AI provider configured).
+    let (st, v) = call(&t, "POST", "/api/ai/conversation", Some(&t.admin), Some(json!({ "text": "hello" })), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let id = v["conversation_id"].as_str().unwrap().to_owned();
+    // Bob can neither continue nor delete it.
+    let (st, _) = call(&t, "POST", "/api/ai/conversation", Some(&t.user), Some(json!({ "text": "hi", "conversation_id": id })), None).await;
+    assert_ne!(st, StatusCode::OK);
+    let (st, _) = call(&t, "DELETE", &format!("/api/ai/conversations/{id}"), Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    assert!(t.state.ai.conversation(&id).is_some());
+    let (st, _) = call(&t, "DELETE", &format!("/api/ai/conversations/{id}"), Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn onboarding_needs_setup_code_unless_local() {
+    let t = setup_with(false);
+    let body = json!({ "username": "owner", "password": "password123" });
+    // Remote (also: via a local proxy / the relay tunnel, which add X-Forwarded-For).
+    let (st, _) = call(&t, "POST", "/api/onboarding", None, Some(body.clone()), Some("192.168.1.50:5000")).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/onboarding")
+        .header("content-type", "application/json")
+        .header("x-forwarded-for", "203.0.113.9")
+        .body(Body::from(body.to_string()))
+        .map(|mut r| {
+            r.extensions_mut().insert(ConnectInfo("127.0.0.1:5000".parse::<SocketAddr>().unwrap()));
+            r
+        })
+        .unwrap();
+    assert_eq!(t.app.clone().oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN, "proxied requests are not local");
+    let code = t.state.auth.onboarding_setup_code().unwrap();
+    let mut with_code = body.clone();
+    with_code["setup_code"] = json!(code);
+    let (st, v) = call(&t, "POST", "/api/onboarding", None, Some(with_code), Some("192.168.1.50:5000")).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let (st, _) = call(&t, "POST", "/api/onboarding", None, Some(body), Some("127.0.0.1:5000")).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "only once");
+}
+
+#[tokio::test]
+async fn local_onboarding_without_code() {
+    let t = setup_with(false);
+    let (st, v) = call(&t, "POST", "/api/onboarding", None, Some(json!({ "username": "owner", "password": "password123" })), Some("127.0.0.1:5000")).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+}
+
+#[tokio::test]
+async fn password_change_and_revoke_all() {
+    let t = setup();
+    let bob = t.state.auth.users().into_iter().find(|u| u.username == "bob").unwrap();
+    let ll = t.state.auth.issue(&bob.id, "phone", TokenKind::LongLived).unwrap();
+    let (st, _) = call(&t, "POST", "/api/auth/password", Some(&t.user), Some(json!({ "password": "newpassword1" })), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(t.state.auth.validate(&t.user).is_some(), "own session kept");
+    assert!(t.state.auth.validate(&ll).is_none(), "long-lived token revoked");
+    let ll = t.state.auth.issue(&bob.id, "phone", TokenKind::LongLived).unwrap();
+    let (st, v) = call(&t, "POST", "/api/auth/revoke_all", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v["revoked"], 1);
+    assert!(t.state.auth.validate(&ll).is_none());
+    assert!(t.state.auth.validate(&t.user).is_some());
+}
+
+#[tokio::test]
+async fn registry_refresh_is_admin_only() {
+    let t = setup();
+    // A registry the hub cannot reach: refreshing would record an error.
+    t.state.store.set_registries(vec!["https://127.0.0.1:1/index.json".into()]).unwrap();
+    let (_, v) = call(&t, "GET", "/api/plugins/registry?refresh=1", Some(&t.user), None, None).await;
+    assert!(v.get("errors").is_none(), "non-admins get the cached listing: {v}");
+}
+
+#[tokio::test]
+async fn entity_options_patch_and_get() {
+    let t = setup();
+    t.state.hub.set_state("climate.x", "heat", Default::default(), crate::core::Context::new());
+    let body = json!({ "options": { "ui": { "widget": "thermostat_dial", "widget_options": { "show_schedule": true } } } });
+    let (st, _) = call(&t, "PATCH", "/api/entities/climate.x", Some(&t.user), Some(body.clone()), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "registry edits are admin-only");
+    let (st, v) = call(&t, "PATCH", "/api/entities/climate.x", Some(&t.admin), Some(body), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v["options"]["ui"]["widget"], "thermostat_dial");
+    let (st, v) = call(&t, "GET", "/api/entities/climate.x", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v["options"]["ui"]["widget_options"]["show_schedule"], true);
+    let (_, list) = call(&t, "GET", "/api/entities", Some(&t.user), None, None).await;
+    assert!(list.as_array().unwrap().iter().any(|e| e["entity_id"] == "climate.x" && e["options"]["ui"]["widget"] == "thermostat_dial"));
+    assert!(!t.state.hub.states.get("climate.x").unwrap().attributes.contains_key("options"), "options never reach state");
+    let big = json!({ "options": { "ui": { "blob": "x".repeat(17 * 1024) } } });
+    let (st, _) = call(&t, "PATCH", "/api/entities/climate.x", Some(&t.admin), Some(big), None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, v) = call(&t, "PATCH", "/api/entities/climate.x", Some(&t.admin), Some(json!({ "options": { "ui": null } })), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(v["options"].get("ui").is_none());
+    let (st, _) = call(&t, "GET", "/api/entities/climate.nope", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn discovery_inbox_is_admin_only() {
+    let t = setup();
+    for (m, uri) in [("GET", "/api/discovery"), ("POST", "/api/discovery/scan"), ("POST", "/api/discovery/esphome:x/ignore"), ("DELETE", "/api/discovery/esphome:x/ignore"), ("POST", "/api/discovery/esphome:x/flow")] {
+        let (st, _) = call(&t, m, uri, Some(&t.user), None, None).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{m} {uri}");
+    }
+    let (st, v) = call(&t, "GET", "/api/discovery", Some(&t.admin), None, None).await;
+    assert_eq!((st, v), (StatusCode::OK, json!([])));
+    let (st, _) = call(&t, "POST", "/api/discovery/esphome:x/flow", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn blueprints_api() {
+    let t = setup();
+    let (st, list) = call(&t, "GET", "/api/blueprints?domain=automation", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(list.as_array().unwrap().iter().any(|b| b["path"] == "homeassistant/motion_light.yaml"));
+    let yaml = "blueprint:\n  name: Door chime\n  domain: automation\n  author: Me\n  input:\n    door:\n      selector: { entity: { domain: binary_sensor } }\ntriggers:\n  - trigger: state\n    entity_id: !input door\n    to: 'on'\nactions:\n  - event: chime\n";
+    // Admin only; pasted YAML gets an <author>/<name>.yaml path.
+    let (st, _) = call(&t, "POST", "/api/blueprints/import", Some(&t.user), Some(json!({ "yaml": yaml })), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, r) = call(&t, "POST", "/api/blueprints/import", Some(&t.admin), Some(json!({ "yaml": yaml })), None).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    assert_eq!(r["blueprint"]["path"], "me/door_chime.yaml");
+    let (st, _) = call(&t, "POST", "/api/blueprints/import", Some(&t.admin), Some(json!({ "yaml": yaml })), None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "no silent overwrite");
+    // URL import refuses private targets and plain http.
+    let (st, r) = call(&t, "POST", "/api/blueprints/import", Some(&t.admin), Some(json!({ "url": "https://127.0.0.1/x.yaml" })), None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{r}");
+    let (st, _) = call(&t, "POST", "/api/blueprints/import", Some(&t.admin), Some(json!({ "url": "http://example.com/x.yaml" })), None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    // Validate endpoint reports missing inputs.
+    let (_, v) = call(&t, "POST", "/api/blueprints/validate", Some(&t.admin), Some(json!({ "domain": "automation", "path": "me/door_chime.yaml", "input": {} })), None).await;
+    assert_eq!(v["valid"], false);
+    let (_, v) = call(&t, "POST", "/api/blueprints/validate", Some(&t.admin), Some(json!({ "domain": "automation", "path": "me/door_chime.yaml", "input": { "door": "binary_sensor.front" } })), None).await;
+    assert_eq!(v["valid"], true, "{v}");
+    assert_eq!(v["resolved"]["triggers"][0]["entity_id"], "binary_sensor.front");
+    // Create an automation from it, then delete is refused while in use.
+    let (st, a) = call(&t, "POST", "/api/automations", Some(&t.admin), Some(json!({ "alias": "Chime", "use_blueprint": { "path": "me/door_chime.yaml", "input": { "door": "binary_sensor.front" } } })), None).await;
+    assert_eq!(st, StatusCode::OK, "{a}");
+    let (_, one) = call(&t, "GET", "/api/blueprints/automation/me/door_chime.yaml", Some(&t.user), None, None).await;
+    assert_eq!(one["used_by"], json!(["chime"]));
+    assert_eq!(one["inputs"][0]["key"], "door");
+    let (st, _) = call(&t, "DELETE", "/api/blueprints/automation/me/door_chime.yaml", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (st, _) = call(&t, "DELETE", "/api/automations/chime", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _) = call(&t, "DELETE", "/api/blueprints/automation/me/door_chime.yaml", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _) = call(&t, "DELETE", "/api/blueprints/automation/homeassistant/motion_light.yaml", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "built-ins stay");
+    // HA import with blueprint files.
+    let (st, r) = call(
+        &t,
+        "POST",
+        "/api/import/homeassistant",
+        Some(&t.admin),
+        Some(json!({ "blueprints": { "automation/me/door_chime.yaml": yaml }, "automations": "- alias: Chime2\n  use_blueprint:\n    path: me/door_chime.yaml\n    input:\n      door: binary_sensor.back\n" })),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    assert_eq!(r["blueprints"]["imported"], json!(["automation/me/door_chime.yaml"]));
+    assert_eq!(r["automations"]["imported"], json!(["chime2"]));
+}

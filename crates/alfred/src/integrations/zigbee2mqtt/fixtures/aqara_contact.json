@@ -1,0 +1,107 @@
+{
+ "discovery": [
+  {
+   "topic": "homeassistant/binary_sensor/0x00158d00045c1e2f/contact/config",
+   "payload": {
+    "availability": [
+     {
+      "topic": "zigbee2mqtt/bridge/state",
+      "value_template": "{{ value_json.state }}"
+     },
+     {
+      "topic": "zigbee2mqtt/Front door/availability",
+      "value_template": "{{ value_json.state }}"
+     }
+    ],
+    "availability_mode": "all",
+    "device": {
+     "identifiers": [
+      "zigbee2mqtt_0x00158d00045c1e2f"
+     ],
+     "manufacturer": "Aqara",
+     "model": "Door and window sensor",
+     "model_id": "MCCGQ11LM",
+     "name": "Front door",
+     "via_device": "zigbee2mqtt_bridge_0x00124b0024c2d5b1"
+    },
+    "origin": {
+     "name": "Zigbee2MQTT",
+     "sw": "2.1.3",
+     "url": "https://www.zigbee2mqtt.io"
+    },
+    "object_id": "front_door_contact",
+    "unique_id": "0x00158d00045c1e2f_contact_zigbee2mqtt",
+    "device_class": "door",
+    "name": "Door",
+    "payload_off": true,
+    "payload_on": false,
+    "state_topic": "zigbee2mqtt/Front door",
+    "value_template": "{{ value_json.contact }}"
+   }
+  },
+  {
+   "topic": "homeassistant/sensor/0x00158d00045c1e2f/battery/config",
+   "payload": {
+    "availability": [
+     {
+      "topic": "zigbee2mqtt/bridge/state",
+      "value_template": "{{ value_json.state }}"
+     },
+     {
+      "topic": "zigbee2mqtt/Front door/availability",
+      "value_template": "{{ value_json.state }}"
+     }
+    ],
+    "availability_mode": "all",
+    "device": {
+     "identifiers": [
+      "zigbee2mqtt_0x00158d00045c1e2f"
+     ],
+     "manufacturer": "Aqara",
+     "model": "Door and window sensor",
+     "model_id": "MCCGQ11LM",
+     "name": "Front door",
+     "via_device": "zigbee2mqtt_bridge_0x00124b0024c2d5b1"
+    },
+    "origin": {
+     "name": "Zigbee2MQTT",
+     "sw": "2.1.3",
+     "url": "https://www.zigbee2mqtt.io"
+    },
+    "object_id": "front_door_battery",
+    "unique_id": "0x00158d00045c1e2f_battery_zigbee2mqtt",
+    "name": "Battery",
+    "state_topic": "zigbee2mqtt/Front door",
+    "value_template": "{{ value_json.battery }}",
+    "enabled_by_default": true,
+    "device_class": "battery",
+    "unit_of_measurement": "%",
+    "state_class": "measurement",
+    "entity_category": "diagnostic"
+   }
+  }
+ ],
+ "state": [
+  {
+   "topic": "zigbee2mqtt/bridge/state",
+   "payload": {
+    "state": "online"
+   }
+  },
+  {
+   "topic": "zigbee2mqtt/Front door/availability",
+   "payload": {
+    "state": "online"
+   }
+  },
+  {
+   "topic": "zigbee2mqtt/Front door",
+   "payload": {
+    "battery": 17,
+    "contact": false,
+    "linkquality": 72,
+    "voltage": 2905
+   }
+  }
+ ]
+}

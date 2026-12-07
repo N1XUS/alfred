@@ -1,0 +1,691 @@
+/* House view (HouseScene / HouseView). Animations touch only transform / opacity (+ one dash offset), all off with
+   prefers-reduced-motion. Colours are theme tokens or the --hv-* variables below (light + dark). */
+.hv {
+  --hv-heat: oklch(0.72 0.18 50);
+  --hv-heat-soft: oklch(0.8 0.15 60);
+  --hv-cool: oklch(0.72 0.13 230);
+  --hv-open: oklch(0.7 0.14 215);
+  --hv-wall-top: oklch(0.985 0.003 90);
+  --hv-wall-ext-top: oklch(0.97 0.004 90);
+  --hv-wall-lit: oklch(0.9 0.006 260);
+  --hv-wall-dim: oklch(0.82 0.008 260);
+  --hv-wall-edge: oklch(0.7 0.01 260 / 0.55);
+  --hv-slab: oklch(0.86 0.006 260);
+  --hv-slab-edge: oklch(0.74 0.01 260);
+  --hv-glass: oklch(0.86 0.06 225 / 0.55);
+  --hv-room-edge: oklch(1 0 0 / 0.7);
+  --hv-ghost: oklch(0.6 0.01 260);
+  --hv-stairs: oklch(0.55 0.01 260 / 0.35);
+  --hv-rad: oklch(0.96 0.003 90);
+  --hv-rad-edge: oklch(0.65 0.01 260);
+  --hv-boiler: oklch(0.93 0.005 260);
+  --hv-dot: oklch(0.45 0.02 260);
+  --hv-shadow: oklch(0.35 0.03 260 / 0.18);
+  --hv-pipe: oklch(0.6 0.12 40 / 0.35);
+  position: relative;
+}
+:is(.dark, [data-theme="dark"]) .hv {
+  --hv-wall-top: oklch(0.42 0.012 260);
+  --hv-wall-ext-top: oklch(0.46 0.012 260);
+  --hv-wall-lit: oklch(0.33 0.012 260);
+  --hv-wall-dim: oklch(0.27 0.012 260);
+  --hv-wall-edge: oklch(0.55 0.015 260 / 0.5);
+  --hv-slab: oklch(0.26 0.01 260);
+  --hv-slab-edge: oklch(0.2 0.01 260);
+  --hv-glass: oklch(0.62 0.08 225 / 0.45);
+  --hv-room-edge: oklch(0.55 0.01 260 / 0.45);
+  --hv-ghost: oklch(0.55 0.01 260);
+  --hv-stairs: oklch(0.75 0.01 260 / 0.25);
+  --hv-rad: oklch(0.7 0.005 260);
+  --hv-rad-edge: oklch(0.5 0.01 260);
+  --hv-boiler: oklch(0.5 0.01 260);
+  --hv-dot: oklch(0.85 0.01 260);
+  --hv-shadow: oklch(0 0 0 / 0.45);
+  --hv-pipe: oklch(0.7 0.12 45 / 0.3);
+}
+
+.hv > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.hv-enter {
+  animation: hv-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes hv-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.35px);
+  }
+}
+
+/* rooms */
+.hv-room {
+  stroke: var(--hv-room-edge);
+  stroke-width: 0.04;
+  transition:
+    fill 600ms ease,
+    opacity 200ms ease;
+  cursor: pointer;
+  outline: none;
+}
+.hv-room:hover,
+.hv-room:focus-visible {
+  opacity: 0.86;
+}
+.hv-room:focus-visible {
+  stroke: var(--color-focus, var(--hv-open));
+  stroke-width: 0.08;
+}
+.hv[data-placing] .hv-room {
+  cursor: crosshair;
+}
+.hv-ghost-room {
+  fill: var(--hv-ghost);
+  opacity: 0.12;
+}
+.hv-ghost-outline {
+  fill: none;
+  stroke: var(--hv-ghost);
+  stroke-width: 0.05;
+  stroke-dasharray: 0.18 0.14;
+  opacity: 0.55;
+}
+.hv-stairs {
+  fill: none;
+  stroke: var(--hv-stairs);
+  stroke-width: 0.035;
+}
+
+/* walls */
+.hv-face {
+  stroke: var(--hv-wall-edge);
+  stroke-width: 0.012;
+  stroke-linejoin: round;
+}
+.hv-face[data-shade="top"] {
+  fill: var(--hv-wall-top);
+}
+.hv-face[data-shade="top"][data-ext] {
+  fill: var(--hv-wall-ext-top);
+}
+.hv-face[data-shade="lit"] {
+  fill: var(--hv-wall-lit);
+}
+.hv-face[data-shade="dim"] {
+  fill: var(--hv-wall-dim);
+}
+.hv-face[data-shade="glass"] {
+  fill: var(--hv-glass);
+  stroke: oklch(1 0 0 / 0.6);
+  stroke-width: 0.015;
+  transition: fill 300ms ease;
+}
+.hv-face[data-shade="glass"][data-open] {
+  fill: color-mix(in oklab, var(--hv-open) 75%, transparent);
+  stroke: var(--hv-open);
+  stroke-width: 0.03;
+}
+.hv-faces-ghost .hv-face {
+  opacity: 0.35;
+}
+.hv-slab {
+  fill: var(--hv-slab);
+  stroke: var(--hv-slab-edge);
+  stroke-width: 0.012;
+}
+.hv-shadow {
+  fill: var(--hv-shadow);
+  filter: blur(0.35px);
+}
+
+/* openings (plan layer) */
+.hv-door-arc {
+  fill: none;
+  stroke: var(--hv-ghost);
+  stroke-width: 0.025;
+  stroke-dasharray: 0.06 0.06;
+  opacity: 0.6;
+}
+.hv-door-leaf {
+  stroke: var(--hv-dot);
+  stroke-width: 0.05;
+  stroke-linecap: round;
+  opacity: 0.75;
+}
+.hv-door-leaf[data-open] {
+  stroke: var(--hv-open);
+  opacity: 1;
+  stroke-width: 0.08;
+}
+.hv-win-plan {
+  stroke: var(--hv-cool);
+  stroke-width: 0.06;
+}
+.hv-win-plan[data-open] {
+  stroke: var(--hv-open);
+  stroke-width: 0.12;
+}
+.hv-open-halo {
+  fill: var(--hv-open);
+  opacity: 0.35;
+  animation: hv-breathe 2.4s ease-in-out infinite;
+}
+
+/* emitters */
+.hv-rad-body {
+  fill: var(--hv-rad);
+  stroke: var(--hv-rad-edge);
+  stroke-width: 0.02;
+  transition: fill 400ms ease;
+}
+.hv-rad-body[data-on="heat"] {
+  fill: var(--hv-heat);
+  stroke: oklch(0.6 0.18 40);
+}
+.hv-rad-body[data-on="cool"] {
+  fill: var(--hv-cool);
+  stroke: oklch(0.55 0.12 235);
+}
+.hv-glow {
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+  animation: hv-shimmer 3.2s ease-in-out infinite;
+}
+.hv-ripple {
+  fill: none;
+  stroke-width: 0.035;
+  stroke-linecap: round;
+  animation: hv-ripple 2.6s linear infinite;
+  opacity: 0;
+}
+.hv-ripple[data-tone="heat"] {
+  stroke: var(--hv-heat);
+}
+.hv-ripple[data-tone="cool"] {
+  stroke: var(--hv-cool);
+}
+.hv-ufh-base {
+  opacity: 0.55;
+}
+.hv-ufh {
+  animation: hv-pulse 4s ease-in-out infinite;
+}
+.hv-ufh-edge {
+  fill: none;
+  stroke: var(--hv-heat);
+  stroke-width: 0.03;
+  stroke-dasharray: 0.12 0.08;
+  opacity: 0.5;
+}
+
+/* draught through an open window while heating */
+.hv-draught {
+  stroke: var(--hv-cool);
+  stroke-width: 0.07;
+  stroke-linecap: round;
+  opacity: 0;
+  animation: hv-draught 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/* heat source + flow */
+.hv-boiler .hv-face[data-shade="top"] {
+  fill: oklch(0.97 0.01 60);
+}
+.hv-boiler .hv-face[data-shade="lit"] {
+  fill: oklch(0.86 0.04 55);
+}
+.hv-boiler .hv-face[data-shade="dim"] {
+  fill: oklch(0.78 0.05 50);
+}
+:is(.dark, [data-theme="dark"]) .hv-boiler .hv-face[data-shade="top"] {
+  fill: oklch(0.55 0.03 55);
+}
+:is(.dark, [data-theme="dark"]) .hv-boiler .hv-face[data-shade="lit"] {
+  fill: oklch(0.42 0.04 50);
+}
+:is(.dark, [data-theme="dark"]) .hv-boiler .hv-face[data-shade="dim"] {
+  fill: oklch(0.36 0.04 50);
+}
+.hv-flame {
+  fill: var(--hv-heat);
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: hv-flame 1.6s ease-in-out infinite;
+}
+.hv-flow {
+  fill: none;
+  stroke: var(--hv-heat);
+  stroke-width: 0.06;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 0.16 0.22;
+  animation: hv-flow 1.1s linear infinite;
+  opacity: 0.85;
+}
+.hv-flow-under {
+  fill: none;
+  stroke: var(--hv-heat);
+  stroke-width: 0.16;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.12;
+}
+
+/* devices */
+.hv-dev {
+  cursor: grab;
+  touch-action: none;
+  outline: none;
+}
+.hv-dev[data-dragging] {
+  cursor: grabbing;
+}
+.hv-dev-hit {
+  fill: transparent;
+}
+.hv-dev-dot {
+  fill: var(--hv-dot);
+  stroke: var(--color-surface, white);
+  stroke-width: 0.04;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+}
+.hv-dev:hover .hv-dev-dot,
+.hv-dev:focus-visible .hv-dev-dot,
+.hv-dev[data-dragging] .hv-dev-dot {
+  transform: scale(1.35);
+}
+.hv-dev-dot[data-kind="light-on"] {
+  fill: oklch(0.9 0.15 90);
+  stroke: oklch(0.75 0.15 80);
+}
+.hv-dev-dot[data-kind="motion-on"] {
+  fill: oklch(0.65 0.19 300);
+}
+.hv-dev-dot[data-kind="temp"] {
+  fill: oklch(0.62 0.13 200);
+}
+.hv-dev-stem {
+  stroke: var(--hv-dot);
+  stroke-width: 0.02;
+  opacity: 0.35;
+}
+.hv-dev-floor {
+  fill: var(--hv-shadow);
+}
+.hv-light-glow {
+  animation: hv-breathe 3.6s ease-in-out infinite;
+}
+.hv-ping {
+  fill: none;
+  stroke: oklch(0.65 0.19 300);
+  stroke-width: 0.04;
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: hv-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+/* stop colours */
+.hv-stop-heat {
+  stop-color: var(--hv-heat);
+}
+.hv-stop-heat-soft {
+  stop-color: var(--hv-heat-soft);
+}
+.hv-stop-cool {
+  stop-color: var(--hv-cool);
+}
+.hv-stop-light {
+  stop-color: oklch(0.95 0.12 92);
+}
+.hv-pipe {
+  stroke: var(--hv-pipe);
+}
+
+/* glass labels (HTML overlay) */
+.hv-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  animation: hv-label-in 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes hv-label-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -40%) scale(0.96);
+  }
+}
+
+@keyframes hv-shimmer {
+  0%,
+  100% {
+    opacity: 0.6;
+    transform: scaleY(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scaleY(1.06);
+  }
+}
+@keyframes hv-ripple {
+  0% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(1.5px);
+    opacity: 0;
+  }
+}
+@keyframes hv-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.8;
+  }
+}
+@keyframes hv-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes hv-draught {
+  0% {
+    transform: translateY(-0.6px);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(2.8px);
+    opacity: 0;
+  }
+}
+@keyframes hv-flow {
+  to {
+    stroke-dashoffset: -0.76;
+  }
+}
+@keyframes hv-flame {
+  0%,
+  100% {
+    transform: scale(0.85);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.15);
+    opacity: 1;
+  }
+}
+@keyframes hv-ping {
+  from {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  to {
+    transform: scale(3.2);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hv *,
+  .hv-label {
+    animation: none !important;
+    transition: none !important;
+  }
+  .hv-ripple,
+  .hv-draught {
+    opacity: 0.6;
+  }
+  .hv-ping {
+    opacity: 0.5;
+  }
+}
+
+/* 3D view: DOM labels over the canvas (glass pills) and the device chip */
+.hv3d-chip {
+  background: color-mix(in oklab, var(--color-surface) 82%, transparent);
+  border-color: var(--color-separator);
+  color: var(--color-foreground);
+}
+/* ---------- room labels: one system for the 3D and the SVG house ---------- */
+.hv3d-pill {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 4px 10px 5px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in oklab, white 90%, transparent);
+  /* No backdrop blur: pills sit over the live WebGL canvas, so every canvas frame would re-blur behind each one
+     (dozens of pills = a heavy compositor pass per frame on macOS / iOS). A denser fill reads the same. */
+  background: color-mix(in oklab, white 92%, transparent);
+  color: oklch(0.28 0.02 260);
+  box-shadow: 0 4px 14px -6px oklch(0.3 0.04 260 / 0.32);
+  line-height: 1.15;
+  text-align: center;
+  white-space: nowrap;
+}
+.hv3d-pill__name {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 8rem;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: color-mix(in oklab, currentColor 72%, transparent);
+}
+.hv3d-pill__temp {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.hv3d-pill__assumed {
+  font-size: 9px;
+  font-style: italic;
+  opacity: 0.6;
+}
+.hv3d-pill[data-empty] {
+  padding: 3px 9px;
+}
+.hv3d-pill[data-state="heat"] {
+  border-color: color-mix(in oklab, var(--home-heat) 45%, white);
+}
+.hv3d-pill[data-state="window"] {
+  border-color: color-mix(in oklab, var(--home-cool) 50%, white);
+}
+.hv3d-pill__glyph[data-tone="heat"] {
+  color: var(--home-heat);
+}
+.hv3d-pill__glyph[data-tone="cool"] {
+  color: var(--home-cool);
+}
+:is(.dark, [data-theme="dark"]) .hv3d-pill {
+  background: color-mix(in oklab, oklch(0.18 0.03 265) 82%, transparent);
+  border-color: color-mix(in oklab, #7fb0ff 38%, transparent);
+  color: white;
+  box-shadow: 0 0 16px -4px color-mix(in oklab, #7fb0ff 45%, transparent);
+}
+:is(.dark, [data-theme="dark"]) .hv3d-pill[data-state="heat"] {
+  border-color: color-mix(in oklab, #ff9a4d 60%, transparent);
+  box-shadow: 0 0 16px -4px color-mix(in oklab, #ff9a4d 55%, transparent);
+}
+/* phones: compact labels (the pill's anchor stays, its footprint shrinks) */
+@media (max-width: 639.98px) {
+  .hv3d-pill {
+    padding: 2px 7px 3px;
+    border-radius: 11px;
+  }
+  .hv3d-pill__name {
+    max-width: 5.5rem;
+    font-size: 9.5px;
+  }
+  .hv3d-pill__temp {
+    font-size: 12.5px;
+  }
+}
+.hv3d-badge:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.hv3d-badge {
+  background: color-mix(in oklab, white 94%, transparent);
+  border-color: color-mix(in oklab, oklch(0.5 0.02 260) 22%, transparent);
+  color: oklch(0.45 0.02 260);
+}
+.hv3d-badge[data-tone="on"] {
+  color: oklch(0.6 0.15 160);
+}
+.hv3d-badge[data-tone="on-light"] {
+  color: oklch(0.7 0.16 75);
+  background: color-mix(in oklab, oklch(0.95 0.08 90) 85%, transparent);
+}
+.hv3d-badge[data-tone="on-heat"] {
+  color: oklch(0.65 0.18 45);
+  background: color-mix(in oklab, oklch(0.94 0.05 60) 85%, transparent);
+}
+.hv3d-badge[data-tone="on-cool"] {
+  color: oklch(0.62 0.13 220);
+  background: color-mix(in oklab, oklch(0.95 0.04 220) 85%, transparent);
+}
+.hv3d-badge[data-tone="on-danger"] {
+  color: white;
+  background: oklch(0.62 0.22 25);
+}
+:is(.dark, [data-theme="dark"]) .hv3d-badge {
+  background: color-mix(in oklab, oklch(0.18 0.03 265) 86%, transparent);
+  border-color: color-mix(in oklab, #7fb0ff 30%, transparent);
+  color: oklch(0.8 0.04 260);
+}
+:is(.dark, [data-theme="dark"]) .hv3d-badge[data-tone="on"] {
+  color: #3cf0b0;
+}
+:is(.dark, [data-theme="dark"]) .hv3d-badge[data-tone="on-light"] {
+  color: #ffd27a;
+  box-shadow: 0 0 12px -2px #ffcf7a;
+}
+:is(.dark, [data-theme="dark"]) .hv3d-badge[data-tone="on-heat"] {
+  color: #ffb066;
+  box-shadow: 0 0 12px -2px #ff9a4d;
+}
+:is(.dark, [data-theme="dark"]) .hv3d-badge[data-tone="on-cool"] {
+  color: #5fd7ff;
+  box-shadow: 0 0 12px -2px #5fd7ff;
+}
+
+/* Wi-Fi sensing: someone is in the room (small person glyph on the room label; DOM only, no scene work) */
+.hv-occ {
+  color: oklch(0.62 0.14 150);
+  filter: drop-shadow(0 0 3px color-mix(in oklab, oklch(0.72 0.16 150) 55%, transparent));
+}
+:is(.dark, [data-theme="dark"]) .hv-occ {
+  color: oklch(0.82 0.15 150);
+}
+
+/* wall heating band (2D) */
+.hv-wallheat {
+  stroke: var(--hv-rad-edge);
+  stroke-width: 0.015;
+  transition: stroke 400ms ease;
+}
+.hv-wallheat[data-on] {
+  stroke: var(--hv-heat);
+}
+.hv-wallheat-hatch {
+  stroke: var(--hv-heat);
+  opacity: 0.75;
+}
+
+/* plant equipment (2D) */
+.hv-equip-body {
+  fill: var(--hv-boiler);
+  stroke: var(--hv-rad-edge);
+  stroke-width: 0.02;
+}
+.hv-equip[data-kind="hot_water_tank"] .hv-equip-body {
+  fill: oklch(0.86 0.06 200);
+}
+.hv-equip-ring {
+  fill: none;
+  stroke: oklch(0.6 0.1 210);
+  stroke-width: 0.02;
+}
+.hv-equip[data-on][data-kind="hot_water_tank"] .hv-equip-ring {
+  stroke: var(--hv-heat);
+  stroke-width: 0.04;
+}
+.hv-equip[data-kind="water_pump"] .hv-equip-body {
+  fill: oklch(0.62 0.19 25);
+}
+.hv-equip-mark {
+  fill: white;
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+}
+.hv-equip[data-on][data-kind="water_pump"] .hv-equip-mark {
+  animation: hv-spin 1.2s linear infinite;
+}
+.hv-equip-level {
+  fill: oklch(0.7 0.16 155);
+}
+.hv-equip-level[data-low] {
+  fill: oklch(0.63 0.2 25);
+}
+.hv-solar-base {
+  fill: oklch(0.36 0.1 265);
+  stroke: oklch(0.55 0.1 260);
+  stroke-width: 0.03;
+}
+.hv-solar-cell {
+  fill: none;
+  stroke: oklch(0.78 0.06 255 / 0.7);
+  stroke-width: 0.025;
+}
+.hv-solar[data-on] .hv-solar-base {
+  fill: oklch(0.5 0.15 260);
+}
+:is(.dark, [data-theme="dark"]) .hv-equip[data-kind="hot_water_tank"] .hv-equip-body {
+  fill: oklch(0.45 0.05 210);
+}
+:is(.dark, [data-theme="dark"]) .hv-solar[data-on] .hv-solar-base {
+  fill: oklch(0.55 0.17 260);
+  filter: drop-shadow(0 0 0.15px oklch(0.7 0.15 255));
+}
+@keyframes hv-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hv-equip-mark {
+    animation: none !important;
+  }
+}
+
+/* emitter / equipment chip over the 3D canvas (no backdrop blur over the canvas) */
+.hv3d-chip.hv3d-thing {
+  background: color-mix(in oklab, var(--color-surface) 96%, transparent);
+}
+.hv3d-chip.hv3d-thing[data-tone="heat"] {
+  border-color: color-mix(in oklab, oklch(0.72 0.18 50) 55%, var(--color-separator));
+}

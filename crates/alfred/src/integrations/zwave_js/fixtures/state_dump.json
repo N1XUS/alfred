@@ -1,0 +1,1302 @@
+{
+ "type": "result",
+ "success": true,
+ "messageId": "start-listening",
+ "result": {
+  "state": {
+   "driver": {
+    "logConfig": {
+     "enabled": true,
+     "level": "info"
+    },
+    "statisticsEnabled": false
+   },
+   "controller": {
+    "libraryVersion": "Z-Wave 4.54",
+    "type": 1,
+    "homeId": 3245146787,
+    "ownNodeId": 1,
+    "isPrimary": true,
+    "isSUC": true,
+    "nodeType": 0,
+    "isUsingHomeIdFromOtherNetwork": false,
+    "isSISPresent": true,
+    "wasRealPrimary": true,
+    "firmwareVersion": "1.2",
+    "manufacturerId": 134,
+    "productType": 1,
+    "productId": 90,
+    "supportedFunctionTypes": [],
+    "sucNodeId": 1,
+    "supportsTimers": false,
+    "isRebuildingRoutes": false,
+    "sdkVersion": "6.51.10",
+    "rfRegion": 0,
+    "status": 0
+   },
+   "nodes": [
+    {
+     "nodeId": 1,
+     "index": 0,
+     "status": 4,
+     "ready": true,
+     "isListening": true,
+     "isRouting": true,
+     "isSecure": false,
+     "highestSecurityClass": -1,
+     "manufacturerId": 134,
+     "productType": 1,
+     "productId": 90,
+     "firmwareVersion": "1.2",
+     "name": "",
+     "location": "",
+     "label": "ZW090",
+     "interviewStage": "Complete",
+     "deviceClass": {
+      "basic": {
+       "key": 4,
+       "label": "Static Controller"
+      },
+      "generic": {
+       "key": 0,
+       "label": "Static Controller"
+      },
+      "specific": {
+       "key": 0,
+       "label": "PC Controller"
+      },
+      "mandatorySupportedCCs": [],
+      "mandatoryControlledCCs": []
+     },
+     "isControllerNode": true,
+     "keepAwake": false,
+     "deviceConfig": {
+      "manufacturer": "Silicon Labs",
+      "manufacturerId": 134,
+      "label": "ZW090",
+      "description": "Z-Stick Gen5 USB Controller",
+      "devices": [
+       {
+        "productType": 1,
+        "productId": 90
+       }
+      ],
+      "firmwareVersion": {
+       "min": "0.0",
+       "max": "255.255"
+      }
+     },
+     "commandClasses": [],
+     "endpoints": [
+      {
+       "nodeId": 1,
+       "index": 0,
+       "deviceClass": {
+        "basic": {
+         "key": 4,
+         "label": "Static Controller"
+        },
+        "generic": {
+         "key": 0,
+         "label": "Static Controller"
+        },
+        "specific": {
+         "key": 0,
+         "label": "PC Controller"
+        },
+        "mandatorySupportedCCs": [],
+        "mandatoryControlledCCs": []
+       }
+      }
+     ],
+     "values": []
+    },
+    {
+     "nodeId": 5,
+     "index": 0,
+     "status": 4,
+     "ready": true,
+     "isListening": true,
+     "isRouting": true,
+     "isSecure": true,
+     "highestSecurityClass": 1,
+     "manufacturerId": 271,
+     "productType": 258,
+     "productId": 4096,
+     "firmwareVersion": "3.5",
+     "name": "Hall dimmer",
+     "location": "Hallway",
+     "label": "FGD212",
+     "interviewStage": "Complete",
+     "deviceClass": {
+      "basic": {
+       "key": 4,
+       "label": "Routing Slave"
+      },
+      "generic": {
+       "key": 0,
+       "label": "Multilevel Switch"
+      },
+      "specific": {
+       "key": 0,
+       "label": "Multilevel Power Switch"
+      },
+      "mandatorySupportedCCs": [],
+      "mandatoryControlledCCs": []
+     },
+     "isControllerNode": false,
+     "keepAwake": false,
+     "deviceConfig": {
+      "manufacturer": "Fibargroup",
+      "manufacturerId": 271,
+      "label": "FGD212",
+      "description": "Dimmer 2",
+      "devices": [
+       {
+        "productType": 258,
+        "productId": 4096
+       }
+      ],
+      "firmwareVersion": {
+       "min": "0.0",
+       "max": "255.255"
+      }
+     },
+     "commandClasses": [],
+     "endpoints": [
+      {
+       "nodeId": 5,
+       "index": 0,
+       "deviceClass": {
+        "basic": {
+         "key": 4,
+         "label": "Routing Slave"
+        },
+        "generic": {
+         "key": 0,
+         "label": "Multilevel Switch"
+        },
+        "specific": {
+         "key": 0,
+         "label": "Multilevel Power Switch"
+        },
+        "mandatorySupportedCCs": [],
+        "mandatoryControlledCCs": []
+       }
+      }
+     ],
+     "values": [
+      {
+       "endpoint": 0,
+       "commandClass": 38,
+       "commandClassName": "Multilevel Switch",
+       "property": "currentValue",
+       "propertyName": "currentValue",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": false,
+        "label": "Current value",
+        "min": 0,
+        "max": 99
+       },
+       "value": 0
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 38,
+       "commandClassName": "Multilevel Switch",
+       "property": "targetValue",
+       "propertyName": "targetValue",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": false,
+        "writeable": true,
+        "label": "Target value",
+        "min": 0,
+        "max": 99,
+        "valueChangeOptions": [
+         "transitionDuration"
+        ]
+       },
+       "value": 0
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 38,
+       "commandClassName": "Multilevel Switch",
+       "property": "Up",
+       "propertyName": "Up",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "boolean",
+        "readable": false,
+        "writeable": true,
+        "label": "Perform a level change (Up)",
+        "ccSpecific": {
+         "switchType": 2
+        }
+       },
+       "value": null
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 38,
+       "commandClassName": "Multilevel Switch",
+       "property": "Down",
+       "propertyName": "Down",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "boolean",
+        "readable": false,
+        "writeable": true,
+        "label": "Perform a level change (Down)",
+        "ccSpecific": {
+         "switchType": 2
+        }
+       },
+       "value": null
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 50,
+       "commandClassName": "Meter",
+       "property": "value",
+       "propertyName": "value",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": false,
+        "label": "Electric Consumption [W]",
+        "unit": "W",
+        "ccSpecific": {
+         "meterType": 1,
+         "scale": 2,
+         "rateType": 1
+        }
+       },
+       "value": 12.3,
+       "propertyKey": 66049,
+       "propertyKeyName": "Electric_W_Consumed"
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 50,
+       "commandClassName": "Meter",
+       "property": "value",
+       "propertyName": "value",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": false,
+        "label": "Electric Consumption [kWh]",
+        "unit": "kWh",
+        "ccSpecific": {
+         "meterType": 1,
+         "scale": 0,
+         "rateType": 1
+        }
+       },
+       "value": 4.56,
+       "propertyKey": 65537,
+       "propertyKeyName": "Electric_kWh_Consumed"
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 50,
+       "commandClassName": "Meter",
+       "property": "reset",
+       "propertyName": "reset",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "boolean",
+        "readable": false,
+        "writeable": true,
+        "label": "Reset accumulated values"
+       },
+       "value": null
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 112,
+       "commandClassName": "Configuration",
+       "property": 1,
+       "propertyName": "Minimum brightness level",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": true,
+        "label": "Minimum brightness level",
+        "description": "Lowest dimming level",
+        "min": 1,
+        "max": 98,
+        "default": 1,
+        "valueSize": 1,
+        "format": 0,
+        "allowManualEntry": true
+       },
+       "value": 1
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 112,
+       "commandClassName": "Configuration",
+       "property": 9,
+       "propertyName": "State after power failure",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": true,
+        "label": "State after power failure",
+        "min": 0,
+        "max": 1,
+        "default": 1,
+        "valueSize": 1,
+        "format": 0,
+        "allowManualEntry": false,
+        "states": {
+         "0": "Off",
+         "1": "Previous state"
+        }
+       },
+       "value": 1
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 112,
+       "commandClassName": "Configuration",
+       "property": 40,
+       "propertyName": "Overheat",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": true,
+        "label": "Overheat: Alarm frame",
+        "min": 0,
+        "max": 15,
+        "valueSize": 1,
+        "format": 1,
+        "allowManualEntry": true
+       },
+       "value": 3,
+       "propertyKey": 1,
+       "propertyKeyName": "Alarm frame"
+      }
+     ]
+    },
+    {
+     "nodeId": 7,
+     "index": 0,
+     "status": 1,
+     "ready": true,
+     "isListening": false,
+     "isRouting": true,
+     "isSecure": true,
+     "highestSecurityClass": 7,
+     "manufacturerId": 134,
+     "productType": 2,
+     "productId": 100,
+     "firmwareVersion": "1.13",
+     "name": "",
+     "location": "Living room",
+     "label": "ZW100",
+     "interviewStage": "Complete",
+     "deviceClass": {
+      "basic": {
+       "key": 4,
+       "label": "Routing Slave"
+      },
+      "generic": {
+       "key": 0,
+       "label": "Multilevel Sensor"
+      },
+      "specific": {
+       "key": 0,
+       "label": "Routing Multilevel Sensor"
+      },
+      "mandatorySupportedCCs": [],
+      "mandatoryControlledCCs": []
+     },
+     "isControllerNode": false,
+     "keepAwake": false,
+     "deviceConfig": {
+      "manufacturer": "AEON Labs",
+      "manufacturerId": 134,
+      "label": "ZW100",
+      "description": "MultiSensor 6",
+      "devices": [
+       {
+        "productType": 2,
+        "productId": 100
+       }
+      ],
+      "firmwareVersion": {
+       "min": "0.0",
+       "max": "255.255"
+      }
+     },
+     "commandClasses": [],
+     "endpoints": [
+      {
+       "nodeId": 7,
+       "index": 0,
+       "deviceClass": {
+        "basic": {
+         "key": 4,
+         "label": "Routing Slave"
+        },
+        "generic": {
+         "key": 0,
+         "label": "Multilevel Sensor"
+        },
+        "specific": {
+         "key": 0,
+         "label": "Routing Multilevel Sensor"
+        },
+        "mandatorySupportedCCs": [],
+        "mandatoryControlledCCs": []
+       }
+      }
+     ],
+     "values": [
+      {
+       "endpoint": 0,
+       "commandClass": 49,
+       "commandClassName": "Multilevel Sensor",
+       "property": "Air temperature",
+       "propertyName": "Air temperature",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": false,
+        "label": "Air temperature",
+        "unit": "\u00b0C",
+        "ccSpecific": {
+         "sensorType": 1,
+         "scale": 0
+        }
+       },
+       "value": 21.4
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 49,
+       "commandClassName": "Multilevel Sensor",
+       "property": "Humidity",
+       "propertyName": "Humidity",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": false,
+        "label": "Humidity",
+        "unit": "%",
+        "ccSpecific": {
+         "sensorType": 5,
+         "scale": 0
+        }
+       },
+       "value": 48
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 49,
+       "commandClassName": "Multilevel Sensor",
+       "property": "Illuminance",
+       "propertyName": "Illuminance",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": false,
+        "label": "Illuminance",
+        "unit": "Lux",
+        "ccSpecific": {
+         "sensorType": 3,
+         "scale": 1
+        }
+       },
+       "value": 112
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 49,
+       "commandClassName": "Multilevel Sensor",
+       "property": "Ultraviolet",
+       "propertyName": "Ultraviolet",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": false,
+        "label": "Ultraviolet",
+        "unit": "UV index",
+        "ccSpecific": {
+         "sensorType": 27,
+         "scale": 0
+        }
+       },
+       "value": 0
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 113,
+       "commandClassName": "Notification",
+       "property": "Home Security",
+       "propertyName": "Home Security",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": false,
+        "label": "Motion sensor status",
+        "min": 0,
+        "max": 255,
+        "states": {
+         "0": "idle",
+         "8": "Motion detection"
+        },
+        "ccSpecific": {
+         "notificationType": 7
+        }
+       },
+       "value": 0,
+       "propertyKey": "Motion sensor status",
+       "propertyKeyName": "Motion sensor status"
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 113,
+       "commandClassName": "Notification",
+       "property": "Home Security",
+       "propertyName": "Home Security",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": false,
+        "label": "Cover status",
+        "min": 0,
+        "max": 255,
+        "states": {
+         "0": "idle",
+         "3": "Tampering, product cover removed"
+        },
+        "ccSpecific": {
+         "notificationType": 7
+        }
+       },
+       "value": 0,
+       "propertyKey": "Cover status",
+       "propertyKeyName": "Cover status"
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 113,
+       "commandClassName": "Notification",
+       "property": "alarmType",
+       "propertyName": "alarmType",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": false,
+        "label": "Alarm Type",
+        "min": 0,
+        "max": 255
+       },
+       "value": 0
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 128,
+       "commandClassName": "Battery",
+       "property": "level",
+       "propertyName": "level",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": false,
+        "label": "Battery level",
+        "min": 0,
+        "max": 100,
+        "unit": "%"
+       },
+       "value": 87
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 128,
+       "commandClassName": "Battery",
+       "property": "isLow",
+       "propertyName": "isLow",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "boolean",
+        "readable": true,
+        "writeable": false,
+        "label": "Low battery level"
+       },
+       "value": false
+      }
+     ]
+    },
+    {
+     "nodeId": 9,
+     "index": 0,
+     "status": 4,
+     "ready": true,
+     "isListening": false,
+     "isRouting": true,
+     "isSecure": true,
+     "highestSecurityClass": 2,
+     "manufacturerId": 297,
+     "productType": 32770,
+     "productId": 1536,
+     "firmwareVersion": "1.1",
+     "name": "Front door",
+     "location": "Entrance",
+     "label": "YRD256",
+     "interviewStage": "Complete",
+     "deviceClass": {
+      "basic": {
+       "key": 4,
+       "label": "Routing Slave"
+      },
+      "generic": {
+       "key": 0,
+       "label": "Entry Control"
+      },
+      "specific": {
+       "key": 0,
+       "label": "Secure Keypad Door Lock"
+      },
+      "mandatorySupportedCCs": [],
+      "mandatoryControlledCCs": []
+     },
+     "isControllerNode": false,
+     "keepAwake": false,
+     "deviceConfig": {
+      "manufacturer": "Yale",
+      "manufacturerId": 297,
+      "label": "YRD256",
+      "description": "Assure Lock Keypad Deadbolt",
+      "devices": [
+       {
+        "productType": 32770,
+        "productId": 1536
+       }
+      ],
+      "firmwareVersion": {
+       "min": "0.0",
+       "max": "255.255"
+      }
+     },
+     "commandClasses": [],
+     "endpoints": [
+      {
+       "nodeId": 9,
+       "index": 0,
+       "deviceClass": {
+        "basic": {
+         "key": 4,
+         "label": "Routing Slave"
+        },
+        "generic": {
+         "key": 0,
+         "label": "Entry Control"
+        },
+        "specific": {
+         "key": 0,
+         "label": "Secure Keypad Door Lock"
+        },
+        "mandatorySupportedCCs": [],
+        "mandatoryControlledCCs": []
+       }
+      }
+     ],
+     "values": [
+      {
+       "endpoint": 0,
+       "commandClass": 98,
+       "commandClassName": "Door Lock",
+       "property": "currentMode",
+       "propertyName": "currentMode",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": false,
+        "label": "Current lock mode",
+        "min": 0,
+        "max": 255,
+        "states": {
+         "0": "Unsecured",
+         "1": "UnsecuredWithTimeout",
+         "16": "InsideUnsecured",
+         "255": "Secured",
+         "254": "Unknown"
+        }
+       },
+       "value": 255
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 98,
+       "commandClassName": "Door Lock",
+       "property": "targetMode",
+       "propertyName": "targetMode",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": false,
+        "writeable": true,
+        "label": "Target lock mode",
+        "min": 0,
+        "max": 255,
+        "states": {
+         "0": "Unsecured",
+         "255": "Secured"
+        }
+       },
+       "value": 255
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 113,
+       "commandClassName": "Notification",
+       "property": "Access Control",
+       "propertyName": "Access Control",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": false,
+        "label": "Door state",
+        "min": 0,
+        "max": 255,
+        "states": {
+         "22": "Window/door is open",
+         "23": "Window/door is closed"
+        },
+        "ccSpecific": {
+         "notificationType": 6
+        }
+       },
+       "value": 23,
+       "propertyKey": "Door state",
+       "propertyKeyName": "Door state"
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 128,
+       "commandClassName": "Battery",
+       "property": "level",
+       "propertyName": "level",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": false,
+        "label": "Battery level",
+        "min": 0,
+        "max": 100,
+        "unit": "%"
+       },
+       "value": 64
+      }
+     ]
+    },
+    {
+     "nodeId": 12,
+     "index": 0,
+     "status": 4,
+     "ready": true,
+     "isListening": true,
+     "isRouting": true,
+     "isSecure": true,
+     "highestSecurityClass": 0,
+     "manufacturerId": 57,
+     "productType": 25602,
+     "productId": 33024,
+     "firmwareVersion": "1.3",
+     "name": "",
+     "location": "Bedroom",
+     "label": "T6 Pro",
+     "interviewStage": "Complete",
+     "deviceClass": {
+      "basic": {
+       "key": 4,
+       "label": "Routing Slave"
+      },
+      "generic": {
+       "key": 0,
+       "label": "Thermostat"
+      },
+      "specific": {
+       "key": 0,
+       "label": "Thermostat General V2"
+      },
+      "mandatorySupportedCCs": [],
+      "mandatoryControlledCCs": []
+     },
+     "isControllerNode": false,
+     "keepAwake": false,
+     "deviceConfig": {
+      "manufacturer": "Honeywell",
+      "manufacturerId": 57,
+      "label": "T6 Pro",
+      "description": "Z-Wave Programmable Thermostat",
+      "devices": [
+       {
+        "productType": 25602,
+        "productId": 33024
+       }
+      ],
+      "firmwareVersion": {
+       "min": "0.0",
+       "max": "255.255"
+      }
+     },
+     "commandClasses": [],
+     "endpoints": [
+      {
+       "nodeId": 12,
+       "index": 0,
+       "deviceClass": {
+        "basic": {
+         "key": 4,
+         "label": "Routing Slave"
+        },
+        "generic": {
+         "key": 0,
+         "label": "Thermostat"
+        },
+        "specific": {
+         "key": 0,
+         "label": "Thermostat General V2"
+        },
+        "mandatorySupportedCCs": [],
+        "mandatoryControlledCCs": []
+       }
+      }
+     ],
+     "values": [
+      {
+       "endpoint": 0,
+       "commandClass": 64,
+       "commandClassName": "Thermostat Mode",
+       "property": "mode",
+       "propertyName": "mode",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": true,
+        "label": "Thermostat mode",
+        "min": 0,
+        "max": 255,
+        "states": {
+         "0": "Off",
+         "1": "Heat",
+         "2": "Cool",
+         "3": "Auto",
+         "11": "Energy heat"
+        }
+       },
+       "value": 1
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 67,
+       "commandClassName": "Thermostat Setpoint",
+       "property": "setpoint",
+       "propertyName": "setpoint",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": true,
+        "label": "Setpoint (Heating)",
+        "unit": "\u00b0C",
+        "min": 4.5,
+        "max": 32,
+        "ccSpecific": {
+         "setpointType": 1
+        }
+       },
+       "value": 20.5,
+       "propertyKey": 1,
+       "propertyKeyName": "Heating"
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 67,
+       "commandClassName": "Thermostat Setpoint",
+       "property": "setpoint",
+       "propertyName": "setpoint",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": true,
+        "label": "Setpoint (Cooling)",
+        "unit": "\u00b0C",
+        "min": 10,
+        "max": 37,
+        "ccSpecific": {
+         "setpointType": 2
+        }
+       },
+       "value": 25,
+       "propertyKey": 2,
+       "propertyKeyName": "Cooling"
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 66,
+       "commandClassName": "Thermostat Operating State",
+       "property": "state",
+       "propertyName": "state",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": false,
+        "label": "Operating state",
+        "min": 0,
+        "max": 255,
+        "states": {
+         "0": "Idle",
+         "1": "Heating",
+         "2": "Cooling"
+        }
+       },
+       "value": 1
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 49,
+       "commandClassName": "Multilevel Sensor",
+       "property": "Air temperature",
+       "propertyName": "Air temperature",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": false,
+        "label": "Air temperature",
+        "unit": "\u00b0C",
+        "ccSpecific": {
+         "sensorType": 1,
+         "scale": 0
+        }
+       },
+       "value": 19.8
+      }
+     ]
+    },
+    {
+     "nodeId": 14,
+     "index": 0,
+     "status": 4,
+     "ready": true,
+     "isListening": true,
+     "isRouting": true,
+     "isSecure": false,
+     "highestSecurityClass": -1,
+     "manufacturerId": 634,
+     "productType": 2304,
+     "productId": 4865,
+     "firmwareVersion": "2.0",
+     "name": "Kitchen bulb",
+     "location": "Kitchen",
+     "label": "ZEN-RGBW",
+     "interviewStage": "Complete",
+     "deviceClass": {
+      "basic": {
+       "key": 4,
+       "label": "Routing Slave"
+      },
+      "generic": {
+       "key": 0,
+       "label": "Multilevel Switch"
+      },
+      "specific": {
+       "key": 0,
+       "label": "Multilevel Power Switch"
+      },
+      "mandatorySupportedCCs": [],
+      "mandatoryControlledCCs": []
+     },
+     "isControllerNode": false,
+     "keepAwake": false,
+     "deviceConfig": {
+      "manufacturer": "Zooz",
+      "manufacturerId": 634,
+      "label": "ZEN-RGBW",
+      "description": "RGBW bulb",
+      "devices": [
+       {
+        "productType": 2304,
+        "productId": 4865
+       }
+      ],
+      "firmwareVersion": {
+       "min": "0.0",
+       "max": "255.255"
+      }
+     },
+     "commandClasses": [],
+     "endpoints": [
+      {
+       "nodeId": 14,
+       "index": 0,
+       "deviceClass": {
+        "basic": {
+         "key": 4,
+         "label": "Routing Slave"
+        },
+        "generic": {
+         "key": 0,
+         "label": "Multilevel Switch"
+        },
+        "specific": {
+         "key": 0,
+         "label": "Multilevel Power Switch"
+        },
+        "mandatorySupportedCCs": [],
+        "mandatoryControlledCCs": []
+       }
+      }
+     ],
+     "values": [
+      {
+       "endpoint": 0,
+       "commandClass": 38,
+       "commandClassName": "Multilevel Switch",
+       "property": "currentValue",
+       "propertyName": "currentValue",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": false,
+        "label": "Current value",
+        "min": 0,
+        "max": 99
+       },
+       "value": 99
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 38,
+       "commandClassName": "Multilevel Switch",
+       "property": "targetValue",
+       "propertyName": "targetValue",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": false,
+        "writeable": true,
+        "label": "Target value",
+        "min": 0,
+        "max": 99
+       },
+       "value": 99
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 51,
+       "commandClassName": "Color Switch",
+       "property": "currentColor",
+       "propertyName": "currentColor",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "any",
+        "readable": true,
+        "writeable": false,
+        "label": "Current color"
+       },
+       "value": {
+        "warmWhite": 0,
+        "coldWhite": 0,
+        "red": 255,
+        "green": 0,
+        "blue": 0
+       }
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 51,
+       "commandClassName": "Color Switch",
+       "property": "targetColor",
+       "propertyName": "targetColor",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "any",
+        "readable": true,
+        "writeable": true,
+        "label": "Target color",
+        "valueChangeOptions": [
+         "transitionDuration"
+        ]
+       },
+       "value": null
+      }
+     ]
+    },
+    {
+     "nodeId": 16,
+     "index": 0,
+     "status": 3,
+     "ready": true,
+     "isListening": true,
+     "isRouting": true,
+     "isSecure": false,
+     "highestSecurityClass": -1,
+     "manufacturerId": 271,
+     "productType": 770,
+     "productId": 4097,
+     "firmwareVersion": "25.25",
+     "name": "",
+     "location": "",
+     "label": "FGR222",
+     "interviewStage": "Complete",
+     "deviceClass": {
+      "basic": {
+       "key": 4,
+       "label": "Routing Slave"
+      },
+      "generic": {
+       "key": 0,
+       "label": "Multilevel Switch"
+      },
+      "specific": {
+       "key": 0,
+       "label": "Motor Control Class C"
+      },
+      "mandatorySupportedCCs": [],
+      "mandatoryControlledCCs": []
+     },
+     "isControllerNode": false,
+     "keepAwake": false,
+     "deviceConfig": {
+      "manufacturer": "Fibargroup",
+      "manufacturerId": 271,
+      "label": "FGR222",
+      "description": "Roller Shutter 2",
+      "devices": [
+       {
+        "productType": 770,
+        "productId": 4097
+       }
+      ],
+      "firmwareVersion": {
+       "min": "0.0",
+       "max": "255.255"
+      }
+     },
+     "commandClasses": [],
+     "endpoints": [
+      {
+       "nodeId": 16,
+       "index": 0,
+       "deviceClass": {
+        "basic": {
+         "key": 4,
+         "label": "Routing Slave"
+        },
+        "generic": {
+         "key": 0,
+         "label": "Multilevel Switch"
+        },
+        "specific": {
+         "key": 0,
+         "label": "Motor Control Class C"
+        },
+        "mandatorySupportedCCs": [],
+        "mandatoryControlledCCs": []
+       }
+      }
+     ],
+     "values": [
+      {
+       "endpoint": 0,
+       "commandClass": 38,
+       "commandClassName": "Multilevel Switch",
+       "property": "currentValue",
+       "propertyName": "currentValue",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": true,
+        "writeable": false,
+        "label": "Current value",
+        "min": 0,
+        "max": 99
+       },
+       "value": 42
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 38,
+       "commandClassName": "Multilevel Switch",
+       "property": "targetValue",
+       "propertyName": "targetValue",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "number",
+        "readable": false,
+        "writeable": true,
+        "label": "Target value",
+        "min": 0,
+        "max": 99
+       },
+       "value": 42
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 38,
+       "commandClassName": "Multilevel Switch",
+       "property": "Open",
+       "propertyName": "Open",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "boolean",
+        "readable": false,
+        "writeable": true,
+        "label": "Perform a level change (Open)"
+       },
+       "value": null
+      },
+      {
+       "endpoint": 0,
+       "commandClass": 38,
+       "commandClassName": "Multilevel Switch",
+       "property": "Close",
+       "propertyName": "Close",
+       "ccVersion": 1,
+       "metadata": {
+        "type": "boolean",
+        "readable": false,
+        "writeable": true,
+        "label": "Perform a level change (Close)"
+       },
+       "value": null
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

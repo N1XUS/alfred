@@ -1,0 +1,154 @@
+{
+ "discovery": [
+  {
+   "topic": "homeassistant/binary_sensor/0x00158d0001a2b3c4/occupancy/config",
+   "payload": {
+    "availability": [
+     {
+      "topic": "zigbee2mqtt/bridge/state",
+      "value_template": "{{ value_json.state }}"
+     },
+     {
+      "topic": "zigbee2mqtt/Hallway motion/availability",
+      "value_template": "{{ value_json.state }}"
+     }
+    ],
+    "availability_mode": "all",
+    "device": {
+     "identifiers": [
+      "zigbee2mqtt_0x00158d0001a2b3c4"
+     ],
+     "manufacturer": "Aqara",
+     "model": "Motion sensor",
+     "model_id": "RTCGQ11LM",
+     "name": "Hallway motion",
+     "via_device": "zigbee2mqtt_bridge_0x00124b0024c2d5b1",
+     "sw_version": "3000-0001"
+    },
+    "origin": {
+     "name": "Zigbee2MQTT",
+     "sw": "2.1.3",
+     "url": "https://www.zigbee2mqtt.io"
+    },
+    "object_id": "hallway_motion_occupancy",
+    "unique_id": "0x00158d0001a2b3c4_occupancy_zigbee2mqtt",
+    "device_class": "occupancy",
+    "name": "Occupancy",
+    "payload_off": false,
+    "payload_on": true,
+    "state_topic": "zigbee2mqtt/Hallway motion",
+    "value_template": "{{ value_json.occupancy }}"
+   }
+  },
+  {
+   "topic": "homeassistant/sensor/0x00158d0001a2b3c4/illuminance/config",
+   "payload": {
+    "availability": [
+     {
+      "topic": "zigbee2mqtt/bridge/state",
+      "value_template": "{{ value_json.state }}"
+     },
+     {
+      "topic": "zigbee2mqtt/Hallway motion/availability",
+      "value_template": "{{ value_json.state }}"
+     }
+    ],
+    "availability_mode": "all",
+    "device": {
+     "identifiers": [
+      "zigbee2mqtt_0x00158d0001a2b3c4"
+     ],
+     "manufacturer": "Aqara",
+     "model": "Motion sensor",
+     "model_id": "RTCGQ11LM",
+     "name": "Hallway motion",
+     "via_device": "zigbee2mqtt_bridge_0x00124b0024c2d5b1",
+     "sw_version": "3000-0001"
+    },
+    "origin": {
+     "name": "Zigbee2MQTT",
+     "sw": "2.1.3",
+     "url": "https://www.zigbee2mqtt.io"
+    },
+    "object_id": "hallway_motion_illuminance",
+    "unique_id": "0x00158d0001a2b3c4_illuminance_zigbee2mqtt",
+    "name": "Illuminance",
+    "state_topic": "zigbee2mqtt/Hallway motion",
+    "value_template": "{{ value_json.illuminance }}",
+    "enabled_by_default": true,
+    "device_class": "illuminance",
+    "unit_of_measurement": "lx",
+    "state_class": "measurement"
+   }
+  },
+  {
+   "topic": "homeassistant/sensor/0x00158d0001a2b3c4/battery/config",
+   "payload": {
+    "availability": [
+     {
+      "topic": "zigbee2mqtt/bridge/state",
+      "value_template": "{{ value_json.state }}"
+     },
+     {
+      "topic": "zigbee2mqtt/Hallway motion/availability",
+      "value_template": "{{ value_json.state }}"
+     }
+    ],
+    "availability_mode": "all",
+    "device": {
+     "identifiers": [
+      "zigbee2mqtt_0x00158d0001a2b3c4"
+     ],
+     "manufacturer": "Aqara",
+     "model": "Motion sensor",
+     "model_id": "RTCGQ11LM",
+     "name": "Hallway motion",
+     "via_device": "zigbee2mqtt_bridge_0x00124b0024c2d5b1",
+     "sw_version": "3000-0001"
+    },
+    "origin": {
+     "name": "Zigbee2MQTT",
+     "sw": "2.1.3",
+     "url": "https://www.zigbee2mqtt.io"
+    },
+    "object_id": "hallway_motion_battery",
+    "unique_id": "0x00158d0001a2b3c4_battery_zigbee2mqtt",
+    "name": "Battery",
+    "state_topic": "zigbee2mqtt/Hallway motion",
+    "value_template": "{{ value_json.battery }}",
+    "enabled_by_default": true,
+    "device_class": "battery",
+    "unit_of_measurement": "%",
+    "state_class": "measurement",
+    "entity_category": "diagnostic"
+   }
+  }
+ ],
+ "state": [
+  {
+   "topic": "zigbee2mqtt/bridge/state",
+   "payload": {
+    "state": "online"
+   }
+  },
+  {
+   "topic": "zigbee2mqtt/Hallway motion/availability",
+   "payload": {
+    "state": "online"
+   }
+  },
+  {
+   "topic": "zigbee2mqtt/Hallway motion",
+   "payload": {
+    "battery": 91,
+    "device_temperature": 24,
+    "illuminance": 43,
+    "last_seen": "2026-12-06T10:15:00.000Z",
+    "linkquality": 87,
+    "occupancy": true,
+    "power_outage_count": 3,
+    "voltage": 3005
+   }
+  }
+ ]
+}

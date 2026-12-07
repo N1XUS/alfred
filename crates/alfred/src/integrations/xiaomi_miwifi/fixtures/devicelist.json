@@ -1,0 +1,18 @@
+{
+  "mac": "02:00:5E:00:00:01",
+  "list": [
+    {"mac": "02:00:5E:10:00:01", "oname": "Annas-iPhone", "name": "Annas-iPhone", "isap": 0, "parent": "", "online": 1, "type": 2, "times": 0, "push": 0, "icon": "",
+     "authority": {"wan": 1, "pridisk": 0, "admin": 1, "lan": 1},
+     "ip": [{"ip": "192.168.31.20", "online": "3600", "active": 1, "downspeed": "0", "upspeed": "0"}],
+     "statistics": {"downspeed": "0", "online": "3600", "upspeed": "0"}},
+    {"mac": "00:00:5E:00:53:02", "oname": "Galaxy-S23", "name": "", "isap": 0, "parent": "", "online": "1", "type": 1,
+     "ip": [{"ip": "192.168.31.21", "online": "120", "active": 1, "downspeed": "0", "upspeed": "0"}]},
+    {"mac": "00:00:5E:00:53:03", "oname": "LivingRoom-TV", "name": "LivingRoom-TV", "isap": 0, "parent": "", "online": 1, "type": 0,
+     "ip": [{"ip": "192.168.31.30", "online": "86400", "active": 1, "downspeed": "0", "upspeed": "0"}]},
+    {"mac": "00:00:5E:00:53:04", "oname": "Xiaomi-Mesh-Node", "name": "Xiaomi-Mesh-Node", "isap": 8, "parent": "", "online": 1, "type": 0,
+     "ip": [{"ip": "192.168.31.2", "online": "86400", "active": 1, "downspeed": "0", "upspeed": "0"}]},
+    {"mac": "00:00:5E:00:53:05", "oname": "old-laptop", "name": "old-laptop", "isap": 0, "parent": "", "online": 0, "type": 1, "ip": []},
+    {"mac": "not-a-mac", "name": "broken entry", "online": 1, "type": 1}
+  ],
+  "code": 0
+}

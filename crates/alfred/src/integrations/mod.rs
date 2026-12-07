@@ -1,0 +1,530 @@
+//! Built-in integrations and the config-entry manager.
+//!
+//! An [`Integration`] is set up once per [`ConfigEntry`]. During setup it
+//! registers entities/services and spawns tasks through [`SetupCtx`]; unloading
+//! an entry aborts those tasks and marks its entities unavailable.
+
+use crate::core::{Context, EntityOwner, Hub, ServiceCall};
+use anyhow::{anyhow, bail, Result};
+use async_trait::async_trait;
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::task::JoinHandle;
+
+pub mod demo;
+pub mod esphome;
+pub mod helpers;
+pub mod helpers_ext;
+pub mod heating; // whole-house heating planner (integrations/heating)
+#[cfg(feature = "wifi-sensing")]
+pub mod wifi_sensing; // Wi-Fi CSI presence + RSSI placement (integrations/wifi_sensing)
+/// Stand-in when the `wifi-sensing` feature is off (keeps the API/AI gates compiling).
+#[cfg(not(feature = "wifi-sensing"))]
+pub mod wifi_sensing {
+    pub const DOMAIN: &str = "wifi_sensing";
+    pub fn is_admin_only(_service: &str) -> bool {
+        false
+    }
+    pub fn needs_confirmation(_service: &str) -> bool {
+        false
+    }
+}
+pub mod homekit;
+pub mod hue;
+pub mod command_line;
+pub mod matter;
+pub mod mqtt;
+pub mod notify;
+pub mod ping;
+pub mod rest;
+pub mod samsungtv;
+pub mod shelly;
+pub mod sun;
+pub mod system_monitor;
+pub mod template;
+pub mod time_date;
+pub mod tracker; // shared consider_home logic (router / ping trackers)
+pub mod tuya;
+pub mod tvcommon;
+pub mod wake_on_lan;
+pub mod webostv;
+pub mod wsrpc;
+pub mod wyoming;
+pub mod zigbee2mqtt;
+pub mod zone;
+pub mod zwave_js;
+// Wi-Fi lights / plugs (local protocols).
+pub mod govee_light_local;
+pub mod lifx;
+pub mod nanoleaf;
+pub mod tplink;
+pub mod wifi_common;
+pub mod wled;
+pub mod xiaomi_miio;
+pub mod xiaomi_miwifi; // router presence (always built: presence drives heating away)
+pub mod yeelight;
+// cameras
+pub mod camera;
+pub mod frigate;
+pub mod generic_camera;
+pub mod go2rtc;
+pub mod mjpeg_camera;
+pub mod onvif;
+
+// media
+pub mod apple_tv;
+pub mod cast;
+pub mod dlna_dmr;
+pub mod dlna_dms;
+pub mod jellyfin;
+pub mod kodi;
+pub mod media_source;
+pub mod plex;
+pub mod sonos;
+pub mod spotify;
+pub mod upnp;
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ConfigEntry {
+    pub entry_id: String,
+    pub domain: String,
+    pub title: String,
+    #[serde(default)]
+    pub options: Map<String, Value>,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EntryStatus {
+    #[serde(flatten)]
+    pub entry: ConfigEntry,
+    pub state: &'static str,
+    pub error: Option<String>,
+}
+
+#[async_trait]
+pub trait Integration: Send + Sync + 'static {
+    fn domain(&self) -> &'static str;
+    fn name(&self) -> &'static str;
+    fn description(&self) -> &'static str;
+    /// JSON Schema for entry options (UI renders a form).
+    fn config_schema(&self) -> Value {
+        json!({ "type": "object", "properties": {} })
+    }
+    /// Only one entry allowed.
+    fn single_instance(&self) -> bool {
+        false
+    }
+    /// Create a default entry on first boot.
+    fn auto_setup(&self) -> bool {
+        false
+    }
+    /// Static LAN discovery matchers (zeroconf / SSDP) for the shared watchers.
+    fn discovery(&self) -> crate::discovery::Matchers {
+        crate::discovery::Matchers::default()
+    }
+    /// Offers an explicit one-shot LAN scan ("Scan network" in the add form;
+    /// broadcast protocols only, never run periodically).
+    fn can_scan(&self) -> bool {
+        false
+    }
+    async fn scan(&self) -> Result<Vec<wifi_common::ScanFound>> {
+        bail!("{} has no network scan", self.name())
+    }
+    async fn setup(&self, ctx: &mut SetupCtx) -> Result<()>;
+}
+
+/// Handed to integrations during setup; tracks everything to tear down.
+pub struct SetupCtx {
+    pub hub: Arc<Hub>,
+    pub entry: ConfigEntry,
+    tasks: Vec<JoinHandle<()>>,
+    entities: Vec<String>,
+    services: Vec<(String, String)>,
+}
+
+impl SetupCtx {
+    pub fn new(hub: Arc<Hub>, entry: ConfigEntry) -> Self {
+        Self { hub, entry, tasks: vec![], entities: vec![], services: vec![] }
+    }
+
+    pub fn opt_str(&self, key: &str) -> Option<String> {
+        self.entry.options.get(key).and_then(|v| match v {
+            Value::String(s) if !s.is_empty() => Some(s.clone()),
+            Value::Number(n) => Some(n.to_string()),
+            _ => None,
+        })
+    }
+    pub fn opt_f64(&self, key: &str) -> Option<f64> {
+        self.entry.options.get(key).and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()))
+    }
+    pub fn opt_bool(&self, key: &str) -> Option<bool> {
+        self.entry.options.get(key).and_then(|v| v.as_bool())
+    }
+
+    pub fn spawn<F>(&mut self, fut: F)
+    where
+        F: std::future::Future<Output = ()> + Send + 'static,
+    {
+        self.tasks.push(tokio::spawn(fut));
+    }
+
+    /// Register an entity owned by this entry. Returns entity id.
+    pub fn add_entity(&mut self, unique_id: &str, domain: &str, name: &str, device: Option<crate::core::registry::Device>, area: Option<&str>, owner: Option<Arc<dyn EntityOwner>>) -> String {
+        let platform = self.entry.domain.clone();
+        let device_id = device.map(|d| self.hub.registry.upsert_device(crate::core::registry::Device { platform: platform.clone(), ..d }).id);
+        let uid = format!("{}:{}", self.entry.entry_id, unique_id);
+        let id = self.hub.register_entity(&platform, Some(&uid), domain, name, device_id, area, owner);
+        self.entities.push(id.clone());
+        id
+    }
+
+    pub fn track_entity(&mut self, entity_id: &str) {
+        self.entities.push(entity_id.to_owned());
+    }
+
+    pub fn add_service(&mut self, domain: &str, service: &str, name: &str, description: &str, fields: Value, f: crate::core::ServiceFn) {
+        self.hub.register_service(domain, service, name, description, fields, f);
+        self.services.push((domain.into(), service.into()));
+    }
+}
+
+struct Loaded {
+    tasks: Vec<JoinHandle<()>>,
+    entities: Vec<String>,
+    services: Vec<(String, String)>,
+}
+
+pub struct IntegrationManager {
+    hub: Arc<Hub>,
+    integrations: HashMap<&'static str, Arc<dyn Integration>>,
+    loaded: Mutex<HashMap<String, Loaded>>,
+    errors: Mutex<HashMap<String, String>>,
+}
+
+const K_ENTRY: &str = "config_entries/";
+
+impl IntegrationManager {
+    pub fn new(hub: Arc<Hub>) -> Arc<Self> {
+        let mut m = Self { hub, integrations: HashMap::new(), loaded: Mutex::new(HashMap::new()), errors: Mutex::new(HashMap::new()) };
+        for i in builtin() {
+            m.integrations.insert(i.domain(), i);
+        }
+        // Discovery / history services the assistant uses without a configured entry.
+        onvif::register_global_services(&m.hub);
+        frigate::register_global_services(&m.hub);
+        Arc::new(m)
+    }
+
+    pub fn list(&self) -> Vec<Arc<dyn Integration>> {
+        let mut v: Vec<_> = self.integrations.values().cloned().collect();
+        v.sort_by_key(|i| i.name());
+        v
+    }
+
+    pub fn get(&self, domain: &str) -> Option<Arc<dyn Integration>> {
+        self.integrations.get(domain).cloned()
+    }
+
+    pub fn entries(&self) -> Vec<ConfigEntry> {
+        self.hub.storage.scan::<ConfigEntry>(K_ENTRY).map(|v| v.into_iter().map(|(_, e)| e).collect()).unwrap_or_default()
+    }
+
+    pub fn entry_status(&self, e: &ConfigEntry) -> EntryStatus {
+        let loaded = self.loaded.lock().contains_key(&e.entry_id);
+        let error = self.errors.lock().get(&e.entry_id).cloned();
+        let state = if !e.enabled {
+            "disabled"
+        } else if loaded {
+            "loaded"
+        } else if error.is_some() {
+            "failed"
+        } else {
+            "not_loaded"
+        };
+        EntryStatus { entry: e.clone(), state, error }
+    }
+
+    /// Boot: create auto-setup entries on first run, then load all enabled entries.
+    pub async fn start(self: &Arc<Self>, first_boot: bool) {
+        let existing = self.entries();
+        // The demo house fills a fresh dev hub; real installs set ALFRED_DEMO=0 (deploy/hub/alfred.service).
+        let demo = first_boot && std::env::var("ALFRED_DEMO").map_or(true, |v| v != "0");
+        for i in self.integrations.values() {
+            let wants = i.auto_setup() || (demo && i.domain() == "demo");
+            if wants && !existing.iter().any(|e| e.domain == i.domain()) {
+                if let Err(e) = self.create_entry(i.domain(), i.name(), Map::new()).await {
+                    tracing::error!("auto setup {}: {e:#}", i.domain());
+                }
+            }
+        }
+        self.register_scan_services();
+        for e in self.entries() {
+            if e.enabled && !self.loaded.lock().contains_key(&e.entry_id) {
+                self.load(&e).await;
+            }
+        }
+    }
+
+    /// `<domain>.scan_network` for integrations with an explicit LAN scan
+    /// (callable by automations / the assistant; response: found devices).
+    fn register_scan_services(&self) {
+        for i in self.integrations.values().filter(|i| i.can_scan()) {
+            let i = i.clone();
+            let desc = format!("One-shot LAN scan for {} devices (never periodic); returns host / name / model / mac and pre-filled options for adding an entry", i.name());
+            self.hub.register_service(i.domain(), "scan_network", "Scan network", &desc, json!({}), Arc::new(move |_hub, _call| {
+                let i = i.clone();
+                Box::pin(async move { Ok(json!({ "devices": i.scan().await? })) })
+            }));
+        }
+    }
+
+    pub async fn create_entry(self: &Arc<Self>, domain: &str, title: &str, options: Map<String, Value>) -> Result<ConfigEntry> {
+        let i = self.get(domain).ok_or_else(|| anyhow!("unknown integration {domain}"))?;
+        if i.single_instance() && self.entries().iter().any(|e| e.domain == domain) {
+            bail!("{} supports a single instance only", i.name());
+        }
+        validate_options(&i.config_schema(), &options)?;
+        let entry = ConfigEntry { entry_id: ulid::Ulid::new().to_string().to_lowercase(), domain: domain.into(), title: title.into(), options, enabled: true };
+        self.hub.storage.set(&format!("{K_ENTRY}{}", entry.entry_id), &entry)?;
+        self.load(&entry).await;
+        if let Some(err) = self.errors.lock().get(&entry.entry_id) {
+            bail!("setup failed: {err}");
+        }
+        Ok(entry)
+    }
+
+    pub async fn update_entry(self: &Arc<Self>, entry_id: &str, title: Option<String>, options: Option<Map<String, Value>>, enabled: Option<bool>) -> Result<ConfigEntry> {
+        let mut e: ConfigEntry = self.hub.storage.get(&format!("{K_ENTRY}{entry_id}"))?.ok_or_else(|| anyhow!("entry not found"))?;
+        if let Some(t) = title {
+            e.title = t;
+        }
+        if let Some(o) = options {
+            if let Some(i) = self.get(&e.domain) {
+                validate_options(&i.config_schema(), &o)?;
+            }
+            e.options = o;
+        }
+        if let Some(en) = enabled {
+            e.enabled = en;
+        }
+        self.hub.storage.set(&format!("{K_ENTRY}{entry_id}"), &e)?;
+        self.unload(entry_id, false);
+        if e.enabled {
+            self.load(&e).await;
+        }
+        Ok(e)
+    }
+
+    pub async fn delete_entry(self: &Arc<Self>, entry_id: &str) -> Result<()> {
+        self.unload(entry_id, true);
+        self.hub.storage.delete(&format!("{K_ENTRY}{entry_id}"))?;
+        self.errors.lock().remove(entry_id);
+        Ok(())
+    }
+
+    async fn load(self: &Arc<Self>, entry: &ConfigEntry) {
+        let Some(i) = self.get(&entry.domain) else {
+            self.errors.lock().insert(entry.entry_id.clone(), format!("integration {} not available", entry.domain));
+            return;
+        };
+        let mut ctx = SetupCtx::new(self.hub.clone(), entry.clone());
+        match i.setup(&mut ctx).await {
+            Ok(()) => {
+                tracing::info!("loaded {} ({})", entry.title, entry.domain);
+                self.errors.lock().remove(&entry.entry_id);
+                self.loaded.lock().insert(entry.entry_id.clone(), Loaded { tasks: ctx.tasks, entities: ctx.entities, services: ctx.services });
+            }
+            Err(e) => {
+                tracing::error!("setting up {} ({}): {e:#}", entry.title, entry.domain);
+                for t in ctx.tasks {
+                    t.abort();
+                }
+                self.errors.lock().insert(entry.entry_id.clone(), format!("{e:#}"));
+            }
+        }
+    }
+
+    /// Stop an entry. `remove` also deletes its entities from states + registry.
+    fn unload(&self, entry_id: &str, remove: bool) {
+        let Some(l) = self.loaded.lock().remove(entry_id) else { return };
+        for t in l.tasks {
+            t.abort();
+        }
+        for (d, s) in l.services {
+            self.hub.services.unregister(&d, &s);
+        }
+        for id in l.entities {
+            self.hub.services.remove_owner(&id);
+            if remove {
+                self.hub.states.remove(&id, Context::new());
+                self.hub.registry.remove_entity(&id);
+            } else if let Some(s) = self.hub.states.get(&id) {
+                self.hub.states.set(&id, crate::core::STATE_UNAVAILABLE, s.attributes, false, Context::new());
+            }
+        }
+    }
+
+    pub fn shutdown(&self) {
+        let ids: Vec<String> = self.loaded.lock().keys().cloned().collect();
+        for id in ids {
+            self.unload(&id, false);
+        }
+    }
+}
+
+/// Minimal JSON-Schema validation: required keys + primitive types + enums.
+pub fn validate_options(schema: &Value, options: &Map<String, Value>) -> Result<()> {
+    if let Some(req) = schema.get("required").and_then(Value::as_array) {
+        for r in req.iter().filter_map(Value::as_str) {
+            match options.get(r) {
+                None | Some(Value::Null) => bail!("'{r}' is required"),
+                Some(Value::String(s)) if s.is_empty() => bail!("'{r}' is required"),
+                _ => {}
+            }
+        }
+    }
+    if let Some(props) = schema.get("properties").and_then(Value::as_object) {
+        for (k, v) in options {
+            let Some(p) = props.get(k) else { continue };
+            let ty = p.get("type").and_then(Value::as_str).unwrap_or("");
+            let ok = match ty {
+                "string" => v.is_string(),
+                "number" => v.is_number(),
+                "integer" => v.is_i64() || v.is_u64(),
+                "boolean" => v.is_boolean(),
+                "array" => v.is_array(),
+                "object" => v.is_object(),
+                _ => true,
+            } || v.is_null();
+            if !ok {
+                bail!("'{k}' must be of type {ty}");
+            }
+            if let Some(en) = p.get("enum").and_then(Value::as_array) {
+                if !v.is_null() && !en.contains(v) {
+                    bail!("'{k}' must be one of {}", Value::Array(en.clone()));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A simple owner backed by a closure (handy for integrations).
+pub struct FnOwner<F> {
+    pub name: String,
+    pub f: F,
+}
+
+#[async_trait]
+impl<F, Fut> EntityOwner for FnOwner<F>
+where
+    F: Fn(Arc<Hub>, ServiceCall) -> Fut + Send + Sync,
+    Fut: std::future::Future<Output = Result<Value>> + Send,
+{
+    fn owner_name(&self) -> String {
+        self.name.clone()
+    }
+    async fn handle_service(&self, hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
+        (self.f)(hub, call).await
+    }
+}
+
+pub fn builtin() -> Vec<Arc<dyn Integration>> {
+    let mut v: Vec<Arc<dyn Integration>> = vec![Arc::new(demo::Demo), Arc::new(helpers::Helpers)];
+    v.extend(extra_builtin());
+    #[cfg(feature = "wifi")]
+    v.extend(wifi_builtin());
+    v.extend(helpers_ext::all());
+    v.extend(crate::bluetooth::integrations());
+    v
+}
+
+/// Wi-Fi lights / plugs (cargo feature `wifi`, default on; off trims the Pi binary).
+#[cfg(feature = "wifi")]
+fn wifi_builtin() -> Vec<Arc<dyn Integration>> {
+    vec![
+        Arc::new(wled::Wled),
+        Arc::new(tplink::Tplink),
+        Arc::new(yeelight::Yeelight),
+        Arc::new(lifx::Lifx),
+        Arc::new(nanoleaf::Nanoleaf),
+        Arc::new(govee_light_local::GoveeLightLocal),
+        Arc::new(xiaomi_miio::XiaomiMiio),
+    ]
+}
+
+/// Further built-ins live in their own modules (registered here).
+fn extra_builtin() -> Vec<Arc<dyn Integration>> {
+    vec![
+        Arc::new(mqtt::Mqtt),
+        Arc::new(sun::Sun),
+        Arc::new(time_date::TimeDate),
+        Arc::new(system_monitor::SystemMonitor),
+        Arc::new(template::Template),
+        Arc::new(command_line::CommandLine),
+        Arc::new(rest::Rest),
+        Arc::new(rest::RestCommand),
+        Arc::new(wake_on_lan::WakeOnLan),
+        Arc::new(notify::Notify),
+        Arc::new(zone::Zone),
+        Arc::new(zone::Person),
+        Arc::new(xiaomi_miwifi::XiaomiMiwifi),
+        Arc::new(ping::Ping),
+        Arc::new(hue::Hue),
+        Arc::new(shelly::Shelly),
+        Arc::new(tuya::Tuya),
+        Arc::new(esphome::Esphome),
+        Arc::new(webostv::WebOsTv),
+        Arc::new(samsungtv::SamsungTv),
+        Arc::new(homekit::HomeKit),
+        Arc::new(wyoming::Wyoming),
+        Arc::new(zwave_js::ZwaveJs),
+        Arc::new(matter::Matter),
+        Arc::new(zigbee2mqtt::Zigbee2Mqtt),
+        Arc::new(generic_camera::GenericCamera),
+        Arc::new(mjpeg_camera::MjpegCamera),
+        Arc::new(onvif::Onvif),
+        Arc::new(go2rtc::Go2rtcIntegration),
+        Arc::new(frigate::Frigate),
+        // media
+        Arc::new(media_source::MediaSource),
+        Arc::new(cast::Cast),
+        Arc::new(sonos::Sonos),
+        Arc::new(dlna_dmr::DlnaDmr),
+        Arc::new(dlna_dms::DlnaDms),
+        Arc::new(kodi::Kodi),
+        Arc::new(jellyfin::Jellyfin),
+        Arc::new(plex::Plex),
+        Arc::new(spotify::Spotify),
+        Arc::new(apple_tv::AppleTv),
+        Arc::new(heating::Heating),
+        #[cfg(feature = "wifi-sensing")]
+        Arc::new(wifi_sensing::WifiSensing),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_options() {
+        let schema = json!({"type":"object","required":["host"],"properties":{"host":{"type":"string"},"port":{"type":"integer"},"mode":{"type":"string","enum":["a","b"]}}});
+        let ok: Map<String, Value> = serde_json::from_value(json!({"host":"x","port":1883,"mode":"a"})).unwrap();
+        assert!(validate_options(&schema, &ok).is_ok());
+        let missing: Map<String, Value> = serde_json::from_value(json!({"port":1})).unwrap();
+        assert!(validate_options(&schema, &missing).unwrap_err().to_string().contains("host"));
+        let bad: Map<String, Value> = serde_json::from_value(json!({"host":"x","port":"no"})).unwrap();
+        assert!(validate_options(&schema, &bad).is_err());
+        let bad_enum: Map<String, Value> = serde_json::from_value(json!({"host":"x","mode":"z"})).unwrap();
+        assert!(validate_options(&schema, &bad_enum).is_err());
+    }
+}

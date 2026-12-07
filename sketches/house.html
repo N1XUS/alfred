@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Alfred · House sketch</title>
+<style>
+  :root { --glass: rgba(18, 24, 40, 0.55); --line: rgba(120, 170, 255, 0.35); --txt: #e8eefc; --mut: #8f9bb8; }
+  html, body { margin: 0; height: 100%; background: #05070d; color: var(--txt); font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; overflow: hidden; }
+  canvas { display: block; }
+  .glass { background: var(--glass); backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 10px 40px rgba(0,0,0,.45); }
+  #brand { position: fixed; top: 18px; left: 22px; font-weight: 600; letter-spacing: .02em; font-size: 18px; }
+  #brand span { color: #7fb0ff; }
+  #summary { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); padding: 10px 18px; display: flex; gap: 18px; align-items: center; white-space: nowrap; }
+  #summary b { font-weight: 600; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+  #floors { position: fixed; right: 18px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+  #floors button { all: unset; cursor: pointer; padding: 8px 12px; border-radius: 10px; color: var(--mut); text-align: center; }
+  #floors button.on { background: rgba(127, 176, 255, .18); color: var(--txt); }
+  #chat { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); width: min(560px, 86vw); padding: 12px 18px; color: var(--mut); display: flex; gap: 10px; align-items: center; }
+  #chat input { all: unset; flex: 1; color: var(--txt); }
+  .label { position: fixed; pointer-events: none; will-change: transform; text-align: center; font-size: 12px; color: var(--txt); text-shadow: 0 1px 6px rgba(0,0,0,.9); white-space: nowrap; transition: opacity .25s; }
+  .label .t { font-size: 15px; font-weight: 600; }
+  .label .n { color: var(--mut); font-size: 11px; }
+  #card { position: fixed; z-index: 10; padding: 14px 16px; width: 230px; display: none; }
+  #card h3 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+  #card .big { font-size: 30px; font-weight: 600; }
+  #card .row { display: flex; justify-content: space-between; color: var(--mut); margin-top: 4px; }
+  #card .row b { color: var(--txt); font-weight: 500; }
+  #card .why { margin-top: 8px; font-size: 12px; color: #b9c6e4; }
+  #card .chips { display: flex; gap: 6px; margin-top: 10px; }
+  #card .chips span { padding: 4px 10px; border-radius: 999px; background: rgba(255,170,90,.16); color: #ffcf9e; font-size: 12px; cursor: pointer; }
+  #hint { position: fixed; left: 22px; bottom: 26px; color: var(--mut); font-size: 12px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three/build/three.module.js",
+  "three/addons/": "./vendor/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="brand">Alfred<span>.</span></div>
+<div id="summary" class="glass">
+  <span><i class="dot" style="background:#ffb066;box-shadow:0 0 8px #ffb066"></i>Heating · <b id="kw">4.2 kW</b></span>
+  <span>Today <b>18.4 kWh</b> · <b>≈ €2.10</b></span>
+  <span style="color:#8fe3b0">saved 23%</span>
+  <span style="color:var(--mut)">Night tariff</span>
+</div>
+<div id="floors" class="glass">
+  <button data-f="all" class="on">All</button>
+  <button data-f="2">2</button>
+  <button data-f="1">1</button>
+</div>
+<div id="card" class="glass"></div>
+<div id="chat" class="glass">✦ <input placeholder="Ask Alfred… (e.g. “why is the living room warm?”)" /></div>
+<div id="hint">drag to orbit · scroll to zoom · tap a room or the garage</div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+
+// ---------------- house data (see house.json) ----------------
+const W = 8, D = 12, F2 = 2.8, CEIL2 = 5.7, EAVES = 5.3, RIDGE = 7.5;
+const rooms = [
+  // floor, id, name, rect [x0,z0,x1,z1], felt temp, target, heating source(s), power W
+  { f: 1, id: "garage", name: "Garage", r: [0, 0, 3, 5], t: 12.4, tgt: null, src: [], w: 0 },
+  { f: 1, id: "entrance", name: "Entrance", r: [3, 0, 5, 2.7], t: 20.6, tgt: 21, src: ["floor"], w: 180 },
+  { f: 1, id: "wc", name: "WC", r: [5.3, 2.8, 8, 5.3], t: 22.1, tgt: 22, src: ["floor"], w: 120 },
+  { f: 1, id: "utility", name: "Boiler room", r: [5.3, 0.3, 8, 2.8], t: 19.1, tgt: null, src: [], w: 0 },
+  { f: 1, id: "corridor", name: "Corridor", r: [0, 5, 5.3, 6.5], t: 20.8, tgt: 21, src: ["floor"], w: 150 },
+  { f: 1, id: "living", name: "Living + Kitchen", r: [0, 6.5, 8, 12], t: 22.3, tgt: 22, src: ["floor", "radiator"], w: 1900 },
+  { f: 2, id: "master", name: "Master bedroom", r: [0, 1.4, 4.4, 5.7], t: 19.6, tgt: 20, src: ["radiator"], w: 420 },
+  { f: 2, id: "bed2", name: "Bedroom 2", r: [4.6, 0.4, 8, 5.4], t: 18.2, tgt: 18, src: [], w: 0 },
+  { f: 2, id: "hall2", name: "Landing", r: [2.9, 5.7, 4.8, 8.6], t: 20.1, tgt: null, src: [], w: 0 },
+  { f: 2, id: "bath_sec", name: "Secondary bathroom", r: [0, 8, 4.3, 12], t: 22.4, tgt: 23, src: ["radiator", "mat"], w: 1270 },
+  { f: 2, id: "bed4", name: "Bedroom 4", r: [4.6, 6.8, 8, 12], t: 17.4, tgt: 19, src: ["radiator"], w: 610, window: true },
+];
+const why = {
+  living: "Slab charged overnight (cheap tariff); radiators topping up air after the garden door opened.",
+  wc: "Underfloor loop from the night charge keeps the WC at 22°.",
+  bed4: "Window open 4 min — radiator paused to avoid heating outdoors.",
+  master: "Pre-heating for 22:30 bedtime block (learned warm-up 48 min).",
+  garage: "Unheated. Garage door closed.",
+};
+
+// ---------------- scene ----------------
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "low-power" });
+const DPR = Math.min(devicePixelRatio, 1.5);
+renderer.setPixelRatio(DPR);
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = false; // static scene: no realtime shadows
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x070a14, 0.018);
+// sky gradient
+{
+  const c = document.createElement("canvas"); c.width = 2; c.height = 256;
+  const g = c.getContext("2d"); const gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, "#03050c"); gr.addColorStop(0.55, "#0c1330"); gr.addColorStop(0.8, "#2a2244"); gr.addColorStop(1, "#3b2c4a");
+  g.fillStyle = gr; g.fillRect(0, 0, 2, 256);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; scene.background = tex;
+}
+// stars
+{
+  const n = 900, p = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, e = Math.random() * 0.9 + 0.1, r = 140; p[i*3] = r*Math.cos(a)*Math.cos(e); p[i*3+1] = r*Math.sin(e); p[i*3+2] = r*Math.sin(a)*Math.cos(e); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(p, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xbfd2ff, size: 0.35, transparent: true, opacity: 0.8, fog: false })));
+}
+// treeline silhouette
+{
+  const m = new THREE.MeshBasicMaterial({ color: 0x04060b });
+  for (let i = 0; i < 70; i++) {
+    const a = (i / 70) * Math.PI * 2, r = 42 + Math.random() * 8, h = 6 + Math.random() * 9;
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(1.6 + Math.random(), h, 6), m);
+    cone.position.set(Math.cos(a) * r, h / 2 - 0.5, Math.sin(a) * r + 6); scene.add(cone);
+  }
+}
+
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.1, 400);
+camera.position.set(-17, 13, -21);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 2.6, 0.5); controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.49; controls.minDistance = 8; controls.maxDistance = 60;
+
+scene.add(new THREE.HemisphereLight(0x8fa8ff, 0x0a0c14, 0.5));
+const moon = new THREE.DirectionalLight(0xaac0ff, 0.6); moon.position.set(-20, 30, -10);
+scene.add(moon);
+
+// ground
+const ground = new THREE.Mesh(new THREE.CircleGeometry(80, 64), new THREE.MeshStandardMaterial({ color: 0x0b0e16, roughness: 0.9 }));
+ground.rotation.x = -Math.PI / 2; ground.position.y = -0.46; ground.receiveShadow = true; scene.add(ground);
+
+// coordinate helpers: plan (x,z) → world (centered)
+const X = (x) => x - W / 2, Z = (z) => z - D / 2;
+const NEON = 0x5aa2ff, HEAT = 0xff9a4a, COOL = 0x46d2ff;
+
+function tempColor(t) {
+  // 16 cool blue → 20 neutral → 24 amber
+  const k = THREE.MathUtils.clamp((t - 16) / 8, 0, 1);
+  const cold = new THREE.Color(0x2f7cff), mid = new THREE.Color(0x8a8fa8), warm = new THREE.Color(0xff8a3c);
+  return k < 0.5 ? cold.clone().lerp(mid, k * 2) : mid.clone().lerp(warm, (k - 0.5) * 2);
+}
+
+const groups = { 1: new THREE.Group(), 2: new THREE.Group(), roof: new THREE.Group() };
+Object.values(groups).forEach((g) => scene.add(g));
+const animated = []; // fns(t)
+
+const wallMat = new THREE.MeshStandardMaterial({ color: 0x1c2436, roughness: 0.4, metalness: 0.3, transparent: true, opacity: 0.5, depthWrite: false });
+const wallInner = new THREE.MeshStandardMaterial({ color: 0x2a3348, roughness: 0.6, transparent: true, opacity: 0.35, depthWrite: false });
+const slabMat = new THREE.MeshStandardMaterial({ color: 0x1a1f2b, roughness: 0.7 });
+
+function box(w, h, d, mat, x, y, z, grp) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); grp.add(m);
+  if (mat === wallMat || mat === wallInner) { const e = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: NEON, transparent: true, opacity: mat === wallMat ? 0.75 : 0.3 })); m.add(e); }
+  return m;
+}
+function wall(x0, z0, x1, z1, y0, h, grp, mat = wallMat, t = 0.2) {
+  const len = Math.hypot(x1 - x0, z1 - z0); const horiz = Math.abs(z1 - z0) < 1e-6;
+  return box(horiz ? len + t : t, h, horiz ? t : len + t, mat, X((x0 + x1) / 2), y0 + h / 2, Z((z0 + z1) / 2), grp);
+}
+function neon(points, grp, color = NEON, opacity = 0.95) {
+  const g = new THREE.BufferGeometry().setFromPoints(points.map(([x, y, z]) => new THREE.Vector3(X(x), y, Z(z))));
+  const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity })); grp.add(l); return l;
+}
+function glowTube(points, color, grp, radius = 0.035, speed = 0.6) {
+  const curve = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new THREE.Vector3(X(x), y, Z(z))), false, "catmullrom", 0.01);
+  const c = document.createElement("canvas"); c.width = 64; c.height = 4; const g = c.getContext("2d");
+  const gr = g.createLinearGradient(0, 0, 64, 0); gr.addColorStop(0, "rgba(255,255,255,0.15)"); gr.addColorStop(0.5, "rgba(255,255,255,1)"); gr.addColorStop(1, "rgba(255,255,255,0.15)");
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 4);
+  const tex = new THREE.CanvasTexture(c); tex.wrapS = THREE.RepeatWrapping; tex.repeat.set(curve.getLength() / 0.8, 1);
+  const mat = new THREE.MeshBasicMaterial({ color, map: tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.max(20, curve.points.length * 12), radius, 6, false), mat);
+  grp.add(mesh); animated.push((t) => (tex.offset.x = -t * speed)); return mesh;
+}
+
+// ---------------- floor 1 ----------------
+const g1 = groups[1];
+box(W + 0.4, 0.45, D + 0.4, slabMat, 0, -0.225, 0, g1); // plinth
+// exterior walls (front cut away): left x=0 is garage side
+wall(0, 0, 0, D, 0, F2, g1); wall(W, 0, W, D, 0, F2, g1); wall(0, D, W, D, 0, F2, g1);
+// garage door + front door frame (front wall stubs)
+wall(3, 0, 3.0, 0, 0, F2, g1); // pier
+const gdoor = box(2.6, 2.1, 0.08, new THREE.MeshStandardMaterial({ color: 0xd7dbe4, roughness: 0.5, metalness: 0.2 }), X(1.5), 1.05, Z(0.02), g1);
+gdoor.userData = { kind: "garage", open: 0, target: 0 };
+for (let i = 1; i < 5; i++) { const l = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.02, 0.1), new THREE.MeshStandardMaterial({ color: 0x9aa1b2 })); l.position.y = -1.05 + i * 0.42; gdoor.add(l); }
+animated.push(() => { const u = gdoor.userData; u.open += (u.target - u.open) * 0.08; gdoor.position.y = 1.05 + u.open * 1.95; gdoor.rotation.x = -u.open * Math.PI * 0.48; gdoor.position.z = Z(0.02) + u.open * 0.9; });
+// interior walls floor 1
+[[3, 0, 3, 5], [0, 5, 5.3, 5], [5.3, 0.3, 5.3, 5.3], [5.3, 2.8, 8, 2.8], [5, 0, 5, 2.7], [5.3, 5.3, 8, 5.3], [0, 6.5, 2.9, 6.5]].forEach(([a, b, c, d]) => wall(a, b, c, d, 0, F2 - 0.05, g1, wallInner, 0.1));
+// front double door (entrance) glowing glass
+box(1.4, 2.1, 0.05, new THREE.MeshStandardMaterial({ color: 0x9fc4ff, emissive: 0x2b4f8f, emissiveIntensity: 0.6, transparent: true, opacity: 0.55 }), X(4), 1.05, Z(0), g1);
+// back garden double doors + windows (glass, warm interior light)
+const glass = new THREE.MeshStandardMaterial({ color: 0xffd9a8, emissive: 0xffb866, emissiveIntensity: 1.1, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
+const frameMat = new THREE.MeshStandardMaterial({ color: 0xdfe8ff, emissive: 0x9fc4ff, emissiveIntensity: 0.6, roughness: 0.4 });
+// Window on an exterior wall: lit pane + frame + mullions, pushed just outside the wall surface so it is never hidden.
+// face: "left" (x=0), "right" (x=W), "back" (z=D). (Front is the cutaway side.) c = centre along the wall, yb = sill height.
+function win(face, c, yb, w, h, grp, mat = glass) {
+  const g = new THREE.Group(), out = 0.13, fr = 0.06;
+  const pane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); g.add(pane);
+  const parts = [[w + fr * 2, fr, 0, h / 2], [w + fr * 2, fr, 0, -h / 2], [fr, h, -w / 2, 0], [fr, h, w / 2, 0], [fr * 0.6, h, 0, 0], [w, fr * 0.6, 0, h * 0.15]]
+    .map(([bw, bh, bx, by]) => new THREE.BoxGeometry(bw, bh, 0.05).translate(bx, by, 0.02));
+  g.add(new THREE.Mesh(mergeGeometries(parts), frameMat));
+  const y = yb + h / 2;
+  if (face === "back") { g.position.set(X(c), y, Z(D) + out); }
+  if (face === "left") { g.position.set(X(0) - out, y, Z(c)); g.rotation.y = -Math.PI / 2; }
+  if (face === "right") { g.position.set(X(W) + out, y, Z(c)); g.rotation.y = Math.PI / 2; }
+  grp.add(g);
+  // warm light spill outside the window
+  return g;
+}
+win("back", 5.2, 0, 1.6, 2.2, g1);            // garden double doors
+win("left", 10, 0.9, 1.4, 1.3, g1);           // living, sofa side
+win("left", 7.6, 0.9, 1.0, 1.3, g1);          // living near stairs
+win("right", 10.5, 0.9, 1.4, 1.3, g1);        // dining
+win("right", 7.6, 0.9, 1.0, 1.3, g1);         // kitchen
+win("right", 1.6, 1.2, 0.8, 0.9, g1);         // boiler room (WC has no window)
+win("left", 2.5, 1.4, 1.0, 0.6, g1);          // garage high window
+// stairs
+g1.add(new THREE.Mesh(mergeGeometries(Array.from({ length: 14 }, (_, i) => new THREE.BoxGeometry(1.1, 0.2, 0.32).translate(X(0.9), 0.1 + i * 0.2, Z(6.8 + i * 0.1)))), new THREE.MeshStandardMaterial({ color: 0x6b5a4a, roughness: 0.6 })));
+g1.add(new THREE.Mesh(mergeGeometries(Array.from({ length: 14 }, (_, i) => new THREE.BoxGeometry(1.1, 0.04, 0.3).translate(X(2.2), 0.2 + i * 0.2, Z(8.1 - i * 0.1)))), new THREE.MeshStandardMaterial({ color: 0x8b7560 })));
+
+// ---------------- floor 2 ----------------
+const g2 = groups[2];
+box(W, 0.25, D - 0.4, slabMat, 0, F2 - 0.12, 0.2, g2);
+box(3, 0.25, 1.4, slabMat, X(1.5), F2 - 0.12, Z(0.7), g2); // balcony slab over garage
+wall(0, 1.4, 0, D, F2, CEIL2 - F2 - 0.3, g2); wall(W, 0.4, W, D, F2, CEIL2 - F2 - 0.3, g2); wall(0, D, W, D, F2, CEIL2 - F2 - 0.3, g2);
+// balcony glass railing + neon edge
+box(3, 1.0, 0.04, new THREE.MeshStandardMaterial({ color: 0xaed0ff, transparent: true, opacity: 0.18 }), X(1.5), F2 + 0.5, Z(0), g2);
+neon([[0, F2 + 1.0, 0], [3, F2 + 1.0, 0], [3, F2 + 1.0, 1.4]], g2, NEON, 0.7);
+[[4.4, 1.4, 4.4, 5.7], [4.6, 0.4, 4.6, 5.4], [0, 5.7, 2.9, 5.7], [2.9, 5.7, 2.9, 8.6], [4.8, 5.4, 4.8, 8.6], [0, 8, 2.9, 8], [4.3, 8, 4.3, 12], [4.6, 6.8, 8, 6.8], [4.6, 5.4, 8, 5.4], [0, 1.4, 4.4, 1.4]]
+  .forEach(([a, b, c, d]) => wall(a, b, c, d, F2, CEIL2 - F2 - 0.35, g2, wallInner, 0.1));
+win("left", 3.4, F2 + 0.9, 1.2, 1.3, g2);     // master
+win("left", 10, F2 + 0.9, 1.3, 1.3, g2);      // bedroom 3
+win("back", 2.1, F2 + 0.9, 1.3, 1.3, g2);     // bedroom 3 back
+win("back", 6.3, F2 + 0.9, 1.3, 1.3, g2);     // bedroom 4 back
+win("right", 2.9, F2 + 0.9, 1.3, 1.3, g2);    // bedroom 2
+win("right", 7.2, F2 + 0.9, 1.2, 1.3, g2);    // landing side
+// bed4 window OPEN (cold draught)
+const openWin = win("right", 9.6, F2 + 0.9, 1.3, 1.3, g2, new THREE.MeshStandardMaterial({ color: 0x9fe8ff, emissive: COOL, emissiveIntensity: 1.2, transparent: true, opacity: 0.8, side: THREE.DoubleSide }));
+openWin.rotation.y = Math.PI / 2 - 0.55; openWin.position.x += 0.35; openWin.position.z += 0.3; // sash swung open
+
+// ---------------- roof (translucent glass shell so floor 2 stays readable) ----------------
+const gr = groups.roof;
+{
+  const half = W / 2 + 0.5, rise = RIDGE - EAVES, slope = Math.hypot(half, rise), ang = Math.atan2(rise, half);
+  const pm = new THREE.MeshStandardMaterial({ color: 0x3a4a6e, emissive: 0x1a2a50, emissiveIntensity: 0.6, roughness: 0.3, metalness: 0.2, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide });
+  const edge = new THREE.LineBasicMaterial({ color: NEON, transparent: true, opacity: 0.9 });
+  const rib = new THREE.LineBasicMaterial({ color: NEON, transparent: true, opacity: 0.25 });
+  for (const s of [-1, 1]) {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(slope, 0.08, D + 0.8), pm);
+    p.position.set((s * half) / 2, EAVES + rise / 2, 0); p.rotation.z = -s * ang; gr.add(p);
+    p.add(new THREE.LineSegments(new THREE.EdgesGeometry(p.geometry), edge));
+    // rafter ribs for a readable roof surface
+    for (let i = 1; i < 12; i++) { const z = -(D + 0.8) / 2 + i * (D + 0.8) / 12; const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-slope / 2, 0.05, z), new THREE.Vector3(slope / 2, 0.05, z)]); p.add(new THREE.Line(g, rib)); }
+  }
+  neon([[W / 2, RIDGE + 0.02, -0.4], [W / 2, RIDGE + 0.02, D + 0.4]], gr, 0x9fd0ff, 1);
+  // chimney
+  box(0.6, 1.4, 0.6, wallMat, X(2.6), RIDGE - 0.2, Z(6), gr);
+  // gable triangles front + back (translucent, neon outline)
+  const tri = new THREE.Shape([new THREE.Vector2(-W / 2, 0), new THREE.Vector2(W / 2, 0), new THREE.Vector2(0, rise)]);
+  for (const z of [0, D]) {
+    const tg = new THREE.Mesh(new THREE.ShapeGeometry(tri), new THREE.MeshStandardMaterial({ color: 0x1c2436, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
+    tg.position.set(0, EAVES, Z(z)); gr.add(tg);
+    neon([[0, EAVES, z], [W / 2, RIDGE, z], [W, EAVES, z], [0, EAVES, z]], gr, NEON, 0.9);
+  }
+}
+// house outline neon (ground + floor lines like reference)
+neon([[-0.2, 0.01, -0.2], [W + 0.2, 0.01, -0.2], [W + 0.2, 0.01, D + 0.2], [-0.2, 0.01, D + 0.2], [-0.2, 0.01, -0.2]], scene, NEON, 0.8);
+neon([[0, F2, 0], [W, F2, 0]], g2, NEON, 0.6);
+
+// ---------------- rooms: floor tiles coloured by felt temp ----------------
+const pickables = [];
+const labels = [];
+for (const rm of rooms) {
+  const [x0, z0, x1, z1] = rm.r, y = rm.f === 1 ? 0.01 : F2 + 0.02, grp = groups[rm.f];
+  const col = tempColor(rm.t), heatingFloor = rm.src.includes("floor") || rm.src.includes("mat");
+  const mat = new THREE.MeshStandardMaterial({ color: col.clone().multiplyScalar(0.35), emissive: col, emissiveIntensity: heatingFloor ? 0.55 : 0.18, roughness: 0.6, transparent: true, opacity: 0.95 });
+  const tile = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0 - 0.12, z1 - z0 - 0.12), mat);
+  tile.rotation.x = -Math.PI / 2; tile.position.set(X((x0 + x1) / 2), y, Z((z0 + z1) / 2)); tile.receiveShadow = true; tile.userData.room = rm; grp.add(tile); pickables.push(tile);
+  if (heatingFloor) animated.push((t) => (mat.emissiveIntensity = 0.42 + 0.22 * Math.sin(t * 1.6 + x0)));
+  // soft air volume tint
+  const air = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 - 0.2, (rm.f === 1 ? F2 : CEIL2 - F2) - 0.4, z1 - z0 - 0.2), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: rm.w > 0 ? 0.07 : 0.03, depthWrite: false, blending: THREE.AdditiveBlending }));
+  air.position.set(tile.position.x, y + air.geometry.parameters.height / 2, tile.position.z); grp.add(air);
+  // room light
+  const el = document.createElement("div"); el.className = "label";
+  el.innerHTML = `<div class="t">${rm.t.toFixed(1)}°</div><div class="n">${rm.name}${rm.window ? " · 🪟 open" : ""}</div>`;
+  document.body.appendChild(el); labels.push({ el, rm, pos: new THREE.Vector3(tile.position.x, y + 1.3, tile.position.z), grp });
+}
+
+// ---------------- devices ----------------
+const devs = [];
+function radiator(x, z, f, rot, on) {
+  const y = f === 1 ? 0.15 : F2 + 0.15, grp = groups[f];
+  const m = new THREE.MeshStandardMaterial({ color: 0xe9e9ee, emissive: on ? HEAT : 0x000000, emissiveIntensity: on ? 0.9 : 0, roughness: 0.4 });
+  const r = new THREE.Mesh(mergeGeometries(Array.from({ length: 8 }, (_, i) => new THREE.BoxGeometry(0.08, 0.6, 0.1).translate(-0.42 + i * 0.12, 0.3, 0))), m);
+  r.position.set(X(x), y, Z(z)); r.rotation.y = rot; grp.add(r);
+  if (on) { animated.push((t) => (m.emissiveIntensity = 0.7 + 0.3 * Math.sin(t * 2 + x))); }
+  return [x, f === 1 ? 0.2 : F2 + 0.2, z];
+}
+// heat source: boiler (utility room)
+const boiler = box(0.6, 1.0, 0.45, new THREE.MeshStandardMaterial({ color: 0xf2f3f6, emissive: HEAT, emissiveIntensity: 0.25 }), X(7.4), 1.2, Z(1.0), g1);
+const boilerLed = box(0.08, 0.08, 0.02, new THREE.MeshBasicMaterial({ color: 0xffa040 }), X(7.4), 1.5, Z(1.24), g1);
+animated.push((t) => (boilerLed.material.color.setHSL(0.08, 1, 0.45 + 0.2 * Math.sin(t * 4))));
+const B = [7.4, 0.2, 1.3];
+const rads = [
+  radiator(2.2, 11.8, 1, 0, true), radiator(6.2, 11.8, 1, 0, true),
+  radiator(0.2, 3.4, 2, Math.PI / 2, true), radiator(2.1, 11.8, 2, 0, true), radiator(6.3, 11.8, 2, 0, false), radiator(6.3, 0.6, 2, 0, false),
+];
+// heating pipes (amber flow) boiler → radiators; electric line (blue) street → boiler
+const riserX = 5.15;
+glowTube([B, [7.4, 0.08, 5.6], [riserX, 0.08, 5.6], [riserX, 0.08, 11.6], [2.2, 0.08, 11.6], rads[0]], HEAT, scene, 0.03, 0.9);
+glowTube([[riserX, 0.08, 11.6], [6.2, 0.08, 11.6], rads[1]], HEAT, scene, 0.03, 0.9);
+glowTube([[riserX, 0.08, 5.6], [riserX, F2 + 0.08, 5.6], [riserX, F2 + 0.08, 11.6], [2.1, F2 + 0.08, 11.6], rads[3]], HEAT, scene, 0.03, 0.9);
+glowTube([[riserX, F2 + 0.08, 5.6], [4.5, F2 + 0.08, 5.6], [4.5, F2 + 0.08, 3.4], [0.3, F2 + 0.08, 3.4], rads[2]], HEAT, scene, 0.03, 0.9);
+glowTube([[W + 3, 0.02, 0.6], [W, 0.02, 0.6], [7.9, 0.3, 0.6], [7.9, 1.2, 0.9], [7.7, 1.2, 1.0]], NEON, scene, 0.04, 1.3);
+
+// TV (living, right wall) + router + garage label
+const tv = box(0.05, 0.75, 1.3, new THREE.MeshBasicMaterial({ color: 0x3a7bff }), X(7.88), 1.4, Z(9.4), g1);
+animated.push((t) => tv.material.color.setHSL(0.6 + 0.04 * Math.sin(t * 0.7), 0.85, 0.45 + 0.05 * Math.sin(t * 3)));
+const router = box(0.3, 0.06, 0.2, new THREE.MeshStandardMaterial({ color: 0x222833, emissive: 0x3cf0b0, emissiveIntensity: 0.5 }), X(4.2), 2.3, Z(5.6), g1);
+for (let i = 0; i < 3; i++) {
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.23, 48), new THREE.MeshBasicMaterial({ color: 0x3cf0b0, transparent: true, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.copy(router.position); g1.add(ring);
+  animated.push((t) => { const k = ((t * 0.5 + i / 3) % 1); ring.scale.setScalar(1 + k * 9); ring.material.opacity = 0.5 * (1 - k); });
+}
+// device icon labels
+const icons = [
+  { txt: "🔥 Boiler · 6 kW · stage 1/3", pos: [7.4, 1.9, 1.0], f: 1 },
+  { txt: "🚗 Garage door · closed", pos: [1.5, 2.4, 0.2], f: 1, id: "gdoor" },
+  { txt: "📺 TV · on", pos: [7.7, 2.0, 9.4], f: 1 },
+  { txt: "📶 Wi-Fi · 14 devices", pos: [4.2, 2.6, 5.6], f: 1 },
+];
+for (const ic of icons) { const el = document.createElement("div"); el.className = "label"; el.style.fontSize = "11px"; el.innerHTML = `<span class="glass" style="padding:3px 8px;border-radius:999px">${ic.txt}</span>`; document.body.appendChild(el); labels.push({ el, pos: new THREE.Vector3(X(ic.pos[0]), ic.pos[1], Z(ic.pos[2])), grp: groups[ic.f], ic }); }
+
+// ---------------- post-processing (bloom for neon) ----------------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.85, 0.55, 0.62);
+{ const ss = bloom.setSize.bind(bloom); bloom.setSize = (w, h) => ss(Math.round(w / 2), Math.round(h / 2)); } // bloom blur at half res: ~4x cheaper, visually identical
+composer.addPass(bloom); composer.addPass(new OutputPass());
+
+// ---------------- floor isolation (exploded) ----------------
+let mode = "all";
+const targetY = { 1: 0, 2: 0, roof: 0 }, vis = { 1: 1, 2: 1, roof: 1 };
+function setMode(m) {
+  mode = m; document.querySelectorAll("#floors button").forEach((b) => b.classList.toggle("on", b.dataset.f === m));
+  if (m === "all") Object.assign(targetY, { 1: 0, 2: 0, roof: 0 });
+  if (m === "2") Object.assign(targetY, { 1: -0.0, 2: 1.5, roof: 12 });
+  if (m === "1") Object.assign(targetY, { 1: 0, 2: 14, roof: 22 });
+}
+document.querySelectorAll("#floors button").forEach((b) => (b.onclick = () => setMode(b.dataset.f)));
+setMode("all");
+
+// ---------------- picking → glass card ----------------
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), card = document.getElementById("card");
+renderer.domElement.addEventListener("click", (e) => {
+  mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(mouse, camera);
+  const hit = ray.intersectObjects([gdoor, ...pickables], false)[0];
+  if (!hit) { card.style.display = "none"; return; }
+  if (hit.object === gdoor) { gdoor.userData.target = gdoor.userData.target ? 0 : 1; const l = labels.find((l) => l.ic?.id === "gdoor"); l.el.querySelector("span").textContent = `🚗 Garage door · ${gdoor.userData.target ? "open" : "closed"}`; return; }
+  const rm = hit.object.userData.room; const active = rm.src.length ? rm.src.map((s) => ({ floor: "underfloor", radiator: "radiators", mat: "floor mat" }[s])).join(" + ") : "idle";
+  card.innerHTML = `<h3>${rm.name}</h3><div class="big" style="color:#${tempColor(rm.t).getHexString()}">${rm.t.toFixed(1)}°</div>
+    <div class="row">Target <b>${rm.tgt ? rm.tgt + "°" : "—"}</b></div>
+    <div class="row">Heating <b>${rm.w > 0 ? active : rm.window ? "paused · window open" : "idle"}</b></div>
+    <div class="row">Power now <b>${rm.w ? "≈ " + rm.w + " W" : "0 W"}</b></div>
+    <div class="row">Today <b>${(rm.w * 0.0042).toFixed(1)} kWh · €${(rm.w * 0.0005).toFixed(2)}</b></div>
+    ${why[rm.id] ? `<div class="why">${why[rm.id]}</div>` : ""}
+    ${rm.tgt ? `<div class="chips"><span>Boost 30 min</span><span style="background:rgba(127,176,255,.16);color:#bcd4ff">Away</span></div>` : ""}`;
+  card.style.display = "block"; card.style.left = Math.min(e.clientX + 14, innerWidth - 250) + "px"; card.style.top = Math.min(e.clientY - 20, innerHeight - 260) + "px";
+});
+
+// ---------------- loop: render on demand ----------------
+// Full-rate frames only while the user interacts or something moves (orbit, floor switch, garage door).
+// Otherwise ambient effects (pipe flow, pulses) tick at AMBIENT_FPS; with prefers-reduced-motion they stop entirely.
+const AMBIENT_FPS = 15, REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const clock = new THREE.Clock(), v = new THREE.Vector3();
+let dirty = true, lastAmbient = -1, lastKey = "";
+const invalidate = () => { dirty = true; };
+controls.addEventListener("change", invalidate);
+document.querySelectorAll("#floors button").forEach((b) => b.addEventListener("click", invalidate));
+renderer.domElement.addEventListener("click", invalidate);
+function moving() {
+  let m = false;
+  for (const k of ["1", "2", "roof"]) { const d = targetY[k] - groups[k].position.y; if (Math.abs(d) > 0.002) { groups[k].position.y += d * 0.12; m = true; } else groups[k].position.y = targetY[k]; }
+  const u = gdoor.userData; if (Math.abs(u.target - u.open) > 0.002) m = true;
+  return m;
+}
+function updateLabels() {
+  for (const l of labels) {
+    v.copy(l.pos); v.y += l.grp.position.y; v.project(camera);
+    const hidden = v.z > 1 || (l.grp === groups[2] && mode === "1") || (l.grp === groups[1] && mode === "2" && l.rm);
+    const op = hidden ? "0" : "1"; if (l.el.style.opacity !== op) l.el.style.opacity = op;
+    if (!hidden) l.el.style.transform = `translate(${(((v.x + 1) / 2) * innerWidth).toFixed(1)}px, ${(((1 - v.y) / 2) * innerHeight).toFixed(1)}px) translate(-50%, -50%)`;
+  }
+}
+function frame() {
+  requestAnimationFrame(frame);
+  const t = clock.getElapsedTime();
+  const damping = controls.update(); // true while inertia is still moving the camera
+  const anim = moving();
+  const ambientDue = !REDUCED && t - lastAmbient >= 1 / AMBIENT_FPS;
+  if (!(dirty || damping || anim || ambientDue)) return;
+  if (ambientDue || anim) { animated.forEach((f) => f(t)); lastAmbient = t; }
+  composer.render(); window.__renders = (window.__renders || 0) + 1;
+  if (dirty || damping || anim) updateLabels(); // labels only move with the camera / floors
+  dirty = false;
+}
+// labels positioned via transform from (0,0)
+for (const l of labels) { l.el.style.left = "0"; l.el.style.top = "0"; }
+updateLabels();
+frame();
+addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); invalidate(); });
+window.__ready = true;
+// Debug bench: renders n frames with a pixel readback to force GPU sync; returns ms/frame + renderer stats.
+window.__bench = (n = 60) => {
+  const gl = renderer.getContext(), px = new Uint8Array(4); const t0 = performance.now();
+  for (let i = 0; i < n; i++) { animated.forEach((f) => f(i / 60)); composer.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+  const ms = (performance.now() - t0) / n; let lights = 0, meshes = 0; scene.traverse((o) => { if (o.isLight) lights++; if (o.isMesh) meshes++; });
+  return { ms_per_frame: +ms.toFixed(2), calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, lights, meshes, programs: renderer.info.programs.length, canvas: renderer.domElement.width + "x" + renderer.domElement.height };
+};
+</script>
+</body>
+</html>

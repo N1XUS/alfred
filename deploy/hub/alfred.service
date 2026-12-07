@@ -1,0 +1,29 @@
+[Unit]
+Description=Alfred home automation hub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=alfred
+Group=alfred
+Environment=ALFRED_CONFIG=/var/lib/alfred
+# Real house: start empty (no demo devices / demo floor plan).
+Environment=ALFRED_DEMO=0
+# Optional: ANTHROPIC_API_KEY=... (or configure AI in the UI)
+EnvironmentFile=-/etc/alfred/env
+ExecStart=/usr/local/bin/alfred run
+Restart=always
+RestartSec=3
+# Exit code 10 = restart requested from the UI.
+SuccessExitStatus=10
+AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_RAW
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/alfred
+PrivateTmp=true
+MemoryHigh=400M
+
+[Install]
+WantedBy=multi-user.target

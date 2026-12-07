@@ -1,0 +1,30 @@
+# Caddy in front of alfred-relay (relay listens on plain HTTP, Caddy terminates TLS).
+# Run the relay with:
+#   alfred-relay --listen 127.0.0.1:8443 --public-url https://relay.example.com \
+#                --data-dir /var/lib/alfred-relay --trusted-proxy 127.0.0.1 \
+#                --domain relay.example.com      # recommended: one origin per hub
+# Without --domain the relay is single-tenant (one hub; see docs/remote.md "Relay modes").
+# --trusted-proxy makes the relay use the real client IP from Caddy's X-Forwarded-For.
+# Caddy proxies WebSockets (hub tunnels at /_tunnel, tunneled /api/websocket) automatically.
+# Keep flush_interval -1 so SSE streams are not buffered.
+
+# --- Relay itself (tunnels at /_tunnel; path mode https://relay.example.com/h/<hub_id>/ when
+#     single-tenant, otherwise redirects to the hub's subdomain) -------------------------
+relay.example.com {
+	reverse_proxy 127.0.0.1:8443 {
+		flush_interval -1
+	}
+}
+
+# --- Subdomain mode (recommended): https://<hub_id>.relay.example.com/ -------------------
+# Requires `--domain relay.example.com`, a wildcard DNS record (*.relay.example.com -> VPS)
+# and a wildcard certificate, which needs the ACME DNS challenge (build Caddy with your DNS
+# provider module, e.g. `xcaddy build --with github.com/caddy-dns/cloudflare`).
+*.relay.example.com {
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+	}
+	reverse_proxy 127.0.0.1:8443 {
+		flush_interval -1
+	}
+}

@@ -1,0 +1,19 @@
+{"MediaContainer": {"size": 2, "Metadata": [
+  {
+    "ratingKey": "301", "key": "/library/metadata/301", "type": "episode", "title": "Pilot",
+    "grandparentTitle": "Example Show", "parentTitle": "Season 1", "parentIndex": 1, "index": 2,
+    "duration": 2700000, "viewOffset": 60000,
+    "thumb": "/library/metadata/301/thumb/1700000001", "grandparentThumb": "/library/metadata/200/thumb/1",
+    "Player": {"address": "192.168.1.20", "machineIdentifier": "player-tv-1", "platform": "Android", "product": "Plex for Android (TV)", "state": "playing", "title": "Living Room TV", "version": "10.0", "local": true},
+    "Session": {"id": "sess-a", "bandwidth": 1000, "location": "lan"},
+    "User": {"id": "1", "title": "bob"}
+  },
+  {
+    "ratingKey": "401", "key": "/library/metadata/401", "type": "track", "title": "So What",
+    "grandparentTitle": "Miles Davis", "parentTitle": "Kind of Blue", "index": 1, "duration": 565000, "viewOffset": "30000",
+    "parentThumb": "/library/metadata/400/thumb/1",
+    "Player": {"machineIdentifier": "player-web-2", "product": "Plex Web", "state": "paused", "title": "Firefox"},
+    "Session": {"id": "sess-b"},
+    "User": {"title": "alice"}
+  }
+]}}

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Build Alfred for the Pi and hand it to the hub's update helper: no sudo.
+# The helper (installed once by `sudo scripts/install.sh`) installs the build,
+# restarts the hub and rolls back if it does not come up.
+#   scripts/deploy-pi.sh                 # build + deploy
+#   SKIP_BUILD=1 scripts/deploy-pi.sh    # deploy the last build
+# Env: ALFRED_HOST (default alfred@alfred.local), ALFRED_SSH_KEY (default ~/.ssh/alfred_pi).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+HOST="${ALFRED_HOST:-alfred@alfred.local}"
+KEY="${ALFRED_SSH_KEY:-$HOME/.ssh/alfred_pi}"
+TARGET="${TARGET:-armv7-unknown-linux-musleabihf}"
+SSH=(ssh -i "$KEY" -o BatchMode=yes "$HOST")
+STATUS=/usr/local/lib/alfred/update-status.json
+
+if [ "${SKIP_BUILD:-0}" != 1 ]; then
+  (cd ui && npm run build)
+  cargo zigbuild -p alfred --release --target "$TARGET"
+fi
+BIN="target/$TARGET/release/alfred"
+[ -f "$BIN" ] || { echo "no build at $BIN"; exit 1; }
+
+"${SSH[@]}" "test -f /etc/systemd/system/alfred-update.path" || {
+  echo "The update helper is not installed on $HOST yet. Once, on the Pi: sudo ./scripts/install.sh ./alfred"
+  exit 1
+}
+before="$("${SSH[@]}" "cat $STATUS 2>/dev/null || true")"
+scp -q -i "$KEY" -o BatchMode=yes "$BIN" "$HOST:/var/lib/alfred/update/alfred.part"
+"${SSH[@]}" "mv -f /var/lib/alfred/update/alfred.part /var/lib/alfred/update/alfred"
+echo "Staged. Waiting for the hub to restart…"
+for _ in $(seq 1 60); do
+  sleep 2
+  now="$("${SSH[@]}" "cat $STATUS 2>/dev/null || true")"
+  if [ "$now" != "$before" ] && ! grep -q '"state":"installing"' <<<"$now"; then
+    echo "$now"
+    grep -Eq '"state":"(installed|unchanged)"' <<<"$now" && exit 0 || exit 1
+  fi
+done
+echo "No result after 2 minutes; check: ssh $HOST journalctl -t alfred-update -n 20"
+exit 1

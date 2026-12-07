@@ -1,0 +1,2 @@
+{"device":{"id":"dev-phone","is_active":true,"name":"Jane's Phone","type":"Smartphone","volume_percent":null,"supports_volume":false},"shuffle_state":false,"repeat_state":"off","progress_ms":1000,"is_playing":false,"currently_playing_type":"episode","context":null,
+ "item":{"type":"episode","name":"Episode 12","uri":"spotify:episode:512ojhOuo1ktJprKbVcKyQ","duration_ms":3600000,"images":[{"url":"https://i.scdn.co/image/ep","width":640,"height":640}],"show":{"name":"Some Podcast","publisher":"Some Network","images":[]}}}

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<root xmlns="urn:schemas-upnp-org:device-1-0">
+  <specVersion><major>1</major><minor>0</minor></specVersion>
+  <device>
+    <deviceType>urn:schemas-upnp-org:device:ZonePlayer:1</deviceType>
+    <friendlyName>192.168.1.31 - Sonos One - RINCON_000E58A0B1C201400</friendlyName>
+    <manufacturer>Sonos, Inc.</manufacturer>
+    <manufacturerURL>http://www.sonos.com</manufacturerURL>
+    <modelNumber>S18</modelNumber>
+    <modelDescription>Sonos One</modelDescription>
+    <modelName>Sonos One</modelName>
+    <softwareVersion>79.1-56030</softwareVersion>
+    <swGen>2</swGen>
+    <hardwareVersion>1.20.1.6-2.1</hardwareVersion>
+    <serialNum>00-0E-58-A0-B1-C2:9</serialNum>
+    <MACAddress>00:0E:58:A0:B1:C2</MACAddress>
+    <UDN>uuid:RINCON_000E58A0B1C201400</UDN>
+    <iconList><icon><id>0</id><mimetype>image/png</mimetype><width>48</width><height>48</height><depth>24</depth><url>/img/icon-S18.png</url></icon></iconList>
+    <roomName>Kitchen</roomName>
+    <displayName>One</displayName>
+    <serviceList>
+      <service><serviceType>urn:schemas-upnp-org:service:AlarmClock:1</serviceType><serviceId>urn:upnp-org:serviceId:AlarmClock</serviceId><controlURL>/AlarmClock/Control</controlURL><eventSubURL>/AlarmClock/Event</eventSubURL><SCPDURL>/xml/AlarmClock1.xml</SCPDURL></service>
+      <service><serviceType>urn:schemas-upnp-org:service:DeviceProperties:1</serviceType><serviceId>urn:upnp-org:serviceId:DeviceProperties</serviceId><controlURL>/DeviceProperties/Control</controlURL><eventSubURL>/DeviceProperties/Event</eventSubURL><SCPDURL>/xml/DeviceProperties1.xml</SCPDURL></service>
+      <service><serviceType>urn:schemas-upnp-org:service:ZoneGroupTopology:1</serviceType><serviceId>urn:upnp-org:serviceId:ZoneGroupTopology</serviceId><controlURL>/ZoneGroupTopology/Control</controlURL><eventSubURL>/ZoneGroupTopology/Event</eventSubURL><SCPDURL>/xml/ZoneGroupTopology1.xml</SCPDURL></service>
+    </serviceList>
+    <deviceList>
+      <device>
+        <deviceType>urn:schemas-upnp-org:device:MediaServer:1</deviceType>
+        <friendlyName>192.168.1.31 - Sonos One Media Server - RINCON_000E58A0B1C201400</friendlyName>
+        <manufacturer>Sonos, Inc.</manufacturer>
+        <modelName>Sonos One</modelName>
+        <UDN>uuid:RINCON_000E58A0B1C201400_MS</UDN>
+        <serviceList>
+          <service><serviceType>urn:schemas-upnp-org:service:ContentDirectory:1</serviceType><serviceId>urn:upnp-org:serviceId:ContentDirectory</serviceId><controlURL>/MediaServer/ContentDirectory/Control</controlURL><eventSubURL>/MediaServer/ContentDirectory/Event</eventSubURL><SCPDURL>/xml/ContentDirectory1.xml</SCPDURL></service>
+          <service><serviceType>urn:schemas-upnp-org:service:ConnectionManager:1</serviceType><serviceId>urn:upnp-org:serviceId:ConnectionManager</serviceId><controlURL>/MediaServer/ConnectionManager/Control</controlURL><eventSubURL>/MediaServer/ConnectionManager/Event</eventSubURL><SCPDURL>/xml/ConnectionManager1.xml</SCPDURL></service>
+        </serviceList>
+      </device>
+      <device>
+        <deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
+        <friendlyName>Kitchen - Sonos One Media Renderer - RINCON_000E58A0B1C201400</friendlyName>
+        <manufacturer>Sonos, Inc.</manufacturer>
+        <modelName>Sonos One</modelName>
+        <UDN>uuid:RINCON_000E58A0B1C201400_MR</UDN>
+        <serviceList>
+          <service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType><serviceId>urn:upnp-org:serviceId:RenderingControl</serviceId><controlURL>/MediaRenderer/RenderingControl/Control</controlURL><eventSubURL>/MediaRenderer/RenderingControl/Event</eventSubURL><SCPDURL>/xml/RenderingControl1.xml</SCPDURL></service>
+          <service><serviceType>urn:schemas-upnp-org:service:ConnectionManager:1</serviceType><serviceId>urn:upnp-org:serviceId:ConnectionManager</serviceId><controlURL>/MediaRenderer/ConnectionManager/Control</controlURL><eventSubURL>/MediaRenderer/ConnectionManager/Event</eventSubURL><SCPDURL>/xml/ConnectionManager1.xml</SCPDURL></service>
+          <service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><serviceId>urn:upnp-org:serviceId:AVTransport</serviceId><controlURL>/MediaRenderer/AVTransport/Control</controlURL><eventSubURL>/MediaRenderer/AVTransport/Event</eventSubURL><SCPDURL>/xml/AVTransport1.xml</SCPDURL></service>
+          <service><serviceType>urn:schemas-sonos-com:service:Queue:1</serviceType><serviceId>urn:sonos-com:serviceId:Queue</serviceId><controlURL>/MediaRenderer/Queue/Control</controlURL><eventSubURL>/MediaRenderer/Queue/Event</eventSubURL><SCPDURL>/xml/Queue1.xml</SCPDURL></service>
+        </serviceList>
+      </device>
+    </deviceList>
+  </device>
+</root>

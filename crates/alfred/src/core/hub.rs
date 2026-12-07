@@ -1,0 +1,467 @@
+//! The hub: wires bus, states, services, registry and storage together.
+
+use super::bus::EventBus;
+use super::registry::Registry;
+use super::services::{is_on_state, on_off_services, EntityOwner, ServiceFn, ServiceRegistry};
+use super::states::StateMachine;
+use super::storage::Storage;
+use super::types::*;
+use anyhow::{anyhow, bail, Result};
+use parking_lot::RwLock;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+use tokio::sync::watch;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CoreConfig {
+    pub location_name: String,
+    pub latitude: f64,
+    pub longitude: f64,
+    #[serde(default)]
+    pub elevation: f64,
+    pub time_zone: String,
+    #[serde(default = "metric")]
+    pub unit_system: String,
+    #[serde(default)]
+    pub currency: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
+}
+
+fn metric() -> String {
+    "metric".into()
+}
+
+impl Default for CoreConfig {
+    fn default() -> Self {
+        Self {
+            location_name: "Home".into(),
+            latitude: 52.37,
+            longitude: 4.89,
+            elevation: 0.0,
+            time_zone: "UTC".into(),
+            unit_system: metric(),
+            currency: None,
+            language: None,
+        }
+    }
+}
+
+impl CoreConfig {
+    pub fn tz(&self) -> chrono_tz::Tz {
+        self.time_zone.parse().unwrap_or(chrono_tz::UTC)
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CallResult {
+    pub changed_states: Vec<State>,
+    pub response: Value,
+}
+
+impl std::fmt::Debug for Hub {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Hub").field("version", &self.version).finish_non_exhaustive()
+    }
+}
+
+pub struct Hub {
+    pub bus: EventBus,
+    pub states: StateMachine,
+    pub services: ServiceRegistry,
+    pub registry: Registry,
+    pub storage: Storage,
+    pub config: RwLock<CoreConfig>,
+    pub config_dir: PathBuf,
+    pub started_at: Instant,
+    pub version: &'static str,
+    shutdown_tx: watch::Sender<bool>,
+    /// Hub-owned attributes merged into an entity's state on every write:
+    /// entity id → source (e.g. "climate_schedule") → attributes.
+    overlays: RwLock<std::collections::HashMap<String, BTreeMap<String, Attributes>>>,
+}
+
+const K_CORE_CONFIG: &str = "core/config";
+const K_STATES: &str = "core/states";
+
+impl Hub {
+    pub fn new(storage: Storage, config_dir: PathBuf) -> Result<Arc<Self>> {
+        let bus = EventBus::new();
+        let config = storage.get::<CoreConfig>(K_CORE_CONFIG)?.unwrap_or_default();
+        let registry = Registry::load(storage.clone())?;
+        let (shutdown_tx, _) = watch::channel(false);
+        let hub = Arc::new(Self {
+            states: StateMachine::new(bus.clone()),
+            bus,
+            services: ServiceRegistry::default(),
+            registry,
+            storage,
+            config: RwLock::new(config),
+            config_dir,
+            started_at: Instant::now(),
+            version: env!("CARGO_PKG_VERSION"),
+            shutdown_tx,
+            overlays: RwLock::new(Default::default()),
+        });
+        Ok(hub)
+    }
+
+    pub fn shutdown_signal(&self) -> watch::Receiver<bool> {
+        self.shutdown_tx.subscribe()
+    }
+
+    pub fn trigger_shutdown(&self) {
+        let _ = self.shutdown_tx.send(true);
+    }
+
+    pub fn core_config(&self) -> CoreConfig {
+        self.config.read().clone()
+    }
+
+    pub fn set_core_config(&self, cfg: CoreConfig) -> Result<()> {
+        self.storage.set(K_CORE_CONFIG, &cfg)?;
+        *self.config.write() = cfg;
+        self.bus.fire(Event::new("core_config_updated", json!({}), Context::new()));
+        Ok(())
+    }
+
+    pub fn now_local(&self) -> chrono::DateTime<chrono_tz::Tz> {
+        chrono::Utc::now().with_timezone(&self.core_config().tz())
+    }
+
+    // ---------------- states ----------------
+
+    /// Set state applying registry overrides (name, icon). Disabled entities are ignored.
+    pub fn set_state(&self, entity_id: &str, state: &str, mut attributes: Attributes, context: Context) -> Option<State> {
+        if let Some(entry) = self.registry.entity(entity_id) {
+            if entry.disabled {
+                return None;
+            }
+            if let Some(name) = entry.name {
+                attributes.insert("friendly_name".into(), Value::String(name));
+            }
+            if let Some(icon) = entry.icon {
+                attributes.insert("icon".into(), Value::String(icon));
+            }
+        }
+        self.apply_overlays(entity_id, &mut attributes);
+        Some(self.states.set(entity_id, state, attributes, false, context))
+    }
+
+    fn apply_overlays(&self, entity_id: &str, attributes: &mut Attributes) {
+        if let Some(o) = self.overlays.read().get(entity_id) {
+            for attrs in o.values() {
+                for (k, v) in attrs {
+                    attributes.insert(k.clone(), v.clone());
+                }
+            }
+        }
+    }
+
+    /// Current overlay attributes of `source` for an entity.
+    pub fn attribute_overlay(&self, entity_id: &str, source: &str) -> Option<Attributes> {
+        self.overlays.read().get(entity_id)?.get(source).cloned()
+    }
+
+    /// Set (or, with empty `attrs`, remove) the attribute overlay `source` of an
+    /// entity. Overlays are merged into the entity's attributes on every
+    /// `set_state`, so integrations don't need to know about hub features such as
+    /// climate schedules. The live state is updated immediately; keys dropped
+    /// from the overlay are removed from it.
+    pub fn set_attribute_overlay(&self, entity_id: &str, source: &str, attrs: Attributes) {
+        let removed: Vec<String> = {
+            let mut map = self.overlays.write();
+            let per = map.entry(entity_id.to_owned()).or_default();
+            let old = if attrs.is_empty() { per.remove(source) } else { per.insert(source.to_owned(), attrs.clone()) };
+            if per.is_empty() {
+                map.remove(entity_id);
+            }
+            if old.as_ref() == Some(&attrs) {
+                return;
+            }
+            old.map(|o| o.keys().filter(|k| !attrs.contains_key(*k)).cloned().collect()).unwrap_or_default()
+        };
+        if let Some(cur) = self.states.get(entity_id) {
+            let mut a = cur.attributes.clone();
+            for k in &removed {
+                a.remove(k);
+            }
+            self.apply_overlays(entity_id, &mut a);
+            self.states.set(entity_id, &cur.state, a, false, Context::new());
+        }
+    }
+
+    /// Merge attributes into existing state (keeps state when `state` is None).
+    pub fn update_state(&self, entity_id: &str, state: Option<&str>, attrs: Attributes, context: Context) -> Option<State> {
+        let current = self.states.get(entity_id);
+        let mut merged = current.as_ref().map(|s| s.attributes.clone()).unwrap_or_default();
+        for (k, v) in attrs {
+            if v.is_null() {
+                merged.remove(&k);
+            } else {
+                merged.insert(k, v);
+            }
+        }
+        let st = state.map(str::to_owned).or_else(|| current.map(|c| c.state)).unwrap_or_else(|| STATE_UNKNOWN.into());
+        self.set_state(entity_id, &st, merged, context)
+    }
+
+    /// Re-apply registry overrides to a live state after registry edits.
+    pub fn refresh_entity(&self, entity_id: &str) {
+        if let Some(s) = self.states.get(entity_id) {
+            let mut attrs = s.attributes.clone();
+            if let Some(e) = self.registry.entity(entity_id) {
+                if e.disabled {
+                    self.states.remove(entity_id, Context::new());
+                    return;
+                }
+                if e.name.is_none() {
+                    // Keep original friendly_name if user cleared override; nothing to do.
+                }
+                if let Some(n) = e.name {
+                    attrs.insert("friendly_name".into(), Value::String(n));
+                }
+                if let Some(i) = e.icon {
+                    attrs.insert("icon".into(), Value::String(i));
+                }
+            }
+            self.apply_overlays(entity_id, &mut attrs);
+            self.states.set(entity_id, &s.state, attrs, true, Context::new());
+        }
+    }
+
+    /// Persist current states so they survive restarts (restored as-is on boot,
+    /// integrations then overwrite them).
+    pub fn snapshot_states(&self) {
+        if let Err(e) = self.storage.set(K_STATES, &self.states.all()) {
+            tracing::error!("saving state snapshot: {e:#}");
+        }
+    }
+
+    pub fn restore_states(&self) {
+        match self.storage.get::<Vec<State>>(K_STATES) {
+            Ok(Some(states)) => {
+                let n = states.len();
+                self.states.restore(states);
+                tracing::info!("restored {n} states");
+            }
+            Ok(None) => {}
+            Err(e) => tracing::warn!("state snapshot unreadable: {e:#}"),
+        }
+    }
+
+    // ---------------- entities ----------------
+
+    /// Register an entity owned by `owner`. Returns final entity id.
+    #[allow(clippy::too_many_arguments)]
+    pub fn register_entity(
+        &self,
+        platform: &str,
+        unique_id: Option<&str>,
+        domain: &str,
+        name: &str,
+        device_id: Option<String>,
+        area_name: Option<&str>,
+        owner: Option<Arc<dyn EntityOwner>>,
+    ) -> String {
+        let suggested = format!("{domain}.{}", slugify(name));
+        let area_id = area_name.map(|a| self.registry.ensure_area(a).id);
+        let entry = self.registry.get_or_create_entity(platform, unique_id, &suggested, device_id, area_id);
+        if let Some(o) = owner {
+            self.services.set_owner(&entry.entity_id, o);
+        }
+        entry.entity_id
+    }
+
+    // ---------------- services ----------------
+
+    pub fn register_service(&self, domain: &str, service: &str, name: &str, description: &str, fields: Value, f: ServiceFn) {
+        let fields = fields.as_object().cloned().unwrap_or_default();
+        self.services.register(
+            ServiceDesc { domain: domain.into(), service: service.into(), name: name.into(), description: description.into(), fields },
+            f,
+        );
+        self.bus.fire(Event::new(EVENT_SERVICE_REGISTERED, json!({"domain": domain, "service": service}), Context::new()));
+    }
+
+    pub fn describe_services(&self) -> Vec<ServiceDesc> {
+        let mut domains: Vec<String> = self.states.all().iter().map(|s| s.domain().to_owned()).collect();
+        domains.sort();
+        domains.dedup();
+        self.services.describe(&domains)
+    }
+
+    /// Resolve a target into concrete entity ids.
+    pub fn resolve_target(&self, target: &Target) -> Vec<String> {
+        let mut ids: Vec<String> = Vec::new();
+        for id in &target.entity_id {
+            if id == "all" {
+                ids.extend(self.states.entity_ids());
+            } else {
+                ids.push(id.clone());
+            }
+        }
+        for a in &target.area_id {
+            ids.extend(self.registry.entities_in_area(a));
+        }
+        for d in &target.device_id {
+            ids.extend(self.registry.entities_of_device(d));
+        }
+        let mut seen = std::collections::HashSet::new();
+        ids.retain(|i| seen.insert(i.clone()));
+        ids
+    }
+
+    /// Call a service. `data` may contain `entity_id`/`area_id`/`device_id` (merged into target).
+    pub fn call_service<'a>(
+        self: &'a Arc<Self>,
+        domain: &'a str,
+        service: &'a str,
+        target: Target,
+        data: Map<String, Value>,
+        context: Context,
+    ) -> futures::future::BoxFuture<'a, Result<CallResult>> {
+        Box::pin(async move { self.call_service_inner(domain, service, target, data, context).await })
+    }
+
+    async fn call_service_inner(self: &Arc<Self>, domain: &str, service: &str, mut target: Target, mut data: Map<String, Value>, context: Context) -> Result<CallResult> {
+        for (key, list) in [("entity_id", &mut target.entity_id), ("area_id", &mut target.area_id), ("device_id", &mut target.device_id)] {
+            if let Some(v) = data.remove(key) {
+                list.extend(value_to_list(&v));
+            }
+        }
+        let has_target = !target.is_empty();
+        let entity_ids = self.resolve_target(&target);
+        self.bus.fire(Event::new(
+            EVENT_CALL_SERVICE,
+            json!({ "domain": domain, "service": service, "service_data": data, "target": target }),
+            context.clone(),
+        ));
+
+        // Explicit handler wins.
+        if let Some(h) = self.services.handler(domain, service) {
+            let call = ServiceCall { domain: domain.into(), service: service.into(), entity_ids: entity_ids.clone(), data, context: context.clone() };
+            let response = h(self.clone(), call).await?;
+            return Ok(self.result(&entity_ids, &context, response));
+        }
+
+        // homeassistant.turn_on/off/toggle: fan out per domain.
+        if domain == "homeassistant" && matches!(service, "turn_on" | "turn_off" | "toggle") {
+            let mut by_domain: BTreeMap<String, Vec<String>> = BTreeMap::new();
+            for id in &entity_ids {
+                if let Some((d, _)) = split_entity_id(id) {
+                    by_domain.entry(d.to_owned()).or_default().push(id.clone());
+                }
+            }
+            for (d, ids) in by_domain {
+                let Some((on, off)) = on_off_services(&d) else { continue };
+                let svc = match service {
+                    "turn_on" => on,
+                    "turn_off" => off,
+                    _ => "toggle",
+                };
+                if let Err(e) = self.call_service(&d, svc, Target::entities(ids), data.clone(), context.child()).await {
+                    tracing::warn!("homeassistant.{service} on {d}: {e:#}");
+                }
+            }
+            return Ok(self.result(&entity_ids, &context, Value::Null));
+        }
+
+        if !has_target {
+            bail!("service {domain}.{service} not found");
+        }
+        if entity_ids.is_empty() {
+            return Ok(CallResult { changed_states: vec![], response: Value::Null });
+        }
+
+        // Generic toggle → on/off split, unless the owner implements toggle itself.
+        if service == "toggle" {
+            if let Some((on, off)) = on_off_services(domain) {
+                let (mut ons, mut offs) = (vec![], vec![]);
+                for id in &entity_ids {
+                    let st = self.states.get(id).map(|s| s.state).unwrap_or_default();
+                    if is_on_state(domain, &st) {
+                        offs.push(id.clone());
+                    } else {
+                        ons.push(id.clone());
+                    }
+                }
+                if !offs.is_empty() {
+                    self.route(domain, off, offs, data.clone(), context.clone()).await?;
+                }
+                if !ons.is_empty() {
+                    self.route(domain, on, ons, data, context.clone()).await?;
+                }
+                return Ok(self.result(&entity_ids, &context, Value::Null));
+            }
+        }
+
+        let response = self.route(domain, service, entity_ids.clone(), data, context.clone()).await?;
+        Ok(self.result(&entity_ids, &context, response))
+    }
+
+    /// Route an entity service to the owners of the entities.
+    async fn route(self: &Arc<Self>, domain: &str, service: &str, entity_ids: Vec<String>, data: Map<String, Value>, context: Context) -> Result<Value> {
+        let mut groups: Vec<(Arc<dyn EntityOwner>, Vec<String>)> = Vec::new();
+        let mut missing = Vec::new();
+        for id in entity_ids {
+            if split_entity_id(&id).map(|(d, _)| d) != Some(domain) {
+                missing.push(format!("{id} (not a {domain} entity)"));
+                continue;
+            }
+            match self.services.owner(&id) {
+                Some(o) => {
+                    let name = o.owner_name();
+                    match groups.iter_mut().find(|(g, _)| g.owner_name() == name) {
+                        Some((_, v)) => v.push(id),
+                        None => groups.push((o, vec![id])),
+                    }
+                }
+                None => missing.push(id),
+            }
+        }
+        if groups.is_empty() {
+            return Err(anyhow!("no integration handles {domain}.{service} for: {}", missing.join(", ")));
+        }
+        if !missing.is_empty() {
+            tracing::warn!("{domain}.{service}: skipped {}", missing.join(", "));
+        }
+        let futs = groups.into_iter().map(|(owner, ids)| {
+            let call = ServiceCall { domain: domain.into(), service: service.into(), entity_ids: ids, data: data.clone(), context: context.clone() };
+            let hub = self.clone();
+            async move { owner.handle_service(hub, call).await }
+        });
+        let results = futures::future::join_all(futs).await;
+        let mut responses = Vec::new();
+        for r in results {
+            responses.push(r?);
+        }
+        Ok(match responses.len() {
+            1 => responses.pop().unwrap_or(Value::Null),
+            // Per-entity responses keyed by entity id (todo.get_items, weather.get_forecasts …) merge like HA's.
+            _ if responses.iter().all(Value::is_object) => {
+                let mut merged = Map::new();
+                for r in responses {
+                    if let Value::Object(o) = r {
+                        merged.extend(o);
+                    }
+                }
+                Value::Object(merged)
+            }
+            _ => Value::Array(responses),
+        })
+    }
+
+    fn result(&self, entity_ids: &[String], _context: &Context, response: Value) -> CallResult {
+        CallResult { changed_states: entity_ids.iter().filter_map(|id| self.states.get(id)).collect(), response }
+    }
+
+    /// Persistent notification shown in UI and logbook.
+    pub fn notify(&self, title: &str, message: &str) {
+        self.bus.fire(Event::new(EVENT_NOTIFICATION, json!({ "title": title, "message": message }), Context::new()));
+    }
+}

@@ -1,0 +1,10 @@
+{
+ "fabric_id": 2,
+ "compressed_fabric_id": 11259375147405580294,
+ "schema_version": 11,
+ "min_supported_schema_version": 9,
+ "sdk_version": "2025.1.0",
+ "wifi_credentials_set": false,
+ "thread_credentials_set": true,
+ "bluetooth_enabled": false
+}

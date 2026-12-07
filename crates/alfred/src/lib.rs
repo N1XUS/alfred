@@ -1,0 +1,26 @@
+//! Alfred — fast, AI-native home automation hub.
+
+pub mod ai;
+pub mod api;
+pub mod auth;
+pub mod automation;
+pub mod bluetooth;
+pub mod config;
+pub mod core;
+pub mod discovery;
+pub mod energy;
+pub mod house;
+pub mod integrations;
+pub mod intents;
+pub mod learning;
+pub mod logbuf;
+pub mod mcp;
+pub mod plugins;
+pub mod remote;
+pub mod template;
+pub mod tls;
+pub mod update;
+pub mod voice;
+
+/// Set by the restart API; main exits with code 10 so a supervisor restarts us.
+pub static RESTART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

@@ -1,0 +1,3 @@
+{"MediaContainer": {"size": 1, "title1": "TV Shows", "title2": "Example Show", "key": "200", "parentTitle": "Example Show", "thumb": "/library/metadata/200/thumb/1", "Metadata": [
+  {"ratingKey": "201", "key": "/library/metadata/201/children", "parentRatingKey": "200", "type": "season", "title": "Season 1", "index": 1, "leafCount": 8, "thumb": "/library/metadata/201/thumb/1"}
+]}}

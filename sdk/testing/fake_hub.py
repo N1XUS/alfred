@@ -1,0 +1,517 @@
+#!/usr/bin/env python3
+"""Tiny fake Alfred hub for developing and testing process plugins.
+
+Spawns a plugin from its ``plugin.toml``, sends ``initialize``, implements the
+plugin->hub methods from docs/plugins.md in memory, prints all traffic, and
+lets you poke the plugin interactively or from argv.
+
+    python3 sdk/testing/fake_hub.py plugins/examples/openweather \\
+        --config '{"latitude": 52.52, "longitude": 13.41}' \\
+        -e 'sleep 3' -e 'call openweather.update' -e 'states'
+
+Without ``-e`` it starts a REPL (type ``help``). Commands:
+
+    call <domain.service> [entity_id[,entity_id...]] [json-data]
+    state <entity_id> <state> [json-attrs]   set a hub-owned state (fires state_changed)
+    event <event_type> [json-data]           fire an event
+    config <json>                            send config_updated
+    states [domain]                          print all states
+    get <entity_id>                          print one state
+    wait <entity_id> <state> [timeout_s]     wait until entity has state (exit 1 on timeout)
+    wait-entities <n> [timeout_s]            wait until plugin registered >= n entities
+    sleep <seconds>
+    quit                                     send shutdown and exit
+
+Calls to services the plugin does not own are emulated: switch/light/fan/
+input_boolean turn_on/turn_off/toggle flip the target's state, notify.* is
+printed, anything else is logged and answered with an empty result.
+
+Python >= 3.11 (tomllib). No third-party deps.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import platform
+import re
+import shlex
+import sys
+import tempfile
+import time
+import tomllib
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+HUB_VERSION = "0.0.0-fakehub"
+
+C = {
+    "dim": "\033[2m", "red": "\033[31m", "green": "\033[32m", "yellow": "\033[33m",
+    "blue": "\033[34m", "magenta": "\033[35m", "cyan": "\033[36m", "reset": "\033[0m",
+}
+if not sys.stdout.isatty() or os.environ.get("NO_COLOR"):
+    C = {k: "" for k in C}
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def slug(s: str) -> str:
+    return re.sub(r"_+", "_", re.sub(r"[^a-z0-9]+", "_", s.lower())).strip("_") or "unnamed"
+
+
+def rust_arch() -> str:
+    m = platform.machine().lower()
+    return {"arm64": "aarch64", "aarch64": "aarch64", "x86_64": "x86_64", "amd64": "x86_64",
+            "armv7l": "arm", "armv6l": "arm", "i686": "x86", "i386": "x86"}.get(m, m)
+
+
+def as_list(v: Any) -> List[str]:
+    if v is None:
+        return []
+    if isinstance(v, str):
+        return [x.strip() for x in v.split(",") if x.strip()]
+    return [str(x) for x in v]
+
+
+class FakeHub:
+    def __init__(self, plugin_dir: Path, config: dict, data_dir: Path, verbose: bool, quiet: bool):
+        self.dir = plugin_dir.resolve()
+        self.manifest = tomllib.loads((self.dir / "plugin.toml").read_text())
+        self.plugin_id = self.manifest.get("id", self.dir.name)
+        self.config = {**self.schema_defaults(), **config}
+        self.data_dir = data_dir
+        self.verbose = verbose
+        self.command_override: Optional[str] = None
+        self.quiet = quiet
+        self.states: Dict[str, dict] = {}
+        self.registry: Dict[str, dict] = {}       # entity_id -> registration
+        self.owned: set = set()                   # entity_ids owned by plugin
+        self.services: Dict[tuple, dict] = {}     # services announced by plugin
+        self.subs: Dict[int, Optional[str]] = {}
+        self.next_sub = 1
+        self.next_id = 1
+        self.pending: Dict[int, asyncio.Future] = {}
+        self.store_path = data_dir / "store.json"
+        self.store: Dict[str, Any] = json.loads(self.store_path.read_text()) if self.store_path.exists() else {}
+        self.proc: Optional[asyncio.subprocess.Process] = None
+        self.exited = asyncio.Event()
+        self.changed = asyncio.Condition()
+
+    # ------------------------------------------------------------------ util
+
+    def schema_defaults(self) -> dict:
+        props = (self.manifest.get("config_schema") or {}).get("properties") or {}
+        return {k: v["default"] for k, v in props.items() if isinstance(v, dict) and "default" in v}
+
+    def say(self, color: str, prefix: str, text: str) -> None:
+        print(f"{C[color]}{prefix}{C['reset']} {text}", flush=True)
+
+    def trace(self, direction: str, msg: dict) -> None:
+        if self.quiet:
+            return
+        text = json.dumps(msg, ensure_ascii=False, separators=(",", ":"))
+        if not self.verbose and len(text) > 400:
+            text = text[:400] + f"{C['dim']}…(+{len(text) - 400}){C['reset']}"
+        color = "cyan" if direction == "hub→plugin" else "magenta"
+        print(f"{C['dim']}{time.strftime('%H:%M:%S')}{C['reset']} {C[color]}{direction}{C['reset']} {text}", flush=True)
+
+    def command(self) -> List[str]:
+        if self.command_override:
+            return shlex.split(self.command_override)
+        by_arch = (self.manifest.get("command_by_arch") or {}).get(rust_arch())
+        cmd = self.manifest.get("command")
+        if by_arch:
+            exe = by_arch[0]
+            if "/" in exe and not (self.dir / exe).exists():
+                # e.g. linux-arm64 binary not built on a Mac dev box
+                self.say("yellow", "[hub]", f"command_by_arch.{rust_arch()} {exe} not found, using `command`")
+            else:
+                cmd = by_arch
+        if not cmd:
+            raise SystemExit(f"plugin.toml has no command for arch {rust_arch()}")
+        return list(cmd)
+
+    # ------------------------------------------------------------------ transport
+
+    async def start(self) -> None:
+        env = {**os.environ, **{k: str(v) for k, v in (self.manifest.get("env") or {}).items()}}
+        cmd = self.command()
+        self.say("blue", "[hub]", f"spawning {self.plugin_id}: {' '.join(cmd)} (cwd {self.dir})")
+        self.proc = await asyncio.create_subprocess_exec(
+            *cmd, cwd=self.dir, env=env,
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            limit=16 * 1024 * 1024,
+        )
+        asyncio.ensure_future(self.read_stdout())
+        asyncio.ensure_future(self.read_stderr())
+        asyncio.ensure_future(self.wait_exit())
+
+    async def wait_exit(self) -> None:
+        assert self.proc
+        code = await self.proc.wait()
+        self.say("yellow" if code == 0 else "red", "[hub]", f"plugin exited with code {code}")
+        self.exited.set()
+        for f in self.pending.values():
+            if not f.done():
+                f.set_exception(RuntimeError("plugin exited"))
+
+    async def read_stderr(self) -> None:
+        assert self.proc and self.proc.stderr
+        async for line in self.proc.stderr:
+            print(f"{C['yellow']}[stderr]{C['reset']} {line.decode(errors='replace').rstrip()}", flush=True)
+
+    async def read_stdout(self) -> None:
+        assert self.proc and self.proc.stdout
+        async for raw in self.proc.stdout:
+            raw = raw.strip()
+            if not raw:
+                continue
+            try:
+                msg = json.loads(raw)
+            except ValueError:
+                self.say("red", "[hub]", f"PROTOCOL VIOLATION: non-JSON on stdout: {raw[:200]!r}")
+                continue
+            self.trace("plugin→hub", msg)
+            if "method" in msg:
+                asyncio.ensure_future(self.handle(msg))
+            else:
+                fut = self.pending.pop(msg.get("id"), None)
+                if fut and not fut.done():
+                    if msg.get("error"):
+                        fut.set_exception(RuntimeError(f"plugin error {msg['error']}"))
+                    else:
+                        fut.set_result(msg.get("result"))
+
+    def send(self, msg: dict) -> None:
+        if not self.proc or not self.proc.stdin or self.proc.stdin.is_closing():
+            return
+        self.trace("hub→plugin", msg)
+        self.proc.stdin.write((json.dumps(msg) + "\n").encode())
+
+    async def request(self, method: str, params: Any, timeout: float = 30) -> Any:
+        rid = self.next_id
+        self.next_id += 1
+        fut = asyncio.get_running_loop().create_future()
+        self.pending[rid] = fut
+        self.send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+        return await asyncio.wait_for(fut, timeout)
+
+    def notify(self, method: str, params: Any) -> None:
+        self.send({"jsonrpc": "2.0", "method": method, "params": params})
+
+    # ------------------------------------------------------------------ plugin → hub
+
+    async def handle(self, msg: dict) -> None:
+        method, params, rid = msg["method"], msg.get("params") or {}, msg.get("id")
+        try:
+            fn = getattr(self, "m_" + method, None)
+            if fn is None:
+                raise LookupError(f"method not found: {method}")
+            result = await fn(params)
+            if rid is not None:
+                self.send({"jsonrpc": "2.0", "id": rid, "result": result})
+        except Exception as e:  # noqa: BLE001
+            code = -32601 if isinstance(e, LookupError) else -32000
+            self.say("red", "[hub]", f"{method} failed: {e}")
+            if rid is not None:
+                self.send({"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": str(e)}})
+
+    async def m_log(self, p: dict) -> None:
+        color = {"error": "red", "warn": "yellow", "info": "green"}.get(p.get("level"), "dim")
+        self.say(color, f"[log:{p.get('level')}]", str(p.get("message")))
+
+    async def m_register_entity(self, p: dict) -> dict:
+        for k in ("unique_id", "domain", "name"):
+            if not p.get(k):
+                raise ValueError(f"register_entity: missing {k}")
+        existing = next((e for e, r in self.registry.items() if r["unique_id"] == p["unique_id"]), None)
+        eid = existing or p.get("entity_id")
+        if not eid:
+            base = f"{p['domain']}.{slug(p['name'])}"
+            eid, n = base, 2
+            while eid in self.states:
+                eid, n = f"{base}_{n}", n + 1
+        self.registry[eid] = p
+        self.owned.add(eid)
+        attrs = {"friendly_name": p["name"], **({"icon": p["icon"]} if p.get("icon") else {}), **(p.get("attributes") or {})}
+        old = self.states.get(eid)
+        self.write_state(eid, p.get("state") or (old or {}).get("state") or "unknown", attrs, merge=bool(old))
+        self.say("green", "[hub]", f"registered {eid} ({p['domain']}, unique_id={p['unique_id']})")
+        return {"entity_id": eid}
+
+    async def m_set_state(self, p: dict) -> dict:
+        eid = p["entity_id"]
+        if eid not in self.owned:
+            self.say("yellow", "[hub]", f"warning: set_state for entity not registered by plugin: {eid}")
+        return self.write_state(eid, str(p["state"]), p.get("attributes") or {}, merge=p.get("merge", True))
+
+    async def m_remove_entity(self, p: dict) -> dict:
+        eid = p["entity_id"]
+        old = self.states.pop(eid, None)
+        self.registry.pop(eid, None)
+        self.owned.discard(eid)
+        self.fire("state_changed", {"entity_id": eid, "old_state": old, "new_state": None})
+        return {}
+
+    async def m_fire_event(self, p: dict) -> dict:
+        self.fire(p["event_type"], p.get("data") or {})
+        return {}
+
+    async def m_call_service(self, p: dict) -> dict:
+        target = dict(p.get("target") or {})
+        data = dict(p.get("data") or {})
+        return await self.call_service(p["domain"], p["service"], target, data)
+
+    async def m_get_state(self, p: dict) -> Optional[dict]:
+        return self.states.get(p["entity_id"])
+
+    async def m_get_states(self, p: dict) -> List[dict]:
+        d = p.get("domain")
+        return [s for e, s in self.states.items() if not d or e.split(".")[0] == d]
+
+    async def m_subscribe_events(self, p: dict) -> dict:
+        sub = self.next_sub
+        self.next_sub += 1
+        self.subs[sub] = p.get("event_type")
+        return {"subscription": sub}
+
+    async def m_register_service(self, p: dict) -> dict:
+        self.services[(p["domain"], p["service"])] = p
+        self.say("green", "[hub]", f"service registered: {p['domain']}.{p['service']}")
+        return {}
+
+    async def m_store_get(self, p: dict) -> Any:
+        return self.store.get(p["key"])
+
+    async def m_store_set(self, p: dict) -> dict:
+        self.store[p["key"]] = p.get("value")
+        self.store_path.write_text(json.dumps(self.store, indent=2))
+        return {}
+
+    # ------------------------------------------------------------------ state machine
+
+    def write_state(self, eid: str, state: str, attrs: dict, merge: bool = True) -> dict:
+        old = self.states.get(eid)
+        new_attrs = {**(old["attributes"] if old and merge else {}), **attrs}
+        ts = now_iso()
+        new = {
+            "entity_id": eid, "state": state, "attributes": new_attrs,
+            "last_changed": ts if not old or old["state"] != state else old["last_changed"],
+            "last_updated": ts,
+            "context": {"id": uuid.uuid4().hex, "user_id": None, "parent_id": None},
+        }
+        self.states[eid] = new
+        if not old or old["state"] != state or old["attributes"] != new_attrs:
+            self.say("green", "[state]", f"{eid} = {state} {json.dumps(new_attrs, ensure_ascii=False) if self.verbose else ''}".rstrip())
+            self.fire("state_changed", {"entity_id": eid, "old_state": old, "new_state": new})
+        asyncio.ensure_future(self._notify_changed())
+        return new
+
+    async def _notify_changed(self) -> None:
+        async with self.changed:
+            self.changed.notify_all()
+
+    def fire(self, event_type: str, data: dict) -> None:
+        event = {"event_type": event_type, "data": data, "origin": "local", "time_fired": now_iso(),
+                 "context": {"id": uuid.uuid4().hex, "user_id": None, "parent_id": None}}
+        if event_type != "state_changed":
+            self.say("blue", "[event]", f"{event_type} {json.dumps(data)}")
+        for sub, et in self.subs.items():
+            if et is None or et == event_type:
+                self.notify("event", {"subscription": sub, "event": event})
+
+    async def call_service(self, domain: str, service: str, target: dict, data: dict) -> dict:
+        ids = as_list(target.get("entity_id")) or as_list(data.pop("entity_id", None))
+        before = {e: self.states.get(e) for e in self.states}
+        response: Any = None
+        mine = [e for e in ids if e in self.owned]
+        if (domain, service) in self.services or mine:
+            params = {"domain": domain, "service": service, "entity_ids": mine or ids, "data": data,
+                      "context": {"id": uuid.uuid4().hex, "user_id": None, "parent_id": None}}
+            response = await self.request("call_service", params)
+            await asyncio.sleep(0.05)
+        elif domain in ("switch", "light", "fan", "input_boolean") and service in ("turn_on", "turn_off", "toggle"):
+            for e in ids:
+                cur = (self.states.get(e) or {}).get("state")
+                new = {"turn_on": "on", "turn_off": "off"}.get(service) or ("off" if cur == "on" else "on")
+                self.write_state(e, new, {})
+            self.say("blue", "[hub]", f"emulated {domain}.{service} on {ids}")
+        elif domain == "notify":
+            self.say("blue", "[notify]", f"{data.get('title', '')}: {data.get('message', '')}")
+        else:
+            self.say("yellow", "[hub]", f"no handler for {domain}.{service} (target {ids}) — ignored")
+        changed = [s for e, s in self.states.items() if before.get(e) is not s]
+        return {"changed_states": changed, "response": response}
+
+    # ------------------------------------------------------------------ commands
+
+    async def initialize(self) -> None:
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        result = await self.request("initialize", {
+            "hub_version": HUB_VERSION, "plugin_id": self.plugin_id,
+            "config": self.config, "config_dir": str(self.data_dir),
+        })
+        for s in (result or {}).get("services") or []:
+            self.services[(s["domain"], s["service"])] = s
+        names = [f"{d}.{s}" for d, s in self.services]
+        self.say("green", "[hub]", f"initialized; services announced: {names or 'none'}")
+
+    async def shutdown(self) -> None:
+        if self.exited.is_set():
+            return
+        try:
+            await self.request("shutdown", {}, timeout=5)
+        except Exception as e:  # noqa: BLE001
+            self.say("yellow", "[hub]", f"shutdown request: {e}")
+        try:
+            await asyncio.wait_for(self.exited.wait(), 5)
+        except asyncio.TimeoutError:
+            self.say("red", "[hub]", "plugin did not exit within 5 s — killing")
+            assert self.proc
+            self.proc.kill()
+            await self.exited.wait()
+
+    def print_states(self, domain: Optional[str] = None) -> None:
+        for e, s in sorted(self.states.items()):
+            if domain and not e.startswith(domain + "."):
+                continue
+            owner = "plugin" if e in self.owned else "hub"
+            print(f"  {e:40} {s['state']!s:14} [{owner}] {json.dumps(s['attributes'], ensure_ascii=False)}")
+
+    async def wait_for(self, pred, timeout: float) -> bool:
+        deadline = time.monotonic() + timeout
+        async with self.changed:
+            while not pred():
+                left = deadline - time.monotonic()
+                if left <= 0 or self.exited.is_set():
+                    return pred()
+                try:
+                    await asyncio.wait_for(self.changed.wait(), left)
+                except asyncio.TimeoutError:
+                    return pred()
+        return True
+
+    async def run_command(self, line: str) -> bool:
+        """Returns False to stop."""
+        # A trailing JSON object/array is taken verbatim (no shell quoting needed).
+        m = re.search(r"\s([{\[].*)$", line)
+        head, js = (line[: m.start()], m.group(1)) if m else (line, None)
+        try:
+            argv = shlex.split(head) + ([js] if js is not None else [])
+        except ValueError as e:
+            print(f"parse error: {e}")
+            return True
+        if not argv:
+            return True
+        cmd, args = argv[0], argv[1:]
+        try:
+            if cmd in ("quit", "exit", "shutdown"):
+                return False
+            elif cmd == "help":
+                print(__doc__.split("Commands:")[1].split("Calls to")[0])
+            elif cmd == "call":
+                domain, _, service = args[0].partition(".")
+                target = {"entity_id": as_list(args[1])} if len(args) > 1 and not args[1].startswith("{") else {}
+                data_arg = next((a for a in args[1:] if a.startswith("{")), None)
+                data = json.loads(data_arg) if data_arg else {}
+                res = await self.call_service(domain, service, target, data)
+                self.say("blue", "[result]", json.dumps({"response": res["response"],
+                                                         "changed": [s["entity_id"] for s in res["changed_states"]]}))
+            elif cmd == "state":
+                attrs = json.loads(args[2]) if len(args) > 2 else {}
+                self.write_state(args[0], args[1], attrs)
+            elif cmd == "event":
+                self.fire(args[0], json.loads(args[1]) if len(args) > 1 else {})
+            elif cmd == "config":
+                self.config = json.loads(args[0])
+                self.notify("config_updated", {"config": self.config})
+            elif cmd == "states":
+                self.print_states(args[0] if args else None)
+            elif cmd == "get":
+                print(json.dumps(self.states.get(args[0]), indent=2, ensure_ascii=False))
+            elif cmd == "sleep":
+                await asyncio.sleep(float(args[0]))
+            elif cmd == "wait":
+                eid, want = args[0], args[1]
+                ok = await self.wait_for(lambda: (self.states.get(eid) or {}).get("state") == want,
+                                         float(args[2]) if len(args) > 2 else 10)
+                self.say("green" if ok else "red", "[wait]", f"{eid} == {want}: {'ok' if ok else 'TIMEOUT'}")
+                if not ok:
+                    self.failed = True
+            elif cmd == "wait-entities":
+                n = int(args[0])
+                ok = await self.wait_for(lambda: len(self.owned) >= n, float(args[1]) if len(args) > 1 else 10)
+                self.say("green" if ok else "red", "[wait]", f"{len(self.owned)} entities registered (want {n}): {'ok' if ok else 'TIMEOUT'}")
+                if not ok:
+                    self.failed = True
+            else:
+                print(f"unknown command {cmd!r} (try 'help')")
+        except Exception as e:  # noqa: BLE001
+            self.say("red", "[hub]", f"{cmd} failed: {e}")
+            self.failed = True
+        return True
+
+    failed = False
+
+
+async def repl(hub: FakeHub) -> None:
+    loop = asyncio.get_running_loop()
+    print("fake hub ready — type 'help'", flush=True)
+    while not hub.exited.is_set():
+        line = await loop.run_in_executor(None, sys.stdin.readline)
+        if not line:
+            break
+        if not await hub.run_command(line.strip()):
+            break
+
+
+async def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("plugin_dir", type=Path, help="directory containing plugin.toml")
+    ap.add_argument("-c", "--config", default="{}", help="user options as JSON, or @file.json")
+    ap.add_argument("-e", "--exec", action="append", default=[], dest="commands",
+                    help="command to run (repeatable); exits after the last one")
+    ap.add_argument("-i", "--interactive", action="store_true", help="REPL after -e commands")
+    ap.add_argument("--command", help="override the plugin command (shell-style string)")
+    ap.add_argument("--data-dir", type=Path, help="plugin data dir (default: temp dir)")
+    ap.add_argument("-v", "--verbose", action="store_true", help="don't truncate traffic, show attributes")
+    ap.add_argument("-q", "--quiet", action="store_true", help="don't print raw traffic")
+    a = ap.parse_args()
+
+    cfg_text = Path(a.config[1:]).read_text() if a.config.startswith("@") else a.config
+    data_dir = a.data_dir or Path(tempfile.mkdtemp(prefix="alfred-fakehub-"))
+    hub = FakeHub(a.plugin_dir, json.loads(cfg_text), data_dir, a.verbose, a.quiet)
+    hub.command_override = a.command
+    try:
+        await hub.start()
+    except OSError as e:
+        hub.say("red", "[hub]", f"cannot start plugin: {e}")
+        return 1
+    try:
+        await hub.initialize()
+    except Exception as e:  # noqa: BLE001
+        hub.say("red", "[hub]", f"initialize failed: {e}")
+        await hub.shutdown()
+        return 1
+    for c in a.commands:
+        if hub.exited.is_set() or not await hub.run_command(c):
+            break
+    if a.interactive or not a.commands:
+        await repl(hub)
+    await hub.shutdown()
+    print(f"{C['blue']}[hub]{C['reset']} final states:")
+    hub.print_states()
+    return 1 if hub.failed else 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(asyncio.run(main()))
+    except KeyboardInterrupt:
+        pass

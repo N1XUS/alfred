@@ -1,0 +1,204 @@
+// App-wide state: auth/boot status, current user, config and registries (areas, devices, entity registry).
+import { computed, signal } from "@rivetjs/reactivity";
+import { toast } from "@rivetjs/ui/toast";
+import { api, errorMessage, onUnauthorized, setToken, token } from "./client.ts";
+import { applyStates, entity, onAuthFailed, start as startSocket, stop as stopSocket } from "./ws.ts";
+import type { Area, Config, Device, Dict, EntityEntry, State, User } from "./types.ts";
+
+export type BootStatus = "loading" | "onboarding" | "login" | "ready" | "offline";
+
+export const boot = signal<BootStatus>("loading");
+export const bootError = signal<string>("");
+/** Onboarding needs the one-time setup code the hub prints at startup. */
+export const setupCodeRequired = signal(false);
+export const user = signal<User | null>(null);
+/** Display name: a generic / empty name ("User", "Admin", "Owner") falls back to the login name. */
+export const displayName = computed(() => {
+  const u = user();
+  const n = (u?.name ?? "").trim();
+  return n && !/^(user|admin|owner)$/i.test(n) ? n : u?.username || "";
+});
+export const config = signal<Config | null>(null);
+export const areas = signal<Area[]>([]);
+export const devices = signal<Device[]>([]);
+export const registry = signal<EntityEntry[]>([]);
+
+export const registryById = computed(() => {
+  const m = new Map<string, EntityEntry>();
+  for (const e of registry()) m.set(e.entity_id, e);
+  return m;
+});
+export const areaById = computed(() => {
+  const m = new Map<string, Area>();
+  for (const a of areas()) m.set(a.id, a);
+  return m;
+});
+const deviceById = computed(() => {
+  const m = new Map<string, Device>();
+  for (const d of devices()) m.set(d.id, d);
+  return m;
+});
+
+export const isAdmin = computed(() => !!user()?.is_admin);
+
+// ---------- helpers ----------
+
+export function domainOf(entityId: string): string {
+  const i = entityId.indexOf(".");
+  return i < 0 ? entityId : entityId.slice(0, i);
+}
+
+export function objectIdOf(entityId: string): string {
+  const i = entityId.indexOf(".");
+  return i < 0 ? entityId : entityId.slice(i + 1);
+}
+
+/** Display name: registry override > friendly_name > prettified object id. */
+export function entityName(entityId: string, st?: State): string {
+  const reg = registryById().get(entityId);
+  if (reg?.name) return reg.name;
+  const s = st ?? entity(entityId)();
+  const fn = s?.attributes.friendly_name;
+  if (fn) return fn;
+  return prettify(objectIdOf(entityId));
+}
+
+export function prettify(id: string): string {
+  const s = id.replace(/_/g, " ").trim();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** Area of an entity: its own registry area, else its device's area. */
+export function entityAreaId(entityId: string): string | null {
+  const reg = registryById().get(entityId);
+  if (!reg) return null;
+  if (reg.area_id) return reg.area_id;
+  if (reg.device_id) return deviceById().get(reg.device_id)?.area_id ?? null;
+  return null;
+}
+
+export function isUnavailable(st: State | undefined): boolean {
+  return !st || st.state === "unavailable" || st.state === "unknown";
+}
+
+// ---------- service calls ----------
+
+/** Call a service; failures surface as an error toast with the hub's message. Returns success. */
+export async function callService(domain: string, service: string, data: Dict = {}): Promise<boolean> {
+  try {
+    const res = await api.callService(domain, service, data);
+    applyStates(res?.changed_states ?? []);
+    return true;
+  } catch (err) {
+    toast.danger(`${domain}.${service} failed`, {
+      description: errorMessage(err),
+      timeout: 7000,
+    });
+    return false;
+  }
+}
+
+/** Run an async action and toast its error; returns the result or undefined. */
+export async function attempt<T>(fn: () => Promise<T>, failure = "Something went wrong", success?: string): Promise<T | undefined> {
+  try {
+    const r = await fn();
+    if (success) toast.success(success);
+    return r;
+  } catch (err) {
+    toast.danger(failure, { description: errorMessage(err), timeout: 7000 });
+    return undefined;
+  }
+}
+
+// ---------- registries ----------
+
+export async function loadRegistries(): Promise<void> {
+  const [cfg, ar, dv, en] = await Promise.allSettled([api.config(), api.areas(), api.devices(), api.entities()]);
+  if (cfg.status === "fulfilled") config.set(cfg.value);
+  if (ar.status === "fulfilled") areas.set(ar.value);
+  if (dv.status === "fulfilled") devices.set(dv.value);
+  if (en.status === "fulfilled") registry.set(en.value);
+}
+
+export async function refreshAreas(): Promise<void> {
+  areas.set(await api.areas());
+}
+
+export async function refreshRegistry(): Promise<void> {
+  registry.set(await api.entities());
+}
+
+export function upsertRegistry(entry: EntityEntry): void {
+  const list = registry();
+  const i = list.findIndex((e) => e.entity_id === entry.entity_id);
+  registry.set(i < 0 ? [...list, entry] : list.map((e, j) => (j === i ? entry : e)));
+}
+
+// ---------- boot / auth ----------
+
+/** `#token=...` from a pairing QR: store it and strip it from the URL before anything else runs. */
+export function consumeFragmentToken(): void {
+  const hash = location.hash;
+  const m = /[#&]token=([^&]+)/.exec(hash);
+  if (!m) return;
+  setToken(decodeURIComponent(m[1]));
+  const rest = hash.replace(/[#&]?token=[^&]+/, "").replace(/^#?&/, "#");
+  history.replaceState(null, "", location.pathname + location.search + (rest && rest !== "#" ? rest : "#/"));
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+}
+
+function toLogin(): void {
+  stopSocket();
+  setToken(null);
+  user.set(null);
+  if (boot() !== "onboarding") boot.set("login");
+}
+
+onUnauthorized(() => {
+  if (boot() === "ready" || boot() === "loading") toast.warning("Session expired", { description: "Please sign in again." });
+  toLogin();
+});
+onAuthFailed(toLogin);
+
+export async function startApp(): Promise<void> {
+  boot.set("loading");
+  bootError.set("");
+  try {
+    const ob = await api.onboarding();
+    if (ob.needs_onboarding) {
+      setupCodeRequired.set(!!ob.setup_code_required);
+      boot.set("onboarding");
+      return;
+    }
+    if (!token()) {
+      boot.set("login");
+      return;
+    }
+    const me = await api.me();
+    user.set(me);
+    await loadRegistries();
+    startSocket();
+    boot.set("ready");
+  } catch (err) {
+    if (boot() === "login") return; // 401 handled
+    bootError.set(errorMessage(err));
+    boot.set("offline");
+  }
+}
+
+export async function completeAuth(newToken: string, u: User): Promise<void> {
+  setToken(newToken);
+  user.set(u);
+  await loadRegistries();
+  startSocket();
+  boot.set("ready");
+}
+
+export async function logout(): Promise<void> {
+  try {
+    await api.logout();
+  } catch {
+    /* token may already be invalid */
+  }
+  toLogin();
+}

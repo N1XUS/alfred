@@ -1,0 +1,14 @@
+# Manifest for running the `hello` example against sdk/testing/fake_hub.py.
+# Build first: cargo build -p alfred-plugin --example hello
+id = "hello_rust"
+name = "Hello (Rust SDK example)"
+version = "0.1.0"
+description = "Virtual switch + uptime sensor + hello.greet service"
+author = "Alfred examples"
+command = ["../../../../target/debug/examples/hello"]
+
+[config_schema]
+type = "object"
+[config_schema.properties.interval]
+type = "integer"
+default = 5

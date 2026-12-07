@@ -1,0 +1,699 @@
+// Types mirroring docs/api.md (Alfred HTTP / WebSocket API v1). Keep in sync with the contract.
+
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+export type Dict = Record<string, unknown>;
+
+// ---------- Auth ----------
+
+export interface User {
+  id: string;
+  username: string;
+  name: string;
+  is_admin: boolean;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: User;
+}
+
+export interface OnboardingStatus {
+  needs_onboarding: boolean;
+  /** The hub prints a one-time setup code at startup; onboarding must send it back. */
+  setup_code_required?: boolean;
+}
+
+export interface OnboardingRequest {
+  username: string;
+  password: string;
+  name: string;
+  location_name?: string;
+  latitude?: number;
+  longitude?: number;
+  time_zone?: string;
+  setup_code?: string;
+}
+
+export interface TokenInfo {
+  id: string;
+  name: string;
+  created_at: string;
+  last_used_at: string | null;
+  kind: "session" | "long_lived";
+}
+
+export interface CreatedToken {
+  id: string;
+  name: string;
+  token: string;
+}
+
+export interface Health {
+  status: string;
+  version: string;
+}
+
+// ---------- Core model ----------
+
+export interface Context {
+  id: string;
+  user_id: string | null;
+  parent_id: string | null;
+}
+
+export interface EntityAttributes {
+  friendly_name?: string;
+  icon?: string;
+  unit_of_measurement?: string;
+  device_class?: string;
+  supported_features?: string[];
+  brightness?: number;
+  color_temp?: number;
+  color_temp_kelvin?: number;
+  min_color_temp_kelvin?: number;
+  max_color_temp_kelvin?: number;
+  rgb_color?: [number, number, number];
+  percentage?: number;
+  current_position?: number;
+  position?: number;
+  hvac_mode?: string;
+  hvac_modes?: string[];
+  temperature?: number;
+  target_temperature?: number;
+  current_temperature?: number;
+  min_temp?: number;
+  max_temp?: number;
+  target_temp_step?: number;
+  volume_level?: number;
+  is_volume_muted?: boolean;
+  media_title?: string;
+  media_artist?: string;
+  options?: string[];
+  min?: number;
+  max?: number;
+  step?: number;
+  entity_picture?: string;
+  [key: string]: unknown;
+}
+
+export interface State {
+  entity_id: string;
+  state: string;
+  attributes: EntityAttributes;
+  last_changed: string;
+  last_updated: string;
+  context?: Context;
+}
+
+export interface AlfredEvent {
+  event_type: string;
+  data: Dict;
+  origin: "local" | "remote";
+  time_fired: string;
+  context: Context;
+}
+
+export interface EntityEntry {
+  entity_id: string;
+  unique_id: string | null;
+  platform: string;
+  name: string | null;
+  icon: string | null;
+  area_id: string | null;
+  device_id: string | null;
+  disabled: boolean;
+  hidden: boolean;
+  aliases?: string[];
+  /**
+   * Free-form per-entity options (HA-style `options.<namespace>`). Not served by the hub yet: when present,
+   * the UI keeps its widget choice in `options.ui` = { widget, widget_size, widget_options }.
+   */
+  options?: Record<string, Dict>;
+}
+
+export interface EntityPatch {
+  name?: string | null;
+  icon?: string | null;
+  area_id?: string | null;
+  hidden?: boolean;
+  disabled?: boolean;
+  /** Merged per namespace by the hub (requires hub support, see EntityEntry.options). */
+  options?: Record<string, Dict | null>;
+}
+
+export interface Area {
+  id: string;
+  name: string;
+  icon: string | null;
+  floor: string | number | null;
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  manufacturer: string | null;
+  model: string | null;
+  sw_version: string | null;
+  area_id: string | null;
+  platform: string;
+  identifiers: unknown[];
+}
+
+export interface ServiceField {
+  description?: string;
+  example?: unknown;
+  required?: boolean;
+}
+
+export interface ServiceDesc {
+  domain: string;
+  service: string;
+  name: string;
+  description: string;
+  fields: Record<string, ServiceField>;
+}
+
+export interface ServiceCallResult {
+  changed_states: State[];
+  response: unknown;
+}
+
+export interface Config {
+  location_name: string;
+  latitude: number;
+  longitude: number;
+  elevation: number;
+  time_zone: string;
+  unit_system: "metric" | "imperial";
+  version: string;
+  components: string[];
+}
+
+export type HistoryPoint = {
+  state: string;
+  attributes: EntityAttributes;
+  last_changed: string;
+};
+export type HistoryResponse = Record<string, HistoryPoint[]>;
+
+export interface LogbookEntry {
+  when: string;
+  entity_id: string | null;
+  name: string;
+  message: string;
+  domain: string | null;
+  context_user_id: string | null;
+}
+
+export type DashboardCardType = "entities" | "tile" | "sensor_graph" | "area" | "markdown" | "energy" | "statistics" | "widget";
+export type StatPeriod = "hour" | "day" | "week" | "month";
+
+export interface DashboardCard {
+  type: DashboardCardType;
+  entities?: string[];
+  title?: string;
+  content?: string;
+  area_id?: string;
+  period?: StatPeriod;
+  /** `widget` cards: one entity shown with a chosen widget. */
+  entity?: string;
+  widget?: string;
+  size?: "small" | "medium" | "large";
+  options?: Dict;
+  [extra: string]: unknown;
+}
+
+export interface Dashboard {
+  id: string;
+  title: string;
+  icon: string | null;
+  views: { title: string; cards: DashboardCard[]; [extra: string]: unknown }[];
+  [extra: string]: unknown;
+}
+
+// ---------- Automations / scripts / scenes ----------
+
+/**
+ * Automation trigger. HA 2024.10+ (and the hub / HA import) store the type under `trigger:`,
+ * older configs under `platform:`; read it with `triggerPlatform()` from pages/automationText.ts.
+ */
+export type Trigger =
+  | {
+      platform: "state";
+      entity_id: string | string[];
+      from?: string;
+      to?: string;
+      for?: string;
+    }
+  | {
+      platform: "numeric_state";
+      entity_id: string | string[];
+      above?: number;
+      below?: number;
+    }
+  | { platform: "time"; at: string }
+  | {
+      platform: "time_pattern";
+      hours?: string;
+      minutes?: string;
+      seconds?: string;
+    }
+  | { platform: "sun"; event: "sunset" | "sunrise"; offset?: string }
+  | { platform: "event"; event_type: string; event_data?: Dict }
+  | { platform: "webhook"; webhook_id: string }
+  | { platform: "homeassistant" | "start" }
+  | { platform: "template"; value_template: string }
+  | { platform: "mqtt"; topic: string; payload?: string }
+  | ({ platform: string } & Dict)
+  | ({ trigger: string; platform?: undefined } & Dict);
+
+export type Condition =
+  | {
+      condition: "state";
+      entity_id: string | string[];
+      state: string | string[];
+    }
+  | {
+      condition: "numeric_state";
+      entity_id: string | string[];
+      above?: number;
+      below?: number;
+    }
+  | { condition: "time"; after?: string; before?: string; weekday?: string[] }
+  | { condition: "sun"; after?: string; before?: string }
+  | { condition: "template"; value_template: string }
+  | { condition: "and" | "or" | "not"; conditions: Condition[] }
+  | ({ condition: string } & Dict);
+
+export type Action = Dict;
+
+export type AutomationMode = "single" | "restart" | "queued" | "parallel";
+
+export interface Automation {
+  id?: string;
+  alias: string;
+  description?: string;
+  enabled: boolean;
+  mode: AutomationMode;
+  triggers: Trigger[];
+  conditions: Condition[];
+  actions: Action[];
+  last_triggered?: string | null;
+  /** Blueprint instance: triggers / conditions / actions / mode are derived from the blueprint. */
+  use_blueprint?: UseBlueprint;
+}
+
+export interface TraceStep {
+  path: string;
+  result: unknown;
+  error: string | null;
+}
+
+export interface Trace {
+  run_id: string;
+  started: string;
+  finished: string | null;
+  trigger: unknown;
+  steps: TraceStep[];
+  error: string | null;
+}
+
+export interface Script {
+  id: string;
+  alias: string;
+  icon?: string | null;
+  sequence: Action[];
+  fields?: Dict;
+  description?: string;
+  use_blueprint?: UseBlueprint;
+}
+
+export interface Scene {
+  id: string;
+  name: string;
+  icon?: string | null;
+  entities: Record<string, Dict>;
+}
+
+// ---------- Integrations & plugins ----------
+
+export interface JSONSchema {
+  type?: string | string[];
+  title?: string;
+  description?: string;
+  default?: unknown;
+  enum?: unknown[];
+  format?: string;
+  properties?: Record<string, JSONSchema>;
+  required?: string[];
+  minimum?: number;
+  maximum?: number;
+  items?: JSONSchema;
+  [key: string]: unknown;
+}
+
+export interface ConfigEntry {
+  entry_id: string;
+  domain: string;
+  title: string;
+  options: Dict;
+  state: "loaded" | "failed" | "not_loaded";
+  error?: string | null;
+}
+
+export interface Integration {
+  domain: string;
+  name: string;
+  description: string;
+  kind: "builtin" | "plugin";
+  config_schema: JSONSchema | null;
+  configured: boolean;
+  entries: ConfigEntry[];
+}
+
+export type PluginStatus = "running" | "stopped" | "crashed" | "disabled";
+
+export interface Plugin {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  author: string;
+  status: PluginStatus;
+  pid: number | null;
+  restarts: number;
+  entities: number;
+  last_error: string | null;
+  homepage: string | null;
+}
+
+export interface PluginLogLine {
+  time: string;
+  level: string;
+  message: string;
+}
+
+// ---------- AI ----------
+
+export type AiProvider = "anthropic" | "openai" | "ollama" | "none";
+
+export interface AiConfig {
+  provider: AiProvider;
+  model: string;
+  api_key_set: boolean;
+  allow_control: boolean;
+  /** Lets the assistant run sensitive services (unlock, disarm, open covers, notify, web requests). Default off. */
+  allow_sensitive?: boolean;
+  /** Admin-only fields: absent for non-admins. */
+  base_url?: string;
+  system_prompt_extra?: string;
+  /** Anthropic `output_config.effort` (low … max); absent = model default. */
+  effort?: string;
+}
+
+export interface AiModel {
+  id: string;
+  name: string;
+  /** Effort levels the model accepts; empty = no effort control. */
+  efforts: string[];
+}
+
+export interface ToolCall {
+  name: string;
+  input: unknown;
+  output: unknown;
+}
+
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  updated_at: string;
+}
+
+export interface ConversationMessage {
+  role: "user" | "assistant";
+  text: string;
+  tool_calls?: ToolCall[];
+  /** Files the user attached (names only; bytes are not kept). */
+  attachments?: { name: string; media_type: string; size: number }[];
+}
+
+export interface Conversation {
+  id: string;
+  messages: ConversationMessage[];
+}
+
+export interface AiAutomationDraft {
+  automation: Automation;
+  explanation: string;
+}
+
+export interface Insight {
+  title: string;
+  body: string;
+  severity: "info" | "warning";
+  suggested_automation?: Automation;
+}
+
+// ---------- Remote / system ----------
+
+export interface RemoteStatus {
+  enabled: boolean;
+  relay_url: string;
+  hub_id: string;
+  status: "connected" | "connecting" | "disconnected" | "disabled";
+  public_url: string | null;
+  last_error: string | null;
+  /** True when the relay serves several hubs on one origin (path form `/h/<hub_id>/`). */
+  shared_origin?: boolean;
+  registration_token_set?: boolean;
+}
+
+export interface PairResponse {
+  url: string;
+  token: string;
+}
+
+export interface SystemInfo {
+  version: string;
+  uptime_s: number;
+  memory_rss_kb: number | null;
+  cpu_count: number;
+  arch: string;
+  os: string;
+  entities: number;
+  automations: number;
+  plugins: number;
+  db_size_bytes: number;
+}
+
+// ---------- WebSocket ----------
+
+export interface WsResult {
+  id: number;
+  type: "result";
+  success: boolean;
+  result?: unknown;
+  error?: { code: string; message: string };
+}
+
+export interface EntityDiff {
+  "+"?: Partial<State>;
+  "-"?: { a?: string[] };
+}
+
+export interface EntitiesEvent {
+  a?: Record<string, State>;
+  c?: Record<string, State | EntityDiff>;
+  r?: string[];
+}
+
+// ---------- Home Assistant import ----------
+
+export interface HaImportRequest {
+  automations?: string;
+  scripts?: string;
+  scenes?: string;
+  /** `automation/<path>.yaml` → blueprint YAML. */
+  blueprints?: Record<string, string>;
+  /** HA config directory on the hub's filesystem (automations/scripts/scenes.yaml + blueprints/**). */
+  config_dir?: string;
+  dry_run: boolean;
+}
+export interface HaImportSection {
+  imported: string[];
+  skipped: { id: string; alias: string; reason: string }[];
+  errors: { index: number; alias: string; error: string }[];
+}
+export interface HaImportResult {
+  blueprints?: HaImportSection;
+  automations: HaImportSection;
+  scripts: HaImportSection;
+  scenes: HaImportSection;
+  warnings: string[];
+}
+
+// ---------- Statistics / energy ----------
+
+export interface StatMeta {
+  entity_id: string;
+  name: string;
+  unit: string | null;
+  state_class: string | null;
+  has_mean: boolean;
+  has_sum: boolean;
+}
+export interface StatRow {
+  start: string;
+  mean?: number | null;
+  min?: number | null;
+  max?: number | null;
+  change?: number | null;
+  state?: number | null;
+}
+export type StatisticsResponse = Record<string, StatRow[]>;
+
+export const ENERGY_KEYS = ["grid_import", "grid_export", "solar", "battery_in", "battery_out", "gas", "water"] as const;
+export type EnergyKey = (typeof ENERGY_KEYS)[number];
+
+export type EnergyConfig = Record<EnergyKey | "devices", string[]> & {
+  price_per_kwh?: number | null;
+  currency?: string | null;
+};
+
+export interface EnergyPoint {
+  start: string;
+  value: number;
+}
+export type EnergyPeriod = "hour" | "day" | "month";
+export interface EnergySummary {
+  period: EnergyPeriod;
+  start: string;
+  end: string;
+  series: Record<EnergyKey, EnergyPoint[]> & {
+    devices: Record<string, EnergyPoint[]>;
+  };
+  totals: Record<EnergyKey | "self_consumed_solar", number> & {
+    cost?: number | null;
+  };
+  units: { energy: string; gas: string; water: string };
+}
+
+// ---------- Plugin registry ----------
+
+export interface RegistryPlugin {
+  id: string;
+  name: string;
+  description: string;
+  author?: string | null;
+  version: string;
+  homepage?: string | null;
+  repo?: string | null;
+  ref?: string | null;
+  archive_url?: string | null;
+  sha256?: string | null;
+  tags: string[];
+  arch?: string[] | null;
+  registry: string;
+  installed: boolean;
+  installed_version?: string | null;
+  update_available: boolean;
+}
+export interface PluginRegistryResponse {
+  registries: string[];
+  plugins: RegistryPlugin[];
+  errors: { registry: string; error: string }[];
+}
+
+// ---------- Blueprints ----------
+
+export type BlueprintDomain = "automation" | "script";
+
+export interface UseBlueprint {
+  path: string;
+  input: Dict;
+}
+
+/** `{ <type>: options }`, e.g. `{ entity: { filter: [{ domain: "light" }] } }`; null = free form. */
+export type Selector = Record<string, Dict | null> | null;
+
+export interface BlueprintInput {
+  key: string;
+  name: string;
+  description?: string;
+  default?: unknown;
+  selector: Selector;
+  section?: string;
+  required: boolean;
+}
+
+export interface BlueprintSection {
+  key: string;
+  name: string;
+  icon?: string;
+  description?: string;
+  collapsed: boolean;
+}
+
+export interface BlueprintSummary {
+  domain: BlueprintDomain;
+  path: string;
+  name: string;
+  description: string;
+  author: string | null;
+  min_version: string | null;
+  source_url: string | null;
+  builtin: boolean;
+  stored: boolean;
+  imported_at: string | null;
+  input_count: number;
+  used_by: string[];
+}
+
+export interface Blueprint extends BlueprintSummary {
+  inputs: BlueprintInput[];
+  sections: BlueprintSection[];
+  yaml: string;
+  exists?: boolean;
+}
+
+export interface BlueprintImportRequest {
+  url?: string;
+  yaml?: string;
+  path?: string;
+  overwrite?: boolean;
+  dry_run?: boolean;
+}
+
+export interface BlueprintImportResult {
+  blueprint: Blueprint;
+  saved: boolean;
+  errors?: { id: string; error: string }[];
+}
+
+export interface BlueprintValidation {
+  valid: boolean;
+  error?: string;
+  resolved?: Automation | Script;
+}
+
+/** GET /api/tls/status: local HTTPS with the hub's own CA. */
+/** `GET /api/system/update`: no-sudo update helper state. */
+export interface UpdateStatus {
+  helper_installed: boolean;
+  staged: boolean;
+  version: string;
+  last: { state: "installing" | "installed" | "unchanged" | "rejected" | "rolled_back" | "failed"; message: string; at: string; sha256: string } | null;
+}
+
+export interface TlsStatus {
+  enabled: boolean;
+  port?: number;
+  ca_name?: string;
+  ca_fingerprint_sha256?: string;
+  ca_expires?: string;
+  cert_expires?: string;
+  names?: string[];
+  addresses?: string[];
+  urls?: string[];
+}

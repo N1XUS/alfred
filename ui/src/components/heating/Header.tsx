@@ -1,0 +1,137 @@
+// Floating glass header of the house heating: total power, today's cost vs the naive baseline, tariff, mode, heat
+// source state (buffer charge, burner starts today), the one-line "why" and the quick chips. The 3D home shows it at the top; the Heating page and the
+// dashboard card reuse it.
+import { Icon } from "@rivetjs/kit/icon";
+import { computed } from "@rivetjs/reactivity";
+import { Cylinder, Flame, PiggyBank, Repeat, Sparkles, Zap } from "lucide";
+import { fmtMoney, fmtPower, heating, heatingError, type SourceStatus } from "../../api/heating.ts";
+import { HEAT, ModeChip, Pill, QuickChips, Sparkline, TariffChip } from "./parts.tsx";
+
+/** "Boiler · stage 2/3 · 64% · 48° flow" */
+function sourceLine(s: SourceStatus): string {
+  const bits = [s.name];
+  if (!s.on) bits.push("idle");
+  else {
+    if (s.stages > 1) bits.push(`stage ${s.stages_on}/${s.stages}`);
+    if (s.modulation !== null) bits.push(`${Math.round(s.modulation)}%`);
+    if (s.flow_temp !== null) bits.push(`${Math.round(s.flow_temp)}° flow`);
+  }
+  return bits.join(" · ");
+}
+
+export function NotConfigured(props: { class?: string }) {
+  return (
+    <div class={["flex items-center gap-3 rounded-2xl border border-dashed border-separator bg-surface/60 p-4 text-sm text-muted backdrop-blur", props.class]}>
+      <Icon icon={Sparkles} size={18} class="shrink-0 text-accent" />
+      <span>
+        Heating is not set up yet. <span class="font-medium text-foreground">Ask Alfred to set up heating</span> and it will map your boiler, rooms and tariff.
+      </span>
+    </div>
+  );
+}
+
+export function HeatingHeader(props: { class?: string; compact?: boolean }) {
+  const s = computed(() => heating());
+  const unit = computed(() => s()?.tariff.unit ?? "€/kWh");
+  const plan = computed(() => s()?.plan ?? null);
+  return (
+    <>
+      {!s() ? (
+        <div class={["h-24 animate-pulse rounded-3xl border border-separator bg-surface/60", props.class]} aria-busy="true">
+          {heatingError() && <p class="p-4 text-sm text-danger">{heatingError()}</p>}
+        </div>
+      ) : !s()!.configured ? (
+        <NotConfigured class={props.class} />
+      ) : (
+        <section
+          aria-label="Heating summary"
+          class={[
+            "relative flex flex-col gap-3 overflow-hidden rounded-3xl border border-white/10 bg-surface/70 p-4 shadow-lg backdrop-blur-xl sm:p-5",
+            s()!.power_w > 0 && "heat-glow-soft",
+            props.class,
+          ]}
+        >
+          <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+            <div class="flex items-baseline gap-5">
+              <div>
+                <p class="text-[11px] font-medium uppercase tracking-wider text-muted">Heating now</p>
+                <p class="font-display flex items-baseline gap-1 text-3xl font-light tabular-nums tracking-tight text-foreground sm:text-4xl">
+                  <Icon icon={Zap} size={20} class={s()!.power_w > 0 ? "self-center text-orange-400" : "self-center text-muted"} />
+                  {fmtPower(s()!.power_w, s()!.power_measured)}
+                </p>
+              </div>
+              <div>
+                <p class="text-[11px] font-medium uppercase tracking-wider text-muted">Today</p>
+                <p class="font-display text-xl font-light tabular-nums text-foreground sm:text-2xl">
+                  {fmtMoney(s()!.today.cost, unit())}
+                  <span class="ml-1.5 text-sm text-muted">{Number(s()!.today.kwh.toFixed(1))} kWh</span>
+                </p>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              {s()!.today.saved > 0.005 && (
+                <Pill icon={PiggyBank} tone="good" title={`Naive baseline ${fmtMoney(s()!.today.baseline_cost, unit())}`}>
+                  saved {fmtMoney(s()!.today.saved, unit())} today
+                </Pill>
+              )}
+              <TariffChip level={s()!.tariff.level} price={`${fmtMoney(s()!.tariff.price, unit())}/kWh`} />
+              <ModeChip mode={s()!.effective_mode} />
+            </div>
+          </div>
+
+          {s()!.headline && (
+            <p class="flex items-start gap-2 text-sm leading-snug text-foreground/85">
+              <Icon icon={Sparkles} size={14} class="mt-0.5 shrink-0 text-accent" />
+              <span>{s()!.headline}</span>
+            </p>
+          )}
+
+          {!props.compact && plan() && plan()!.heat_kw.length > 1 && (
+            <div class="flex items-center gap-3">
+              <span class="shrink-0 text-[11px] text-muted">next 24 h</span>
+              <Sparkline
+                values={plan()!.heat_kw}
+                bars={plan()!.heat_kw.map((v) => v / Math.max(0.1, ...plan()!.heat_kw))}
+                faint={plan()!.price}
+                color={HEAT}
+                class="h-7"
+                label="Planned heating power with the price as a faint step line"
+              />
+            </div>
+          )}
+
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap gap-1.5">
+              {s()!.sources.map((src) => (
+                <Pill icon={Flame} tone={src.on ? "heat" : undefined} title={fmtPower(src.power_w, src.power_measured)}>
+                  {sourceLine(src)}
+                </Pill>
+              ))}
+              {s()!.buffer && (
+                <Pill
+                  icon={Cylinder}
+                  tone={s()!.buffer!.sensor_failed ? "warn" : s()!.buffer!.charging ? "heat" : undefined}
+                  title={
+                    s()!.buffer!.top === null
+                      ? "Top sensor unavailable"
+                      : `Top ${Math.round(s()!.buffer!.top!)}°${s()!.buffer!.bottom !== null ? `, bottom ${Math.round(s()!.buffer!.bottom!)}°` : ""}`
+                  }
+                >
+                  {s()!.buffer!.name} {s()!.buffer!.charge_pct === null ? "–" : `${Math.round(s()!.buffer!.charge_pct!)}%`}
+                  {s()!.buffer!.kwh !== null && ` · ${Math.round(s()!.buffer!.kwh!)} kWh`}
+                  {s()!.buffer!.charging && " · charging"}
+                </Pill>
+              )}
+              {(s()!.starts_today ?? 0) > 0 && (
+                <Pill icon={Repeat} title="Burner / compressor starts today (fewer, longer runs wear the boiler less)">
+                  {s()!.starts_today} starts today
+                </Pill>
+              )}
+            </div>
+            <QuickChips />
+          </div>
+        </section>
+      )}
+    </>
+  );
+}

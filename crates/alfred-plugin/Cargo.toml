@@ -1,0 +1,17 @@
+[package]
+name = "alfred-plugin"
+description = "SDK for writing Alfred process plugins in Rust (JSON-RPC 2.0 over stdio)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+
+[[example]]
+name = "hello"
+path = "examples/hello.rs"

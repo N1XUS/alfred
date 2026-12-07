@@ -1,0 +1,8 @@
+/target
+node_modules
+/ui/dist
+/data
+*.log
+.DS_Store
+/dist
+.claude/settings.local.json

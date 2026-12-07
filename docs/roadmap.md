@@ -1,0 +1,133 @@
+# Alfred roadmap — closing HA gaps
+
+## Global goals (user adopted 2026-12-07)
+North star: **a home that runs itself, privately.** Plug in a Pi, describe the house; within an hour it heats, lights and secures itself better than by hand; nothing leaves the house unless allowed.
+1. **10-minute setup** — flashable Alfred Pi image (installer = fallback); AI interview builds house model, rooms, starter automations; discovered devices proposed in the right room. Metric: first boot → first running automation < 10 min.
+2. **Autonomy that pays** — one planner for all energy loads (heating, DHW, buffer; later solar/battery/EV) on learned thermal model + weather + tariff; proposes, explains, learns (accepted suggestion → rule). Metric: honest €/month vs plain thermostat; % days with zero manual touches.
+3. **Trust by design** — every AI action reviewable + undoable; approvals for risky actions (locks, alarm, heating limits); local LLM when a home server exists, cloud only by opt-in with redaction; signed releases/updates; exportable audit log.
+4. **Appliance reliability** — 1-year uptime on Pi 2: SD-wear protection, watchdog, nightly backups (USB/NAS/own storage), one-tap restore, safe mode; one-tap in-app updates with rollback; fully functional offline.
+5. **Remote without vendor cloud** — E2E-encrypted relay (`deploy/relay`), QR phone pairing; Apple Home/Siri via HomeKit bridge = native app for now.
+6. **Works with what you have** — Matter/Zigbee/Z-Wave rock-solid; one-click HA migration; plugin SDK for community integrations.
+7. **Product & distribution** — landing (`site/`), installer (`scripts/get.sh` + `scripts/release.sh`), docs, changelog; "Alfred Kit" reference hardware list; public mock-data demo.
+
+Horizons:
+- Now (weeks): installer + release hosting; deploy 2026-12-07 UI work; real heating with ordered hardware (SLZB-06, SNZB-02P, Shelly boiler relay, plugs on DHW heaters); nightly backups.
+- Next (quarter): Pi image; onboarding interview; one-tap signed updates; heating/DHW savings report.
+- Later (year): encrypted relay; solar/battery/EV planner; local AI; plugin SDK; Kit; public demo.
+
+Open: personal-grade vs product for other households (decides depth of image/docs/signing/relay/Kit). Until decided, build product-grade where cheap.
+
+## Product direction (user, 2026-12-06) — AI-first
+- Config + control = AI agent (built-in assistant) + MCP server for external agents (Claude etc.); no complex config UI
+- UI = simplest possible, fancy glanceable elements: status at a glance, occasional checks, chat, approvals
+- Existing complex pages (panels, editors) → frozen under "Advanced"; no new complex UI
+- Every feature ships as: backend + AI/MCP tools (with sensitive-action gating) + at most one glance card
+- Supersedes Stage 2.5 Newbie/Expert plan
+- DESIGN COMMITTED (user, 2026-12-06): home screen = 3D cutaway house (LIGHT style — user picked 2026-12-06 over night/neon: white/light-grey isometric walls, soft shadows, rooms tinted light-blue→amber by temp, glass label pills with name + temp + flame/humidity, floor segmented chips, 3D/Plan toggle, 16°–26° legend; DARK theme = night/neon variant: dark translucent walls, neon edges, bloom, glowing pipes — prototype sketches/house.html), floor by floor, rooms/windows/doors, every device in its real place with distinct icon + live state; heating/cooling as warm/cool gradients
+- App feel (user, 2026-12-06): like Claude/Codex desktop app — minimal chrome, chat-first, 3D house home, metrics/toggles only where needed; 3D must be cheap (render on demand, no point lights/shadows, bloom half-res dark only)
+- No control-heavy UI: no tables, selects, inputs, sidebars in primary UX; tap → floating glass card with ≤1 primary action; everything else via chat bar ("Ask Alfred…")
+- Old pages reachable only under avatar menu → Advanced
+
+Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress · ☐ todo · ✅ done.
+
+## Done (2026-12-06)
+- ✅ Discovery framework + "Discovered" inbox (mDNS, SSDP, passive Tuya)
+- ✅ Blueprints (HA format, import, selector forms)
+- ✅ Core domains/helpers: timer, schedule, group, min_max, utility_meter, integration, derivative, threshold, generic_thermostat, switch_as_x, input_datetime, alarm (manual), local todo, update, valve/siren/text/date/time
+- ✅ LG webOS + Samsung Tizen TVs — real-TV pairing + discovery test postponed by user (2026-12-06); also check macOS Local Network permission for SSDP
+- ⏳ Voice: swappable STT/TTS adapters (Wyoming remote + Pi-local Vosk closed vocab), pipelines, browser mic, tts.speak, ESPHome satellites, hardware wizard, bench tool
+
+## Stage 1 — ecosystem exposure + standard radios
+- ✅ HomeKit Bridge (HAP server: pairing QR/setup code, accessories for light/switch/sensor/climate/cover/lock/fan/alarm/TV/remote, per-entity include/exclude)
+- ✅ Z-Wave via zwave-js-server WS client (nodes → entities, inclusion/exclusion UI w/ S2 DSK, config params, firmware info; `docs/zwave.md`)
+- ✅ Matter via python-matter-server WS client (commission by code / QR, share, clusters → entities, Thread info; `docs/matter.md`)
+- ✅ Zigbee2MQTT polish (bridge health, permit join, device page actions, OTA info, docs) — `integrations/zigbee2mqtt/`, Zigbee panel `#/zigbee`, docs/zigbee.md
+
+## Stage 2 — popular devices + media + cameras
+- ☑ Wi-Fi lights/plugs: WLED, TP-Link Kasa/Tapo, Yeelight, LIFX, Nanoleaf, Govee LAN, Xiaomi Miio (local protocols, mDNS / passive SSDP discovery, explicit `scan_network`; docs/wifi-devices.md)
+- ☑ Media: Chromecast (cast v2), Sonos (UPnP/SOAP + GENA), DLNA renderer/server, Kodi, Jellyfin/Plex, Spotify (Web API); media sources + browse API (docs/media.md). Apple TV: discovery only (control needs Companion pairing + MRP)
+- ✅ Cameras: ONVIF, RTSP, snapshots, go2rtc/WebRTC live view, Frigate events (docs/cameras.md)
+- ✅ Bluetooth LE: BTHome, Xiaomi (+ATC/pvvx), Govee, SwitchBot, iBeacon, Inkbird, ThermoBeacon passive sensors; Linux adapter (kernel mgmt API) + ESPHome BT proxies; diagnostic panel under Advanced (docs/bluetooth.md). GATT control (SwitchBot Bot/Curtain) not done
+- ◐ TV extras: ☑ webOS `notify.<tv>`, app/channel browser, media URLs via browser, TTS via the TV's DLNA renderer; ☐ Samsung SmartThings, Samsung notify
+
+## Stage 2.5 — AI-first pivot (supersedes Newbie/Expert)
+- ✅ MCP server (docs/mcp.md, `mcp/`): Streamable HTTP `/api/mcp` (2026-07-28 stateless + 2025-11-25/06-18/03-26 sessions), stdio bridge `alfred mcp`, scoped tokens (read/control/admin + entity/area allowlist), OAuth 2.1 (PKCE, DCR, client metadata docs) via relay, resources + subscriptions, prompts, progress/cancel/logging; sensitive actions → elicitation / echo token / in-app approval card; audit log + rate limit; undo
+- ✅ Built-in agent on the shared registry (`ai/tools/`, ~66 tools + typed per-service tools): integrations/discovery/pairing, helpers, automations/scripts/scenes/blueprints, areas/floors/labels, entity registry, dashboards, users/tokens, backups, logs/health/restart, explain/why/suggest; heating via `heating.*` services; `ui_hint` chips (docs/mcp.md)
+- ☐ Minimal glance UI: home = fancy status cards + chat + approvals; old pages under Advanced
+  - ✅ Premium pass (2026-12-07): one summary line → "At home now" card; room card (felt temp, plain-language status, target ±, boost, lights, devices grouped); mobile bottom sheet; 3D LOD (active/alert devices only until zoom/focus), unified label pills; first-run welcome (describe / upload plan / add devices); sidebar rooms + hub name; light default, cool-neon dark
+- (superseded) Newbie/Expert modes
+- ⏸ (later) Global UI mode: Newbie (flashy, minimal, smart in background) vs Expert (everything configurable); per user, newbie default for non-admins, admins switchable
+- ⏸ (later) Newbie: rooms home screen, felt-temp/comfort cards, one-tap modes, plain-language setup wizards, smart features as toggles, assistant front and center
+- ☐ Smart automations: built-in features (heating first) appear as smart automations; expert can "take control" → plain automations
+- ⏳ Learning engine (`learning/`, docs/learning.md): learned occupancy / house state / routines / anomalies / adaptive thresholds as entities with confidence + explanation; suggestions mined from manual actions + device templates + energy, accept/dismiss via AI; `learning.*` + `automation.explain` services; no UI
+- ✅ Heating (Danfoss-level UX, any brand) — `integrations/heating`, docs/heating.md: topology sources→circuits→zones→emitters, per-room thermal model (felt/operative temp, sensor roles + learned bias, emitter dynamics), learning w/ confidence, cost-aware 24 h planner vs thermostat baseline, TOU/price-sensor tariffs, TRV external-sensor feed (Danfoss/Sonoff/Aqara/Tuya/Bosch), windows/doors/presence/boost/frost, boiler stages/relay/OpenTherm/EMS-ESP, energy+cost per room, AI tools (`heating.*`), simulate; glance UI = room cards/header for the 3D home
+- ⏳ House model + floor plan (`house/`, docs/house.md): floors/rooms (polygons, m)/walls (exterior from adjacency, N/E/S/W via north angle)/doors/windows/stairs/emitters/device placements w/ height → sensor role; derived m², m³, ext wall + windows per orientation, adjacency, heating priors (loss 1/h, coupling, mat W/m², solar aperture); AI way in: floor plan photo/PDF → vision LLM → validated draft (scale from dimensions or one measured wall) → confirm, chat edits (`house.*` services), RoomPlan JSON / SVG / ha-floorplan SVG / Magicplan XML import; demo = the sample house; renderer: 3D cutaway (three.js, light/dark presets) + SVG plan fallback on the Heating page / Home
+
+## Stage 3 — presence, calendars, missing domains/helpers
+- ◐ Presence (docs/presence.md): `device_tracker` → `person` → heating auto-away / learning
+  - ✅ Xiaomi MiWiFi router (`xiaomi_miwifi`, AX3000/AX3000T…): luci API, SHA-1/SHA-256 auto login, picked devices only, `consider_home`, AI list/track/untrack + `presence_status` / `assign_tracker`
+  - ✅ `ping` (ICMP, TCP-connect fallback)
+  - ☐ Real-router check (AX3000) — needs the user
+  - ☐ Other routers (UniFi, Fritz, OpenWrt/luci, Keenetic); BLE presence
+- ✅ Wi-Fi sensing (user idea 2026-12-06, "wifi as lidar") — `integrations/wifi_sensing`, docs/wifi-sensing.md:
+  - ✅ Room presence/motion from Wi-Fi CSI on ESP32 nodes: ESPHome `espectre` component (built into ESPHome 2026.10+) templates, auto-adopted nodes; MQTT/JSON form `alfred/csi/<node>`; per-node baseline + guided calibration, adaptive threshold + hysteresis + hold; fused with PIR/mmWave/doors/media/manual/power/away → `binary_sensor.<area>_occupancy` + `sensor.<area>_motion_score` with confidence + "why"; feeds heating (vacant room → eco) and learning
+  - ✅ Device auto-placement: RSSI fingerprint / plan position / nearest receiver from ESP32 BLE proxies, CSI nodes, MQTT-reported APs → room guess + confidence; AI proposes, user confirms (`accept_placement` = confirmation flow)
+  - ◐ Wi-Fi RTT/FTM (802.11mc): data-model hook (`distance_m`) + design notes only
+  - ✅ Demo: 5 simulated nodes + 2 residents, occupancy glyph on 3D/plan labels; Advanced → Wi-Fi sensing (nodes + Calibrate)
+  - ☐ Real-hardware check (ESP32-C6 + ESPectre) — needs the user
+  - Limits: commodity routers don't expose CSI; no wall/geometry mapping (research-grade hardware only) — floor plan stays from sketches/AI
+- ☐ Truthful house model from device side-channels (user ask 2026-12-06), ranked by value:
+  - Robot vacuum LiDAR maps (Roborock/Dreame/Ecovacs/Valetudo) → real walls, rooms, doors, furniture footprint per floor
+  - iPhone/iPad LiDAR RoomPlan scan (USDZ) → walls, windows, doors, heights; import per room
+  - mmWave sensors (Aqara FP2, LD2450) → person x/y tracks, zone shapes, room extents
+  - Motion/contact sequences → room adjacency graph (doors, which rooms connect)
+  - Thermal correlation → which radiator heats which room, room adjacency via heat flow, per-room heat-loss, window-open detection
+  - Illuminance + sun position → window orientation/facade
+  - Zigbee/Thread LQI neighbour tables + BLE proxies hearing devices → device proximity graph, wall attenuation
+  - Camera snapshots → monocular depth/layout estimate (local, opt-in)
+  - Power signatures (NILM) on plugs/meter → identify appliances, place in room
+  - OSM/satellite footprint + roof orientation → outline, compass
+  - Fusion: AI merges sources into house.json, asks user only on conflicts
+
+- ☐ Calendars: local calendar, CalDAV, Google (OAuth); calendar entity + panel
+- ☐ Domains: notify entities, vacuum, humidifier, water_heater, lawn_mower, image, event
+- ☐ Helpers: statistics, trend, filter, history_stats, generic hygrostat, template helpers in UI, visual schedule editor, YAML import of helper configs
+
+## Stage 4 — automations & scripting
+- ☐ Device triggers/conditions/actions (device-level abstractions)
+- ☐ Triggers: zone, tag (NFC), calendar, conversation sentence, persistent_notification, geo_location
+- ☐ Script `fields:` with selector UI + run dialog
+- ☐ `response_variable` everywhere, `continue_on_error`, `stop` with response
+- ☐ Trace timeline graph with changed variables
+- ☐ Scene editor live capture
+
+## Stage 5 — frontend
+- ☐ Dashboards: sections/grid/stack layouts, conditional cards, badges, map/history/logbook/glance/picture-elements/media/iframe cards, YAML mode
+- ☐ Custom cards API (web components) + store
+- ☐ Panels: map (+ zone editor), calendar, todo (media browser: bottom sheet from the media widget)
+- ☐ Developer tools: states editor, action caller w/ response, live template preview, events listener, statistics fixer
+- ☐ Device page (entities, automations, logbook, diagnostics, related)
+- ☐ Global search + quick bars; notifications inbox
+- ☐ i18n (@rivetjs/i18n catalogs; integration strings); custom themes / accent / per-user theme
+
+## Stage 6 — platform
+- ☐ Config flows: multi-step, OAuth2 application credentials, reauth, options flow, reconfigure
+- ☐ Areas: floors, labels, categories, area pictures
+- ☐ Update entities: plugins, ESPHome/Shelly/Tuya firmware; install where supported; hub self-update
+- ☐ Backups: scheduled, retention, encrypted, remote targets (S3/WebDAV/SMB), partial restore
+- ☐ Repairs/issue registry, diagnostics download, system health panel
+- ☐ Data export: Prometheus `/metrics`, InfluxDB, MQTT statestream; recorder include/exclude UI
+
+## Stage 7 — security + cloud
+- ☐ Auth: MFA/TOTP, trusted networks, local-only users, IP ban list; per-area/entity permissions
+- ☐ Exposure: Matter bridge, Alexa Smart Home, Google Home (cloud-to-cloud via relay)
+- ☐ Climate cloud: Netatmo, Ecobee, Nest, Tado, Daikin
+- ☐ Weather: built-in met.no, forecasts service
+
+## Deferred
+- Mobile apps (Web Push, HA Companion compat, native shell) — user decision 2026-12-06
+
+## Process
+- ≤4 parallel agents per stage, split by file area; shared files edited additively
+- Each item done = clippy clean, tests pass, `npm run check` + build, armv7 Pi build OK, gap doc row updated
+- Real-hardware items need the user (pairing/accept prompts) — batched at stage end

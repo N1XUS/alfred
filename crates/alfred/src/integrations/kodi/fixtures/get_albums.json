@@ -1,0 +1,1 @@
+{"id": 13, "jsonrpc": "2.0", "result": {"albums": [{"albumid": 5, "artist": ["Miles Davis"], "label": "Kind of Blue", "thumbnail": "", "title": "Kind of Blue", "year": 1959}], "limits": {"end": 1, "start": 0, "total": 1}}}

@@ -1,0 +1,4 @@
+[
+  {"Name": "kids", "Id": "aaaa0000aaaa0000aaaa0000aaaa0000", "Policy": {"IsAdministrator": false}},
+  {"Name": "Admin", "Id": "bbbb1111bbbb1111bbbb1111bbbb1111", "Policy": {"IsAdministrator": true}}
+]

@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# End-to-end test of the one-line installer (scripts/get.sh) against a packaged
+# release (scripts/release.sh), in a throwaway Debian container.
+#
+#   TARGETS=armv7 GITHUB_REPO=owner/alfred scripts/release.sh
+#   scripts/test-get.sh
+#
+# The container has no systemd, so a small stand-in `systemctl` starts and stops
+# the hub as the alfred user; everything else (download, checksum, user, files,
+# health check, rollback, uninstall) is the real installer.
+# Env: IMAGE (default node:24-bookworm), ARCH (default armv7: runs under qemu on any host).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+IMAGE="${IMAGE:-node:24-bookworm}"
+ARCH="${ARCH:-armv7}"
+REL="$(ls -d dist/release/v* 2>/dev/null | sort -V | tail -1)"
+[ -n "$REL" ] || { echo "no release in dist/release: run scripts/release.sh first"; exit 1; }
+
+docker run --rm -i \
+  -v "$PWD/$REL:/release/$(basename "$REL"):ro" \
+  -v "$PWD/scripts/get.sh:/get.sh:ro" \
+  -e ARCH="$ARCH" \
+  "$IMAGE" bash -s <<'IN_CONTAINER'
+set -uo pipefail
+fail=0
+pass() { printf '\033[32mPASS\033[0m %s\n' "$*"; }
+bad() { printf '\033[31mFAIL\033[0m %s\n' "$*"; fail=1; }
+
+# --- a local server with GitHub Releases' URL layout, over a writable copy of the release ---
+#   /releases/latest/download/<asset>  -> /srv/$(cat /srv/LATEST)/<asset>
+#   /releases/download/<tag>/<asset>   -> /srv/<tag>/<asset>
+mkdir -p /srv && cp -r /release/. /srv/ && cd /srv
+TAG="$(ls -d v* | sort -V | tail -1)"; echo "$TAG" >/srv/LATEST
+node -e '
+  const http = require("http"), fs = require("fs"), path = require("path");
+  http.createServer((q, r) => {
+    const u = decodeURIComponent(q.url.split("?")[0]);
+    let m, f = null;
+    if ((m = u.match(/^\/releases\/latest\/download\/([^/]+)$/))) f = path.join("/srv", fs.readFileSync("/srv/LATEST", "utf8").trim(), m[1]);
+    else if ((m = u.match(/^\/releases\/download\/(v[^/]+)\/([^/]+)$/))) f = path.join("/srv", m[1], m[2]);
+    if (!f) { r.writeHead(404); return r.end(); }
+    fs.readFile(f, (e, b) => { if (e) { r.writeHead(404); r.end(); } else { r.end(b); } });
+  }).listen(8080, "127.0.0.1");
+' &
+for _ in $(seq 1 50); do curl -fs http://127.0.0.1:8080/releases/latest/download/SHA256SUMS >/dev/null && break; sleep 0.1; done
+
+# --- stand-in systemd ---
+mkdir -p /run/systemd/system
+cat >/usr/local/sbin/systemctl <<'SC'
+#!/bin/bash
+# Minimal systemctl for tests: only the alfred unit really runs.
+PID=/run/alfred.pid
+echo "systemctl $*" >>/run/systemctl.log
+now=0; args=(); for a in "$@"; do case "$a" in --now) now=1 ;; --*) ;; *) args+=("$a") ;; esac; done
+cmd="${args[0]:-}"; unit="${args[1]:-}"
+running() { [ -f $PID ] && kill -0 "$(cat $PID)" 2>/dev/null; }
+stop() { if running; then kill "$(cat $PID)"; for _ in $(seq 1 50); do running || break; sleep 0.1; done; fi; rm -f $PID; }
+start() {
+  runuser -u alfred -- env ALFRED_CONFIG=/var/lib/alfred ALFRED_DEMO=0 /usr/local/bin/alfred run >>/run/alfred.log 2>&1 &
+  echo $! >$PID
+}
+case "$cmd" in
+  is-active) [ "$unit" = alfred ] && running ;;
+  stop) [ "$unit" = alfred ] && stop; exit 0 ;;
+  disable) [ "$unit" = alfred ] && [ $now = 1 ] && stop; exit 0 ;;
+  start|restart) [ "$unit" = alfred ] && { stop; start; }; exit 0 ;;
+  *) exit 0 ;;
+esac
+SC
+chmod +x /usr/local/sbin/systemctl
+
+export ALFRED_BASE_URL=http://127.0.0.1:8080/releases ALFRED_ARCH="$ARCH"
+V="${TAG#v}"
+
+echo "== 1. fresh install"
+if out="$(sh /get.sh 2>&1)"; then
+  echo "$out" | sed 's/^/   /'
+  echo "$out" | grep -q "Alfred $V is running" && pass "fresh install starts the hub" || bad "no running message"
+  echo "$out" | grep -q "creates the owner account" && pass "first-run hint shown" || bad "no first-run hint"
+else
+  echo "$out"; bad "fresh install exited non-zero"
+fi
+id alfred >/dev/null 2>&1 && pass "alfred user exists" || bad "no alfred user"
+[ "$(stat -c %U /var/lib/alfred)" = alfred ] && pass "/var/lib/alfred owned by alfred" || bad "data dir owner"
+for f in /etc/systemd/system/alfred.service /etc/systemd/system/alfred-update.path /usr/local/lib/alfred/apply-update.sh; do
+  [ -f "$f" ] && pass "installed $f" || bad "missing $f"
+done
+[ "$(ps -o user= -C alfred | sort -u | tr -d ' ')" = alfred ] && pass "hub runs as alfred, not root" || bad "hub user: $(ps -o user=,args= -C alfred)"
+curl -fs http://127.0.0.1:8123/api/health | grep -q '"status":"ok"' && pass "health endpoint answers" || bad "health"
+
+echo "== 2. re-run = upgrade in place, data kept"
+touch /var/lib/alfred/keep-me
+out="$(sh /get.sh 2>&1)" && echo "$out" | grep -q "Upgrading Alfred $V" && pass "re-run upgrades" || { echo "$out"; bad "re-run"; }
+[ -f /var/lib/alfred/keep-me ] && pass "data survives upgrade" || bad "data lost"
+[ -f /usr/local/lib/alfred/alfred.prev ] && pass "previous binary kept for rollback" || bad "no alfred.prev"
+
+echo "== 3. tampered download is refused"
+cp "/srv/$TAG/SHA256SUMS" /tmp/sums.bak
+sed -i 's/^./0/' "/srv/$TAG/SHA256SUMS"
+out="$(sh /get.sh 2>&1)" && bad "tampered archive accepted" || { echo "$out" | grep -q "checksum mismatch" && pass "checksum mismatch refused" || { echo "$out"; bad "wrong error"; }; }
+cp /tmp/sums.bak "/srv/$TAG/SHA256SUMS"
+curl -fs http://127.0.0.1:8123/api/health >/dev/null && pass "hub untouched after refused download" || bad "hub down after refusal"
+
+echo "== 4. a broken new version rolls back"
+B=9.9.9
+d="/tmp/stage/alfred-$B-linux-$ARCH"
+mkdir -p "$d/systemd" "/srv/v$B"
+printf '#!/bin/sh\n[ "$1" = --version ] && { echo "alfred %s"; exit 0; }\nexit 1\n' "$B" >"$d/alfred"
+chmod +x "$d/alfred"
+mkdir -p /tmp/cur && tar -xzf "/srv/$TAG/alfred-linux-$ARCH.tar.gz" -C /tmp/cur
+cp /tmp/cur/*/apply-update.sh "$d/"; cp /tmp/cur/*/systemd/* "$d/systemd/"; echo "$B" >"$d/VERSION"
+tar -C /tmp/stage -czf "/srv/v$B/alfred-linux-$ARCH.tar.gz" "alfred-$B-linux-$ARCH"
+(cd "/srv/v$B" && sha256sum "alfred-linux-$ARCH.tar.gz" >SHA256SUMS)
+out="$(sh /get.sh --version $B 2>&1)" && bad "broken upgrade reported success" || {
+  echo "$out" | grep -q "restoring $V" && pass "broken upgrade detected, rolling back" || { echo "$out"; bad "no rollback"; }
+}
+/usr/local/bin/alfred --version | grep -q "$V" && pass "previous version restored" || bad "binary not restored"
+curl -fs http://127.0.0.1:8123/api/health >/dev/null && pass "hub back up after rollback" || bad "hub down after rollback"
+
+echo "== 5. bad input"
+out="$(ALFRED_BASE_URL=http://example.com sh /get.sh 2>&1)" && bad "plain http to a remote host accepted" || pass "remote http refused"
+out="$(ALFRED_ARCH=mips sh /get.sh 2>&1)" && bad "bad arch accepted" || pass "bad ALFRED_ARCH refused"
+out="$(runuser -u nobody -- sh /get.sh 2>&1)" && bad "non-root accepted" || { echo "$out" | grep -q "run as root" && pass "non-root refused with sudo hint" || bad "non-root msg"; }
+
+echo "== 6. uninstall keeps data, purge removes it"
+sh /get.sh --uninstall >/dev/null 2>&1
+[ ! -e /usr/local/bin/alfred ] && [ ! -e /etc/systemd/system/alfred.service ] && pass "uninstall removes binary + units" || bad "uninstall left files"
+[ -f /var/lib/alfred/keep-me ] && pass "uninstall keeps data" || bad "uninstall deleted data"
+curl -fs http://127.0.0.1:8123/api/health >/dev/null && bad "hub still running" || pass "hub stopped"
+sh /get.sh --uninstall --purge >/dev/null 2>&1
+[ ! -e /var/lib/alfred ] && ! id alfred >/dev/null 2>&1 && pass "purge removes data + user" || bad "purge incomplete"
+
+echo
+[ $fail = 0 ] && echo "ALL PASSED" || { echo "SOME FAILED"; tail -20 /run/alfred.log 2>/dev/null; }
+exit $fail
+IN_CONTAINER

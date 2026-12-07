@@ -1,0 +1,4 @@
+{"id": 14, "jsonrpc": "2.0", "result": {"limits": {"end": 2, "start": 0, "total": 2}, "songs": [
+  {"album": "Kind of Blue", "duration": 565, "label": "So What", "songid": 9, "thumbnail": "", "title": "So What", "track": 1},
+  {"album": "Kind of Blue", "duration": 590, "label": "Freddie Freeloader", "songid": 10, "thumbnail": "", "title": "Freddie Freeloader", "track": 2}
+]}}

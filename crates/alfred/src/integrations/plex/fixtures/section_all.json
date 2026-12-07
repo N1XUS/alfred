@@ -1,0 +1,4 @@
+{"MediaContainer": {"size": 2, "totalSize": 2, "offset": 0, "title1": "Movies", "librarySectionID": 1, "viewGroup": "movie", "Metadata": [
+  {"ratingKey": "101", "key": "/library/metadata/101", "type": "movie", "title": "Big Buck Bunny", "year": 2008, "thumb": "/library/metadata/101/thumb/1700000000", "duration": 596000},
+  {"ratingKey": "102", "key": "/library/metadata/102", "type": "movie", "title": "Sintel", "year": 2010, "duration": 888000}
+]}}

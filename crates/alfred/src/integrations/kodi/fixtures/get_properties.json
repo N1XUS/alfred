@@ -1,0 +1,1 @@
+{"id": 2, "jsonrpc": "2.0", "result": {"live": false, "repeat": "off", "shuffled": false, "speed": 1, "time": {"hours": 0, "milliseconds": 250, "minutes": 10, "seconds": 5}, "totaltime": {"hours": 0, "milliseconds": 0, "minutes": 44, "seconds": 30}}}

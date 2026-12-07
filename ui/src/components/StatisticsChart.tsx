@@ -1,0 +1,158 @@
+// Long-term statistics chart (GET /api/statistics): mean line inside a dashed min/max envelope for measurements,
+// bars of the per-period change for totals (energy, gas, water meters).
+import { computed, signal } from "@rivetjs/reactivity";
+import { clientEffect } from "@rivetjs/runtime/dom";
+import { BarChart } from "@rivetjs/ui/chart";
+import { ComposedChart } from "@rivetjs/ui/composed-chart";
+import { Skeleton } from "@rivetjs/ui/skeleton";
+import { api, errorMessage } from "../api/client.ts";
+import type { StatMeta, StatPeriod, StatRow } from "../api/types.ts";
+import { formatNumber } from "../lib/format.ts";
+
+/** Cached `statistics/meta` (one request per session). */
+let metaPromise: Promise<StatMeta[]> | null = null;
+export function statisticsMeta(): Promise<StatMeta[]> {
+  if (!metaPromise)
+    metaPromise = api.statisticsMeta().catch((err) => {
+      metaPromise = null;
+      throw err;
+    });
+  return metaPromise;
+}
+
+/** Bucket label for an ISO start time at a given period. */
+export function periodLabel(iso: string, period: StatPeriod | "hour" | "day" | "month"): string {
+  const d = new Date(iso);
+  if (period === "hour")
+    return d.toLocaleString(undefined, {
+      weekday: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  if (period === "month") return d.toLocaleDateString(undefined, { month: "short", year: "2-digit" });
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+/** Sensible range for a statistics period when only the period is known (dashboard card). */
+export function defaultRange(period: StatPeriod): {
+  start: number;
+  end: number;
+} {
+  const end = Date.now();
+  const days = period === "hour" ? 2 : period === "day" ? 30 : period === "week" ? 182 : 365;
+  return { start: end - days * 86400_000, end };
+}
+
+function niceMin(values: number[]): number {
+  if (!values.length) return 0;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  if (min < 0) return Math.floor(min - (max - min) * 0.1);
+  return max - min < min * 0.5 ? Math.max(0, Math.floor(min - Math.max(1, (max - min) * 0.3))) : 0;
+}
+
+export function StatisticsChart(props: { entityId: string; start: number; end: number; period: StatPeriod; height?: number; unit?: string | null }) {
+  const rows = signal<StatRow[] | null>(null);
+  const error = signal("");
+
+  clientEffect(() => {
+    const id = props.entityId;
+    const start = props.start;
+    const end = props.end;
+    const period = props.period;
+    rows.set(null);
+    error.set("");
+    api
+      .statistics([id], new Date(start).toISOString(), new Date(end).toISOString(), period)
+      .then((res) => rows.set(res[id] ?? []))
+      .catch((err) => {
+        error.set(errorMessage(err));
+        rows.set([]);
+      });
+  });
+
+  const kind = computed<"mean" | "change" | null>(() => {
+    const r = rows() ?? [];
+    if (r.some((x) => x.mean != null || x.min != null || x.max != null)) return "mean";
+    if (r.some((x) => x.change != null)) return "change";
+    return null;
+  });
+
+  const round = (v: number | null | undefined) => (v == null ? null : Math.round(v * 100) / 100);
+  const data = computed(() =>
+    (rows() ?? []).map((x) => ({
+      label: periodLabel(x.start, props.period),
+      max: round(x.max ?? x.mean),
+      min: round(x.min ?? x.mean),
+      mean: round(x.mean ?? (x.min != null && x.max != null ? (x.min + x.max) / 2 : null)),
+      change: round(x.change),
+    })),
+  );
+  const yMin = computed(() => niceMin(data().flatMap((d) => [d.min, d.max].filter((v): v is number => v != null))));
+  const fmt = (v: number) => `${formatNumber(v, 2)}${props.unit ? " " + props.unit : ""}`;
+  const height = () => props.height ?? 180;
+
+  return (
+    <div class="w-full">
+      {() =>
+        rows() === null ? (
+          <Skeleton class="w-full rounded-xl" style={{ height: `${height()}px` }} />
+        ) : error() ? (
+          <p class="py-6 text-center text-sm text-muted">Statistics unavailable: {error()}</p>
+        ) : kind() === null ? (
+          <p class="py-6 text-center text-sm text-muted">No statistics in this period.</p>
+        ) : kind() === "change" ? (
+          <BarChart
+            data={data()}
+            index="label"
+            series={[
+              {
+                key: "change",
+                label: props.unit ? `Change (${props.unit})` : "Change",
+                color: "var(--chart-1)",
+              },
+            ]}
+            height={height()}
+            showLegend={false}
+            valueFormatter={fmt}
+            aria-label="Statistics"
+          />
+        ) : (
+          <ComposedChart
+            data={data()}
+            index="label"
+            series={[
+              // Min / max envelope as dashed lines around the mean (area fills are translucent, so a
+              // masked band would leak the colour below the minimum).
+              {
+                key: "max",
+                label: "Max",
+                type: "line",
+                dashed: true,
+                color: "var(--warning)",
+              },
+              {
+                key: "mean",
+                label: "Mean",
+                type: "line",
+                color: "var(--accent)",
+              },
+              {
+                key: "min",
+                label: "Min",
+                type: "line",
+                dashed: true,
+                color: "var(--chart-3)",
+              },
+            ]}
+            height={height()}
+            showLegend={false}
+            minValue={yMin()}
+            valueFormatter={fmt}
+            aria-label="Statistics"
+          />
+        )
+      }
+    </div>
+  );
+}

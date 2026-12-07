@@ -1,0 +1,193 @@
+{
+ "discovery": [
+  {
+   "topic": "homeassistant/switch/0xa4c1380c0b6a1234/switch/config",
+   "payload": {
+    "availability": [
+     {
+      "topic": "zigbee2mqtt/bridge/state",
+      "value_template": "{{ value_json.state }}"
+     },
+     {
+      "topic": "zigbee2mqtt/Desk plug/availability",
+      "value_template": "{{ value_json.state }}"
+     }
+    ],
+    "availability_mode": "all",
+    "device": {
+     "identifiers": [
+      "zigbee2mqtt_0xa4c1380c0b6a1234"
+     ],
+     "manufacturer": "Tuya",
+     "model": "Smart plug (with power monitoring)",
+     "model_id": "TS011F_plug_1",
+     "name": "Desk plug",
+     "via_device": "zigbee2mqtt_bridge_0x00124b0024c2d5b1"
+    },
+    "origin": {
+     "name": "Zigbee2MQTT",
+     "sw": "2.1.3",
+     "url": "https://www.zigbee2mqtt.io"
+    },
+    "object_id": "desk_plug",
+    "unique_id": "0xa4c1380c0b6a1234_switch_zigbee2mqtt",
+    "command_topic": "zigbee2mqtt/Desk plug/set",
+    "name": null,
+    "payload_off": "OFF",
+    "payload_on": "ON",
+    "state_topic": "zigbee2mqtt/Desk plug",
+    "value_template": "{{ value_json.state }}"
+   }
+  },
+  {
+   "topic": "homeassistant/sensor/0xa4c1380c0b6a1234/power/config",
+   "payload": {
+    "availability": [
+     {
+      "topic": "zigbee2mqtt/bridge/state",
+      "value_template": "{{ value_json.state }}"
+     },
+     {
+      "topic": "zigbee2mqtt/Desk plug/availability",
+      "value_template": "{{ value_json.state }}"
+     }
+    ],
+    "availability_mode": "all",
+    "device": {
+     "identifiers": [
+      "zigbee2mqtt_0xa4c1380c0b6a1234"
+     ],
+     "manufacturer": "Tuya",
+     "model": "Smart plug (with power monitoring)",
+     "model_id": "TS011F_plug_1",
+     "name": "Desk plug",
+     "via_device": "zigbee2mqtt_bridge_0x00124b0024c2d5b1"
+    },
+    "origin": {
+     "name": "Zigbee2MQTT",
+     "sw": "2.1.3",
+     "url": "https://www.zigbee2mqtt.io"
+    },
+    "object_id": "desk_plug_power",
+    "unique_id": "0xa4c1380c0b6a1234_power_zigbee2mqtt",
+    "name": "Power",
+    "state_topic": "zigbee2mqtt/Desk plug",
+    "value_template": "{{ value_json.power }}",
+    "enabled_by_default": true,
+    "device_class": "power",
+    "unit_of_measurement": "W",
+    "state_class": "measurement"
+   }
+  },
+  {
+   "topic": "homeassistant/sensor/0xa4c1380c0b6a1234/energy/config",
+   "payload": {
+    "availability": [
+     {
+      "topic": "zigbee2mqtt/bridge/state",
+      "value_template": "{{ value_json.state }}"
+     },
+     {
+      "topic": "zigbee2mqtt/Desk plug/availability",
+      "value_template": "{{ value_json.state }}"
+     }
+    ],
+    "availability_mode": "all",
+    "device": {
+     "identifiers": [
+      "zigbee2mqtt_0xa4c1380c0b6a1234"
+     ],
+     "manufacturer": "Tuya",
+     "model": "Smart plug (with power monitoring)",
+     "model_id": "TS011F_plug_1",
+     "name": "Desk plug",
+     "via_device": "zigbee2mqtt_bridge_0x00124b0024c2d5b1"
+    },
+    "origin": {
+     "name": "Zigbee2MQTT",
+     "sw": "2.1.3",
+     "url": "https://www.zigbee2mqtt.io"
+    },
+    "object_id": "desk_plug_energy",
+    "unique_id": "0xa4c1380c0b6a1234_energy_zigbee2mqtt",
+    "name": "Energy",
+    "state_topic": "zigbee2mqtt/Desk plug",
+    "value_template": "{{ value_json.energy }}",
+    "enabled_by_default": true,
+    "device_class": "energy",
+    "unit_of_measurement": "kWh",
+    "state_class": "total_increasing"
+   }
+  },
+  {
+   "topic": "homeassistant/select/0xa4c1380c0b6a1234/power_outage_memory/config",
+   "payload": {
+    "availability": [
+     {
+      "topic": "zigbee2mqtt/bridge/state",
+      "value_template": "{{ value_json.state }}"
+     },
+     {
+      "topic": "zigbee2mqtt/Desk plug/availability",
+      "value_template": "{{ value_json.state }}"
+     }
+    ],
+    "availability_mode": "all",
+    "device": {
+     "identifiers": [
+      "zigbee2mqtt_0xa4c1380c0b6a1234"
+     ],
+     "manufacturer": "Tuya",
+     "model": "Smart plug (with power monitoring)",
+     "model_id": "TS011F_plug_1",
+     "name": "Desk plug",
+     "via_device": "zigbee2mqtt_bridge_0x00124b0024c2d5b1"
+    },
+    "origin": {
+     "name": "Zigbee2MQTT",
+     "sw": "2.1.3",
+     "url": "https://www.zigbee2mqtt.io"
+    },
+    "object_id": "desk_plug_power_outage_memory",
+    "unique_id": "0xa4c1380c0b6a1234_power_outage_memory_zigbee2mqtt",
+    "command_topic": "zigbee2mqtt/Desk plug/set/power_outage_memory",
+    "entity_category": "config",
+    "icon": "mdi:power-settings",
+    "name": "Power outage memory",
+    "options": [
+     "on",
+     "off",
+     "restore"
+    ],
+    "state_topic": "zigbee2mqtt/Desk plug",
+    "value_template": "{{ value_json.power_outage_memory }}"
+   }
+  }
+ ],
+ "state": [
+  {
+   "topic": "zigbee2mqtt/bridge/state",
+   "payload": {
+    "state": "online"
+   }
+  },
+  {
+   "topic": "zigbee2mqtt/Desk plug/availability",
+   "payload": {
+    "state": "online"
+   }
+  },
+  {
+   "topic": "zigbee2mqtt/Desk plug",
+   "payload": {
+    "current": 0.19,
+    "energy": 1.23,
+    "linkquality": 156,
+    "power": 42.5,
+    "power_outage_memory": "restore",
+    "state": "ON",
+    "voltage": 231
+   }
+  }
+ ]
+}

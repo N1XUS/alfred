@@ -1,0 +1,73 @@
+blueprint:
+  name: Low battery notification
+  description: >-
+    Check battery sensors every day and send a notification listing every
+    battery below the threshold.
+  domain: automation
+  author: Alfred
+  input:
+    threshold:
+      name: Battery threshold
+      description: Batteries at or below this level are reported.
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          mode: slider
+          unit_of_measurement: "%"
+    check_time:
+      name: Time of the daily check
+      default: "10:00:00"
+      selector:
+        time: {}
+    exclude:
+      name: Excluded sensors
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: sensor
+              device_class: battery
+    notify_service:
+      name: Notify service
+      description: Notify service to call (notify.notify sends to every notifier).
+      default: notify.notify
+      selector:
+        text: {}
+    extra_actions:
+      name: Additional actions
+      description: Run after the notification, e.g. create a to-do item.
+      default: []
+      selector:
+        action: {}
+
+triggers:
+  - trigger: time
+    at: !input check_time
+
+variables:
+  threshold: !input threshold
+  exclude: !input exclude
+  low: >-
+    {% set ns = namespace(items=[]) %}
+    {% for s in states.sensor
+         if s.attributes.device_class == 'battery'
+         and s.entity_id not in exclude
+         and s.state | float(101) <= threshold | float(0) %}
+      {% set ns.items = ns.items + [(s.attributes.friendly_name or s.entity_id) ~ ' (' ~ s.state ~ '%)'] %}
+    {% endfor %}
+    {{ ns.items | join(', ') }}
+
+conditions:
+  - condition: template
+    value_template: "{{ low | length > 0 }}"
+
+actions:
+  - action: !input notify_service
+    data:
+      title: Low battery
+      message: "Replace soon: {{ low }}"
+  - sequence: !input extra_actions

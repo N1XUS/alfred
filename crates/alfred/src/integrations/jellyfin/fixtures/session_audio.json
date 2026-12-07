@@ -1,0 +1,22 @@
+{
+  "Id": "sess0009",
+  "Client": "Finamp",
+  "DeviceName": "iPhone",
+  "DeviceId": "dev-ios",
+  "SupportsRemoteControl": true,
+  "PlayState": {"PositionTicks": 300000000, "IsPaused": true, "IsMuted": true, "VolumeLevel": 35},
+  "NowPlayingItem": {
+    "Name": "So What",
+    "Id": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "Type": "Audio",
+    "MediaType": "Audio",
+    "Album": "Kind of Blue",
+    "AlbumId": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+    "AlbumPrimaryImageTag": "t",
+    "AlbumArtist": "Miles Davis",
+    "Artists": ["Miles Davis", "John Coltrane"],
+    "IndexNumber": 1,
+    "RunTimeTicks": 5650000000,
+    "ImageTags": {}
+  }
+}

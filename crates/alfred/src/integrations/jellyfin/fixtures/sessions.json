@@ -1,0 +1,44 @@
+[
+  {
+    "Id": "sess0001",
+    "UserName": "Admin",
+    "Client": "Jellyfin Web",
+    "DeviceName": "Firefox",
+    "DeviceId": "dev-web-1",
+    "ApplicationVersion": "10.9.11",
+    "SupportsRemoteControl": true,
+    "Capabilities": {"SupportedCommands": ["SetVolume", "Mute", "Unmute", "ToggleMute", "DisplayMessage"]},
+    "PlayState": {"PositionTicks": 6000000000, "IsPaused": false, "IsMuted": false, "VolumeLevel": 80, "CanSeek": true},
+    "NowPlayingItem": {
+      "Name": "Pilot",
+      "Id": "e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0",
+      "Type": "Episode",
+      "MediaType": "Video",
+      "SeriesName": "Example Show",
+      "SeriesId": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+      "SeriesPrimaryImageTag": "tag1",
+      "ParentIndexNumber": 1,
+      "IndexNumber": 2,
+      "RunTimeTicks": 27000000000,
+      "ImageTags": {"Primary": "abc"}
+    }
+  },
+  {
+    "Id": "sess0002",
+    "UserName": "Admin",
+    "Client": "Jellyfin Android",
+    "DeviceName": "Pixel",
+    "DeviceId": "dev-phone-2",
+    "SupportsRemoteControl": true,
+    "Capabilities": {"SupportedCommands": []},
+    "PlayState": {"IsPaused": false, "IsMuted": false}
+  },
+  {
+    "Id": "sess0003",
+    "Client": "Kodi",
+    "DeviceName": "NAS sync",
+    "DeviceId": "dev-sync-3",
+    "SupportsRemoteControl": false,
+    "PlayState": {}
+  }
+]

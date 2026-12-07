@@ -1,0 +1,11 @@
+# No-sudo updates: the alfred user (hub upload, scp) drops a new binary at
+# /var/lib/alfred/update/alfred; root installs it (alfred-update.service).
+[Unit]
+Description=Watch for a staged Alfred hub binary
+
+[Path]
+PathExists=/var/lib/alfred/update/alfred
+Unit=alfred-update.service
+
+[Install]
+WantedBy=multi-user.target

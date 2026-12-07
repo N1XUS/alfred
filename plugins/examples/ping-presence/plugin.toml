@@ -1,0 +1,44 @@
+id = "ping_presence"
+name = "Ping presence"
+version = "1.0.0"
+description = "Presence binary_sensors from pinging phones/laptops on your LAN (device_tracker-like)."
+author = "Alfred examples"
+homepage = "https://github.com/alfred/alfred/tree/main/plugins/examples/ping-presence"
+command = ["python3", "main.py"]
+
+[env]
+PYTHONUNBUFFERED = "1"
+
+[config_schema]
+type = "object"
+required = ["hosts"]
+
+[config_schema.properties.hosts]
+type = "array"
+title = "Hosts"
+description = "IP addresses / hostnames, or objects {host, name}"
+[config_schema.properties.hosts.items]
+type = "object"
+required = ["host"]
+[config_schema.properties.hosts.items.properties.host]
+type = "string"
+title = "Host / IP"
+[config_schema.properties.hosts.items.properties.name]
+type = "string"
+title = "Name"
+
+[config_schema.properties.interval]
+type = "integer"
+title = "Ping interval (seconds)"
+minimum = 5
+default = 30
+
+[config_schema.properties.consider_home]
+type = "integer"
+title = "Seconds a host may stay silent before it is 'away'"
+default = 180
+
+[config_schema.properties.timeout]
+type = "number"
+title = "Ping timeout (seconds)"
+default = 1

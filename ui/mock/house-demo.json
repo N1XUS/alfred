@@ -1,0 +1,4800 @@
+{
+  "derived": {
+    "adjacency": [
+      {
+        "a": "balcony",
+        "b": "master",
+        "coupling_w_k": 7.2,
+        "kind": "door",
+        "shared": 0.9
+      },
+      {
+        "a": "bath2",
+        "b": "bed2",
+        "coupling_w_k": 6.4,
+        "kind": "door",
+        "shared": 0.8
+      },
+      {
+        "a": "bath2",
+        "b": "bed2",
+        "coupling_w_k": 15.26,
+        "kind": "wall",
+        "shared": 3.2
+      },
+      {
+        "a": "bath2",
+        "b": "bed4",
+        "coupling_w_k": 15.26,
+        "kind": "wall",
+        "shared": 3.2
+      },
+      {
+        "a": "bath2",
+        "b": "corridor",
+        "coupling_w_k": 0.66,
+        "kind": "floor",
+        "shared": 0.55
+      },
+      {
+        "a": "bath2",
+        "b": "hall2",
+        "coupling_w_k": 6.4,
+        "kind": "door",
+        "shared": 0.8
+      },
+      {
+        "a": "bath2",
+        "b": "hall2",
+        "coupling_w_k": 5.25,
+        "kind": "wall",
+        "shared": 1.1
+      },
+      {
+        "a": "bath2",
+        "b": "living",
+        "coupling_w_k": 1.15,
+        "kind": "floor",
+        "shared": 0.96
+      },
+      {
+        "a": "bath_sec",
+        "b": "bed4",
+        "coupling_w_k": 19.08,
+        "kind": "wall",
+        "shared": 4.0
+      },
+      {
+        "a": "bath_sec",
+        "b": "hall2",
+        "coupling_w_k": 7.2,
+        "kind": "door",
+        "shared": 0.9
+      },
+      {
+        "a": "bath_sec",
+        "b": "hall2",
+        "coupling_w_k": 9.54,
+        "kind": "wall",
+        "shared": 2.0
+      },
+      {
+        "a": "bath_sec",
+        "b": "living",
+        "coupling_w_k": 20.64,
+        "kind": "floor",
+        "shared": 17.2
+      },
+      {
+        "a": "bed2",
+        "b": "corridor",
+        "coupling_w_k": 0.34,
+        "kind": "floor",
+        "shared": 0.28
+      },
+      {
+        "a": "bed2",
+        "b": "entrance",
+        "coupling_w_k": 1.1,
+        "kind": "floor",
+        "shared": 0.92
+      },
+      {
+        "a": "bed2",
+        "b": "hall2",
+        "coupling_w_k": 0.95,
+        "kind": "wall",
+        "shared": 0.2
+      },
+      {
+        "a": "bed2",
+        "b": "master",
+        "coupling_w_k": 19.08,
+        "kind": "wall",
+        "shared": 4.0
+      },
+      {
+        "a": "bed2",
+        "b": "utility",
+        "coupling_w_k": 7.78,
+        "kind": "floor",
+        "shared": 6.48
+      },
+      {
+        "a": "bed2",
+        "b": "wc",
+        "coupling_w_k": 8.1,
+        "kind": "floor",
+        "shared": 6.75
+      },
+      {
+        "a": "bed4",
+        "b": "hall2",
+        "coupling_w_k": 6.4,
+        "kind": "door",
+        "shared": 0.8
+      },
+      {
+        "a": "bed4",
+        "b": "hall2",
+        "coupling_w_k": 9.54,
+        "kind": "wall",
+        "shared": 2.0
+      },
+      {
+        "a": "bed4",
+        "b": "living",
+        "coupling_w_k": 21.22,
+        "kind": "floor",
+        "shared": 17.68
+      },
+      {
+        "a": "corridor",
+        "b": "garage",
+        "coupling_w_k": 13.77,
+        "kind": "wall",
+        "shared": 3.0
+      },
+      {
+        "a": "corridor",
+        "b": "hall2",
+        "coupling_w_k": 1.82,
+        "kind": "floor",
+        "shared": 1.52
+      },
+      {
+        "a": "corridor",
+        "b": "living",
+        "coupling_w_k": 9.6,
+        "kind": "door",
+        "shared": 1.2
+      },
+      {
+        "a": "corridor",
+        "b": "living",
+        "coupling_w_k": 24.33,
+        "kind": "wall",
+        "shared": 5.3
+      },
+      {
+        "a": "corridor",
+        "b": "master",
+        "coupling_w_k": 3.7,
+        "kind": "floor",
+        "shared": 3.08
+      },
+      {
+        "a": "corridor",
+        "b": "wc",
+        "coupling_w_k": 1.38,
+        "kind": "wall",
+        "shared": 0.3
+      },
+      {
+        "a": "entrance",
+        "b": "garage",
+        "coupling_w_k": 12.39,
+        "kind": "wall",
+        "shared": 2.7
+      },
+      {
+        "a": "entrance",
+        "b": "master",
+        "coupling_w_k": 2.18,
+        "kind": "floor",
+        "shared": 1.82
+      },
+      {
+        "a": "entrance",
+        "b": "utility",
+        "coupling_w_k": 6.4,
+        "kind": "door",
+        "shared": 0.8
+      },
+      {
+        "a": "entrance",
+        "b": "utility",
+        "coupling_w_k": 11.02,
+        "kind": "wall",
+        "shared": 2.4
+      },
+      {
+        "a": "garage",
+        "b": "master",
+        "coupling_w_k": 12.96,
+        "kind": "floor",
+        "shared": 10.8
+      },
+      {
+        "a": "hall2",
+        "b": "living",
+        "coupling_w_k": 3.35,
+        "kind": "floor",
+        "shared": 2.79
+      },
+      {
+        "a": "hall2",
+        "b": "living",
+        "coupling_w_k": 40.0,
+        "kind": "stairs",
+        "shared": 4.16
+      },
+      {
+        "a": "hall2",
+        "b": "master",
+        "coupling_w_k": 7.2,
+        "kind": "door",
+        "shared": 0.9
+      },
+      {
+        "a": "hall2",
+        "b": "master",
+        "coupling_w_k": 7.16,
+        "kind": "wall",
+        "shared": 1.5
+      },
+      {
+        "a": "utility",
+        "b": "wc",
+        "coupling_w_k": 12.39,
+        "kind": "wall",
+        "shared": 2.7
+      }
+    ],
+    "doors": [
+      {
+        "angle_deg": 0.0,
+        "area_m2": 0.0,
+        "at": [
+          1.5,
+          0.0
+        ],
+        "exterior": true,
+        "floor_id": "ground",
+        "id": "garage_door",
+        "orientation": "N",
+        "room_id": "garage",
+        "rooms": [
+          "garage"
+        ],
+        "wall": {
+          "a": [
+            0.0,
+            0.0
+          ],
+          "b": [
+            3.0,
+            0.0
+          ]
+        },
+        "width_m": 2.5
+      },
+      {
+        "angle_deg": 0.0,
+        "area_m2": 0.0,
+        "at": [
+          4.0,
+          0.0
+        ],
+        "exterior": true,
+        "floor_id": "ground",
+        "id": "front_door",
+        "orientation": "N",
+        "room_id": "entrance",
+        "rooms": [
+          "entrance"
+        ],
+        "wall": {
+          "a": [
+            3.0,
+            0.0
+          ],
+          "b": [
+            5.0,
+            0.0
+          ]
+        },
+        "width_m": 1.6
+      },
+      {
+        "angle_deg": 180.0,
+        "area_m2": 0.0,
+        "at": [
+          4.0,
+          2.7
+        ],
+        "exterior": false,
+        "floor_id": "ground",
+        "id": "entrance_hall",
+        "orientation": null,
+        "room_id": "entrance",
+        "rooms": [
+          "entrance"
+        ],
+        "wall": {
+          "a": [
+            5.0,
+            2.7
+          ],
+          "b": [
+            3.0,
+            2.7
+          ]
+        },
+        "width_m": 0.9
+      },
+      {
+        "angle_deg": 90.0,
+        "area_m2": 0.0,
+        "at": [
+          5.0,
+          1.6
+        ],
+        "exterior": false,
+        "floor_id": "ground",
+        "id": "boiler_door",
+        "orientation": null,
+        "room_id": "entrance",
+        "rooms": [
+          "entrance",
+          "utility"
+        ],
+        "wall": {
+          "a": [
+            5.0,
+            0.3
+          ],
+          "b": [
+            5.0,
+            2.7
+          ]
+        },
+        "width_m": 0.8
+      },
+      {
+        "angle_deg": -90.0,
+        "area_m2": 0.0,
+        "at": [
+          5.3,
+          4.0
+        ],
+        "exterior": false,
+        "floor_id": "ground",
+        "id": "wc_door",
+        "orientation": null,
+        "room_id": "wc",
+        "rooms": [
+          "wc"
+        ],
+        "wall": {
+          "a": [
+            5.3,
+            5.0
+          ],
+          "b": [
+            5.3,
+            2.8
+          ]
+        },
+        "width_m": 0.8
+      },
+      {
+        "angle_deg": 90.0,
+        "area_m2": 0.0,
+        "at": [
+          3.0,
+          4.0
+        ],
+        "exterior": false,
+        "floor_id": "ground",
+        "id": "garage_hall",
+        "orientation": null,
+        "room_id": "garage",
+        "rooms": [
+          "garage"
+        ],
+        "wall": {
+          "a": [
+            3.0,
+            2.7
+          ],
+          "b": [
+            3.0,
+            5.0
+          ]
+        },
+        "width_m": 0.9
+      },
+      {
+        "angle_deg": 180.0,
+        "area_m2": 0.0,
+        "at": [
+          4.0,
+          6.5
+        ],
+        "exterior": false,
+        "floor_id": "ground",
+        "id": "living_door",
+        "orientation": null,
+        "room_id": "corridor",
+        "rooms": [
+          "corridor",
+          "living"
+        ],
+        "wall": {
+          "a": [
+            5.3,
+            6.5
+          ],
+          "b": [
+            0.0,
+            6.5
+          ]
+        },
+        "width_m": 1.2
+      },
+      {
+        "angle_deg": 180.0,
+        "area_m2": 0.0,
+        "at": [
+          4.0,
+          12.0
+        ],
+        "exterior": true,
+        "floor_id": "ground",
+        "id": "garden_doors",
+        "orientation": "S",
+        "room_id": "living",
+        "rooms": [
+          "living"
+        ],
+        "wall": {
+          "a": [
+            8.0,
+            12.0
+          ],
+          "b": [
+            0.0,
+            12.0
+          ]
+        },
+        "width_m": 1.8
+      },
+      {
+        "angle_deg": 0.0,
+        "area_m2": 0.0,
+        "at": [
+          1.5,
+          1.4
+        ],
+        "exterior": true,
+        "floor_id": "first",
+        "id": "balcony_door",
+        "orientation": "N",
+        "room_id": "master",
+        "rooms": [
+          "master",
+          "balcony"
+        ],
+        "wall": {
+          "a": [
+            0.0,
+            1.4
+          ],
+          "b": [
+            4.4,
+            1.4
+          ]
+        },
+        "width_m": 0.9
+      },
+      {
+        "angle_deg": 180.0,
+        "area_m2": 0.0,
+        "at": [
+          3.6,
+          5.7
+        ],
+        "exterior": false,
+        "floor_id": "first",
+        "id": "master_door",
+        "orientation": null,
+        "room_id": "master",
+        "rooms": [
+          "master",
+          "hall2"
+        ],
+        "wall": {
+          "a": [
+            4.4,
+            5.7
+          ],
+          "b": [
+            2.9,
+            5.7
+          ]
+        },
+        "width_m": 0.9
+      },
+      {
+        "angle_deg": 180.0,
+        "area_m2": 0.0,
+        "at": [
+          5.2,
+          5.4
+        ],
+        "exterior": false,
+        "floor_id": "first",
+        "id": "bed2_door",
+        "orientation": null,
+        "room_id": "bed2",
+        "rooms": [
+          "bed2",
+          "bath2"
+        ],
+        "wall": {
+          "a": [
+            8.0,
+            5.4
+          ],
+          "b": [
+            4.8,
+            5.4
+          ]
+        },
+        "width_m": 0.8
+      },
+      {
+        "angle_deg": 180.0,
+        "area_m2": 0.0,
+        "at": [
+          3.6,
+          8.0
+        ],
+        "exterior": false,
+        "floor_id": "first",
+        "id": "bath_sec_door",
+        "orientation": null,
+        "room_id": "hall2",
+        "rooms": [
+          "hall2",
+          "bath_sec"
+        ],
+        "wall": {
+          "a": [
+            4.3,
+            8.0
+          ],
+          "b": [
+            2.9,
+            8.0
+          ]
+        },
+        "width_m": 0.9
+      },
+      {
+        "angle_deg": 90.0,
+        "area_m2": 0.0,
+        "at": [
+          4.6,
+          7.6
+        ],
+        "exterior": false,
+        "floor_id": "first",
+        "id": "bed4_door",
+        "orientation": null,
+        "room_id": "hall2",
+        "rooms": [
+          "hall2",
+          "bed4"
+        ],
+        "wall": {
+          "a": [
+            4.6,
+            6.8
+          ],
+          "b": [
+            4.6,
+            8.6
+          ]
+        },
+        "width_m": 0.8
+      },
+      {
+        "angle_deg": 90.0,
+        "area_m2": 0.0,
+        "at": [
+          4.8,
+          6.2
+        ],
+        "exterior": false,
+        "floor_id": "first",
+        "id": "bath2_door",
+        "orientation": null,
+        "room_id": "hall2",
+        "rooms": [
+          "hall2",
+          "bath2"
+        ],
+        "wall": {
+          "a": [
+            4.8,
+            5.7
+          ],
+          "b": [
+            4.8,
+            6.8
+          ]
+        },
+        "width_m": 0.8
+      }
+    ],
+    "emitters": [
+      {
+        "angle_deg": 0.0,
+        "at": null,
+        "coverage_m2": 38.76,
+        "floor_id": "ground",
+        "id": "ufh_living",
+        "kind": "underfloor",
+        "power_w": 2713.2,
+        "room_id": "living"
+      },
+      {
+        "angle_deg": 0.0,
+        "at": null,
+        "coverage_m2": 5.39,
+        "floor_id": "ground",
+        "id": "ufh_corridor",
+        "kind": "underfloor",
+        "power_w": 377.3,
+        "room_id": "corridor"
+      },
+      {
+        "angle_deg": 0.0,
+        "at": null,
+        "coverage_m2": 3.68,
+        "floor_id": "ground",
+        "id": "ufh_entrance",
+        "kind": "underfloor",
+        "power_w": 257.6,
+        "room_id": "entrance"
+      },
+      {
+        "angle_deg": 0.0,
+        "at": null,
+        "coverage_m2": 4.83,
+        "floor_id": "ground",
+        "id": "ufh_utility",
+        "kind": "underfloor",
+        "power_w": 338.1,
+        "room_id": "utility"
+      },
+      {
+        "angle_deg": 0.0,
+        "at": null,
+        "coverage_m2": 4.83,
+        "floor_id": "ground",
+        "id": "ufh_wc",
+        "kind": "underfloor",
+        "power_w": 338.1,
+        "room_id": "wc"
+      },
+      {
+        "angle_deg": -90.0,
+        "at": [
+          0.08,
+          10.0
+        ],
+        "coverage_m2": 0.0,
+        "floor_id": "ground",
+        "id": "rad_living_sofa",
+        "kind": "radiator",
+        "power_w": 1200.0,
+        "room_id": "living"
+      },
+      {
+        "angle_deg": 180.0,
+        "at": [
+          1.6,
+          11.92
+        ],
+        "coverage_m2": 0.0,
+        "floor_id": "ground",
+        "id": "rad_living_garden",
+        "kind": "radiator",
+        "power_w": 1400.0,
+        "room_id": "living"
+      },
+      {
+        "angle_deg": -90.0,
+        "at": [
+          3.08,
+          1.4
+        ],
+        "coverage_m2": 0.0,
+        "floor_id": "ground",
+        "id": "rad_entrance",
+        "kind": "radiator",
+        "power_w": 800.0,
+        "room_id": "entrance"
+      },
+      {
+        "angle_deg": -90.0,
+        "at": [
+          0.08,
+          5.75
+        ],
+        "coverage_m2": 0.0,
+        "floor_id": "ground",
+        "id": "rad_corridor",
+        "kind": "radiator",
+        "power_w": 800.0,
+        "room_id": "corridor"
+      },
+      {
+        "angle_deg": -90.0,
+        "at": [
+          0.08,
+          3.6
+        ],
+        "coverage_m2": 0.0,
+        "floor_id": "first",
+        "id": "rad_master",
+        "kind": "radiator",
+        "power_w": 1200.0,
+        "room_id": "master"
+      },
+      {
+        "angle_deg": 0.0,
+        "at": [
+          6.3,
+          0.48
+        ],
+        "coverage_m2": 0.0,
+        "floor_id": "first",
+        "id": "rad_bed2",
+        "kind": "radiator",
+        "power_w": 1200.0,
+        "room_id": "bed2"
+      },
+      {
+        "angle_deg": 180.0,
+        "at": [
+          2.2,
+          11.92
+        ],
+        "coverage_m2": 0.0,
+        "floor_id": "first",
+        "id": "rad_bath_sec",
+        "kind": "radiator",
+        "power_w": 1000.0,
+        "room_id": "bath_sec"
+      },
+      {
+        "angle_deg": 0.0,
+        "at": null,
+        "coverage_m2": 5.0,
+        "floor_id": "first",
+        "id": "bath_sec_mat",
+        "kind": "mat",
+        "power_w": 750.0,
+        "room_id": "bath_sec"
+      },
+      {
+        "angle_deg": 180.0,
+        "at": [
+          6.3,
+          11.92
+        ],
+        "coverage_m2": 0.0,
+        "floor_id": "first",
+        "id": "rad_bed4",
+        "kind": "radiator",
+        "power_w": 1000.0,
+        "room_id": "bed4"
+      },
+      {
+        "angle_deg": -90.0,
+        "at": [
+          2.98,
+          6.8
+        ],
+        "coverage_m2": 0.0,
+        "floor_id": "first",
+        "id": "rad_landing",
+        "kind": "radiator",
+        "power_w": 600.0,
+        "room_id": "hall2"
+      },
+      {
+        "angle_deg": 180.0,
+        "at": [
+          6.4,
+          6.72
+        ],
+        "coverage_m2": 0.0,
+        "floor_id": "first",
+        "id": "rad_bath",
+        "kind": "radiator",
+        "power_w": 500.0,
+        "room_id": "bath2"
+      },
+      {
+        "angle_deg": 0.0,
+        "at": null,
+        "coverage_m2": 3.46,
+        "floor_id": "first",
+        "id": "bath_mat",
+        "kind": "mat",
+        "power_w": 518.66,
+        "room_id": "bath2"
+      }
+    ],
+    "floors": [
+      {
+        "area_m2": 85.85,
+        "bbox": [
+          0.0,
+          0.0,
+          8.0,
+          12.0
+        ],
+        "elevation_m": 0.0,
+        "id": "ground",
+        "level": 0,
+        "walls": [
+          {
+            "a": [
+              0.0,
+              0.0
+            ],
+            "b": [
+              3.0,
+              0.0
+            ],
+            "exterior": true,
+            "normal": [
+              0.0,
+              -1.0
+            ],
+            "orientation": "N",
+            "rooms": [
+              "garage"
+            ]
+          },
+          {
+            "a": [
+              3.0,
+              0.0
+            ],
+            "b": [
+              3.0,
+              2.7
+            ],
+            "exterior": false,
+            "normal": [
+              1.0,
+              -0.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "garage",
+              "entrance"
+            ]
+          },
+          {
+            "a": [
+              3.0,
+              2.7
+            ],
+            "b": [
+              3.0,
+              5.0
+            ],
+            "exterior": false,
+            "normal": [
+              1.0,
+              -0.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "garage"
+            ]
+          },
+          {
+            "a": [
+              3.0,
+              5.0
+            ],
+            "b": [
+              0.0,
+              5.0
+            ],
+            "exterior": false,
+            "normal": [
+              0.0,
+              1.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "garage",
+              "corridor"
+            ]
+          },
+          {
+            "a": [
+              0.0,
+              5.0
+            ],
+            "b": [
+              0.0,
+              0.0
+            ],
+            "exterior": true,
+            "normal": [
+              -1.0,
+              -0.0
+            ],
+            "orientation": "W",
+            "rooms": [
+              "garage"
+            ]
+          },
+          {
+            "a": [
+              3.0,
+              0.0
+            ],
+            "b": [
+              5.0,
+              0.0
+            ],
+            "exterior": true,
+            "normal": [
+              0.0,
+              -1.0
+            ],
+            "orientation": "N",
+            "rooms": [
+              "entrance"
+            ]
+          },
+          {
+            "a": [
+              5.0,
+              0.3
+            ],
+            "b": [
+              5.0,
+              2.7
+            ],
+            "exterior": false,
+            "normal": [
+              1.0,
+              -0.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "entrance",
+              "utility"
+            ]
+          },
+          {
+            "a": [
+              5.0,
+              0.0
+            ],
+            "b": [
+              5.0,
+              0.3
+            ],
+            "exterior": false,
+            "normal": [
+              1.0,
+              -0.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "entrance"
+            ]
+          },
+          {
+            "a": [
+              5.0,
+              2.7
+            ],
+            "b": [
+              3.0,
+              2.7
+            ],
+            "exterior": false,
+            "normal": [
+              0.0,
+              1.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "entrance"
+            ]
+          },
+          {
+            "a": [
+              5.3,
+              0.3
+            ],
+            "b": [
+              8.0,
+              0.3
+            ],
+            "exterior": true,
+            "normal": [
+              0.0,
+              -1.0
+            ],
+            "orientation": "N",
+            "rooms": [
+              "utility"
+            ]
+          },
+          {
+            "a": [
+              8.0,
+              0.3
+            ],
+            "b": [
+              8.0,
+              2.8
+            ],
+            "exterior": true,
+            "normal": [
+              1.0,
+              -0.0
+            ],
+            "orientation": "E",
+            "rooms": [
+              "utility"
+            ]
+          },
+          {
+            "a": [
+              8.0,
+              2.8
+            ],
+            "b": [
+              5.3,
+              2.8
+            ],
+            "exterior": false,
+            "normal": [
+              0.0,
+              1.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "utility",
+              "wc"
+            ]
+          },
+          {
+            "a": [
+              5.3,
+              2.8
+            ],
+            "b": [
+              5.3,
+              2.7
+            ],
+            "exterior": false,
+            "normal": [
+              -1.0,
+              -0.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "utility"
+            ]
+          },
+          {
+            "a": [
+              8.0,
+              2.8
+            ],
+            "b": [
+              8.0,
+              5.3
+            ],
+            "exterior": true,
+            "normal": [
+              1.0,
+              -0.0
+            ],
+            "orientation": "E",
+            "rooms": [
+              "wc"
+            ]
+          },
+          {
+            "a": [
+              8.0,
+              5.3
+            ],
+            "b": [
+              5.3,
+              5.3
+            ],
+            "exterior": false,
+            "normal": [
+              0.0,
+              1.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "wc"
+            ]
+          },
+          {
+            "a": [
+              5.3,
+              5.3
+            ],
+            "b": [
+              5.3,
+              5.0
+            ],
+            "exterior": false,
+            "normal": [
+              -1.0,
+              -0.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "wc",
+              "corridor"
+            ]
+          },
+          {
+            "a": [
+              5.3,
+              5.0
+            ],
+            "b": [
+              5.3,
+              2.8
+            ],
+            "exterior": false,
+            "normal": [
+              -1.0,
+              -0.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "wc"
+            ]
+          },
+          {
+            "a": [
+              3.0,
+              5.0
+            ],
+            "b": [
+              5.3,
+              5.0
+            ],
+            "exterior": false,
+            "normal": [
+              0.0,
+              -1.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "corridor"
+            ]
+          },
+          {
+            "a": [
+              5.3,
+              5.3
+            ],
+            "b": [
+              5.3,
+              6.5
+            ],
+            "exterior": true,
+            "normal": [
+              1.0,
+              -0.0
+            ],
+            "orientation": "E",
+            "rooms": [
+              "corridor"
+            ]
+          },
+          {
+            "a": [
+              5.3,
+              6.5
+            ],
+            "b": [
+              0.0,
+              6.5
+            ],
+            "exterior": false,
+            "normal": [
+              0.0,
+              1.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "corridor",
+              "living"
+            ]
+          },
+          {
+            "a": [
+              0.0,
+              6.5
+            ],
+            "b": [
+              0.0,
+              5.0
+            ],
+            "exterior": true,
+            "normal": [
+              -1.0,
+              -0.0
+            ],
+            "orientation": "W",
+            "rooms": [
+              "corridor"
+            ]
+          },
+          {
+            "a": [
+              5.3,
+              6.5
+            ],
+            "b": [
+              8.0,
+              6.5
+            ],
+            "exterior": false,
+            "normal": [
+              0.0,
+              -1.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "living"
+            ]
+          },
+          {
+            "a": [
+              8.0,
+              6.5
+            ],
+            "b": [
+              8.0,
+              12.0
+            ],
+            "exterior": true,
+            "normal": [
+              1.0,
+              -0.0
+            ],
+            "orientation": "E",
+            "rooms": [
+              "living"
+            ]
+          },
+          {
+            "a": [
+              8.0,
+              12.0
+            ],
+            "b": [
+              0.0,
+              12.0
+            ],
+            "exterior": true,
+            "normal": [
+              0.0,
+              1.0
+            ],
+            "orientation": "S",
+            "rooms": [
+              "living"
+            ]
+          },
+          {
+            "a": [
+              0.0,
+              12.0
+            ],
+            "b": [
+              0.0,
+              6.5
+            ],
+            "exterior": true,
+            "normal": [
+              -1.0,
+              -0.0
+            ],
+            "orientation": "W",
+            "rooms": [
+              "living"
+            ]
+          }
+        ]
+      },
+      {
+        "area_m2": 79.59,
+        "bbox": [
+          0.0,
+          0.0,
+          8.0,
+          12.0
+        ],
+        "elevation_m": 2.8,
+        "id": "first",
+        "level": 1,
+        "walls": [
+          {
+            "a": [
+              0.0,
+              1.4
+            ],
+            "b": [
+              4.4,
+              1.4
+            ],
+            "exterior": true,
+            "normal": [
+              0.0,
+              -1.0
+            ],
+            "orientation": "N",
+            "rooms": [
+              "master"
+            ]
+          },
+          {
+            "a": [
+              4.4,
+              1.4
+            ],
+            "b": [
+              4.4,
+              5.4
+            ],
+            "exterior": false,
+            "normal": [
+              1.0,
+              -0.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "master",
+              "bed2"
+            ]
+          },
+          {
+            "a": [
+              4.4,
+              5.4
+            ],
+            "b": [
+              4.4,
+              5.7
+            ],
+            "exterior": false,
+            "normal": [
+              1.0,
+              -0.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "master"
+            ]
+          },
+          {
+            "a": [
+              4.4,
+              5.7
+            ],
+            "b": [
+              2.9,
+              5.7
+            ],
+            "exterior": false,
+            "normal": [
+              0.0,
+              1.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "master",
+              "hall2"
+            ]
+          },
+          {
+            "a": [
+              2.9,
+              5.7
+            ],
+            "b": [
+              0.0,
+              5.7
+            ],
+            "exterior": false,
+            "normal": [
+              0.0,
+              1.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "master"
+            ]
+          },
+          {
+            "a": [
+              0.0,
+              5.7
+            ],
+            "b": [
+              0.0,
+              1.4
+            ],
+            "exterior": true,
+            "normal": [
+              -1.0,
+              -0.0
+            ],
+            "orientation": "W",
+            "rooms": [
+              "master"
+            ]
+          },
+          {
+            "a": [
+              4.6,
+              0.4
+            ],
+            "b": [
+              8.0,
+              0.4
+            ],
+            "exterior": true,
+            "normal": [
+              0.0,
+              -1.0
+            ],
+            "orientation": "N",
+            "rooms": [
+              "bed2"
+            ]
+          },
+          {
+            "a": [
+              8.0,
+              0.4
+            ],
+            "b": [
+              8.0,
+              5.4
+            ],
+            "exterior": true,
+            "normal": [
+              1.0,
+              -0.0
+            ],
+            "orientation": "E",
+            "rooms": [
+              "bed2"
+            ]
+          },
+          {
+            "a": [
+              4.8,
+              5.4
+            ],
+            "b": [
+              4.6,
+              5.4
+            ],
+            "exterior": false,
+            "normal": [
+              0.0,
+              1.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "bed2",
+              "hall2"
+            ]
+          },
+          {
+            "a": [
+              8.0,
+              5.4
+            ],
+            "b": [
+              4.8,
+              5.4
+            ],
+            "exterior": false,
+            "normal": [
+              0.0,
+              1.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "bed2",
+              "bath2"
+            ]
+          },
+          {
+            "a": [
+              4.6,
+              1.4
+            ],
+            "b": [
+              4.6,
+              0.4
+            ],
+            "exterior": true,
+            "normal": [
+              -1.0,
+              -0.0
+            ],
+            "orientation": "W",
+            "rooms": [
+              "bed2"
+            ]
+          },
+          {
+            "a": [
+              4.4,
+              5.7
+            ],
+            "b": [
+              4.6,
+              5.7
+            ],
+            "exterior": false,
+            "normal": [
+              0.0,
+              -1.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "hall2"
+            ]
+          },
+          {
+            "a": [
+              4.8,
+              5.7
+            ],
+            "b": [
+              4.8,
+              6.8
+            ],
+            "exterior": false,
+            "normal": [
+              1.0,
+              -0.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "hall2",
+              "bath2"
+            ]
+          },
+          {
+            "a": [
+              4.8,
+              6.8
+            ],
+            "b": [
+              4.6,
+              6.8
+            ],
+            "exterior": false,
+            "normal": [
+              0.0,
+              1.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "hall2",
+              "bed4"
+            ]
+          },
+          {
+            "a": [
+              4.6,
+              6.8
+            ],
+            "b": [
+              4.6,
+              8.6
+            ],
+            "exterior": false,
+            "normal": [
+              1.0,
+              -0.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "hall2",
+              "bed4"
+            ]
+          },
+          {
+            "a": [
+              4.6,
+              8.6
+            ],
+            "b": [
+              4.3,
+              8.6
+            ],
+            "exterior": true,
+            "normal": [
+              0.0,
+              1.0
+            ],
+            "orientation": "S",
+            "rooms": [
+              "hall2"
+            ]
+          },
+          {
+            "a": [
+              4.3,
+              8.6
+            ],
+            "b": [
+              4.3,
+              8.0
+            ],
+            "exterior": false,
+            "normal": [
+              -1.0,
+              -0.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "hall2",
+              "bath_sec"
+            ]
+          },
+          {
+            "a": [
+              4.3,
+              8.0
+            ],
+            "b": [
+              2.9,
+              8.0
+            ],
+            "exterior": false,
+            "normal": [
+              0.0,
+              1.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "hall2",
+              "bath_sec"
+            ]
+          },
+          {
+            "a": [
+              2.9,
+              8.0
+            ],
+            "b": [
+              2.9,
+              5.7
+            ],
+            "exterior": true,
+            "normal": [
+              -1.0,
+              -0.0
+            ],
+            "orientation": "W",
+            "rooms": [
+              "hall2"
+            ]
+          },
+          {
+            "a": [
+              0.0,
+              8.0
+            ],
+            "b": [
+              2.9,
+              8.0
+            ],
+            "exterior": false,
+            "normal": [
+              0.0,
+              -1.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "bath_sec"
+            ]
+          },
+          {
+            "a": [
+              4.3,
+              8.0
+            ],
+            "b": [
+              4.3,
+              12.0
+            ],
+            "exterior": false,
+            "normal": [
+              1.0,
+              -0.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "bath_sec",
+              "bed4"
+            ]
+          },
+          {
+            "a": [
+              4.3,
+              12.0
+            ],
+            "b": [
+              0.0,
+              12.0
+            ],
+            "exterior": true,
+            "normal": [
+              0.0,
+              1.0
+            ],
+            "orientation": "S",
+            "rooms": [
+              "bath_sec"
+            ]
+          },
+          {
+            "a": [
+              0.0,
+              12.0
+            ],
+            "b": [
+              0.0,
+              8.0
+            ],
+            "exterior": true,
+            "normal": [
+              -1.0,
+              -0.0
+            ],
+            "orientation": "W",
+            "rooms": [
+              "bath_sec"
+            ]
+          },
+          {
+            "a": [
+              4.8,
+              6.8
+            ],
+            "b": [
+              8.0,
+              6.8
+            ],
+            "exterior": false,
+            "normal": [
+              0.0,
+              -1.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "bed4",
+              "bath2"
+            ]
+          },
+          {
+            "a": [
+              8.0,
+              6.8
+            ],
+            "b": [
+              8.0,
+              12.0
+            ],
+            "exterior": true,
+            "normal": [
+              1.0,
+              -0.0
+            ],
+            "orientation": "E",
+            "rooms": [
+              "bed4"
+            ]
+          },
+          {
+            "a": [
+              8.0,
+              12.0
+            ],
+            "b": [
+              4.6,
+              12.0
+            ],
+            "exterior": true,
+            "normal": [
+              0.0,
+              1.0
+            ],
+            "orientation": "S",
+            "rooms": [
+              "bed4"
+            ]
+          },
+          {
+            "a": [
+              8.0,
+              5.4
+            ],
+            "b": [
+              8.0,
+              6.8
+            ],
+            "exterior": true,
+            "normal": [
+              1.0,
+              -0.0
+            ],
+            "orientation": "E",
+            "rooms": [
+              "bath2"
+            ]
+          },
+          {
+            "a": [
+              4.8,
+              5.7
+            ],
+            "b": [
+              4.8,
+              5.4
+            ],
+            "exterior": false,
+            "normal": [
+              -1.0,
+              -0.0
+            ],
+            "orientation": null,
+            "rooms": [
+              "bath2"
+            ]
+          }
+        ]
+      }
+    ],
+    "placements": [
+      {
+        "area_id": "utility",
+        "entity_id": "switch.boiler_stage_1",
+        "floor_id": "ground",
+        "height_m": 1.6,
+        "room_id": "utility",
+        "sensor_role": "occupant_zone",
+        "x": 7.5,
+        "y": 1.0
+      },
+      {
+        "area_id": "utility",
+        "entity_id": "switch.boiler_stage_2",
+        "floor_id": "ground",
+        "height_m": 1.6,
+        "room_id": "utility",
+        "sensor_role": "occupant_zone",
+        "x": 7.5,
+        "y": 1.2
+      },
+      {
+        "area_id": "utility",
+        "entity_id": "switch.boiler_stage_3",
+        "floor_id": "ground",
+        "height_m": 1.6,
+        "room_id": "utility",
+        "sensor_role": "occupant_zone",
+        "x": 7.5,
+        "y": 1.4
+      },
+      {
+        "area_id": "utility",
+        "entity_id": "switch.floor_1_underfloor_valve",
+        "floor_id": "ground",
+        "height_m": 0.4,
+        "room_id": "utility",
+        "sensor_role": "room_air",
+        "x": 7.2,
+        "y": 2.5
+      },
+      {
+        "area_id": "utility",
+        "entity_id": "sensor.boiler_room_temperature",
+        "floor_id": "ground",
+        "height_m": 1.5,
+        "room_id": "utility",
+        "sensor_role": "occupant_zone",
+        "x": 6.0,
+        "y": 0.8
+      },
+      {
+        "area_id": "utility",
+        "entity_id": "sensor.house_power",
+        "floor_id": "ground",
+        "height_m": 1.6,
+        "room_id": "utility",
+        "sensor_role": "occupant_zone",
+        "x": 7.8,
+        "y": 0.7
+      },
+      {
+        "area_id": "living",
+        "entity_id": "climate.living_radiator_sofa",
+        "floor_id": "ground",
+        "height_m": 0.6,
+        "room_id": "living",
+        "sensor_role": "near_heat_source",
+        "x": 0.15,
+        "y": 10.0
+      },
+      {
+        "area_id": "living",
+        "entity_id": "climate.living_radiator_garden",
+        "floor_id": "ground",
+        "height_m": 0.6,
+        "room_id": "living",
+        "sensor_role": "near_heat_source",
+        "x": 1.6,
+        "y": 11.85
+      },
+      {
+        "area_id": "living",
+        "entity_id": "sensor.living_air_temperature",
+        "floor_id": "ground",
+        "height_m": 1.5,
+        "room_id": "living",
+        "sensor_role": "occupant_zone",
+        "x": 5.0,
+        "y": 7.0
+      },
+      {
+        "area_id": "living",
+        "entity_id": "sensor.living_radiator_shelf_temperature",
+        "floor_id": "ground",
+        "height_m": 1.0,
+        "room_id": "living",
+        "sensor_role": "occupant_zone",
+        "x": 0.3,
+        "y": 9.0
+      },
+      {
+        "area_id": "living",
+        "entity_id": "sensor.living_floor_temperature",
+        "floor_id": "ground",
+        "height_m": 0.05,
+        "room_id": "living",
+        "sensor_role": "floor_surface",
+        "x": 3.0,
+        "y": 9.5
+      },
+      {
+        "area_id": "corridor",
+        "entity_id": "climate.corridor_radiator",
+        "floor_id": "ground",
+        "height_m": 0.6,
+        "room_id": "corridor",
+        "sensor_role": "near_heat_source",
+        "x": 0.15,
+        "y": 5.75
+      },
+      {
+        "area_id": "corridor",
+        "entity_id": "sensor.corridor_temperature",
+        "floor_id": "ground",
+        "height_m": 1.5,
+        "room_id": "corridor",
+        "sensor_role": "occupant_zone",
+        "x": 4.9,
+        "y": 5.6
+      },
+      {
+        "area_id": "entrance",
+        "entity_id": "climate.entrance_radiator",
+        "floor_id": "ground",
+        "height_m": 0.6,
+        "room_id": "entrance",
+        "sensor_role": "near_heat_source",
+        "x": 3.15,
+        "y": 1.4
+      },
+      {
+        "area_id": "entrance",
+        "entity_id": "sensor.entrance_temperature",
+        "floor_id": "ground",
+        "height_m": 1.5,
+        "room_id": "entrance",
+        "sensor_role": "occupant_zone",
+        "x": 4.8,
+        "y": 2.0
+      },
+      {
+        "area_id": "wc",
+        "entity_id": "sensor.wc_temperature",
+        "floor_id": "ground",
+        "height_m": 1.5,
+        "room_id": "wc",
+        "sensor_role": "occupant_zone",
+        "x": 5.6,
+        "y": 4.8
+      },
+      {
+        "area_id": "master",
+        "entity_id": "climate.master_bedroom_radiator",
+        "floor_id": "first",
+        "height_m": 0.6,
+        "room_id": "master",
+        "sensor_role": "near_heat_source",
+        "x": 0.15,
+        "y": 3.6
+      },
+      {
+        "area_id": "master",
+        "entity_id": "sensor.master_bedroom_temperature",
+        "floor_id": "first",
+        "height_m": 1.5,
+        "room_id": "master",
+        "sensor_role": "occupant_zone",
+        "x": 3.8,
+        "y": 2.0
+      },
+      {
+        "area_id": "bed2",
+        "entity_id": "climate.bedroom_2_radiator",
+        "floor_id": "first",
+        "height_m": 0.6,
+        "room_id": "bed2",
+        "sensor_role": "near_heat_source",
+        "x": 6.3,
+        "y": 0.55
+      },
+      {
+        "area_id": "bed2",
+        "entity_id": "sensor.bedroom_2_temperature",
+        "floor_id": "first",
+        "height_m": 1.5,
+        "room_id": "bed2",
+        "sensor_role": "occupant_zone",
+        "x": 5.0,
+        "y": 4.8
+      },
+      {
+        "area_id": "bath_sec",
+        "entity_id": "climate.secondary_bathroom_radiator",
+        "floor_id": "first",
+        "height_m": 0.6,
+        "room_id": "bath_sec",
+        "sensor_role": "near_heat_source",
+        "x": 2.2,
+        "y": 11.85
+      },
+      {
+        "area_id": "bath_sec",
+        "entity_id": "sensor.secondary_bathroom_temperature",
+        "floor_id": "first",
+        "height_m": 1.5,
+        "room_id": "bath_sec",
+        "sensor_role": "occupant_zone",
+        "x": 3.8,
+        "y": 8.6
+      },
+      {
+        "area_id": "bath_sec",
+        "entity_id": "switch.secondary_bathroom_floor_mat",
+        "floor_id": "first",
+        "height_m": 1.2,
+        "room_id": "bath_sec",
+        "sensor_role": "occupant_zone",
+        "x": 0.3,
+        "y": 8.4
+      },
+      {
+        "area_id": "bath_sec",
+        "entity_id": "sensor.secondary_bathroom_floor_mat_power",
+        "floor_id": "first",
+        "height_m": 1.2,
+        "room_id": "bath_sec",
+        "sensor_role": "occupant_zone",
+        "x": 0.3,
+        "y": 8.5
+      },
+      {
+        "area_id": "bath_sec",
+        "entity_id": "sensor.secondary_bathroom_floor_temperature",
+        "floor_id": "first",
+        "height_m": 0.02,
+        "room_id": "bath_sec",
+        "sensor_role": "floor_surface",
+        "x": 2.15,
+        "y": 10.0
+      },
+      {
+        "area_id": "bed4",
+        "entity_id": "climate.bedroom_4_radiator",
+        "floor_id": "first",
+        "height_m": 0.6,
+        "room_id": "bed4",
+        "sensor_role": "near_heat_source",
+        "x": 6.3,
+        "y": 11.85
+      },
+      {
+        "area_id": "bed4",
+        "entity_id": "sensor.bedroom_4_temperature",
+        "floor_id": "first",
+        "height_m": 1.5,
+        "room_id": "bed4",
+        "sensor_role": "occupant_zone",
+        "x": 5.0,
+        "y": 7.4
+      },
+      {
+        "area_id": "hall2",
+        "entity_id": "climate.landing_radiator",
+        "floor_id": "first",
+        "height_m": 0.6,
+        "room_id": "hall2",
+        "sensor_role": "near_heat_source",
+        "x": 3.05,
+        "y": 6.8
+      },
+      {
+        "area_id": "hall2",
+        "entity_id": "sensor.landing_temperature",
+        "floor_id": "first",
+        "height_m": 2.4,
+        "room_id": "hall2",
+        "sensor_role": "room_air",
+        "x": 4.5,
+        "y": 6.0
+      },
+      {
+        "area_id": "bath2",
+        "entity_id": "climate.bathroom_radiator",
+        "floor_id": "first",
+        "height_m": 0.6,
+        "room_id": "bath2",
+        "sensor_role": "near_heat_source",
+        "x": 6.4,
+        "y": 6.65
+      },
+      {
+        "area_id": "bath2",
+        "entity_id": "switch.bathroom_floor_mat",
+        "floor_id": "first",
+        "height_m": 1.2,
+        "room_id": "bath2",
+        "sensor_role": "occupant_zone",
+        "x": 5.0,
+        "y": 5.6
+      },
+      {
+        "area_id": "bath2",
+        "entity_id": "sensor.bathroom_floor_mat_power",
+        "floor_id": "first",
+        "height_m": 1.2,
+        "room_id": "bath2",
+        "sensor_role": "occupant_zone",
+        "x": 5.0,
+        "y": 5.7
+      },
+      {
+        "area_id": "bath2",
+        "entity_id": "sensor.bathroom_air_temperature",
+        "floor_id": "first",
+        "height_m": 1.5,
+        "room_id": "bath2",
+        "sensor_role": "occupant_zone",
+        "x": 7.6,
+        "y": 5.8
+      },
+      {
+        "area_id": "bath2",
+        "entity_id": "sensor.bathroom_floor_temperature",
+        "floor_id": "first",
+        "height_m": 0.02,
+        "room_id": "bath2",
+        "sensor_role": "floor_surface",
+        "x": 6.4,
+        "y": 6.1
+      },
+      {
+        "area_id": "entrance",
+        "entity_id": "binary_sensor.entrance_door",
+        "floor_id": "ground",
+        "height_m": 2.0,
+        "room_id": "entrance",
+        "sensor_role": "occupant_zone",
+        "x": 4.0,
+        "y": 0.15
+      },
+      {
+        "area_id": "entrance",
+        "entity_id": "lock.front_door",
+        "floor_id": "ground",
+        "height_m": 1.0,
+        "room_id": "entrance",
+        "sensor_role": "occupant_zone",
+        "x": 4.0,
+        "y": 0.15
+      },
+      {
+        "area_id": "garage",
+        "entity_id": "cover.garage_door",
+        "floor_id": "ground",
+        "height_m": 2.4,
+        "room_id": "garage",
+        "sensor_role": "room_air",
+        "x": 1.5,
+        "y": 0.15
+      },
+      {
+        "area_id": "entrance",
+        "entity_id": "camera.entrance",
+        "floor_id": "ground",
+        "height_m": 2.5,
+        "room_id": "entrance",
+        "sensor_role": "room_air",
+        "x": 4.9,
+        "y": 0.1
+      },
+      {
+        "area_id": "entrance",
+        "entity_id": "binary_sensor.hallway_motion",
+        "floor_id": "ground",
+        "height_m": 2.4,
+        "room_id": "entrance",
+        "sensor_role": "room_air",
+        "x": 3.2,
+        "y": 2.5
+      },
+      {
+        "area_id": "hall2",
+        "entity_id": "binary_sensor.smoke_landing",
+        "floor_id": "first",
+        "height_m": 2.6,
+        "room_id": "hall2",
+        "sensor_role": "room_air",
+        "x": 3.8,
+        "y": 6.8
+      },
+      {
+        "area_id": "living",
+        "entity_id": "light.ceiling_light",
+        "floor_id": "ground",
+        "height_m": 2.6,
+        "room_id": "living",
+        "sensor_role": "room_air",
+        "x": 2.6,
+        "y": 10.0
+      },
+      {
+        "area_id": "living",
+        "entity_id": "light.floor_lamp",
+        "floor_id": "ground",
+        "height_m": 1.6,
+        "room_id": "living",
+        "sensor_role": "occupant_zone",
+        "x": 0.6,
+        "y": 11.4
+      },
+      {
+        "area_id": "living",
+        "entity_id": "light.kitchen_spots",
+        "floor_id": "ground",
+        "height_m": 2.6,
+        "room_id": "living",
+        "sensor_role": "room_air",
+        "x": 6.6,
+        "y": 9.0
+      },
+      {
+        "area_id": "master",
+        "entity_id": "light.bedside",
+        "floor_id": "first",
+        "height_m": 0.7,
+        "room_id": "master",
+        "sensor_role": "room_air",
+        "x": 0.6,
+        "y": 2.2
+      },
+      {
+        "area_id": "living",
+        "entity_id": "media_player.living_room_tv",
+        "floor_id": "ground",
+        "height_m": 1.1,
+        "room_id": "living",
+        "sensor_role": "occupant_zone",
+        "x": 2.6,
+        "y": 11.85
+      },
+      {
+        "area_id": "living",
+        "entity_id": "media_player.kitchen_speaker",
+        "floor_id": "ground",
+        "height_m": 1.0,
+        "room_id": "living",
+        "sensor_role": "occupant_zone",
+        "x": 7.6,
+        "y": 10.5
+      },
+      {
+        "area_id": "corridor",
+        "entity_id": "sensor.wifi_router",
+        "floor_id": "ground",
+        "height_m": 0.4,
+        "room_id": "corridor",
+        "sensor_role": "room_air",
+        "x": 5.0,
+        "y": 5.6
+      },
+      {
+        "area_id": "hall2",
+        "entity_id": "sensor.wifi_ap_upstairs",
+        "floor_id": "first",
+        "height_m": 2.6,
+        "room_id": "hall2",
+        "sensor_role": "room_air",
+        "x": 3.8,
+        "y": 7.4
+      },
+      {
+        "area_id": "utility",
+        "entity_id": "switch.washing_machine",
+        "floor_id": "ground",
+        "height_m": 0.5,
+        "room_id": "utility",
+        "sensor_role": "room_air",
+        "x": 6.0,
+        "y": 2.5
+      },
+      {
+        "area_id": "living",
+        "entity_id": "switch.coffee_machine",
+        "floor_id": "ground",
+        "height_m": 1.0,
+        "room_id": "living",
+        "sensor_role": "occupant_zone",
+        "x": 7.7,
+        "y": 11.3
+      },
+      {
+        "area_id": "living",
+        "entity_id": "cover.living_room_blinds",
+        "floor_id": "ground",
+        "height_m": 2.3,
+        "room_id": "living",
+        "sensor_role": "near_heat_source",
+        "x": 1.6,
+        "y": 11.9
+      }
+    ],
+    "rooms": [
+      {
+        "area_id": "garage",
+        "area_m2": 15.0,
+        "ceiling_m": 2.55,
+        "centroid": [
+          1.5,
+          2.5
+        ],
+        "exterior_wall_m": {
+          "E": 0.0,
+          "N": 3.0,
+          "S": 0.0,
+          "W": 5.0
+        },
+        "floor_id": "ground",
+        "ground_m2": 15.0,
+        "heated": false,
+        "id": "garage",
+        "kind": "garage",
+        "label_at": [
+          1.5,
+          2.5
+        ],
+        "name": "Garage",
+        "perimeter_m": 16.0,
+        "priors": {
+          "emitter_w": -0.0,
+          "heat_capacity_kj_k": 270.9,
+          "loss_per_h": 0.0,
+          "solar_aperture_m2": 0.18,
+          "ua_w_k": 0.0
+        },
+        "roof_m2": 1.2,
+        "volume_m3": 38.25,
+        "window_m2": {
+          "E": 0.0,
+          "N": 0.0,
+          "S": 0.0,
+          "W": 0.5
+        }
+      },
+      {
+        "area_id": "entrance",
+        "area_m2": 5.4,
+        "ceiling_m": 2.55,
+        "centroid": [
+          4.0,
+          1.35
+        ],
+        "exterior_wall_m": {
+          "E": 0.0,
+          "N": 2.0,
+          "S": 0.0,
+          "W": 0.0
+        },
+        "floor_id": "ground",
+        "ground_m2": 5.4,
+        "heated": true,
+        "id": "entrance",
+        "kind": "hall",
+        "label_at": [
+          4.0,
+          1.35
+        ],
+        "name": "Entrance",
+        "perimeter_m": 9.4,
+        "priors": {
+          "emitter_w": 1057.6,
+          "heat_capacity_kj_k": 97.52,
+          "loss_per_h": 0.218,
+          "solar_aperture_m2": 0.0,
+          "ua_w_k": 5.91
+        },
+        "roof_m2": 0.8,
+        "volume_m3": 13.77,
+        "window_m2": {
+          "E": 0.0,
+          "N": 0.0,
+          "S": 0.0,
+          "W": 0.0
+        }
+      },
+      {
+        "area_id": "utility",
+        "area_m2": 6.75,
+        "ceiling_m": 2.55,
+        "centroid": [
+          6.65,
+          1.55
+        ],
+        "exterior_wall_m": {
+          "E": 2.5,
+          "N": 2.7,
+          "S": 0.0,
+          "W": 0.0
+        },
+        "floor_id": "ground",
+        "ground_m2": 6.75,
+        "heated": true,
+        "id": "utility",
+        "kind": "boiler",
+        "label_at": [
+          6.65,
+          1.55
+        ],
+        "name": "Boiler room",
+        "perimeter_m": 10.4,
+        "priors": {
+          "emitter_w": 338.1,
+          "heat_capacity_kj_k": 121.91,
+          "loss_per_h": 0.295,
+          "solar_aperture_m2": 0.13,
+          "ua_w_k": 9.99
+        },
+        "roof_m2": 0.27,
+        "volume_m3": 17.21,
+        "window_m2": {
+          "E": 0.36,
+          "N": 0.0,
+          "S": 0.0,
+          "W": 0.0
+        }
+      },
+      {
+        "area_id": "wc",
+        "area_m2": 6.75,
+        "ceiling_m": 2.55,
+        "centroid": [
+          6.65,
+          4.05
+        ],
+        "exterior_wall_m": {
+          "E": 2.5,
+          "N": 0.0,
+          "S": 0.0,
+          "W": 0.0
+        },
+        "floor_id": "ground",
+        "ground_m2": 6.75,
+        "heated": true,
+        "id": "wc",
+        "kind": "wc",
+        "label_at": [
+          6.65,
+          4.05
+        ],
+        "name": "WC",
+        "perimeter_m": 10.4,
+        "priors": {
+          "emitter_w": 338.1,
+          "heat_capacity_kj_k": 121.9,
+          "loss_per_h": 0.212,
+          "solar_aperture_m2": 0.0,
+          "ua_w_k": 7.18
+        },
+        "roof_m2": 0.0,
+        "volume_m3": 17.21,
+        "window_m2": {
+          "E": 0.0,
+          "N": 0.0,
+          "S": 0.0,
+          "W": 0.0
+        }
+      },
+      {
+        "area_id": "corridor",
+        "area_m2": 7.95,
+        "ceiling_m": 2.55,
+        "centroid": [
+          2.65,
+          5.75
+        ],
+        "exterior_wall_m": {
+          "E": 1.2,
+          "N": 0.0,
+          "S": 0.0,
+          "W": 1.5
+        },
+        "floor_id": "ground",
+        "ground_m2": 7.95,
+        "heated": true,
+        "id": "corridor",
+        "kind": "hall",
+        "label_at": [
+          2.65,
+          5.75
+        ],
+        "name": "Corridor",
+        "perimeter_m": 13.6,
+        "priors": {
+          "emitter_w": 1177.3,
+          "heat_capacity_kj_k": 143.58,
+          "loss_per_h": 0.207,
+          "solar_aperture_m2": 0.0,
+          "ua_w_k": 8.24
+        },
+        "roof_m2": 0.0,
+        "volume_m3": 20.27,
+        "window_m2": {
+          "E": 0.0,
+          "N": 0.0,
+          "S": 0.0,
+          "W": 0.0
+        }
+      },
+      {
+        "area_id": "living",
+        "area_m2": 44.0,
+        "ceiling_m": 2.55,
+        "centroid": [
+          4.0,
+          9.25
+        ],
+        "exterior_wall_m": {
+          "E": 5.5,
+          "N": 0.0,
+          "S": 8.0,
+          "W": 5.5
+        },
+        "floor_id": "ground",
+        "ground_m2": 44.0,
+        "heated": true,
+        "id": "living",
+        "kind": "living",
+        "label_at": [
+          4.0,
+          9.25
+        ],
+        "name": "Living + Kitchen",
+        "perimeter_m": 27.0,
+        "priors": {
+          "emitter_w": 5313.2,
+          "heat_capacity_kj_k": 794.64,
+          "loss_per_h": 0.255,
+          "solar_aperture_m2": 3.72,
+          "ua_w_k": 56.3
+        },
+        "roof_m2": 0.0,
+        "volume_m3": 112.2,
+        "window_m2": {
+          "E": 1.44,
+          "N": 0.0,
+          "S": 4.32,
+          "W": 1.68
+        }
+      },
+      {
+        "area_id": "balcony",
+        "area_m2": 4.2,
+        "ceiling_m": 2.65,
+        "centroid": [
+          1.5,
+          0.7
+        ],
+        "exterior_wall_m": {
+          "E": 0.0,
+          "N": 0.0,
+          "S": 0.0,
+          "W": 0.0
+        },
+        "floor_id": "first",
+        "ground_m2": 0.0,
+        "heated": false,
+        "id": "balcony",
+        "kind": "balcony",
+        "label_at": [
+          1.5,
+          0.7
+        ],
+        "name": "Balcony",
+        "perimeter_m": 8.8,
+        "priors": {
+          "emitter_w": -0.0,
+          "heat_capacity_kj_k": 76.36,
+          "loss_per_h": 0.0,
+          "solar_aperture_m2": 0.0,
+          "ua_w_k": 0.0
+        },
+        "roof_m2": 0.0,
+        "volume_m3": 11.13,
+        "window_m2": {
+          "E": 0.0,
+          "N": 0.0,
+          "S": 0.0,
+          "W": 0.0
+        }
+      },
+      {
+        "area_id": "master",
+        "area_m2": 18.92,
+        "ceiling_m": 2.65,
+        "centroid": [
+          2.2,
+          3.55
+        ],
+        "exterior_wall_m": {
+          "E": 0.0,
+          "N": 4.4,
+          "S": 0.0,
+          "W": 4.3
+        },
+        "floor_id": "first",
+        "ground_m2": 0.0,
+        "heated": true,
+        "id": "master",
+        "kind": "bedroom",
+        "label_at": [
+          2.2,
+          3.55
+        ],
+        "name": "Master bedroom",
+        "perimeter_m": 17.4,
+        "priors": {
+          "emitter_w": 1200.0,
+          "heat_capacity_kj_k": 343.97,
+          "loss_per_h": 0.23,
+          "solar_aperture_m2": 0.6,
+          "ua_w_k": 21.97
+        },
+        "roof_m2": 18.92,
+        "volume_m3": 50.14,
+        "window_m2": {
+          "E": 0.0,
+          "N": 0.0,
+          "S": 0.0,
+          "W": 1.68
+        }
+      },
+      {
+        "area_id": "bed2",
+        "area_m2": 17.0,
+        "ceiling_m": 2.65,
+        "centroid": [
+          6.3,
+          2.9
+        ],
+        "exterior_wall_m": {
+          "E": 5.0,
+          "N": 3.4,
+          "S": 0.0,
+          "W": 1.0
+        },
+        "floor_id": "first",
+        "ground_m2": 0.0,
+        "heated": true,
+        "id": "bed2",
+        "kind": "bedroom",
+        "label_at": [
+          6.3,
+          2.9
+        ],
+        "name": "Bedroom 2",
+        "perimeter_m": 16.8,
+        "priors": {
+          "emitter_w": 1200.0,
+          "heat_capacity_kj_k": 309.06,
+          "loss_per_h": 0.271,
+          "solar_aperture_m2": 0.78,
+          "ua_w_k": 23.24
+        },
+        "roof_m2": 17.0,
+        "volume_m3": 45.05,
+        "window_m2": {
+          "E": 1.68,
+          "N": 1.96,
+          "S": 0.0,
+          "W": 0.0
+        }
+      },
+      {
+        "area_id": "hall2",
+        "area_m2": 4.31,
+        "ceiling_m": 2.65,
+        "centroid": [
+          3.83,
+          6.88
+        ],
+        "exterior_wall_m": {
+          "E": 0.0,
+          "N": 0.0,
+          "S": 0.3,
+          "W": 2.3
+        },
+        "floor_id": "first",
+        "ground_m2": 0.0,
+        "heated": true,
+        "id": "hall2",
+        "kind": "landing",
+        "label_at": [
+          3.83,
+          6.88
+        ],
+        "name": "Landing",
+        "perimeter_m": 9.6,
+        "priors": {
+          "emitter_w": 600.0,
+          "heat_capacity_kj_k": 78.36,
+          "loss_per_h": 0.24,
+          "solar_aperture_m2": 0.0,
+          "ua_w_k": 5.22
+        },
+        "roof_m2": 4.31,
+        "volume_m3": 11.42,
+        "window_m2": {
+          "E": 0.0,
+          "N": 0.0,
+          "S": 0.0,
+          "W": 0.0
+        }
+      },
+      {
+        "area_id": "bath_sec",
+        "area_m2": 17.2,
+        "ceiling_m": 2.65,
+        "centroid": [
+          2.15,
+          10.0
+        ],
+        "exterior_wall_m": {
+          "E": 0.0,
+          "N": 0.0,
+          "S": 4.3,
+          "W": 4.0
+        },
+        "floor_id": "first",
+        "ground_m2": 0.0,
+        "heated": true,
+        "id": "bath_sec",
+        "kind": "bathroom",
+        "label_at": [
+          2.15,
+          10.0
+        ],
+        "name": "Secondary bathroom",
+        "perimeter_m": 16.6,
+        "priors": {
+          "emitter_w": 1750.0,
+          "heat_capacity_kj_k": 312.7,
+          "loss_per_h": 0.252,
+          "solar_aperture_m2": 1.61,
+          "ua_w_k": 21.89
+        },
+        "roof_m2": 17.2,
+        "volume_m3": 45.58,
+        "window_m2": {
+          "E": 0.0,
+          "N": 0.0,
+          "S": 1.96,
+          "W": 1.2
+        }
+      },
+      {
+        "area_id": "bed4",
+        "area_m2": 17.68,
+        "ceiling_m": 2.65,
+        "centroid": [
+          6.3,
+          9.4
+        ],
+        "exterior_wall_m": {
+          "E": 5.2,
+          "N": 0.0,
+          "S": 3.4,
+          "W": 0.0
+        },
+        "floor_id": "first",
+        "ground_m2": 0.0,
+        "heated": true,
+        "id": "bed4",
+        "kind": "bedroom",
+        "label_at": [
+          6.3,
+          9.4
+        ],
+        "name": "Bedroom 4",
+        "perimeter_m": 17.2,
+        "priors": {
+          "emitter_w": 1000.0,
+          "heat_capacity_kj_k": 321.42,
+          "loss_per_h": 0.252,
+          "solar_aperture_m2": 1.61,
+          "ua_w_k": 22.48
+        },
+        "roof_m2": 17.68,
+        "volume_m3": 46.85,
+        "window_m2": {
+          "E": 1.2,
+          "N": 0.0,
+          "S": 1.96,
+          "W": 0.0
+        }
+      },
+      {
+        "area_id": "bath2",
+        "area_m2": 4.48,
+        "ceiling_m": 2.65,
+        "centroid": [
+          6.4,
+          6.1
+        ],
+        "exterior_wall_m": {
+          "E": 1.4,
+          "N": 0.0,
+          "S": 0.0,
+          "W": 0.0
+        },
+        "floor_id": "first",
+        "ground_m2": 0.0,
+        "heated": true,
+        "id": "bath2",
+        "kind": "bathroom",
+        "label_at": [
+          6.4,
+          6.1
+        ],
+        "name": "Bathroom",
+        "perimeter_m": 9.2,
+        "priors": {
+          "emitter_w": 1018.66,
+          "heat_capacity_kj_k": 81.45,
+          "loss_per_h": 0.206,
+          "solar_aperture_m2": 0.17,
+          "ua_w_k": 4.67
+        },
+        "roof_m2": 4.48,
+        "volume_m3": 11.87,
+        "window_m2": {
+          "E": 0.48,
+          "N": 0.0,
+          "S": 0.0,
+          "W": 0.0
+        }
+      }
+    ],
+    "totals": {
+      "area_m2": 150.44,
+      "ua_w_k": 187.09,
+      "volume_m3": 391.57,
+      "window_m2": 20.42
+    },
+    "windows": [
+      {
+        "angle_deg": 180.0,
+        "area_m2": 2.4,
+        "at": [
+          1.6,
+          12.0
+        ],
+        "exterior": true,
+        "floor_id": "ground",
+        "id": "living_back_w",
+        "orientation": "S",
+        "room_id": "living",
+        "rooms": [
+          "living"
+        ],
+        "wall": {
+          "a": [
+            8.0,
+            12.0
+          ],
+          "b": [
+            0.0,
+            12.0
+          ]
+        },
+        "width_m": 1.6
+      },
+      {
+        "angle_deg": 180.0,
+        "area_m2": 1.92,
+        "at": [
+          6.6,
+          12.0
+        ],
+        "exterior": true,
+        "floor_id": "ground",
+        "id": "kitchen_back",
+        "orientation": "S",
+        "room_id": "living",
+        "rooms": [
+          "living"
+        ],
+        "wall": {
+          "a": [
+            8.0,
+            12.0
+          ],
+          "b": [
+            0.0,
+            12.0
+          ]
+        },
+        "width_m": 1.6
+      },
+      {
+        "angle_deg": -90.0,
+        "area_m2": 1.68,
+        "at": [
+          0.0,
+          10.0
+        ],
+        "exterior": true,
+        "floor_id": "ground",
+        "id": "living_side",
+        "orientation": "W",
+        "room_id": "living",
+        "rooms": [
+          "living"
+        ],
+        "wall": {
+          "a": [
+            0.0,
+            12.0
+          ],
+          "b": [
+            0.0,
+            6.5
+          ]
+        },
+        "width_m": 1.2
+      },
+      {
+        "angle_deg": 90.0,
+        "area_m2": 1.44,
+        "at": [
+          8.0,
+          8.8
+        ],
+        "exterior": true,
+        "floor_id": "ground",
+        "id": "kitchen_side",
+        "orientation": "E",
+        "room_id": "living",
+        "rooms": [
+          "living"
+        ],
+        "wall": {
+          "a": [
+            8.0,
+            6.5
+          ],
+          "b": [
+            8.0,
+            12.0
+          ]
+        },
+        "width_m": 1.2
+      },
+      {
+        "angle_deg": 90.0,
+        "area_m2": 0.36,
+        "at": [
+          8.0,
+          1.5
+        ],
+        "exterior": true,
+        "floor_id": "ground",
+        "id": "boiler_window",
+        "orientation": "E",
+        "room_id": "utility",
+        "rooms": [
+          "utility"
+        ],
+        "wall": {
+          "a": [
+            8.0,
+            0.3
+          ],
+          "b": [
+            8.0,
+            2.8
+          ]
+        },
+        "width_m": 0.6
+      },
+      {
+        "angle_deg": -90.0,
+        "area_m2": 0.5,
+        "at": [
+          0.0,
+          2.5
+        ],
+        "exterior": true,
+        "floor_id": "ground",
+        "id": "garage_window",
+        "orientation": "W",
+        "room_id": "garage",
+        "rooms": [
+          "garage"
+        ],
+        "wall": {
+          "a": [
+            0.0,
+            5.0
+          ],
+          "b": [
+            0.0,
+            0.0
+          ]
+        },
+        "width_m": 1.0
+      },
+      {
+        "angle_deg": -90.0,
+        "area_m2": 1.68,
+        "at": [
+          0.0,
+          3.6
+        ],
+        "exterior": true,
+        "floor_id": "first",
+        "id": "master_side",
+        "orientation": "W",
+        "room_id": "master",
+        "rooms": [
+          "master"
+        ],
+        "wall": {
+          "a": [
+            0.0,
+            5.7
+          ],
+          "b": [
+            0.0,
+            1.4
+          ]
+        },
+        "width_m": 1.2
+      },
+      {
+        "angle_deg": 0.0,
+        "area_m2": 1.96,
+        "at": [
+          6.3,
+          0.4
+        ],
+        "exterior": true,
+        "floor_id": "first",
+        "id": "bed2_front",
+        "orientation": "N",
+        "room_id": "bed2",
+        "rooms": [
+          "bed2"
+        ],
+        "wall": {
+          "a": [
+            4.6,
+            0.4
+          ],
+          "b": [
+            8.0,
+            0.4
+          ]
+        },
+        "width_m": 1.4
+      },
+      {
+        "angle_deg": 90.0,
+        "area_m2": 1.68,
+        "at": [
+          8.0,
+          3.0
+        ],
+        "exterior": true,
+        "floor_id": "first",
+        "id": "bed2_side",
+        "orientation": "E",
+        "room_id": "bed2",
+        "rooms": [
+          "bed2"
+        ],
+        "wall": {
+          "a": [
+            8.0,
+            0.4
+          ],
+          "b": [
+            8.0,
+            5.4
+          ]
+        },
+        "width_m": 1.2
+      },
+      {
+        "angle_deg": 180.0,
+        "area_m2": 1.96,
+        "at": [
+          2.2,
+          12.0
+        ],
+        "exterior": true,
+        "floor_id": "first",
+        "id": "bath_sec_back",
+        "orientation": "S",
+        "room_id": "bath_sec",
+        "rooms": [
+          "bath_sec"
+        ],
+        "wall": {
+          "a": [
+            4.3,
+            12.0
+          ],
+          "b": [
+            0.0,
+            12.0
+          ]
+        },
+        "width_m": 1.4
+      },
+      {
+        "angle_deg": -90.0,
+        "area_m2": 1.2,
+        "at": [
+          0.0,
+          10.0
+        ],
+        "exterior": true,
+        "floor_id": "first",
+        "id": "bath_sec_side",
+        "orientation": "W",
+        "room_id": "bath_sec",
+        "rooms": [
+          "bath_sec"
+        ],
+        "wall": {
+          "a": [
+            0.0,
+            12.0
+          ],
+          "b": [
+            0.0,
+            8.0
+          ]
+        },
+        "width_m": 1.0
+      },
+      {
+        "angle_deg": 180.0,
+        "area_m2": 1.96,
+        "at": [
+          6.3,
+          12.0
+        ],
+        "exterior": true,
+        "floor_id": "first",
+        "id": "bed4_back",
+        "orientation": "S",
+        "room_id": "bed4",
+        "rooms": [
+          "bed4"
+        ],
+        "wall": {
+          "a": [
+            8.0,
+            12.0
+          ],
+          "b": [
+            4.6,
+            12.0
+          ]
+        },
+        "width_m": 1.4
+      },
+      {
+        "angle_deg": 90.0,
+        "area_m2": 1.2,
+        "at": [
+          8.0,
+          9.4
+        ],
+        "exterior": true,
+        "floor_id": "first",
+        "id": "bed4_side",
+        "orientation": "E",
+        "room_id": "bed4",
+        "rooms": [
+          "bed4"
+        ],
+        "wall": {
+          "a": [
+            8.0,
+            6.8
+          ],
+          "b": [
+            8.0,
+            12.0
+          ]
+        },
+        "width_m": 1.0
+      },
+      {
+        "angle_deg": 90.0,
+        "area_m2": 0.48,
+        "at": [
+          8.0,
+          6.1
+        ],
+        "exterior": true,
+        "floor_id": "first",
+        "id": "bath2_window",
+        "orientation": "E",
+        "room_id": "bath2",
+        "rooms": [
+          "bath2"
+        ],
+        "wall": {
+          "a": [
+            8.0,
+            5.4
+          ],
+          "b": [
+            8.0,
+            6.8
+          ]
+        },
+        "width_m": 0.6
+      }
+    ]
+  },
+  "issues": [],
+  "plan": {
+    "floors": [
+      {
+        "doors": [
+          {
+            "at": [
+              1.5,
+              0.0
+            ],
+            "entity_id": "cover.garage_door",
+            "id": "garage_door",
+            "name": null,
+            "width_m": 2.5
+          },
+          {
+            "at": [
+              4.0,
+              0.0
+            ],
+            "entity_id": "binary_sensor.entrance_door",
+            "id": "front_door",
+            "name": null,
+            "width_m": 1.6
+          },
+          {
+            "at": [
+              4.0,
+              2.7
+            ],
+            "entity_id": null,
+            "id": "entrance_hall",
+            "name": null,
+            "width_m": 0.9
+          },
+          {
+            "at": [
+              5.3,
+              1.6
+            ],
+            "entity_id": null,
+            "id": "boiler_door",
+            "name": null,
+            "width_m": 0.8
+          },
+          {
+            "at": [
+              5.3,
+              4.0
+            ],
+            "entity_id": null,
+            "id": "wc_door",
+            "name": null,
+            "width_m": 0.8
+          },
+          {
+            "at": [
+              3.0,
+              4.0
+            ],
+            "entity_id": null,
+            "id": "garage_hall",
+            "name": null,
+            "width_m": 0.9
+          },
+          {
+            "at": [
+              4.0,
+              6.5
+            ],
+            "entity_id": null,
+            "id": "living_door",
+            "name": null,
+            "width_m": 1.2
+          },
+          {
+            "at": [
+              4.0,
+              12.0
+            ],
+            "entity_id": "binary_sensor.garden_doors",
+            "id": "garden_doors",
+            "name": null,
+            "width_m": 1.8
+          }
+        ],
+        "emitters": [
+          {
+            "at": null,
+            "circuit": "Floor 1 underfloor",
+            "entity_id": "switch.floor_1_underfloor_valve",
+            "id": "ufh_living",
+            "kind": "underfloor",
+            "length_m": null,
+            "name": "Living floor heating",
+            "polygon": [
+              [
+                0.2,
+                6.7
+              ],
+              [
+                7.8,
+                6.7
+              ],
+              [
+                7.8,
+                11.8
+              ],
+              [
+                0.2,
+                11.8
+              ]
+            ],
+            "power_w": null,
+            "room_id": "living",
+            "w_per_m2": 70.0
+          },
+          {
+            "at": null,
+            "circuit": "Floor 1 underfloor",
+            "entity_id": "switch.floor_1_underfloor_valve",
+            "id": "ufh_corridor",
+            "kind": "underfloor",
+            "length_m": null,
+            "name": "Corridor floor heating",
+            "polygon": [
+              [
+                0.2,
+                5.2
+              ],
+              [
+                5.1,
+                5.2
+              ],
+              [
+                5.1,
+                6.3
+              ],
+              [
+                0.2,
+                6.3
+              ]
+            ],
+            "power_w": null,
+            "room_id": "corridor",
+            "w_per_m2": 70.0
+          },
+          {
+            "at": null,
+            "circuit": "Floor 1 underfloor",
+            "entity_id": "switch.floor_1_underfloor_valve",
+            "id": "ufh_entrance",
+            "kind": "underfloor",
+            "length_m": null,
+            "name": "Entrance floor heating",
+            "polygon": [
+              [
+                3.2,
+                0.2
+              ],
+              [
+                4.8,
+                0.2
+              ],
+              [
+                4.8,
+                2.5
+              ],
+              [
+                3.2,
+                2.5
+              ]
+            ],
+            "power_w": null,
+            "room_id": "entrance",
+            "w_per_m2": 70.0
+          },
+          {
+            "at": null,
+            "circuit": "Floor 1 underfloor",
+            "entity_id": "switch.floor_1_underfloor_valve",
+            "id": "ufh_utility",
+            "kind": "underfloor",
+            "length_m": null,
+            "name": "Boiler room floor heating",
+            "polygon": [
+              [
+                5.5,
+                0.5
+              ],
+              [
+                7.8,
+                0.5
+              ],
+              [
+                7.8,
+                2.6
+              ],
+              [
+                5.5,
+                2.6
+              ]
+            ],
+            "power_w": null,
+            "room_id": "utility",
+            "w_per_m2": 70.0
+          },
+          {
+            "at": null,
+            "circuit": "Floor 1 underfloor",
+            "entity_id": "switch.floor_1_underfloor_valve",
+            "id": "ufh_wc",
+            "kind": "underfloor",
+            "length_m": null,
+            "name": "WC floor heating",
+            "polygon": [
+              [
+                5.5,
+                3.0
+              ],
+              [
+                7.8,
+                3.0
+              ],
+              [
+                7.8,
+                5.1
+              ],
+              [
+                5.5,
+                5.1
+              ]
+            ],
+            "power_w": null,
+            "room_id": "wc",
+            "w_per_m2": 70.0
+          },
+          {
+            "at": [
+              0.0,
+              10.0
+            ],
+            "circuit": "Radiators",
+            "entity_id": "climate.living_radiator_sofa",
+            "id": "rad_living_sofa",
+            "kind": "radiator",
+            "length_m": 1.2,
+            "name": null,
+            "polygon": null,
+            "power_w": null,
+            "room_id": "living",
+            "w_per_m2": null
+          },
+          {
+            "at": [
+              1.6,
+              12.0
+            ],
+            "circuit": "Radiators",
+            "entity_id": "climate.living_radiator_garden",
+            "id": "rad_living_garden",
+            "kind": "radiator",
+            "length_m": 1.4,
+            "name": null,
+            "polygon": null,
+            "power_w": null,
+            "room_id": "living",
+            "w_per_m2": null
+          },
+          {
+            "at": [
+              3.0,
+              1.4
+            ],
+            "circuit": "Radiators",
+            "entity_id": "climate.entrance_radiator",
+            "id": "rad_entrance",
+            "kind": "radiator",
+            "length_m": 0.8,
+            "name": null,
+            "polygon": null,
+            "power_w": null,
+            "room_id": "entrance",
+            "w_per_m2": null
+          },
+          {
+            "at": [
+              0.0,
+              5.75
+            ],
+            "circuit": "Radiators",
+            "entity_id": "climate.corridor_radiator",
+            "id": "rad_corridor",
+            "kind": "radiator",
+            "length_m": 0.8,
+            "name": null,
+            "polygon": null,
+            "power_w": null,
+            "room_id": "corridor",
+            "w_per_m2": null
+          }
+        ],
+        "height_m": 2.8,
+        "id": "ground",
+        "level": 0,
+        "name": "Floor 1",
+        "rooms": [
+          {
+            "area_id": "garage",
+            "ceiling_m": null,
+            "id": "garage",
+            "kind": "garage",
+            "name": "Garage",
+            "polygon": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                3.0,
+                0.0
+              ],
+              [
+                3.0,
+                5.0
+              ],
+              [
+                0.0,
+                5.0
+              ]
+            ]
+          },
+          {
+            "area_id": "entrance",
+            "ceiling_m": null,
+            "id": "entrance",
+            "kind": "hall",
+            "name": "Entrance",
+            "polygon": [
+              [
+                3.0,
+                0.0
+              ],
+              [
+                5.0,
+                0.0
+              ],
+              [
+                5.0,
+                2.7
+              ],
+              [
+                3.0,
+                2.7
+              ]
+            ]
+          },
+          {
+            "area_id": "utility",
+            "ceiling_m": null,
+            "id": "utility",
+            "kind": "boiler",
+            "name": "Boiler room",
+            "polygon": [
+              [
+                5.3,
+                0.3
+              ],
+              [
+                8.0,
+                0.3
+              ],
+              [
+                8.0,
+                2.8
+              ],
+              [
+                5.3,
+                2.8
+              ]
+            ]
+          },
+          {
+            "area_id": "wc",
+            "ceiling_m": null,
+            "id": "wc",
+            "kind": "wc",
+            "name": "WC",
+            "polygon": [
+              [
+                5.3,
+                2.8
+              ],
+              [
+                8.0,
+                2.8
+              ],
+              [
+                8.0,
+                5.3
+              ],
+              [
+                5.3,
+                5.3
+              ]
+            ]
+          },
+          {
+            "area_id": "corridor",
+            "ceiling_m": null,
+            "id": "corridor",
+            "kind": "hall",
+            "name": "Corridor",
+            "polygon": [
+              [
+                0.0,
+                5.0
+              ],
+              [
+                5.3,
+                5.0
+              ],
+              [
+                5.3,
+                6.5
+              ],
+              [
+                0.0,
+                6.5
+              ]
+            ]
+          },
+          {
+            "area_id": "living",
+            "ceiling_m": null,
+            "id": "living",
+            "kind": "living",
+            "name": "Living + Kitchen",
+            "polygon": [
+              [
+                0.0,
+                6.5
+              ],
+              [
+                8.0,
+                6.5
+              ],
+              [
+                8.0,
+                12.0
+              ],
+              [
+                0.0,
+                12.0
+              ]
+            ]
+          }
+        ],
+        "stairs": [
+          {
+            "id": "stairs",
+            "name": "Stairs",
+            "polygon": [
+              [
+                0.3,
+                6.6
+              ],
+              [
+                2.9,
+                6.6
+              ],
+              [
+                2.9,
+                8.2
+              ],
+              [
+                0.3,
+                8.2
+              ]
+            ],
+            "to_level": 1
+          }
+        ],
+        "windows": [
+          {
+            "at": [
+              1.6,
+              12.0
+            ],
+            "entity_id": null,
+            "height_m": 1.5,
+            "id": "living_back_w",
+            "name": null,
+            "sill_m": 0.8,
+            "width_m": 1.6
+          },
+          {
+            "at": [
+              6.6,
+              12.0
+            ],
+            "entity_id": null,
+            "height_m": 1.2,
+            "id": "kitchen_back",
+            "name": null,
+            "sill_m": 1.0,
+            "width_m": 1.6
+          },
+          {
+            "at": [
+              0.0,
+              10.0
+            ],
+            "entity_id": null,
+            "height_m": 1.4,
+            "id": "living_side",
+            "name": null,
+            "sill_m": 0.8,
+            "width_m": 1.2
+          },
+          {
+            "at": [
+              8.0,
+              8.8
+            ],
+            "entity_id": "binary_sensor.kitchen_window",
+            "height_m": 1.2,
+            "id": "kitchen_side",
+            "name": null,
+            "sill_m": 1.0,
+            "width_m": 1.2
+          },
+          {
+            "at": [
+              8.0,
+              1.5
+            ],
+            "entity_id": null,
+            "height_m": 0.6,
+            "id": "boiler_window",
+            "name": null,
+            "sill_m": 1.5,
+            "width_m": 0.6
+          },
+          {
+            "at": [
+              0.0,
+              2.5
+            ],
+            "entity_id": null,
+            "height_m": 0.5,
+            "id": "garage_window",
+            "name": null,
+            "sill_m": 1.8,
+            "width_m": 1.0
+          }
+        ]
+      },
+      {
+        "doors": [
+          {
+            "at": [
+              1.5,
+              1.4
+            ],
+            "entity_id": "binary_sensor.balcony_door",
+            "id": "balcony_door",
+            "name": null,
+            "width_m": 0.9
+          },
+          {
+            "at": [
+              3.6,
+              5.7
+            ],
+            "entity_id": null,
+            "id": "master_door",
+            "name": null,
+            "width_m": 0.9
+          },
+          {
+            "at": [
+              5.2,
+              5.4
+            ],
+            "entity_id": null,
+            "id": "bed2_door",
+            "name": null,
+            "width_m": 0.8
+          },
+          {
+            "at": [
+              3.6,
+              8.0
+            ],
+            "entity_id": null,
+            "id": "bath_sec_door",
+            "name": null,
+            "width_m": 0.9
+          },
+          {
+            "at": [
+              4.6,
+              7.6
+            ],
+            "entity_id": null,
+            "id": "bed4_door",
+            "name": null,
+            "width_m": 0.8
+          },
+          {
+            "at": [
+              4.8,
+              6.2
+            ],
+            "entity_id": null,
+            "id": "bath2_door",
+            "name": null,
+            "width_m": 0.8
+          }
+        ],
+        "emitters": [
+          {
+            "at": [
+              0.0,
+              3.6
+            ],
+            "circuit": "Radiators",
+            "entity_id": "climate.master_bedroom_radiator",
+            "id": "rad_master",
+            "kind": "radiator",
+            "length_m": 1.2,
+            "name": null,
+            "polygon": null,
+            "power_w": null,
+            "room_id": "master",
+            "w_per_m2": null
+          },
+          {
+            "at": [
+              6.3,
+              0.4
+            ],
+            "circuit": "Radiators",
+            "entity_id": "climate.bedroom_2_radiator",
+            "id": "rad_bed2",
+            "kind": "radiator",
+            "length_m": 1.2,
+            "name": null,
+            "polygon": null,
+            "power_w": null,
+            "room_id": "bed2",
+            "w_per_m2": null
+          },
+          {
+            "at": [
+              2.2,
+              12.0
+            ],
+            "circuit": "Radiators",
+            "entity_id": "climate.secondary_bathroom_radiator",
+            "id": "rad_bath_sec",
+            "kind": "radiator",
+            "length_m": 1.0,
+            "name": null,
+            "polygon": null,
+            "power_w": null,
+            "room_id": "bath_sec",
+            "w_per_m2": null
+          },
+          {
+            "assumed": true,
+            "at": null,
+            "circuit": null,
+            "entity_id": "switch.secondary_bathroom_floor_mat",
+            "id": "bath_sec_mat",
+            "kind": "mat",
+            "length_m": null,
+            "name": "Secondary bathroom floor mat",
+            "polygon": [
+              [
+                0.9,
+                9.0
+              ],
+              [
+                3.4,
+                9.0
+              ],
+              [
+                3.4,
+                11.0
+              ],
+              [
+                0.9,
+                11.0
+              ]
+            ],
+            "power_w": null,
+            "room_id": "bath_sec",
+            "w_per_m2": 150.0
+          },
+          {
+            "at": [
+              6.3,
+              12.0
+            ],
+            "circuit": "Radiators",
+            "entity_id": "climate.bedroom_4_radiator",
+            "id": "rad_bed4",
+            "kind": "radiator",
+            "length_m": 1.0,
+            "name": null,
+            "polygon": null,
+            "power_w": null,
+            "room_id": "bed4",
+            "w_per_m2": null
+          },
+          {
+            "at": [
+              2.9,
+              6.8
+            ],
+            "circuit": "Radiators",
+            "entity_id": "climate.landing_radiator",
+            "id": "rad_landing",
+            "kind": "radiator",
+            "length_m": 0.6,
+            "name": null,
+            "polygon": null,
+            "power_w": null,
+            "room_id": "hall2",
+            "w_per_m2": null
+          },
+          {
+            "at": [
+              6.4,
+              6.8
+            ],
+            "circuit": "Radiators",
+            "entity_id": "climate.bathroom_radiator",
+            "id": "rad_bath",
+            "kind": "radiator",
+            "length_m": 0.5,
+            "name": null,
+            "polygon": null,
+            "power_w": null,
+            "room_id": "bath2",
+            "w_per_m2": null
+          },
+          {
+            "at": null,
+            "circuit": null,
+            "entity_id": "switch.bathroom_floor_mat",
+            "id": "bath_mat",
+            "kind": "mat",
+            "length_m": null,
+            "name": "Bathroom floor mat",
+            "polygon": null,
+            "power_w": null,
+            "room_id": "bath2",
+            "w_per_m2": 150.0
+          }
+        ],
+        "height_m": 2.9,
+        "id": "first",
+        "level": 1,
+        "name": "Floor 2",
+        "rooms": [
+          {
+            "area_id": "balcony",
+            "ceiling_m": null,
+            "id": "balcony",
+            "kind": "balcony",
+            "name": "Balcony",
+            "polygon": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                3.0,
+                0.0
+              ],
+              [
+                3.0,
+                1.4
+              ],
+              [
+                0.0,
+                1.4
+              ]
+            ]
+          },
+          {
+            "area_id": "master",
+            "ceiling_m": null,
+            "id": "master",
+            "kind": "bedroom",
+            "name": "Master bedroom",
+            "polygon": [
+              [
+                0.0,
+                1.4
+              ],
+              [
+                4.4,
+                1.4
+              ],
+              [
+                4.4,
+                5.7
+              ],
+              [
+                0.0,
+                5.7
+              ]
+            ]
+          },
+          {
+            "area_id": "bed2",
+            "ceiling_m": null,
+            "id": "bed2",
+            "kind": "bedroom",
+            "name": "Bedroom 2",
+            "polygon": [
+              [
+                4.6,
+                0.4
+              ],
+              [
+                8.0,
+                0.4
+              ],
+              [
+                8.0,
+                5.4
+              ],
+              [
+                4.6,
+                5.4
+              ]
+            ]
+          },
+          {
+            "area_id": "hall2",
+            "ceiling_m": null,
+            "id": "hall2",
+            "kind": "landing",
+            "name": "Landing",
+            "polygon": [
+              [
+                2.9,
+                5.7
+              ],
+              [
+                4.8,
+                5.7
+              ],
+              [
+                4.8,
+                6.8
+              ],
+              [
+                4.6,
+                6.8
+              ],
+              [
+                4.6,
+                8.6
+              ],
+              [
+                4.3,
+                8.6
+              ],
+              [
+                4.3,
+                8.0
+              ],
+              [
+                2.9,
+                8.0
+              ]
+            ]
+          },
+          {
+            "area_id": "bath_sec",
+            "ceiling_m": null,
+            "id": "bath_sec",
+            "kind": "bathroom",
+            "name": "Secondary bathroom",
+            "polygon": [
+              [
+                0.0,
+                8.0
+              ],
+              [
+                4.3,
+                8.0
+              ],
+              [
+                4.3,
+                12.0
+              ],
+              [
+                0.0,
+                12.0
+              ]
+            ]
+          },
+          {
+            "area_id": "bed4",
+            "ceiling_m": null,
+            "id": "bed4",
+            "kind": "bedroom",
+            "name": "Bedroom 4",
+            "polygon": [
+              [
+                4.6,
+                6.8
+              ],
+              [
+                8.0,
+                6.8
+              ],
+              [
+                8.0,
+                12.0
+              ],
+              [
+                4.6,
+                12.0
+              ]
+            ]
+          },
+          {
+            "area_id": "bath2",
+            "ceiling_m": null,
+            "id": "bath2",
+            "kind": "bathroom",
+            "name": "Bathroom",
+            "polygon": [
+              [
+                4.8,
+                5.4
+              ],
+              [
+                8.0,
+                5.4
+              ],
+              [
+                8.0,
+                6.8
+              ],
+              [
+                4.8,
+                6.8
+              ]
+            ]
+          }
+        ],
+        "stairs": [
+          {
+            "id": "stairs_top",
+            "name": "Stairs",
+            "polygon": [
+              [
+                0.3,
+                5.9
+              ],
+              [
+                2.9,
+                5.9
+              ],
+              [
+                2.9,
+                7.9
+              ],
+              [
+                0.3,
+                7.9
+              ]
+            ],
+            "to_level": 0
+          }
+        ],
+        "windows": [
+          {
+            "at": [
+              0.0,
+              3.6
+            ],
+            "entity_id": "binary_sensor.bedroom_window",
+            "height_m": 1.4,
+            "id": "master_side",
+            "name": null,
+            "sill_m": 0.8,
+            "width_m": 1.2
+          },
+          {
+            "at": [
+              6.3,
+              0.4
+            ],
+            "entity_id": null,
+            "height_m": 1.4,
+            "id": "bed2_front",
+            "name": null,
+            "sill_m": 0.8,
+            "width_m": 1.4
+          },
+          {
+            "at": [
+              8.0,
+              3.0
+            ],
+            "entity_id": null,
+            "height_m": 1.4,
+            "id": "bed2_side",
+            "name": null,
+            "sill_m": 0.8,
+            "width_m": 1.2
+          },
+          {
+            "at": [
+              2.2,
+              12.0
+            ],
+            "entity_id": null,
+            "height_m": 1.4,
+            "id": "bath_sec_back",
+            "name": null,
+            "sill_m": 0.8,
+            "width_m": 1.4
+          },
+          {
+            "at": [
+              0.0,
+              10.0
+            ],
+            "entity_id": null,
+            "height_m": 1.2,
+            "id": "bath_sec_side",
+            "name": null,
+            "sill_m": 0.9,
+            "width_m": 1.0
+          },
+          {
+            "at": [
+              6.3,
+              12.0
+            ],
+            "entity_id": null,
+            "height_m": 1.4,
+            "id": "bed4_back",
+            "name": null,
+            "sill_m": 0.8,
+            "width_m": 1.4
+          },
+          {
+            "at": [
+              8.0,
+              9.4
+            ],
+            "entity_id": null,
+            "height_m": 1.2,
+            "id": "bed4_side",
+            "name": null,
+            "sill_m": 0.9,
+            "width_m": 1.0
+          },
+          {
+            "at": [
+              8.0,
+              6.1
+            ],
+            "entity_id": "binary_sensor.bathroom_window",
+            "height_m": 0.8,
+            "id": "bath2_window",
+            "name": null,
+            "sill_m": 1.4,
+            "width_m": 0.6
+          }
+        ]
+      }
+    ],
+    "heat_source": {
+      "at": [
+        7.5,
+        1.2
+      ],
+      "entity_id": "switch.boiler_stage_1",
+      "floor_id": "ground",
+      "kind": "electric_boiler",
+      "name": "Electric boiler",
+      "power_entity": "sensor.heating_power"
+    },
+    "north_deg": 0.0,
+    "placements": [
+      {
+        "entity_id": "switch.boiler_stage_1",
+        "floor_id": "ground",
+        "height_m": 1.6,
+        "x": 7.5,
+        "y": 1.0
+      },
+      {
+        "entity_id": "switch.boiler_stage_2",
+        "floor_id": "ground",
+        "height_m": 1.6,
+        "x": 7.5,
+        "y": 1.2
+      },
+      {
+        "entity_id": "switch.boiler_stage_3",
+        "floor_id": "ground",
+        "height_m": 1.6,
+        "x": 7.5,
+        "y": 1.4
+      },
+      {
+        "entity_id": "switch.floor_1_underfloor_valve",
+        "floor_id": "ground",
+        "height_m": 0.4,
+        "x": 7.2,
+        "y": 2.5
+      },
+      {
+        "entity_id": "sensor.boiler_room_temperature",
+        "floor_id": "ground",
+        "height_m": 1.5,
+        "x": 6.0,
+        "y": 0.8
+      },
+      {
+        "entity_id": "sensor.house_power",
+        "floor_id": "ground",
+        "height_m": 1.6,
+        "x": 7.8,
+        "y": 0.7
+      },
+      {
+        "entity_id": "climate.living_radiator_sofa",
+        "floor_id": "ground",
+        "height_m": 0.6,
+        "x": 0.15,
+        "y": 10.0
+      },
+      {
+        "entity_id": "climate.living_radiator_garden",
+        "floor_id": "ground",
+        "height_m": 0.6,
+        "x": 1.6,
+        "y": 11.85
+      },
+      {
+        "entity_id": "sensor.living_air_temperature",
+        "floor_id": "ground",
+        "height_m": 1.5,
+        "x": 5.0,
+        "y": 7.0
+      },
+      {
+        "entity_id": "sensor.living_radiator_shelf_temperature",
+        "floor_id": "ground",
+        "height_m": 1.0,
+        "x": 0.3,
+        "y": 9.0
+      },
+      {
+        "entity_id": "sensor.living_floor_temperature",
+        "floor_id": "ground",
+        "height_m": 0.05,
+        "x": 3.0,
+        "y": 9.5
+      },
+      {
+        "entity_id": "climate.corridor_radiator",
+        "floor_id": "ground",
+        "height_m": 0.6,
+        "x": 0.15,
+        "y": 5.75
+      },
+      {
+        "entity_id": "sensor.corridor_temperature",
+        "floor_id": "ground",
+        "height_m": 1.5,
+        "x": 4.9,
+        "y": 5.6
+      },
+      {
+        "entity_id": "climate.entrance_radiator",
+        "floor_id": "ground",
+        "height_m": 0.6,
+        "x": 3.15,
+        "y": 1.4
+      },
+      {
+        "entity_id": "sensor.entrance_temperature",
+        "floor_id": "ground",
+        "height_m": 1.5,
+        "x": 4.8,
+        "y": 2.0
+      },
+      {
+        "entity_id": "sensor.wc_temperature",
+        "floor_id": "ground",
+        "height_m": 1.5,
+        "x": 5.6,
+        "y": 4.8
+      },
+      {
+        "entity_id": "climate.master_bedroom_radiator",
+        "floor_id": "first",
+        "height_m": 0.6,
+        "x": 0.15,
+        "y": 3.6
+      },
+      {
+        "entity_id": "sensor.master_bedroom_temperature",
+        "floor_id": "first",
+        "height_m": 1.5,
+        "x": 3.8,
+        "y": 2.0
+      },
+      {
+        "entity_id": "climate.bedroom_2_radiator",
+        "floor_id": "first",
+        "height_m": 0.6,
+        "x": 6.3,
+        "y": 0.55
+      },
+      {
+        "entity_id": "sensor.bedroom_2_temperature",
+        "floor_id": "first",
+        "height_m": 1.5,
+        "x": 5.0,
+        "y": 4.8
+      },
+      {
+        "entity_id": "climate.secondary_bathroom_radiator",
+        "floor_id": "first",
+        "height_m": 0.6,
+        "x": 2.2,
+        "y": 11.85
+      },
+      {
+        "entity_id": "sensor.secondary_bathroom_temperature",
+        "floor_id": "first",
+        "height_m": 1.5,
+        "x": 3.8,
+        "y": 8.6
+      },
+      {
+        "entity_id": "switch.secondary_bathroom_floor_mat",
+        "floor_id": "first",
+        "height_m": 1.2,
+        "x": 0.3,
+        "y": 8.4
+      },
+      {
+        "entity_id": "sensor.secondary_bathroom_floor_mat_power",
+        "floor_id": "first",
+        "height_m": 1.2,
+        "x": 0.3,
+        "y": 8.5
+      },
+      {
+        "entity_id": "sensor.secondary_bathroom_floor_temperature",
+        "floor_id": "first",
+        "height_m": 0.02,
+        "x": 2.15,
+        "y": 10.0
+      },
+      {
+        "entity_id": "climate.bedroom_4_radiator",
+        "floor_id": "first",
+        "height_m": 0.6,
+        "x": 6.3,
+        "y": 11.85
+      },
+      {
+        "entity_id": "sensor.bedroom_4_temperature",
+        "floor_id": "first",
+        "height_m": 1.5,
+        "x": 5.0,
+        "y": 7.4
+      },
+      {
+        "entity_id": "climate.landing_radiator",
+        "floor_id": "first",
+        "height_m": 0.6,
+        "x": 3.05,
+        "y": 6.8
+      },
+      {
+        "entity_id": "sensor.landing_temperature",
+        "floor_id": "first",
+        "height_m": 2.4,
+        "x": 4.5,
+        "y": 6.0
+      },
+      {
+        "entity_id": "climate.bathroom_radiator",
+        "floor_id": "first",
+        "height_m": 0.6,
+        "x": 6.4,
+        "y": 6.65
+      },
+      {
+        "entity_id": "switch.bathroom_floor_mat",
+        "floor_id": "first",
+        "height_m": 1.2,
+        "x": 5.0,
+        "y": 5.6
+      },
+      {
+        "entity_id": "sensor.bathroom_floor_mat_power",
+        "floor_id": "first",
+        "height_m": 1.2,
+        "x": 5.0,
+        "y": 5.7
+      },
+      {
+        "entity_id": "sensor.bathroom_air_temperature",
+        "floor_id": "first",
+        "height_m": 1.5,
+        "x": 7.6,
+        "y": 5.8
+      },
+      {
+        "entity_id": "sensor.bathroom_floor_temperature",
+        "floor_id": "first",
+        "height_m": 0.02,
+        "x": 6.4,
+        "y": 6.1
+      },
+      {
+        "entity_id": "binary_sensor.entrance_door",
+        "floor_id": "ground",
+        "height_m": 2.0,
+        "x": 4.0,
+        "y": 0.15
+      },
+      {
+        "entity_id": "lock.front_door",
+        "floor_id": "ground",
+        "height_m": 1.0,
+        "x": 4.0,
+        "y": 0.15
+      },
+      {
+        "entity_id": "cover.garage_door",
+        "floor_id": "ground",
+        "height_m": 2.4,
+        "x": 1.5,
+        "y": 0.15
+      },
+      {
+        "entity_id": "camera.entrance",
+        "floor_id": "ground",
+        "height_m": 2.5,
+        "x": 4.9,
+        "y": 0.1
+      },
+      {
+        "entity_id": "binary_sensor.hallway_motion",
+        "floor_id": "ground",
+        "height_m": 2.4,
+        "x": 3.2,
+        "y": 2.5
+      },
+      {
+        "entity_id": "binary_sensor.smoke_landing",
+        "floor_id": "first",
+        "height_m": 2.6,
+        "x": 3.8,
+        "y": 6.8
+      },
+      {
+        "entity_id": "light.ceiling_light",
+        "floor_id": "ground",
+        "height_m": 2.6,
+        "x": 2.6,
+        "y": 10.0
+      },
+      {
+        "entity_id": "light.floor_lamp",
+        "floor_id": "ground",
+        "height_m": 1.6,
+        "x": 0.6,
+        "y": 11.4
+      },
+      {
+        "entity_id": "light.kitchen_spots",
+        "floor_id": "ground",
+        "height_m": 2.6,
+        "x": 6.6,
+        "y": 9.0
+      },
+      {
+        "entity_id": "light.bedside",
+        "floor_id": "first",
+        "height_m": 0.7,
+        "x": 0.6,
+        "y": 2.2
+      },
+      {
+        "entity_id": "media_player.living_room_tv",
+        "floor_id": "ground",
+        "height_m": 1.1,
+        "x": 2.6,
+        "y": 11.85
+      },
+      {
+        "entity_id": "media_player.kitchen_speaker",
+        "floor_id": "ground",
+        "height_m": 1.0,
+        "x": 7.6,
+        "y": 10.5
+      },
+      {
+        "entity_id": "sensor.wifi_router",
+        "floor_id": "ground",
+        "height_m": 0.4,
+        "x": 5.0,
+        "y": 5.6
+      },
+      {
+        "entity_id": "sensor.wifi_ap_upstairs",
+        "floor_id": "first",
+        "height_m": 2.6,
+        "x": 3.8,
+        "y": 7.4
+      },
+      {
+        "entity_id": "switch.washing_machine",
+        "floor_id": "ground",
+        "height_m": 0.5,
+        "x": 6.0,
+        "y": 2.5
+      },
+      {
+        "entity_id": "switch.coffee_machine",
+        "floor_id": "ground",
+        "height_m": 1.0,
+        "x": 7.7,
+        "y": 11.3
+      },
+      {
+        "entity_id": "cover.living_room_blinds",
+        "floor_id": "ground",
+        "height_m": 2.3,
+        "x": 1.6,
+        "y": 11.9
+      }
+    ],
+    "version": 1
+  }
+}

@@ -1,0 +1,117 @@
+// Small alternative widgets: lock.button, select.buttons, number.stepper, number.input.
+import { Icon } from "@rivetjs/kit/icon";
+import { computed } from "@rivetjs/reactivity";
+import { Button } from "@rivetjs/ui/button";
+import { NumberField } from "@rivetjs/ui/number-field";
+import { Lock, LockOpen } from "lucide";
+import { callService, domainOf, isUnavailable } from "../../api/store.ts";
+import { entity } from "../../api/ws.ts";
+import { formatNumber, formatState } from "../../lib/format.ts";
+import { list, num } from "../caps.ts";
+import { EntityTitle, WidgetFrame, WidgetHeader } from "../parts.tsx";
+import type { WidgetProps } from "../types.ts";
+import { FIELD_CLASS } from "../../components/common.tsx";
+
+export function LockButtonWidget(props: WidgetProps) {
+  const st = entity(props.entityId);
+  const locked = () => st()?.state === "locked";
+  const busy = () => st()?.state === "locking" || st()?.state === "unlocking";
+  return (
+    <WidgetFrame entityId={props.entityId} size={props.size} widget="lock.button">
+      <EntityTitle entityId={props.entityId} />
+      <div class="flex flex-1 items-center justify-center">
+        <button
+          type="button"
+          class={[
+            "flex size-20 items-center justify-center rounded-full border-2 outline-none transition-[transform,background-color,border-color] duration-200 focus-visible:ring-4 focus-visible:ring-focus active:scale-95 disabled:opacity-50",
+            locked() ? "border-success/40 bg-success-soft text-success-soft-foreground" : "border-danger/40 bg-danger-soft text-danger-soft-foreground",
+            busy() && "animate-pulse",
+          ]}
+          aria-label={locked() ? "Unlock" : "Lock"}
+          disabled={isUnavailable(st()) || busy()}
+          onClick={() =>
+            void callService("lock", locked() ? "unlock" : "lock", {
+              entity_id: props.entityId,
+            })
+          }
+        >
+          <Icon icon={locked() ? Lock : LockOpen} size={34} />
+        </button>
+      </div>
+      <p class="text-center text-xs text-muted" aria-live="polite">
+        {busy() ? formatState(st()) : locked() ? "Tap to unlock" : "Tap to lock"}
+      </p>
+    </WidgetFrame>
+  );
+}
+
+export function SelectButtons(props: WidgetProps) {
+  const st = entity(props.entityId);
+  const options = computed(() => list(st()?.attributes.options));
+  return (
+    <WidgetFrame entityId={props.entityId} size={props.size} widget="select.buttons">
+      <WidgetHeader entityId={props.entityId} />
+      <div role="group" aria-label="Options" class="mt-auto flex flex-wrap gap-1.5">
+        {options().map((o) => (
+          <Button
+            size="sm"
+            variant={st()?.state === o ? "primary" : "tertiary"}
+            aria-pressed={st()?.state === o ? "true" : "false"}
+            isDisabled={isUnavailable(st())}
+            onPress={() =>
+              st()?.state !== o &&
+              void callService(domainOf(props.entityId), "select_option", {
+                entity_id: props.entityId,
+                option: o,
+              })
+            }
+          >
+            {o}
+          </Button>
+        ))}
+      </div>
+    </WidgetFrame>
+  );
+}
+
+function NumberWidget(props: WidgetProps & { variant: "stepper" | "input" }) {
+  const st = entity(props.entityId);
+  const a = () => st()?.attributes ?? {};
+  const value = computed(() => num(st()?.state));
+  const set = (v: number) => {
+    if (!Number.isFinite(v) || v === value()) return;
+    void callService(domainOf(props.entityId), "set_value", {
+      entity_id: props.entityId,
+      value: v,
+    });
+  };
+  return (
+    <WidgetFrame entityId={props.entityId} size={props.size} widget={`number.${props.variant}`}>
+      <WidgetHeader
+        entityId={props.entityId}
+        subtitle={value() !== undefined ? `${formatNumber(value()!, 2)} ${a().unit_of_measurement ?? ""}` : formatState(st())}
+      />
+      <div class="mt-auto">
+        <NumberField
+          class={FIELD_CLASS.numberField}
+          aria-label="Value"
+          value={value() ?? 0}
+          minValue={num(a().min) ?? 0}
+          maxValue={num(a().max) ?? 100}
+          step={num(a().step) ?? 1}
+          isDisabled={isUnavailable(st())}
+          onChange={set}
+        >
+          <NumberField.Group class="w-full">
+            {props.variant === "stepper" && <NumberField.DecrementButton />}
+            <NumberField.Input class="w-full min-w-0 text-center" />
+            {props.variant === "stepper" && <NumberField.IncrementButton />}
+          </NumberField.Group>
+        </NumberField>
+      </div>
+    </WidgetFrame>
+  );
+}
+
+export const NumberStepper = (props: WidgetProps) => <NumberWidget {...props} variant="stepper" />;
+export const NumberInputWidget = (props: WidgetProps) => <NumberWidget {...props} variant="input" />;

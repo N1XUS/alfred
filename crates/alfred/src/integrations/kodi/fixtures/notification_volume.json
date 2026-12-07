@@ -1,0 +1,1 @@
+{"jsonrpc": "2.0", "method": "Application.OnVolumeChanged", "params": {"data": {"muted": true, "volume": 35}, "sender": "xbmc"}}

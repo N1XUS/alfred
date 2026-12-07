@@ -1,0 +1,20 @@
+[package]
+name = "alfred-tunnel"
+description = "Hub side of the Alfred relay tunnel (remote access without port forwarding)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+futures = { workspace = true }
+base64 = { workspace = true }
+tokio-tungstenite = { workspace = true }
+reqwest = { workspace = true }
+hex = { workspace = true }
+rand = { workspace = true }

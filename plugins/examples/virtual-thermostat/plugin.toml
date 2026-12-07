@@ -1,0 +1,44 @@
+id = "virtual_thermostat"
+name = "Virtual thermostat"
+version = "1.0.0"
+description = "Climate entity that drives a heater switch from any temperature sensor (hysteresis control)."
+author = "Alfred examples"
+homepage = "https://github.com/alfred/alfred/tree/main/plugins/examples/virtual-thermostat"
+command = ["node", "main.mjs"]
+
+[config_schema]
+type = "object"
+required = ["sensor", "heater"]
+
+[config_schema.properties.name]
+type = "string"
+title = "Name"
+default = "Virtual thermostat"
+
+[config_schema.properties.sensor]
+type = "string"
+title = "Temperature sensor entity_id"
+description = "e.g. sensor.living_room_temperature"
+
+[config_schema.properties.heater]
+type = "string"
+title = "Heater switch entity_id"
+description = "e.g. switch.radiator_plug"
+
+[config_schema.properties.cold_tolerance]
+type = "number"
+title = "Turn heater on this far below target (°C)"
+default = 0.3
+
+[config_schema.properties.hot_tolerance]
+type = "number"
+title = "Turn heater off this far above target (°C)"
+default = 0.3
+
+[config_schema.properties.min_temp]
+type = "number"
+default = 7
+
+[config_schema.properties.max_temp]
+type = "number"
+default = 30

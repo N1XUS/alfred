@@ -1,0 +1,528 @@
+// Overview dashboard: a stored dashboard when one exists, otherwise auto-generated tiles grouped by area.
+import { Icon } from "@rivetjs/kit/icon";
+import { computed, signal, untrack } from "@rivetjs/reactivity";
+import { clientEffect, For, lazyComponent } from "@rivetjs/runtime/dom";
+import { Button } from "@rivetjs/ui/button";
+import { toast } from "@rivetjs/ui/toast";
+import { Markdown } from "@rivetjs/ui/markdown";
+import { Segment } from "@rivetjs/ui/segment";
+import { Skeleton } from "@rivetjs/ui/skeleton";
+import { Pencil, Shapes, SlidersHorizontal, Workflow } from "lucide";
+import { api, errorMessage } from "../api/client.ts";
+import { areaById, areas, config, domainOf, entityAreaId, entityName, registryById, displayName, user } from "../api/store.ts";
+import type { Dashboard, DashboardCard } from "../api/types.ts";
+import { entity, entityIds, entitiesLoaded } from "../api/ws.ts";
+import { Empty, lazyOptions, Loading } from "../components/common.tsx";
+import { chunkLoaded } from "../lib/chunks.ts";
+import { EntityTile } from "../components/EntityTile.tsx";
+import { HistoryChart } from "../components/HistoryChart.tsx";
+import { formatNumber, isActive, now } from "../lib/format.ts";
+import { areaIcon, domainIcon, type IconData } from "../lib/icons.ts";
+import { isInternalDashboard } from "../widgets/prefs.ts";
+
+const DashboardEditor = lazyComponent(
+  () => import("./DashboardEditor.tsx"),
+  (m) => chunkLoaded(m).DashboardEditor,
+  lazyOptions(() => <Loading label="Loading editor…" />, "the dashboard editor"),
+);
+const EnergyCard = lazyComponent(
+  () => import("../components/DashboardCards.tsx"),
+  (m) => chunkLoaded(m).EnergyCard,
+  lazyOptions(() => <Skeleton class="col-span-full h-28 rounded-2xl" />, "this card"),
+);
+const StatisticsCard = lazyComponent(
+  () => import("../components/DashboardCards.tsx"),
+  (m) => chunkLoaded(m).StatisticsCard,
+  lazyOptions(() => <Skeleton class="col-span-full h-48 rounded-2xl" />, "this card"),
+);
+
+const DOMAIN_ORDER = [
+  "light",
+  "switch",
+  "fan",
+  "cover",
+  "climate",
+  "lock",
+  "alarm_control_panel",
+  "valve",
+  "media_player",
+  "camera",
+  "timer",
+  "todo",
+  "input_boolean",
+  "select",
+  "input_select",
+  "number",
+  "input_number",
+  "button",
+  "sensor",
+  "binary_sensor",
+  "weather",
+];
+const OVERVIEW_EXCLUDED = new Set(["sun", "person", "device_tracker", "zone", "update", "persistent_notification"]);
+const AUTOMATION_DOMAINS = new Set(["automation", "script", "scene"]);
+const DOMAIN_GROUP_LABEL: Record<string, string> = {
+  light: "Lights",
+  switch: "Switches",
+  fan: "Fans",
+  cover: "Covers",
+  climate: "Climate",
+  lock: "Locks",
+  media_player: "Media",
+  sensor: "Sensors",
+  binary_sensor: "Binary sensors",
+  camera: "Cameras",
+  weather: "Weather",
+  alarm_control_panel: "Alarm",
+  valve: "Valves",
+  timer: "Timers",
+  todo: "To-do lists",
+  schedule: "Schedules",
+};
+
+interface Group {
+  id: string;
+  title: string;
+  icon: IconData;
+  entities: string[];
+}
+
+function domainRank(id: string): number {
+  const i = DOMAIN_ORDER.indexOf(domainOf(id));
+  return i < 0 ? DOMAIN_ORDER.length : i;
+}
+
+const groups = computed<Group[]>(() => {
+  const reg = registryById();
+  const byArea = new Map<string, string[]>();
+  const unassigned = new Map<string, string[]>();
+  const auto: string[] = [];
+  for (const id of entityIds()) {
+    const e = reg.get(id);
+    if (e?.hidden || e?.disabled) continue;
+    const domain = domainOf(id);
+    if (OVERVIEW_EXCLUDED.has(domain)) continue;
+    if (AUTOMATION_DOMAINS.has(domain)) {
+      auto.push(id);
+      continue;
+    }
+    const area = entityAreaId(id);
+    if (area && areaById().has(area)) {
+      if (!byArea.has(area)) byArea.set(area, []);
+      byArea.get(area)!.push(id);
+    } else {
+      const key = DOMAIN_GROUP_LABEL[domain] ? domain : "other";
+      if (!unassigned.has(key)) unassigned.set(key, []);
+      unassigned.get(key)!.push(id);
+    }
+  }
+  const sortIds = (ids: string[]) => ids.sort((a, b) => domainRank(a) - domainRank(b) || entityName(a).localeCompare(entityName(b)));
+  const out: Group[] = [];
+  const sortedAreas = [...areas()].sort((a, b) => String(a.floor ?? "").localeCompare(String(b.floor ?? "")) || a.name.localeCompare(b.name));
+  for (const a of sortedAreas) {
+    const ids = byArea.get(a.id);
+    if (ids?.length)
+      out.push({
+        id: `area:${a.id}`,
+        title: a.name,
+        icon: areaIcon(a.icon, a.name),
+        entities: sortIds(ids),
+      });
+  }
+  const unassignedKeys = [...unassigned.keys()].sort((a, b) => DOMAIN_ORDER.indexOf(a) - DOMAIN_ORDER.indexOf(b));
+  for (const k of unassignedKeys) {
+    out.push({
+      id: `domain:${k}`,
+      title: DOMAIN_GROUP_LABEL[k] ?? "Other",
+      icon: k === "other" ? Shapes : domainIcon(k),
+      entities: sortIds(unassigned.get(k)!),
+    });
+  }
+  if (auto.length)
+    out.push({
+      id: "automations",
+      title: "Scenes, scripts & automations",
+      icon: Workflow,
+      entities: sortIds(auto),
+    });
+  return out;
+});
+
+/** The auto layout as a stored dashboard: one area card per area, tile cards for the rest. */
+function seedDashboard(): Dashboard {
+  const cards: DashboardCard[] = groups().map((g) =>
+    g.id.startsWith("area:") ? { type: "area", title: g.title, area_id: g.id.slice(5) } : { type: "tile", title: g.title, entities: [...g.entities] },
+  );
+  return {
+    id: "default",
+    title: "Home",
+    icon: "house",
+    views: [{ title: "Home", cards }],
+  };
+}
+
+const summary = computed(() => {
+  let lightsOn = 0;
+  let open = 0;
+  let power = 0;
+  let hasPower = false;
+  const temps: number[] = [];
+  for (const id of entityIds()) {
+    const st = entity(id)();
+    if (!st) continue;
+    const d = domainOf(id);
+    const dc = st.attributes.device_class;
+    if (d === "light" && st.state === "on") lightsOn++;
+    if ((d === "binary_sensor" && (dc === "door" || dc === "window" || dc === "garage_door") && st.state === "on") || (d === "cover" && st.state === "open"))
+      open++;
+    if (d === "sensor" && dc === "temperature" && Number.isFinite(Number(st.state))) temps.push(Number(st.state));
+    if (d === "sensor" && dc === "power" && Number.isFinite(Number(st.state))) {
+      power += Number(st.state);
+      hasPower = true;
+    }
+  }
+  return {
+    lightsOn,
+    open,
+    temp: temps.length ? temps.reduce((a, b) => a + b, 0) / temps.length : null,
+    power: hasPower ? power : null,
+  };
+});
+
+/** Part of the day the hero is painted for. */
+function phase(): "morning" | "day" | "evening" | "night" {
+  const h = new Date(now()).getHours();
+  return h < 5 || h >= 22 ? "night" : h < 11 ? "morning" : h < 17 ? "day" : "evening";
+}
+
+function greeting(): string {
+  const h = new Date(now()).getHours();
+  return h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+}
+
+/** Room / group heading: the name large, with what matters at a glance (temperature, how many things are on). */
+function GroupHeading(props: { title: string; icon: IconData; ids: string[] }) {
+  const glance = computed(() => {
+    let temp: number | null = null;
+    let on = 0;
+    for (const id of props.ids) {
+      const st = entity(id)();
+      if (!st) continue;
+      const d = domainOf(id);
+      if (temp === null && d === "sensor" && st.attributes.device_class === "temperature" && Number.isFinite(Number(st.state))) temp = Number(st.state);
+      if (temp === null && d === "climate" && Number.isFinite(Number(st.attributes.current_temperature))) temp = Number(st.attributes.current_temperature);
+      if ((d === "light" || d === "switch" || d === "fan" || d === "media_player") && isActive(st)) on++;
+    }
+    return { temp, on };
+  });
+  return (
+    <div class="mb-3.5 flex items-baseline justify-between gap-3 px-0.5">
+      <h2 class="font-display flex min-w-0 items-center gap-2.5 text-[1.375rem] font-semibold tracking-[-0.025em] text-foreground">
+        <Icon icon={props.icon} size={20} class="shrink-0 text-muted" />
+        <span class="truncate">{props.title}</span>
+      </h2>
+      <p class="flex shrink-0 items-baseline gap-3 text-sm text-muted">
+        {glance().on > 0 && <span class="font-medium text-warning-soft-foreground">{glance().on} on</span>}
+        {glance().temp !== null && <span class="font-display text-lg font-medium tabular-nums text-foreground">{formatNumber(glance().temp!)}°</span>}
+      </p>
+    </div>
+  );
+}
+
+/** A big, light-weight numeral with a small label above: the hero's at-a-glance readings. */
+function HeroStat(props: { label: string; value: string; unit: string }) {
+  return (
+    <div>
+      <p class="hero__muted text-xs font-medium uppercase tracking-[0.1em]">{props.label}</p>
+      <p class="font-display mt-1 whitespace-nowrap text-6xl font-light tabular-nums tracking-[-0.05em] @5xl:text-7xl">
+        {props.value}
+        <span class="hero__muted ml-0.5 align-top text-2xl font-normal @5xl:text-3xl">{props.unit}</span>
+      </p>
+    </div>
+  );
+}
+
+/** Entity grid; widgets span 1 or 2 columns (and 2 rows when large), packed densely. */
+export const GRID_CLASS = "grid grid-flow-row-dense grid-cols-2 gap-3 @xl:gap-4 @xl:grid-cols-3 @3xl:grid-cols-4 @6xl:grid-cols-5";
+
+function TileGrid(props: { ids: string[] }) {
+  return (
+    <div class={GRID_CLASS}>
+      <For each={props.ids} by={(id) => id}>
+        {(id) => <EntityTile entityId={id()} />}
+      </For>
+    </div>
+  );
+}
+
+/** Consecutive `widget` cards share one grid. */
+function WidgetCardGrid(props: { cards: DashboardCard[] }) {
+  return (
+    <div class={GRID_CLASS}>
+      {props.cards.map((c) =>
+        c.entity ? (
+          <EntityTile entityId={c.entity} widget={c.widget} size={c.size} options={c.options} />
+        ) : (
+          <div class="rounded-2xl border border-dashed border-separator p-4 text-sm text-muted">Widget card without an entity.</div>
+        ),
+      )}
+    </div>
+  );
+}
+
+/** Split a view's cards into runs: widget cards grouped, the others one by one. */
+function cardRuns(cards: DashboardCard[]): { widgets?: DashboardCard[]; card?: DashboardCard }[] {
+  const out: { widgets?: DashboardCard[]; card?: DashboardCard }[] = [];
+  for (const c of cards) {
+    if (c.type === "widget") {
+      const last = out[out.length - 1];
+      if (last?.widgets) last.widgets.push(c);
+      else out.push({ widgets: [c] });
+    } else out.push({ card: c });
+  }
+  return out;
+}
+
+function AutoDashboard() {
+  return (
+    <>
+      {() =>
+        !entitiesLoaded() ? (
+          <div class={GRID_CLASS}>
+            {[1, 2, 3, 4, 5, 6, 7, 8].map(() => (
+              <Skeleton class="h-[8.5rem] rounded-2xl" />
+            ))}
+          </div>
+        ) : groups().length === 0 ? (
+          <Empty
+            icon={Shapes}
+            title="No devices yet"
+            description="Add an integration or install a plugin to bring your devices into Alfred."
+            action={
+              <a class="text-sm text-accent hover:underline" href="#/integrations">
+                Browse integrations
+              </a>
+            }
+          />
+        ) : null
+      }
+      <div class="flex flex-col gap-10">
+        <For each={groups()} by={(g) => g.id}>
+          {(g) => (
+            <section aria-label={g().title}>
+              <GroupHeading title={g().title} icon={g().icon} ids={g().entities} />
+              <TileGrid ids={g().entities} />
+            </section>
+          )}
+        </For>
+      </div>
+    </>
+  );
+}
+
+function DashboardCardView(props: { card: DashboardCard }) {
+  const c = props.card;
+  if (c.type === "energy") return <EnergyCard card={c} />;
+  if (c.type === "statistics") return <StatisticsCard card={c} />;
+  if (c.type === "markdown") {
+    return (
+      <div class="col-span-full rounded-2xl border border-separator bg-surface p-4">
+        {c.title && <h3 class="mb-2 font-semibold">{c.title}</h3>}
+        <Markdown content={c.content ?? ""} />
+      </div>
+    );
+  }
+  if (c.type === "sensor_graph") {
+    return (
+      <div class="col-span-full flex flex-col gap-4 rounded-2xl border border-separator bg-surface p-4">
+        {c.title && <h3 class="font-semibold">{c.title}</h3>}
+        {(c.entities ?? []).map((id) => (
+          <div>
+            <p class="mb-1 text-sm text-muted">{entityName(id)}</p>
+            <HistoryChart entityId={id} hours={24} unit={entity(id)()?.attributes.unit_of_measurement} height={140} />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  // `area_id` is the current field; older dashboards listed area ids in `entities`.
+  const areaIds = c.area_id ? [c.area_id] : (c.entities ?? []);
+  const ids =
+    c.type === "area"
+      ? entityIds().filter((id) => areaIds.includes(entityAreaId(id) ?? "") && !registryById().get(id)?.hidden)
+      : c.type === "tile" || c.type === "entities"
+        ? (c.entities ?? [])
+        : null;
+  if (!ids) {
+    return <div class="col-span-full rounded-2xl border border-dashed border-separator p-4 text-sm text-muted">Unsupported card type “{String(c.type)}”.</div>;
+  }
+  return (
+    <div class="col-span-full">
+      {c.title && <h3 class="mb-3 text-sm font-semibold uppercase tracking-wide text-muted">{c.title}</h3>}
+      <TileGrid ids={ids} />
+    </div>
+  );
+}
+
+function StoredDashboard(props: { dashboard: Dashboard }) {
+  const view = signal<string | number | null>("0");
+  return (
+    <div class="flex flex-col gap-6">
+      {props.dashboard.views.length > 1 && (
+        <Segment aria-label="Views" selectedKey={view} class="self-start">
+          {props.dashboard.views.map((v, i) => (
+            <Segment.Item id={String(i)}>{v.title}</Segment.Item>
+          ))}
+        </Segment>
+      )}
+      {() => {
+        const v = props.dashboard.views[Number(view() ?? 0)];
+        return v ? (
+          <div class="flex flex-col gap-6">
+            {cardRuns(v.cards).map((run) => (run.widgets ? <WidgetCardGrid cards={run.widgets} /> : <DashboardCardView card={run.card!} />))}
+          </div>
+        ) : null;
+      }}
+    </div>
+  );
+}
+
+export function Overview() {
+  const dashboards = signal<Dashboard[]>([]);
+  const selected = signal<string | number | null>("auto");
+  const editing = signal(false);
+  const customizing = signal(false);
+
+  const current = computed(() => dashboards().find((x) => x.id === selected()) ?? null);
+  const customize = async () => {
+    const existing = dashboards().find((d) => d.id === "default");
+    if (existing) {
+      selected.set("default");
+      editing.set(true);
+      return;
+    }
+    customizing.set(true);
+    try {
+      const saved = await api.saveDashboard(seedDashboard());
+      dashboards.set([...dashboards().filter((d) => d.id !== saved.id), saved]);
+      selected.set(saved.id);
+      editing.set(true);
+    } catch (err) {
+      toast.danger("Could not create the dashboard", {
+        description: errorMessage(err),
+      });
+    } finally {
+      customizing.set(false);
+    }
+  };
+  clientEffect(() => {
+    api
+      .dashboards()
+      .then((d) => dashboards.set(Array.isArray(d) ? d.filter((x) => !isInternalDashboard(x)) : []))
+      .catch(() => dashboards.set([]));
+  });
+
+  return (
+    <div class="@container">
+      <header class="mb-8 flex flex-col gap-6">
+        <div class="flex items-center justify-between gap-3">
+          <p class="text-sm font-medium text-muted">{config()?.location_name ?? "Home"}</p>
+          {() =>
+            editing() ? null : (
+              <div class="shrink-0">
+                {current() ? (
+                  <Button size="sm" variant="ghost" onPress={() => editing.set(true)}>
+                    <Icon icon={Pencil} size={14} />
+                    Edit dashboard
+                  </Button>
+                ) : entitiesLoaded() && groups().length > 0 ? (
+                  <Button size="sm" variant="ghost" isPending={customizing()} onPress={() => void customize()}>
+                    <Icon icon={SlidersHorizontal} size={14} />
+                    Customize
+                  </Button>
+                ) : null}
+              </div>
+            )
+          }
+        </div>
+        <div class="hero -mt-2 grid gap-7 @3xl:grid-cols-[minmax(0,1fr)_auto] @3xl:items-end" data-phase={phase()}>
+          <div class="min-w-0">
+            <h1 class="text-[2.75rem] font-semibold leading-[1.0] tracking-[-0.045em] @xl:text-6xl @5xl:text-7xl">
+              {greeting()}
+              {displayName() ? (
+                <>
+                  ,<br />
+                  <span class="hero__name">{displayName().split(" ")[0]}.</span>
+                </>
+              ) : (
+                "."
+              )}
+            </h1>
+            <p class="hero__muted mt-5 max-w-xl text-lg leading-snug @xl:text-xl">
+              {summary().lightsOn ? (
+                <span class="hero__strong font-medium">
+                  {summary().lightsOn} light{summary().lightsOn === 1 ? "" : "s"} on
+                </span>
+              ) : (
+                "All lights off"
+              )}
+              {summary().open ? (
+                <>
+                  {", "}
+                  <span class="hero__strong font-medium">
+                    {summary().open} {summary().open === 1 ? "thing" : "things"} open
+                  </span>
+                  .
+                </>
+              ) : (
+                " and everything is closed."
+              )}
+            </p>
+          </div>
+          {(summary().temp !== null || summary().power !== null) && (
+            <div class="flex gap-8 @3xl:gap-10">
+              {summary().temp !== null && <HeroStat label="Inside" value={formatNumber(summary().temp!)} unit="°" />}
+              {summary().power !== null && (
+                <HeroStat
+                  label="Using now"
+                  value={summary().power! >= 1000 ? formatNumber(summary().power! / 1000, 1) : formatNumber(summary().power!, 0)}
+                  unit={summary().power! >= 1000 ? "kW" : "W"}
+                />
+              )}
+            </div>
+          )}
+        </div>
+        {() =>
+          editing() || dashboards().length === 0 ? null : (
+            <Segment aria-label="Dashboard" selectedKey={selected} class="self-start">
+              <Segment.Item id="auto">Auto</Segment.Item>
+              {dashboards().map((d) => (
+                <Segment.Item id={d.id}>{d.title}</Segment.Item>
+              ))}
+            </Segment>
+          )
+        }
+      </header>
+      {() => {
+        const d = current();
+        const edit = editing();
+        return untrack(() =>
+          d && edit ? (
+            <DashboardEditor
+              dashboard={d}
+              onCancel={() => editing.set(false)}
+              onSaved={(saved) => {
+                dashboards.set(dashboards().map((x) => (x.id === saved.id ? saved : x)));
+                editing.set(false);
+              }}
+            />
+          ) : d ? (
+            <StoredDashboard dashboard={d} />
+          ) : (
+            <AutoDashboard />
+          ),
+        );
+      }}
+    </div>
+  );
+}

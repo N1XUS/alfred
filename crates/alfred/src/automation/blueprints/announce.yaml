@@ -1,0 +1,51 @@
+blueprint:
+  name: Announce on lights and notify
+  description: >-
+    Script blueprint: send a message through a notify service and flash a
+    group of lights so people notice it.
+  domain: script
+  author: Alfred
+  input:
+    notify_service:
+      name: Notify service
+      default: notify.notify
+      selector:
+        text: {}
+    lights:
+      name: Lights to flash
+      selector:
+        target:
+          entity:
+            domain: light
+    flash_seconds:
+      name: Flash duration
+      default: 3
+      selector:
+        number:
+          min: 1
+          max: 30
+          unit_of_measurement: seconds
+
+fields:
+  message:
+    name: Message
+    required: true
+    selector:
+      text: {}
+
+mode: queued
+
+variables:
+  flash_for: !input flash_seconds
+
+sequence:
+  - action: !input notify_service
+    data:
+      message: "{{ message }}"
+  - action: light.turn_on
+    target: !input lights
+    data:
+      flash: long
+  - delay: "{{ flash_for }}"
+  - action: light.turn_off
+    target: !input lights

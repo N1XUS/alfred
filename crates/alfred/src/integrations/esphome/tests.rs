@@ -1,0 +1,527 @@
+use super::*;
+use crate::core::storage::Storage;
+use crate::core::Target;
+use crate::integrations::ConfigEntry;
+use base64::Engine;
+use std::sync::atomic::AtomicUsize;
+use tokio::net::TcpListener;
+
+// ---------------------------------------------------------------------------
+// fake device
+// ---------------------------------------------------------------------------
+
+#[derive(Default)]
+struct FakeState {
+    cmds: Vec<(u16, Vec<u8>)>,
+    switch_on: bool,
+    pongs: usize,
+}
+
+struct Fake {
+    port: u16,
+    st: Arc<Mutex<FakeState>>,
+    conns: Arc<AtomicUsize>,
+    kill: tokio::sync::watch::Sender<u32>,
+}
+
+impl Fake {
+    fn kill_connections(&self) {
+        self.kill.send_modify(|g| *g += 1);
+    }
+    fn cmds(&self, ty: u16) -> Vec<Vec<u8>> {
+        self.st.lock().cmds.iter().filter(|(t, _)| *t == ty).map(|(_, d)| d.clone()).collect()
+    }
+}
+
+const PSK: [u8; 32] = [7u8; 32];
+const RGB_MODE: i32 = cap::ON_OFF | cap::BRIGHTNESS | cap::RGB;
+
+async fn start_fake(psk: Option<[u8; 32]>) -> Fake {
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let st = Arc::new(Mutex::new(FakeState::default()));
+    let conns = Arc::new(AtomicUsize::new(0));
+    let (kill, kill_rx) = tokio::sync::watch::channel(0u32);
+    let (st2, conns2) = (st.clone(), conns.clone());
+    tokio::spawn(async move {
+        while let Ok((s, _)) = l.accept().await {
+            conns2.fetch_add(1, Ordering::SeqCst);
+            let (st, mut kill) = (st2.clone(), kill_rx.clone());
+            kill.mark_unchanged();
+            tokio::spawn(async move {
+                tokio::select! {
+                    _ = serve_conn(s, psk, st) => {}
+                    _ = kill.changed() => {}
+                }
+            });
+        }
+    });
+    Fake { port, st, conns, kill }
+}
+
+fn light_state(key: u32, on: bool, bri: f32, rgb: (f32, f32, f32)) -> LightStateResponse {
+    LightStateResponse { key, state: on, brightness: bri, red: rgb.0, green: rgb.1, blue: rgb.2, color_mode: RGB_MODE, ..Default::default() }
+}
+
+async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeState>>) -> Result<()> {
+    let codec = match psk {
+        Some(k) => Codec::Noise(Arc::new(frame::server_handshake(&mut s, &k, "kitchen-node").await?)),
+        None => Codec::Plain,
+    };
+    let (rh, wh) = s.into_split();
+    let mut r = FrameReader::new(rh, codec.clone());
+    let mut w = FrameWriter::new(wh, codec);
+    loop {
+        let (t, d) = r.recv().await?;
+        match t {
+            id::HELLO_REQUEST => {
+                let h: HelloRequest = decode(&d)?;
+                assert_eq!(h.client_info, "Alfred");
+                w.send(id::HELLO_RESPONSE, &enc(&HelloResponse { api_version_major: 1, api_version_minor: 10, server_info: "fake".into(), name: "kitchen-node".into() })).await?;
+            }
+            id::CONNECT_REQUEST => {
+                let c: ConnectRequest = decode(&d)?;
+                w.send(id::CONNECT_RESPONSE, &enc(&ConnectResponse { invalid_password: c.password != "pw" })).await?;
+            }
+            id::DEVICE_INFO_REQUEST => {
+                // A ping in the middle of setup must be answered.
+                w.send(id::PING_REQUEST, &[]).await?;
+                let dev = DeviceInfoResponse {
+                    name: "kitchen-node".into(),
+                    friendly_name: "Kitchen Node".into(),
+                    mac_address: "AA:BB:CC:DD:EE:FF".into(),
+                    esphome_version: "2024.6.0".into(),
+                    model: "esp32dev".into(),
+                    suggested_area: "Kitchen".into(),
+                    ..Default::default()
+                };
+                w.send(id::DEVICE_INFO_RESPONSE, &enc(&dev)).await?;
+            }
+            id::LIST_ENTITIES_REQUEST => {
+                w.send(id::LIST_SWITCH, &enc(&ListEntitiesSwitchResponse { object_id: "relay".into(), key: 1, name: "Relay".into(), ..Default::default() })).await?;
+                let light = ListEntitiesLightResponse { object_id: "lamp".into(), key: 2, name: "Lamp".into(), supported_color_modes: vec![RGB_MODE], effects: vec!["None".into(), "Rainbow".into()], ..Default::default() };
+                w.send(id::LIST_LIGHT, &enc(&light)).await?;
+                let sensor = ListEntitiesSensorResponse { object_id: "temp".into(), key: 3, name: "Temperature".into(), unit_of_measurement: "°C".into(), accuracy_decimals: 1, device_class: "temperature".into(), state_class: 1, ..Default::default() };
+                w.send(id::LIST_SENSOR, &enc(&sensor)).await?;
+                // Unsupported entity type (camera) is ignored.
+                w.send(43, b"\x0a\x03cam").await?;
+                w.send(id::LIST_DONE, &[]).await?;
+            }
+            id::SUBSCRIBE_STATES_REQUEST => {
+                let on = st.lock().switch_on;
+                w.send(id::SWITCH_STATE, &enc(&SwitchStateResponse { key: 1, state: on })).await?;
+                w.send(id::LIGHT_STATE, &enc(&light_state(2, false, 1.0, (1.0, 1.0, 1.0)))).await?;
+                w.send(id::SENSOR_STATE, &enc(&SensorStateResponse { key: 3, state: 21.54, missing_state: false })).await?;
+            }
+            id::SWITCH_COMMAND => {
+                st.lock().cmds.push((t, d.clone()));
+                let c: SwitchCommandRequest = decode(&d)?;
+                st.lock().switch_on = c.state;
+                w.send(id::SWITCH_STATE, &enc(&SwitchStateResponse { key: c.key, state: c.state })).await?;
+            }
+            id::LIGHT_COMMAND => {
+                st.lock().cmds.push((t, d.clone()));
+                let c: LightCommandRequest = decode(&d)?;
+                w.send(id::LIGHT_STATE, &enc(&light_state(c.key, c.state, c.brightness, (c.red, c.green, c.blue)))).await?;
+            }
+            id::PING_RESPONSE => st.lock().pongs += 1,
+            id::PING_REQUEST => w.send(id::PING_RESPONSE, &[]).await?,
+            _ => st.lock().cmds.push((t, d)),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// helpers
+// ---------------------------------------------------------------------------
+
+fn hub() -> (Arc<Hub>, tempfile::TempDir) {
+    let (s, d) = Storage::temp();
+    (Hub::new(s, d.path().to_owned()).unwrap(), d)
+}
+
+async fn setup(h: &Arc<Hub>, opts: Value) -> SetupCtx {
+    let entry = ConfigEntry { entry_id: "e".into(), domain: "esphome".into(), title: "ESPHome".into(), options: opts.as_object().cloned().unwrap(), enabled: true };
+    let mut ctx = SetupCtx::new(h.clone(), entry);
+    Esphome.setup(&mut ctx).await.unwrap();
+    ctx
+}
+
+async fn wait_for(h: &Arc<Hub>, id: &str, f: impl Fn(&State) -> bool) -> State {
+    for _ in 0..250 {
+        if let Some(s) = h.states.get(id).filter(|s| f(s)) {
+            return s;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("timeout waiting for {id}: {:?}", h.states.get(id));
+}
+
+const SWITCH: &str = "switch.kitchen_node_relay";
+const LIGHT: &str = "light.kitchen_node_lamp";
+const SENSOR: &str = "sensor.kitchen_node_temperature";
+
+async fn full_flow(encrypted: bool) {
+    let fake = start_fake(encrypted.then_some(PSK)).await;
+    let (h, _d) = hub();
+    let mut opts = json!({"host": "127.0.0.1", "port": fake.port, "password": "pw"});
+    if encrypted {
+        opts["encryption_key"] = json!(base64::engine::general_purpose::STANDARD.encode(PSK));
+    }
+    let ctx = setup(&h, opts).await;
+
+    // Handshake + list entities + initial states.
+    let s = wait_for(&h, SENSOR, |s| s.state == "21.5").await;
+    assert_eq!(s.attributes["unit_of_measurement"], "°C");
+    assert_eq!(s.attributes["state_class"], "measurement");
+    assert_eq!(s.attributes["friendly_name"], "Kitchen Node Temperature");
+    wait_for(&h, SWITCH, |s| s.state == "off").await;
+    let l = wait_for(&h, LIGHT, |s| s.state == "off").await;
+    assert_eq!(l.attributes["supported_color_modes"], json!(["rgb"]));
+    assert_eq!(l.attributes["effect_list"], json!(["None", "Rainbow"]));
+    assert!(h.states.all().iter().all(|s| !s.entity_id.contains("cam")));
+    assert_eq!(fake.st.lock().pongs, 1, "ping sent during setup must be answered");
+
+    // Device registry.
+    let dev = h.registry.device("esphome_aa_bb_cc_dd_ee_ff").expect("device registered");
+    assert_eq!(dev.name, "Kitchen Node");
+    assert_eq!(dev.manufacturer.as_deref(), Some("Espressif"));
+    assert_eq!(dev.model.as_deref(), Some("esp32dev"));
+    assert_eq!(dev.sw_version.as_deref(), Some("ESPHome 2024.6.0"));
+    assert_eq!(dev.identifiers, vec!["aa:bb:cc:dd:ee:ff".to_owned()]);
+    assert_eq!(dev.area_id, h.registry.area_by_name("Kitchen").map(|a| a.id));
+    assert!(h.registry.entities_of_device(&dev.id).contains(&SWITCH.to_owned()));
+
+    // Switch command round trip.
+    h.call_service("switch", "turn_on", Target::entities([SWITCH]), Default::default(), Context::new()).await.unwrap();
+    wait_for(&h, SWITCH, |s| s.state == "on").await;
+    let c: SwitchCommandRequest = decode(&fake.cmds(id::SWITCH_COMMAND)[0]).unwrap();
+    assert_eq!(c, SwitchCommandRequest { key: 1, state: true });
+
+    // Light command round trip.
+    let data = json!({"brightness": 51, "rgb_color": [255, 0, 0]}).as_object().cloned().unwrap();
+    h.call_service("light", "turn_on", Target::entities([LIGHT]), data, Context::new()).await.unwrap();
+    let l = wait_for(&h, LIGHT, |s| s.state == "on").await;
+    assert_eq!(l.attributes["brightness"], 51);
+    assert_eq!(l.attributes["rgb_color"], json!([255, 0, 0]));
+    assert_eq!(l.attributes["color_mode"], "rgb");
+    let c: LightCommandRequest = decode(&fake.cmds(id::LIGHT_COMMAND)[0]).unwrap();
+    assert!(c.has_state && c.state && c.has_brightness && c.has_rgb && !c.has_color_temperature);
+    assert!((c.brightness - 0.2).abs() < 1e-6);
+    assert_eq!((c.red, c.green, c.blue), (1.0, 0.0, 0.0));
+
+    // Connection drop → unavailable → reconnect (1 s backoff) → states back.
+    fake.kill_connections();
+    wait_for(&h, SWITCH, |s| s.state == STATE_UNAVAILABLE).await;
+    assert_eq!(h.states.get(SENSOR).unwrap().state, STATE_UNAVAILABLE);
+    assert_eq!(h.states.get(SENSOR).unwrap().attributes["unit_of_measurement"], "°C");
+    let err = h.call_service("switch", "turn_off", Target::entities([SWITCH]), Default::default(), Context::new()).await;
+    assert!(err.is_err(), "commands fail while disconnected");
+    wait_for(&h, SWITCH, |s| s.state == "on").await;
+    wait_for(&h, SENSOR, |s| s.state == "21.5").await;
+    assert_eq!(fake.conns.load(Ordering::SeqCst), 2);
+
+    // Unloading the entry marks entities unavailable.
+    for t in ctx.tasks {
+        t.abort();
+        let _ = t.await;
+    }
+    assert_eq!(h.states.get(SWITCH).unwrap().state, STATE_UNAVAILABLE);
+    let _ = h.call_service("switch", "turn_on", Target::entities([SWITCH]), Default::default(), Context::new()).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(fake.cmds(id::SWITCH_COMMAND).len(), 1, "no commands after unload");
+}
+
+#[tokio::test]
+async fn plaintext_device_full_flow() {
+    full_flow(false).await;
+}
+
+#[tokio::test]
+async fn noise_device_full_flow() {
+    full_flow(true).await;
+}
+
+#[tokio::test]
+async fn wrong_password_or_key_registers_nothing() {
+    let fake = start_fake(None).await;
+    let (h, _d) = hub();
+    let _ctx = setup(&h, json!({"host": "127.0.0.1", "port": fake.port, "password": "nope"})).await;
+    let fake2 = start_fake(Some(PSK)).await;
+    let _ctx2 = setup(&h, json!({"host": "127.0.0.1", "port": fake2.port, "encryption_key": base64::engine::general_purpose::STANDARD.encode([1u8; 32])})).await;
+    for _ in 0..50 {
+        if fake.conns.load(Ordering::SeqCst) >= 1 && fake2.conns.load(Ordering::SeqCst) >= 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(h.states.get(SWITCH).is_none());
+    assert!(h.registry.devices().iter().all(|d| d.platform != "esphome"));
+}
+
+#[tokio::test]
+async fn setup_validates_config() {
+    let (h, _d) = hub();
+    let entry = |o: Value| ConfigEntry { entry_id: "e".into(), domain: "esphome".into(), title: "x".into(), options: o.as_object().cloned().unwrap(), enabled: true };
+    assert!(Esphome.setup(&mut SetupCtx::new(h.clone(), entry(json!({})))).await.is_err());
+    assert!(Esphome.setup(&mut SetupCtx::new(h.clone(), entry(json!({"host": "a", "encryption_key": "short"})))).await.is_err());
+    // Unreachable device: setup still succeeds (reconnects in background).
+    let mut ctx = SetupCtx::new(h.clone(), entry(json!({"host": "127.0.0.1", "port": 1})));
+    assert!(Esphome.setup(&mut ctx).await.is_ok());
+    for t in ctx.tasks {
+        t.abort();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// pure mapping
+// ---------------------------------------------------------------------------
+
+fn data(v: Value) -> Map<String, Value> {
+    v.as_object().cloned().unwrap()
+}
+
+fn cmd<M: Message + Default>(info: &Info, svc: &str, d: Value, want_ty: u16) -> M {
+    let (ty, b) = build_command(info, svc, &data(d), None).unwrap();
+    assert_eq!(ty, want_ty);
+    decode(&b).unwrap()
+}
+
+#[test]
+fn sensor_rendering() {
+    let info = Info::Sensor(ListEntitiesSensorResponse { key: 1, accuracy_decimals: 2, state_class: 2, ..Default::default() });
+    let r = |v: f32, missing: bool| render_state(&info, &StateMsg::Sensor(SensorStateResponse { key: 1, state: v, missing_state: missing }), "S").unwrap();
+    assert_eq!(r(1.0 / 3.0, false).0, "0.33");
+    assert_eq!(r(-0.001, false).0, "0.00");
+    assert_eq!(r(-1.5, false).0, "-1.50");
+    assert_eq!(r(f32::NAN, false).0, STATE_UNKNOWN);
+    assert_eq!(r(1.0, true).0, STATE_UNKNOWN);
+    assert_eq!(r(1.0, false).1["state_class"], "total_increasing");
+    let zero = Info::Sensor(ListEntitiesSensorResponse { key: 1, ..Default::default() });
+    assert_eq!(render_state(&zero, &StateMsg::Sensor(SensorStateResponse { key: 1, state: -0.2, missing_state: false }), "S").unwrap().0, "0");
+    // Wrong message type for the entity.
+    assert!(render_state(&info, &StateMsg::Switch(SwitchStateResponse { key: 1, state: true }), "S").is_none());
+}
+
+#[test]
+fn light_modes_and_color_temp() {
+    assert_eq!(light_mode_name(cap::ON_OFF), "onoff");
+    assert_eq!(light_mode_name(cap::ON_OFF | cap::BRIGHTNESS), "brightness");
+    assert_eq!(light_mode_name(cap::ON_OFF | cap::BRIGHTNESS | cap::WHITE), "white");
+    assert_eq!(light_mode_name(cap::ON_OFF | cap::BRIGHTNESS | cap::COLOR_TEMPERATURE), "color_temp");
+    assert_eq!(light_mode_name(cap::ON_OFF | cap::BRIGHTNESS | cap::COLD_WARM_WHITE), "color_temp");
+    assert_eq!(light_mode_name(RGB_MODE | cap::WHITE), "rgbw");
+    assert_eq!(light_mode_name(RGB_MODE | cap::COLD_WARM_WHITE), "rgbww");
+    let ct = cap::ON_OFF | cap::BRIGHTNESS | cap::COLOR_TEMPERATURE;
+    let info = Info::Light(ListEntitiesLightResponse { key: 2, supported_color_modes: vec![ct, cap::ON_OFF | cap::BRIGHTNESS], min_mireds: 153.0, max_mireds: 500.0, ..Default::default() });
+    let a = info.static_attrs("L");
+    assert_eq!(a["supported_color_modes"], json!(["color_temp", "brightness"]));
+    assert_eq!(a["min_color_temp_kelvin"], 2000);
+    assert_eq!(a["max_color_temp_kelvin"], 6536);
+    assert_eq!(a["supported_features"], features::light::TRANSITION);
+    assert!(!a.contains_key("color_mode"), "multi-mode light learns color_mode from state");
+    let fx = Info::Light(ListEntitiesLightResponse { supported_color_modes: vec![RGB_MODE], effects: vec!["Rainbow".into()], ..Default::default() });
+    let a = fx.static_attrs("L");
+    assert_eq!(a["supported_features"], features::light::TRANSITION | features::light::EFFECT);
+    assert_eq!(a["color_mode"], "rgb");
+    assert_eq!(a["effect_list"], json!(["Rainbow"]));
+    let onoff = Info::Light(ListEntitiesLightResponse { supported_color_modes: vec![cap::ON_OFF], ..Default::default() });
+    assert_eq!(onoff.static_attrs("L")["supported_features"], 0);
+    let st = LightStateResponse { key: 2, state: true, brightness: 0.5, color_temperature: 250.0, color_mode: ct, ..Default::default() };
+    let (s, a) = render_state(&info, &StateMsg::Light(st), "L").unwrap();
+    assert_eq!(s, "on");
+    assert_eq!(a["brightness"], 128);
+    assert_eq!(a["color_temp_kelvin"], 4000);
+    assert!(!a.contains_key("rgb_color"));
+    // Legacy flags.
+    let legacy = Info::Light(ListEntitiesLightResponse { legacy_supports_brightness: true, ..Default::default() });
+    assert_eq!(legacy.static_attrs("L")["supported_color_modes"], json!(["brightness"]));
+
+    let c: LightCommandRequest = cmd(&info, "turn_on", json!({"color_temp_kelvin": 4000, "transition": 1.5, "brightness_pct": 50}), id::LIGHT_COMMAND);
+    assert!(c.has_color_temperature && (c.color_temperature - 250.0).abs() < 1e-3);
+    assert!(c.has_transition_length && c.transition_length == 1500);
+    assert!(c.has_brightness && (c.brightness - 0.5).abs() < 1e-6);
+    let c: LightCommandRequest = cmd(&info, "turn_on", json!({"brightness": 0}), id::LIGHT_COMMAND);
+    assert!(c.has_state && !c.state);
+    let c: LightCommandRequest = cmd(&info, "turn_off", json!({}), id::LIGHT_COMMAND);
+    assert!(c.has_state && !c.state && !c.has_transition_length);
+    let c: LightCommandRequest = cmd(&info, "turn_on", json!({"effect": "Rainbow"}), id::LIGHT_COMMAND);
+    assert!(c.has_effect && c.effect == "Rainbow" && !c.has_brightness);
+}
+
+#[test]
+fn fan_mapping() {
+    let info = Info::Fan(ListEntitiesFanResponse { key: 4, supports_speed: true, supported_speed_count: 3, supports_oscillation: true, supports_direction: true, ..Default::default() });
+    {
+        use features::fan as f;
+        assert_eq!(info.static_attrs("F")["supported_features"], f::TURN_ON | f::TURN_OFF | f::SET_SPEED | f::OSCILLATE | f::DIRECTION);
+        let bare = Info::Fan(ListEntitiesFanResponse { key: 4, ..Default::default() });
+        let a = bare.static_attrs("F");
+        assert_eq!(a["supported_features"], f::TURN_ON | f::TURN_OFF);
+        assert!(!a.contains_key("percentage_step"));
+        let (_, a) = render_state(&info, &StateMsg::Fan(FanStateResponse { key: 4, state: true, preset_mode: "Sleep".into(), ..Default::default() }), "F").unwrap();
+        assert_eq!(a["preset_mode"], "Sleep");
+    }
+    let (s, a) = render_state(&info, &StateMsg::Fan(FanStateResponse { key: 4, state: true, speed_level: 2, oscillating: true, direction: 1, ..Default::default() }), "F").unwrap();
+    assert_eq!((s.as_str(), &a["percentage"], &a["oscillating"], &a["direction"]), ("on", &json!(67), &json!(true), &json!("reverse")));
+    let (_, a) = render_state(&info, &StateMsg::Fan(FanStateResponse { key: 4, state: false, speed_level: 2, ..Default::default() }), "F").unwrap();
+    assert_eq!(a["percentage"], 0);
+    let c: FanCommandRequest = cmd(&info, "set_percentage", json!({"percentage": 50}), id::FAN_COMMAND);
+    assert!(c.has_state && c.state && c.has_speed_level && c.speed_level == 2);
+    let c: FanCommandRequest = cmd(&info, "set_percentage", json!({"percentage": 0}), id::FAN_COMMAND);
+    assert!(c.has_state && !c.state && !c.has_speed_level);
+    let c: FanCommandRequest = cmd(&info, "turn_on", json!({}), id::FAN_COMMAND);
+    assert!(c.has_state && c.state && !c.has_speed_level);
+    let c: FanCommandRequest = cmd(&info, "turn_off", json!({}), id::FAN_COMMAND);
+    assert!(c.has_state && !c.state);
+    let c: FanCommandRequest = cmd(&info, "oscillate", json!({"oscillating": true}), id::FAN_COMMAND);
+    assert!(c.has_oscillating && c.oscillating && !c.has_state);
+    let c: FanCommandRequest = cmd(&info, "set_direction", json!({"direction": "reverse"}), id::FAN_COMMAND);
+    assert!(c.has_direction && c.direction == 1);
+    assert!(build_command(&info, "set_direction", &data(json!({"direction": "up"})), None).is_err());
+}
+
+#[test]
+fn cover_mapping() {
+    let info = Info::Cover(ListEntitiesCoverResponse { key: 5, supports_position: true, supports_tilt: true, device_class: "blind".into(), ..Default::default() });
+    {
+        use features::cover as f;
+        let a = info.static_attrs("C");
+        assert_eq!(a["supported_features"], f::OPEN | f::CLOSE | f::SET_POSITION | f::OPEN_TILT | f::CLOSE_TILT | f::SET_TILT_POSITION);
+        assert_eq!(a["device_class"], "blind");
+        let stop = Info::Cover(ListEntitiesCoverResponse { supports_stop: true, supports_tilt: true, ..Default::default() });
+        assert_eq!(stop.supported_features(), f::OPEN | f::CLOSE | f::STOP | f::OPEN_TILT | f::CLOSE_TILT | f::SET_TILT_POSITION | f::STOP_TILT);
+    }
+    let r = |pos: f32, op: i32| render_state(&info, &StateMsg::Cover(CoverStateResponse { key: 5, position: pos, tilt: 0.25, current_operation: op, ..Default::default() }), "C").unwrap();
+    assert_eq!(r(0.0, 0).0, "closed");
+    assert_eq!(r(0.4, 0).0, "open");
+    assert_eq!(r(0.4, 1).0, "opening");
+    assert_eq!(r(0.4, 2).0, "closing");
+    assert_eq!(r(0.4, 0).1["current_position"], 40);
+    assert_eq!(r(0.4, 0).1["current_tilt_position"], 25);
+    let c: CoverCommandRequest = cmd(&info, "open_cover", json!({}), id::COVER_COMMAND);
+    assert!(c.has_position && c.position == 1.0 && !c.stop);
+    let c: CoverCommandRequest = cmd(&info, "close_cover", json!({}), id::COVER_COMMAND);
+    assert!(c.has_position && c.position == 0.0);
+    let c: CoverCommandRequest = cmd(&info, "stop_cover", json!({}), id::COVER_COMMAND);
+    assert!(c.stop && !c.has_position);
+    let c: CoverCommandRequest = cmd(&info, "set_cover_position", json!({"position": 30}), id::COVER_COMMAND);
+    assert!(c.has_position && (c.position - 0.3).abs() < 1e-6);
+    let c: CoverCommandRequest = cmd(&info, "set_cover_tilt_position", json!({"tilt_position": 80}), id::COVER_COMMAND);
+    assert!(c.has_tilt && (c.tilt - 0.8).abs() < 1e-6 && !c.has_position);
+    let c: CoverCommandRequest = cmd(&info, "open_cover_tilt", json!({}), id::COVER_COMMAND);
+    assert!(c.has_tilt && c.tilt == 1.0);
+    assert!(build_command(&info, "set_cover_position", &data(json!({})), None).is_err());
+}
+
+#[test]
+fn climate_mapping() {
+    let info = Info::Climate(ListEntitiesClimateResponse { key: 6, supports_current_temperature: true, supports_action: true, supported_modes: vec![0, 3, 2], visual_min_temperature: 7.0, visual_max_temperature: 30.0, visual_target_temperature_step: 0.1, ..Default::default() });
+    let a = info.static_attrs("T");
+    assert_eq!(a["hvac_modes"], json!(["off", "heat", "cool"]));
+    assert_eq!(a["target_temp_step"], 0.1);
+    {
+        use features::climate as f;
+        assert_eq!(a["supported_features"], f::TARGET_TEMPERATURE | f::TURN_ON | f::TURN_OFF);
+        let range = Info::Climate(ListEntitiesClimateResponse { supports_two_point_target_temperature: true, supported_modes: vec![1], ..Default::default() });
+        assert_eq!(range.supported_features(), f::TARGET_TEMPERATURE_RANGE | f::TURN_ON);
+        let c: ClimateCommandRequest = cmd(&range, "set_temperature", json!({"target_temp_low": 18, "target_temp_high": 24}), id::CLIMATE_COMMAND);
+        assert!(c.has_target_temperature_low && c.target_temperature_low == 18.0 && c.has_target_temperature_high && c.target_temperature_high == 24.0);
+    }
+    let st = ClimateStateResponse { key: 6, mode: 3, current_temperature: 20.1, target_temperature: 21.5, action: 3, ..Default::default() };
+    let (s, a) = render_state(&info, &StateMsg::Climate(st), "T").unwrap();
+    assert_eq!(s, "heat");
+    assert_eq!(a["current_temperature"], 20.1);
+    assert_eq!(a["temperature"], 21.5);
+    assert_eq!(a["hvac_action"], "heating");
+
+    let c: ClimateCommandRequest = cmd(&info, "set_hvac_mode", json!({"hvac_mode": "cool"}), id::CLIMATE_COMMAND);
+    assert!(c.has_mode && c.mode == 2 && !c.has_target_temperature);
+    assert!(build_command(&info, "set_hvac_mode", &data(json!({"hvac_mode": "warp"})), None).is_err());
+    let c: ClimateCommandRequest = cmd(&info, "set_temperature", json!({"temperature": 22.5}), id::CLIMATE_COMMAND);
+    assert!(c.has_target_temperature && c.target_temperature == 22.5 && !c.has_mode);
+    assert!(build_command(&info, "set_temperature", &data(json!({})), None).is_err());
+    let c: ClimateCommandRequest = cmd(&info, "turn_off", json!({}), id::CLIMATE_COMMAND);
+    assert!(c.has_mode && c.mode == 0);
+    // turn_on: last active mode if known, else first preferred supported mode.
+    let c: ClimateCommandRequest = cmd(&info, "turn_on", json!({}), id::CLIMATE_COMMAND);
+    assert_eq!(c.mode, 3);
+    let now = chrono::Utc::now();
+    let cur = State { entity_id: "climate.t".into(), state: "off".into(), attributes: data(json!({"last_hvac_mode": "cool"})), last_changed: now, last_updated: now, context: Context::new() };
+    let (_, b) = build_command(&info, "turn_on", &Map::new(), Some(&cur)).unwrap();
+    assert_eq!(decode::<ClimateCommandRequest>(&b).unwrap().mode, 2);
+}
+
+#[test]
+fn lock_number_select_button() {
+    let lock = Info::Lock(ListEntitiesLockResponse { key: 7, supports_open: false, ..Default::default() });
+    for (v, want) in [(1, "locked"), (2, "unlocked"), (3, "jammed"), (4, "locking"), (5, "unlocking"), (0, STATE_UNKNOWN)] {
+        assert_eq!(render_state(&lock, &StateMsg::Lock(LockStateResponse { key: 7, state: v }), "L").unwrap().0, want);
+    }
+    let c: LockCommandRequest = cmd(&lock, "lock", json!({}), id::LOCK_COMMAND);
+    assert_eq!(c, LockCommandRequest { key: 7, command: 1, has_code: false, code: String::new() });
+    let c: LockCommandRequest = cmd(&lock, "unlock", json!({"code": 1234}), id::LOCK_COMMAND);
+    assert_eq!(c, LockCommandRequest { key: 7, command: 0, has_code: true, code: "1234".into() });
+    assert!(build_command(&lock, "open", &Map::new(), None).is_err());
+
+    let num = Info::Number(ListEntitiesNumberResponse { key: 8, min_value: 0.0, max_value: 10.0, step: 0.5, ..Default::default() });
+    let c: NumberCommandRequest = cmd(&num, "set_value", json!({"value": "2.5"}), id::NUMBER_COMMAND);
+    assert_eq!(c.state, 2.5);
+    assert!(build_command(&num, "set_value", &data(json!({"value": 11})), None).is_err());
+    assert_eq!(render_state(&num, &StateMsg::Number(NumberStateResponse { key: 8, state: 0.1, missing_state: false }), "N").unwrap().0, "0.1");
+    assert_eq!(num.static_attrs("N")["step"], 0.5);
+
+    let sel = Info::Select(ListEntitiesSelectResponse { key: 9, options: vec!["a".into(), "b".into()], ..Default::default() });
+    let c: SelectCommandRequest = cmd(&sel, "select_option", json!({"option": "b"}), id::SELECT_COMMAND);
+    assert_eq!(c.state, "b");
+    assert!(build_command(&sel, "select_option", &data(json!({"option": "z"})), None).is_err());
+
+    let btn = Info::Button(ListEntitiesButtonResponse { key: 10, ..Default::default() });
+    let c: ButtonCommandRequest = cmd(&btn, "press", json!({}), id::BUTTON_COMMAND);
+    assert_eq!(c.key, 10);
+    assert!(build_command(&btn, "turn_on", &Map::new(), None).is_err());
+}
+
+#[test]
+fn decode_list_and_state_dispatch() {
+    let b = enc(&ListEntitiesSwitchResponse { key: 3, object_id: "x".into(), ..Default::default() });
+    assert!(matches!(decode_list(id::LIST_SWITCH, &b), Some(Ok(Info::Switch(ref s))) if s.key == 3));
+    assert!(decode_list(43, &b).is_none());
+    assert!(matches!(decode_list(id::LIST_SWITCH, &[0xff, 0xff]), Some(Err(_))));
+    let b = enc(&SelectStateResponse { key: 4, state: "a".into(), missing_state: false });
+    assert_eq!(decode_state(id::SELECT_STATE, &b).unwrap().unwrap().key(), 4);
+    assert!(decode_state(id::PING_REQUEST, &[]).is_none());
+}
+
+#[tokio::test]
+async fn register_maps_project_disabled_and_button_state() {
+    let (h, _d) = hub();
+    let cfg = Config { host: "10.0.0.9".into(), port: 6053, password: None, psk: None, name: Some("Porch".into()) };
+    let sh = Arc::new_cyclic(|me| Shared { hub: h.clone(), cfg, inner: Mutex::new(Inner::default()), writer: tokio::sync::Mutex::new(None), connected: AtomicBool::new(false), me: me.clone(), satellite: Mutex::new(None), ble_scanner: Mutex::new(None) });
+    let dev = DeviceInfoResponse { name: "porch".into(), mac_address: "01:02:03:04:05:06".into(), esphome_version: "2024.6.0".into(), project_name: "acme.doorbell".into(), project_version: "1.2".into(), ..Default::default() };
+    let list = || {
+        vec![
+            Info::Button(ListEntitiesButtonResponse { key: 1, object_id: "ring".into(), name: "Ring".into(), ..Default::default() }),
+            Info::Sensor(ListEntitiesSensorResponse { key: 3, object_id: "uptime".into(), name: "Uptime".into(), entity_category: 2, ..Default::default() }),
+            Info::Sensor(ListEntitiesSensorResponse { key: 2, object_id: "rssi".into(), name: "RSSI".into(), disabled_by_default: true, ..Default::default() }),
+        ]
+    };
+    sh.register(&dev, list());
+    let d = h.registry.device("esphome_01_02_03_04_05_06").unwrap();
+    assert_eq!((d.name.as_str(), d.manufacturer.as_deref(), d.model.as_deref()), ("Porch", Some("acme"), Some("doorbell")));
+    assert_eq!(d.sw_version.as_deref(), Some("1.2 (ESPHome 2024.6.0)"));
+    assert!(h.registry.entity("sensor.porch_rssi").unwrap().disabled);
+    assert!(!h.registry.entity("button.porch_ring").unwrap().disabled);
+    assert!(h.states.get("sensor.porch_rssi").is_none(), "disabled entities get no state");
+    assert_eq!(h.states.get("sensor.porch_uptime").unwrap().attributes["entity_category"], "diagnostic");
+    // A button keeps its last-pressed timestamp across reconnects; others reset to unknown.
+    h.set_state("button.porch_ring", "2026-01-01T00:00:00+00:00", Attributes::new(), Context::new());
+    h.set_state("sensor.porch_uptime", "60", Attributes::new(), Context::new());
+    sh.register(&dev, list());
+    assert_eq!(h.states.get("button.porch_ring").unwrap().state, "2026-01-01T00:00:00+00:00");
+    assert_eq!(h.states.get("sensor.porch_uptime").unwrap().state, STATE_UNKNOWN);
+    // Entity removed from the firmware → unavailable.
+    sh.register(&dev, list().into_iter().take(1).collect());
+    assert_eq!(h.states.get("sensor.porch_uptime").unwrap().state, STATE_UNAVAILABLE);
+}

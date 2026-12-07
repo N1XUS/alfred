@@ -1,0 +1,690 @@
+//! Shelly devices over the local HTTP API. Gen1 (`/status`, `/relay/N`...)
+//! and Gen2+ (RPC: `Shelly.GetStatus`, `Switch.Set`, `Light.Set`, `Cover.*`)
+//! are auto-detected via `/shelly`. Polled every 5 seconds.
+
+use super::{Integration, SetupCtx};
+use crate::core::registry::Device;
+use crate::core::{features, Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNAVAILABLE};
+use anyhow::{anyhow, bail, Result};
+use async_trait::async_trait;
+use once_cell::sync::Lazy;
+use parking_lot::Mutex;
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+const POLL: Duration = Duration::from_secs(5);
+
+static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| reqwest::Client::builder().timeout(Duration::from_secs(5)).connect_timeout(Duration::from_secs(4)).build().unwrap_or_default());
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Switch,
+    Light,
+    Cover,
+    Power,
+    Energy,
+    Temperature,
+}
+
+impl Kind {
+    fn domain(self) -> &'static str {
+        match self {
+            Kind::Switch => "switch",
+            Kind::Light => "light",
+            Kind::Cover => "cover",
+            _ => "sensor",
+        }
+    }
+}
+
+/// One entity's current reading.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reading {
+    /// Stable key within the device (`switch:0`, `power:0`, `temperature`).
+    pub key: String,
+    pub kind: Kind,
+    pub index: u32,
+    pub name: String,
+    pub state: String,
+    pub attrs: Attributes,
+}
+
+fn sensor_attrs(kind: Kind) -> Attributes {
+    let v = match kind {
+        Kind::Power => json!({"unit_of_measurement": "W", "device_class": "power", "state_class": "measurement"}),
+        Kind::Energy => json!({"unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total_increasing"}),
+        Kind::Temperature => json!({"unit_of_measurement": "°C", "device_class": "temperature", "state_class": "measurement"}),
+        _ => json!({}),
+    };
+    v.as_object().cloned().unwrap_or_default()
+}
+
+fn num_str(v: f64, digits: i32) -> String {
+    let f = 10f64.powi(digits);
+    super::demo::fmt_num((v * f).round() / f)
+}
+
+fn suffix(i: u32, count: usize) -> String {
+    if count > 1 {
+        format!(" {}", i + 1)
+    } else {
+        String::new()
+    }
+}
+
+/// Dimmer channel: brightness-only, dimming transitions supported
+/// (Gen1 `transition` ms, Gen2 `transition_duration` s).
+fn light_attrs(on: bool, brightness: Option<f64>) -> Attributes {
+    let mut a = Attributes::new();
+    a.insert("supported_color_modes".into(), json!(["brightness"]));
+    a.insert("color_mode".into(), json!("brightness"));
+    a.insert("supported_features".into(), json!(features::light::TRANSITION));
+    if let (true, Some(b)) = (on, brightness) {
+        a.insert("brightness".into(), json!((b.clamp(0.0, 100.0) * 255.0 / 100.0).round() as i64));
+    }
+    a
+}
+
+/// Roller / cover: open, close, stop always; position only once calibrated.
+fn cover_attrs(pos: Option<f64>, calibrated: bool) -> Attributes {
+    use features::cover as c;
+    let mut a = Attributes::new();
+    a.insert("device_class".into(), json!("shutter"));
+    let mut f = c::OPEN | c::CLOSE | c::STOP;
+    if calibrated || pos.is_some() {
+        f |= c::SET_POSITION;
+    }
+    a.insert("supported_features".into(), json!(f));
+    if let Some(p) = pos {
+        a.insert("current_position".into(), json!(p.round() as i64));
+    }
+    a
+}
+
+fn cover_state(state: &str, pos: Option<f64>, last_dir_open: Option<bool>) -> String {
+    match state {
+        "opening" => "opening".into(),
+        "closing" => "closing".into(),
+        "open" => "open".into(),
+        "closed" => "closed".into(),
+        _ => match pos {
+            Some(p) if p <= 0.0 => "closed".into(),
+            Some(_) => "open".into(),
+            None => if last_dir_open == Some(false) { "closed" } else { "open" }.into(),
+        },
+    }
+}
+
+/// Readings from a Gen1 `/status` (`roller_mode`: device in roller mode).
+pub fn parse_gen1(status: &Value, roller_mode: bool) -> Vec<Reading> {
+    let mut out = vec![];
+    let arr = |k: &str| status.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut push = |key: String, kind: Kind, index: u32, name: String, state: String, extra: Attributes| {
+        let mut attrs = sensor_attrs(kind);
+        attrs.extend(extra);
+        out.push(Reading { key, kind, index, name, state, attrs });
+    };
+    if !roller_mode {
+        let relays = arr("relays");
+        for (i, r) in relays.iter().enumerate() {
+            let on = r["ison"].as_bool().unwrap_or(false);
+            push(format!("switch:{i}"), Kind::Switch, i as u32, format!("Relay{}", suffix(i as u32, relays.len())), if on { "on" } else { "off" }.into(), Attributes::new());
+        }
+    } else {
+        let rollers = arr("rollers");
+        for (i, r) in rollers.iter().enumerate() {
+            let pos = r["current_pos"].as_f64().filter(|p| *p >= 0.0);
+            let st = match r["state"].as_str().unwrap_or("stop") {
+                "open" => "opening",
+                "close" => "closing",
+                _ => "stop",
+            };
+            let a = cover_attrs(pos, r["positioning"].as_bool().unwrap_or(false));
+            let dir = r["last_direction"].as_str().map(|d| d == "open");
+            push(format!("cover:{i}"), Kind::Cover, i as u32, format!("Cover{}", suffix(i as u32, rollers.len())), cover_state(st, pos, dir), a);
+        }
+    }
+    let lights = arr("lights");
+    for (i, l) in lights.iter().enumerate() {
+        let on = l["ison"].as_bool().unwrap_or(false);
+        let a = light_attrs(on, l["brightness"].as_f64());
+        push(format!("light:{i}"), Kind::Light, i as u32, format!("Light{}", suffix(i as u32, lights.len())), if on { "on" } else { "off" }.into(), a);
+    }
+    // Relay meters: total in watt-minutes. Energy meters (EM): Wh.
+    for (key, div) in [("meters", 60_000.0), ("emeters", 1000.0)] {
+        let meters = arr(key);
+        for (i, m) in meters.iter().enumerate() {
+            let sfx = suffix(i as u32, meters.len());
+            if let Some(p) = m["power"].as_f64() {
+                push(format!("power:{i}"), Kind::Power, i as u32, format!("Power{sfx}"), num_str(p, 1), Attributes::new());
+            }
+            if let Some(t) = m["total"].as_f64() {
+                push(format!("energy:{i}"), Kind::Energy, i as u32, format!("Energy{sfx}"), num_str(t / div, 3), Attributes::new());
+            }
+        }
+    }
+    let temp = status["temperature"].as_f64().or_else(|| status["tmp"]["tC"].as_f64());
+    if let Some(t) = temp {
+        push("temperature".into(), Kind::Temperature, 0, "Temperature".into(), num_str(t, 1), Attributes::new());
+    }
+    out
+}
+
+/// Readings from a Gen2+ `Shelly.GetStatus` result.
+pub fn parse_gen2(status: &Value) -> Vec<Reading> {
+    let Some(obj) = status.as_object() else { return vec![] };
+    let mut comps: Vec<(&str, u32, &Value)> = obj
+        .iter()
+        .filter_map(|(k, v)| {
+            let (c, i) = k.split_once(':')?;
+            Some((c, i.parse().ok()?, v))
+        })
+        .collect();
+    comps.sort_by(|a, b| a.0.cmp(b.0).then(a.1.cmp(&b.1)));
+    let count = |c: &str| comps.iter().filter(|x| x.0 == c).count();
+    let metered = comps.iter().filter(|x| x.2.get("apower").is_some()).count();
+    let mut out = vec![];
+    let mut device_temp: Option<f64> = None;
+    let mut push = |key: String, kind: Kind, index: u32, name: String, state: String, extra: Attributes| {
+        let mut attrs = sensor_attrs(kind);
+        attrs.extend(extra);
+        out.push(Reading { key, kind, index, name, state, attrs });
+    };
+    for (c, i, v) in &comps {
+        let (c, i) = (*c, *i);
+        let sfx = suffix(i, count(c));
+        let (kind, name) = match c {
+            "switch" => (Kind::Switch, "Switch"),
+            "light" => (Kind::Light, "Light"),
+            "cover" => (Kind::Cover, "Cover"),
+            "temperature" => {
+                if let Some(t) = v["tC"].as_f64() {
+                    push(format!("temperature:{i}"), Kind::Temperature, i, format!("Temperature{sfx}"), num_str(t, 1), Attributes::new());
+                }
+                continue;
+            }
+            "pm1" | "em1" => (Kind::Power, "Power"),
+            _ => continue,
+        };
+        let on = v["output"].as_bool().unwrap_or(false);
+        match kind {
+            Kind::Switch => push(format!("switch:{i}"), kind, i, format!("{name}{sfx}"), if on { "on" } else { "off" }.into(), Attributes::new()),
+            Kind::Light => {
+                let a = light_attrs(on, v["brightness"].as_f64());
+                push(format!("light:{i}"), kind, i, format!("{name}{sfx}"), if on { "on" } else { "off" }.into(), a);
+            }
+            Kind::Cover => {
+                let pos = v["current_pos"].as_f64();
+                let a = cover_attrs(pos, v["pos_control"].as_bool().unwrap_or(false));
+                let dir = v["last_direction"].as_str().map(|d| d == "open");
+                push(format!("cover:{i}"), kind, i, format!("{name}{sfx}"), cover_state(v["state"].as_str().unwrap_or("stopped"), pos, dir), a);
+            }
+            _ => {}
+        }
+        // "Power" for single-channel devices, "Switch 2 power" otherwise.
+        let (pname, ename) = if metered > 1 { (format!("{name}{sfx} power"), format!("{name}{sfx} energy")) } else { ("Power".to_owned(), "Energy".to_owned()) };
+        if let Some(p) = v["apower"].as_f64() {
+            push(format!("power:{c}:{i}"), Kind::Power, i, pname, num_str(p, 1), Attributes::new());
+        }
+        if let Some(t) = v["aenergy"]["total"].as_f64() {
+            push(format!("energy:{c}:{i}"), Kind::Energy, i, ename, num_str(t / 1000.0, 3), Attributes::new());
+        }
+        if device_temp.is_none() {
+            device_temp = v["temperature"]["tC"].as_f64();
+        }
+    }
+    if let Some(t) = device_temp {
+        push("temperature".into(), Kind::Temperature, 0, "Temperature".into(), num_str(t, 1), Attributes::new());
+    }
+    out
+}
+
+/// Request path for a command (Gen1 REST or Gen2 RPC).
+pub fn command_path(gen: u8, kind: Kind, index: u32, service: &str, data: &Map<String, Value>) -> Result<String> {
+    let num = |k: &str| data.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()));
+    let bri_pct = num("brightness_pct").or_else(|| num("brightness").map(|b| b / 2.55)).map(|p| p.clamp(1.0, 100.0).round() as i64);
+    let gen1 = gen < 2;
+    Ok(match (kind, service) {
+        (Kind::Switch, "turn_on" | "turn_off") => {
+            let on = service == "turn_on";
+            if gen1 {
+                format!("/relay/{index}?turn={}", if on { "on" } else { "off" })
+            } else {
+                format!("/rpc/Switch.Set?id={index}&on={on}")
+            }
+        }
+        (Kind::Light, "turn_on" | "turn_off") => {
+            let off = service == "turn_off" || num("brightness") == Some(0.0) || num("brightness_pct") == Some(0.0);
+            let bri = if off { None } else { bri_pct };
+            let base = match (gen1, bri) {
+                (true, Some(b)) => format!("/light/{index}?turn=on&brightness={b}"),
+                (true, None) => format!("/light/{index}?turn={}", if off { "off" } else { "on" }),
+                (false, Some(b)) => format!("/rpc/Light.Set?id={index}&on=true&brightness={b}"),
+                (false, None) => format!("/rpc/Light.Set?id={index}&on={}", !off),
+            };
+            match num("transition").filter(|t| t.is_finite()) {
+                // Gen1 dimmers take milliseconds (max 5 s); Gen2 takes seconds.
+                Some(t) if gen1 => format!("{base}&transition={}", (t.clamp(0.0, 5.0) * 1000.0).round() as i64),
+                Some(t) => format!("{base}&transition_duration={}", super::demo::fmt_num((t.max(0.0) * 10.0).round() / 10.0)),
+                None => base,
+            }
+        }
+        (Kind::Cover, "open_cover" | "close_cover" | "stop_cover") => {
+            let (g1, g2) = match service {
+                "open_cover" => ("open", "Open"),
+                "close_cover" => ("close", "Close"),
+                _ => ("stop", "Stop"),
+            };
+            if gen1 {
+                format!("/roller/{index}?go={g1}")
+            } else {
+                format!("/rpc/Cover.{g2}?id={index}")
+            }
+        }
+        (Kind::Cover, "set_cover_position") => {
+            let p = num("position").ok_or_else(|| anyhow!("position required"))?.clamp(0.0, 100.0).round() as i64;
+            if gen1 {
+                format!("/roller/{index}?go=to_pos&roller_pos={p}")
+            } else {
+                format!("/rpc/Cover.GoToPosition?id={index}&pos={p}")
+            }
+        }
+        (k, s) => bail!("{}.{s} not supported by Shelly", k.domain()),
+    })
+}
+
+/// `Authorization` header for Gen2 digest auth (SHA-256, qop=auth).
+pub fn digest_header(www_authenticate: &str, user: &str, password: &str, method: &str, uri: &str, cnonce: &str) -> Option<String> {
+    let rest = www_authenticate.trim().strip_prefix("Digest")?.trim();
+    let mut params: HashMap<String, String> = HashMap::new();
+    for part in rest.split(',') {
+        let (k, v) = part.trim().split_once('=')?;
+        params.insert(k.trim().to_lowercase(), v.trim().trim_matches('"').to_owned());
+    }
+    let realm = params.get("realm")?;
+    let nonce = params.get("nonce")?;
+    let h = |s: String| hex::encode(Sha256::digest(s.as_bytes()));
+    let ha1 = h(format!("{user}:{realm}:{password}"));
+    let ha2 = h(format!("{method}:{uri}"));
+    let nc = "00000001";
+    let response = h(format!("{ha1}:{nonce}:{nc}:{cnonce}:auth:{ha2}"));
+    Some(format!(r#"Digest username="{user}", realm="{realm}", nonce="{nonce}", uri="{uri}", algorithm=SHA-256, qop=auth, nc={nc}, cnonce="{cnonce}", response="{response}""#))
+}
+
+pub struct ShellyDev {
+    host: String,
+    gen: u8,
+    roller_mode: bool,
+    username: Option<String>,
+    password: Option<String>,
+    /// entity id → (kind, index)
+    entities: Mutex<HashMap<String, (Kind, u32)>>,
+    /// reading key → entity id
+    keys: Mutex<HashMap<String, String>>,
+}
+
+impl ShellyDev {
+    async fn get(&self, path: &str) -> Result<Value> {
+        get_json(&self.host, path, self.gen, self.username.as_deref(), self.password.as_deref()).await
+    }
+
+    async fn readings(&self) -> Result<Vec<Reading>> {
+        if self.gen >= 2 {
+            Ok(parse_gen2(&self.get("/rpc/Shelly.GetStatus").await?))
+        } else {
+            Ok(parse_gen1(&self.get("/status").await?, self.roller_mode))
+        }
+    }
+
+    /// Poll once and push states. Errors mark everything unavailable.
+    async fn refresh(&self, hub: &Arc<Hub>) -> Result<()> {
+        match self.readings().await {
+            Ok(rs) => {
+                let keys = self.keys.lock().clone();
+                for r in rs {
+                    if let Some(id) = keys.get(&r.key) {
+                        let mut a = r.attrs;
+                        a.insert("friendly_name".into(), json!(hub.states.get(id).and_then(|s| s.attributes.get("friendly_name").cloned()).unwrap_or(json!(r.name))));
+                        hub.set_state(id, &r.state, a, Context::new());
+                    }
+                }
+                Ok(())
+            }
+            Err(e) => {
+                for id in self.keys.lock().values() {
+                    if let Some(s) = hub.states.get(id) {
+                        hub.set_state(id, STATE_UNAVAILABLE, s.attributes, Context::new());
+                    }
+                }
+                Err(e)
+            }
+        }
+    }
+}
+
+async fn get_json(host: &str, path: &str, gen: u8, user: Option<&str>, password: Option<&str>) -> Result<Value> {
+    let url = format!("http://{host}{path}");
+    let mut rb = CLIENT.get(&url);
+    if gen < 2 {
+        if let Some(u) = user {
+            rb = rb.basic_auth(u, password);
+        }
+    }
+    let mut resp = rb.send().await.map_err(|e| anyhow!("{host}: {e}"))?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED && gen >= 2 {
+        let pw = password.ok_or_else(|| anyhow!("device requires a password"))?;
+        let www = resp.headers().get(reqwest::header::WWW_AUTHENTICATE).and_then(|v| v.to_str().ok()).ok_or_else(|| anyhow!("401 without challenge"))?.to_owned();
+        let cnonce = format!("{:016x}", rand::random::<u64>());
+        let auth = digest_header(&www, "admin", pw, "GET", path, &cnonce).ok_or_else(|| anyhow!("unsupported auth challenge"))?;
+        resp = CLIENT.get(&url).header(reqwest::header::AUTHORIZATION, auth).send().await.map_err(|e| anyhow!("{host}: {e}"))?;
+    }
+    let status = resp.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        bail!("authentication failed");
+    }
+    if !status.is_success() {
+        bail!("HTTP {status}");
+    }
+    let bytes = resp.bytes().await.map_err(|e| anyhow!("{host}: {e}"))?;
+    serde_json::from_slice(&bytes).map_err(|e| anyhow!("invalid JSON from {host}: {e}"))
+}
+
+struct ShellyOwner(Arc<ShellyDev>);
+
+#[async_trait]
+impl EntityOwner for ShellyOwner {
+    fn owner_name(&self) -> String {
+        format!("shelly:{}", self.0.host)
+    }
+    async fn handle_service(&self, hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
+        for id in &call.entity_ids {
+            let Some((kind, idx)) = self.0.entities.lock().get(id).copied() else { continue };
+            let path = command_path(self.0.gen, kind, idx, &call.service, &call.data)?;
+            let resp = self.0.get(&path).await?;
+            if let Some(e) = resp.get("error") {
+                bail!("Shelly error: {e}");
+            }
+        }
+        let _ = self.0.refresh(&hub).await;
+        Ok(Value::Null)
+    }
+}
+
+pub struct Shelly;
+
+#[async_trait]
+impl Integration for Shelly {
+    fn domain(&self) -> &'static str {
+        "shelly"
+    }
+    fn name(&self) -> &'static str {
+        "Shelly"
+    }
+    fn description(&self) -> &'static str {
+        "Shelly relays, dimmers, covers and power meters over the local network (Gen1 and Gen2+, no cloud)"
+    }
+    /// Gen2+ advertise `_shelly._tcp`; Gen1 only `_http._tcp` named `shelly…`.
+    fn discovery(&self) -> crate::discovery::Matchers {
+        use crate::discovery::matchers::mdns;
+        crate::discovery::Matchers { mdns: vec![mdns("_shelly._tcp").unique_id("{name}"), mdns("_http._tcp").name_prefix("shelly").unique_id("{name}")], ..Default::default() }
+    }
+    fn config_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "required": ["host"],
+            "properties": {
+                "host": { "type": "string", "title": "Host / IP", "examples": ["192.168.1.40"] },
+                "name": { "type": "string", "title": "Device name (default: from the device)" },
+                "username": { "type": "string", "title": "Username (Gen1 only; Gen2 always uses admin)" },
+                "password": { "type": "string", "title": "Password", "format": "password" }
+            }
+        })
+    }
+
+    async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
+        let host = ctx.opt_str("host").ok_or_else(|| anyhow!("host is required"))?;
+        let host = host.trim().trim_start_matches("http://").trim_end_matches('/').to_owned();
+        if host.contains('/') || host.is_empty() {
+            bail!("host must be a hostname or IP (optionally :port)");
+        }
+        let info = get_json(&host, "/shelly", 1, None, None).await.map_err(|e| anyhow!("cannot reach Shelly at {host}: {e:#}"))?;
+        let gen = info["gen"].as_u64().unwrap_or(1).min(9) as u8;
+        let mac = info["mac"].as_str().map(str::to_lowercase).unwrap_or_else(|| host.clone());
+        let model = info["model"].as_str().or_else(|| info["type"].as_str()).map(str::to_owned);
+        let fw = info["fw"].as_str().or_else(|| info["ver"].as_str()).map(str::to_owned);
+        let dev_name = ctx.opt_str("name").or_else(|| info["name"].as_str().filter(|s| !s.is_empty()).map(str::to_owned)).unwrap_or_else(|| format!("Shelly {}", info["app"].as_str().or(model.as_deref()).unwrap_or(&mac)));
+        let roller_mode = info["mode"].as_str() == Some("roller");
+        let username = ctx.opt_str("username").or_else(|| ctx.opt_str("password").map(|_| "admin".into()));
+        let dev = Arc::new(ShellyDev { host: host.clone(), gen, roller_mode, username, password: ctx.opt_str("password"), entities: Mutex::new(HashMap::new()), keys: Mutex::new(HashMap::new()) });
+        let readings = dev.readings().await.map_err(|e| anyhow!("reading Shelly status: {e:#}"))?;
+        let device = Device {
+            id: format!("shelly_{}", crate::core::slugify(&mac)),
+            name: dev_name.clone(),
+            manufacturer: Some("Shelly".into()),
+            model,
+            sw_version: fw,
+            identifiers: vec![mac.clone()],
+            ..Default::default()
+        };
+        let owner: Arc<dyn EntityOwner> = Arc::new(ShellyOwner(dev.clone()));
+        let hub = ctx.hub.clone();
+        for r in &readings {
+            let controllable = matches!(r.kind, Kind::Switch | Kind::Light | Kind::Cover);
+            let name = format!("{dev_name} {}", r.name);
+            let id = ctx.add_entity(&format!("{mac}-{}", r.key), r.kind.domain(), &name, Some(device.clone()), None, controllable.then(|| owner.clone()));
+            let mut a = r.attrs.clone();
+            a.insert("friendly_name".into(), json!(name));
+            hub.set_state(&id, &r.state, a, Context::new());
+            if controllable {
+                dev.entities.lock().insert(id.clone(), (r.kind, r.index));
+            }
+            dev.keys.lock().insert(r.key.clone(), id);
+        }
+        tracing::info!("shelly {host}: gen {gen}, {} entities", readings.len());
+        ctx.spawn(async move {
+            let mut failing = false;
+            loop {
+                tokio::time::sleep(POLL).await;
+                match dev.refresh(&hub).await {
+                    Ok(()) => failing = false,
+                    Err(e) if !failing => {
+                        tracing::warn!("shelly {}: {e:#}", dev.host);
+                        failing = true;
+                    }
+                    Err(_) => {}
+                }
+            }
+        });
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::storage::Storage;
+    use crate::integrations::ConfigEntry;
+    use axum::extract::{Query, State as AxState};
+    use axum::routing::get;
+    use axum::{Json, Router};
+
+    type Calls = Arc<Mutex<Vec<String>>>;
+    type DevState = Arc<Mutex<Value>>;
+
+    async fn serve(app: Router) -> String {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(l, app).await;
+        });
+        addr.to_string()
+    }
+
+    fn hub() -> (Arc<Hub>, tempfile::TempDir) {
+        let (s, d) = Storage::temp();
+        (Hub::new(s, d.path().to_owned()).unwrap(), d)
+    }
+
+    async fn setup(h: &Arc<Hub>, host: &str) {
+        let entry = ConfigEntry { entry_id: "e".into(), domain: "shelly".into(), title: "Shelly".into(), options: json!({"host": host}).as_object().cloned().unwrap(), enabled: true };
+        let mut ctx = SetupCtx::new(h.clone(), entry);
+        Shelly.setup(&mut ctx).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn gen1_relay_with_meter() {
+        let st: DevState = Arc::new(Mutex::new(json!({"relays": [{"ison": false}], "meters": [{"power": 12.34, "total": 120000}], "temperature": 41.27, "rollers": [{"state": "stop"}]})));
+        let calls: Calls = Default::default();
+        let app = Router::new()
+            .route("/shelly", get(|| async { Json(json!({"type": "SHSW-PM", "mac": "AABBCC001122", "auth": false, "fw": "1.14", "mode": "relay"})) }))
+            .route("/status", get(|AxState((s, _)): AxState<(DevState, Calls)>| async move { Json(s.lock().clone()) }))
+            .route(
+                "/relay/0",
+                get(|AxState((s, c)): AxState<(DevState, Calls)>, Query(q): Query<HashMap<String, String>>| async move {
+                    let on = q.get("turn").map(String::as_str) == Some("on");
+                    c.lock().push(format!("turn={}", q.get("turn").cloned().unwrap_or_default()));
+                    s.lock()["relays"][0]["ison"] = json!(on);
+                    Json(json!({"ison": on}))
+                }),
+            )
+            .with_state((st.clone(), calls.clone()));
+        let host = serve(app).await;
+        let (h, _d) = hub();
+        setup(&h, &host).await;
+        let sw = h.states.domain("switch");
+        assert_eq!(sw.len(), 1, "relay only (not in roller mode)");
+        assert!(h.states.domain("cover").is_empty());
+        let id = sw[0].entity_id.clone();
+        assert_eq!(sw[0].state, "off");
+        let sensors = h.states.domain("sensor");
+        let find = |n: &str| sensors.iter().find(|s| s.attributes["device_class"] == n).unwrap().clone();
+        assert_eq!(find("power").state, "12.3");
+        assert_eq!(find("energy").state, "2");
+        assert_eq!(find("energy").attributes["unit_of_measurement"], "kWh");
+        assert_eq!(find("temperature").state, "41.3");
+        h.call_service("switch", "turn_on", crate::core::Target::entities([id.clone()]), Default::default(), Context::new()).await.unwrap();
+        assert_eq!(calls.lock().clone(), vec!["turn=on"]);
+        assert_eq!(h.states.get(&id).unwrap().state, "on");
+    }
+
+    #[tokio::test]
+    async fn gen2_switch_cover_and_failure() {
+        let st: DevState = Arc::new(Mutex::new(json!({
+            "switch:0": {"id": 0, "output": true, "apower": 5.0, "aenergy": {"total": 1500.0}, "temperature": {"tC": 50.0}},
+            "cover:0": {"id": 0, "state": "stopped", "current_pos": 40, "apower": 0.0},
+            "sys": {"uptime": 10}, "wifi": {"rssi": -60}
+        })));
+        let calls: Calls = Default::default();
+        let app = Router::new()
+            .route("/shelly", get(|| async { Json(json!({"id": "shellyplus2pm-x", "mac": "A8032ABE1234", "model": "SNSW-102P16EU", "gen": 2, "app": "Plus2PM", "ver": "1.0.0"})) }))
+            .route("/rpc/Shelly.GetStatus", get(|AxState((s, _)): AxState<(DevState, Calls)>| async move { Json(s.lock().clone()) }))
+            .route(
+                "/rpc/Switch.Set",
+                get(|AxState((s, c)): AxState<(DevState, Calls)>, Query(q): Query<HashMap<String, String>>| async move {
+                    c.lock().push(format!("Switch.Set id={} on={}", q["id"], q["on"]));
+                    s.lock()["switch:0"]["output"] = json!(q["on"] == "true");
+                    Json(json!({"was_on": true}))
+                }),
+            )
+            .route(
+                "/rpc/Cover.GoToPosition",
+                get(|AxState((s, c)): AxState<(DevState, Calls)>, Query(q): Query<HashMap<String, String>>| async move {
+                    c.lock().push(format!("Cover.GoToPosition pos={}", q["pos"]));
+                    s.lock()["cover:0"]["current_pos"] = json!(q["pos"].parse::<i64>().unwrap());
+                    Json(json!(null))
+                }),
+            )
+            .with_state((st.clone(), calls.clone()));
+        let host = serve(app).await;
+        let (h, _d) = hub();
+        setup(&h, &host).await;
+        let sw = h.states.domain("switch")[0].clone();
+        assert_eq!(sw.state, "on");
+        let cover = h.states.domain("cover")[0].clone();
+        assert_eq!((cover.state.as_str(), cover.attributes["current_position"].as_i64()), ("open", Some(40)));
+        let sensors = h.states.domain("sensor");
+        assert!(sensors.iter().any(|s| s.attributes["device_class"] == "energy" && s.state == "1.5"));
+        assert!(sensors.iter().any(|s| s.attributes["device_class"] == "temperature" && s.state == "50"));
+        assert_eq!(sensors.iter().filter(|s| s.attributes["device_class"] == "power").count(), 2);
+
+        h.call_service("switch", "turn_off", crate::core::Target::entities([sw.entity_id.clone()]), Default::default(), Context::new()).await.unwrap();
+        let mut d = Map::new();
+        d.insert("position".into(), json!(0));
+        h.call_service("cover", "set_cover_position", crate::core::Target::entities([cover.entity_id.clone()]), d, Context::new()).await.unwrap();
+        assert_eq!(calls.lock().clone(), vec!["Switch.Set id=0 on=false", "Cover.GoToPosition pos=0"]);
+        assert_eq!(h.states.get(&sw.entity_id).unwrap().state, "off");
+        assert_eq!(h.states.get(&cover.entity_id).unwrap().state, "closed");
+    }
+
+    #[tokio::test]
+    async fn unreachable_marks_unavailable() {
+        let (h, _d) = hub();
+        let dev = ShellyDev { host: "127.0.0.1:1".into(), gen: 2, roller_mode: false, username: None, password: None, entities: Default::default(), keys: Default::default() };
+        h.states.set("switch.x", "on", Default::default(), false, Context::new());
+        dev.keys.lock().insert("switch:0".into(), "switch.x".into());
+        assert!(dev.refresh(&h).await.is_err());
+        assert_eq!(h.states.get("switch.x").unwrap().state, "unavailable");
+    }
+
+    #[test]
+    fn gen1_parsing_dimmer_and_roller() {
+        let r = parse_gen1(&json!({"lights": [{"ison": true, "brightness": 50}], "rollers": [{"state": "close", "current_pos": 30}], "relays": [{"ison": true}], "tmp": {"tC": 30.0}}), true);
+        let get = |k: &str| r.iter().find(|x| x.key == k).unwrap();
+        assert_eq!(get("light:0").attrs["brightness"], 128);
+        assert_eq!(get("cover:0").state, "closing");
+        assert!(r.iter().all(|x| x.kind != Kind::Switch));
+        assert_eq!(get("temperature").state, "30");
+    }
+
+    #[test]
+    fn command_paths() {
+        let d = |v: Value| v.as_object().cloned().unwrap();
+        assert_eq!(command_path(1, Kind::Light, 0, "turn_on", &d(json!({"brightness_pct": 40}))).unwrap(), "/light/0?turn=on&brightness=40");
+        assert_eq!(command_path(2, Kind::Light, 1, "turn_on", &d(json!({"brightness": 255}))).unwrap(), "/rpc/Light.Set?id=1&on=true&brightness=100");
+        assert_eq!(command_path(2, Kind::Light, 0, "turn_off", &Map::new()).unwrap(), "/rpc/Light.Set?id=0&on=false");
+        assert_eq!(command_path(1, Kind::Cover, 0, "stop_cover", &Map::new()).unwrap(), "/roller/0?go=stop");
+        assert_eq!(command_path(2, Kind::Cover, 0, "open_cover", &Map::new()).unwrap(), "/rpc/Cover.Open?id=0");
+        assert_eq!(command_path(1, Kind::Cover, 0, "set_cover_position", &d(json!({"position": 55}))).unwrap(), "/roller/0?go=to_pos&roller_pos=55");
+        assert!(command_path(1, Kind::Power, 0, "turn_on", &Map::new()).is_err());
+        // transitions
+        assert_eq!(command_path(1, Kind::Light, 0, "turn_on", &d(json!({"brightness_pct": 40, "transition": 1.5}))).unwrap(), "/light/0?turn=on&brightness=40&transition=1500");
+        assert_eq!(command_path(1, Kind::Light, 0, "turn_off", &d(json!({"transition": 30}))).unwrap(), "/light/0?turn=off&transition=5000");
+        assert_eq!(command_path(2, Kind::Light, 0, "turn_off", &d(json!({"transition": 2}))).unwrap(), "/rpc/Light.Set?id=0&on=false&transition_duration=2");
+    }
+
+    #[test]
+    fn capability_attributes() {
+        use features::{cover as c, light as l};
+        let r = parse_gen1(&json!({"lights": [{"ison": false, "brightness": 50}], "rollers": [{"state": "stop", "current_pos": -1, "positioning": false}]}), true);
+        let get = |k: &str| r.iter().find(|x| x.key == k).unwrap();
+        let light = &get("light:0").attrs;
+        assert_eq!(light["supported_features"], l::TRANSITION);
+        assert_eq!(light["color_mode"], "brightness");
+        assert!(!light.contains_key("brightness"), "off → no brightness");
+        let cover = &get("cover:0").attrs;
+        assert_eq!(cover["supported_features"], c::OPEN | c::CLOSE | c::STOP, "uncalibrated roller has no positioning");
+        assert_eq!(cover["device_class"], "shutter");
+        assert!(!cover.contains_key("current_position"));
+        let r = parse_gen2(&json!({"cover:0": {"state": "open", "current_pos": 100, "pos_control": true}, "light:0": {"output": true, "brightness": 100}}));
+        let get = |k: &str| r.iter().find(|x| x.key == k).unwrap();
+        assert_eq!(get("cover:0").attrs["supported_features"], c::OPEN | c::CLOSE | c::STOP | c::SET_POSITION);
+        assert_eq!(get("cover:0").attrs["current_position"], 100);
+        assert_eq!(get("light:0").attrs["brightness"], 255);
+        assert_eq!(get("light:0").attrs["supported_features"], l::TRANSITION);
+    }
+
+    #[test]
+    fn digest_matches_reference() {
+        let h = digest_header(r#"Digest qop="auth", realm="shellypro4pm-f008d1d8b8b8", nonce="60dc59c6", algorithm=SHA-256"#, "admin", "pw", "GET", "/rpc/Shelly.GetStatus", "abc").unwrap();
+        let sha = |s: &str| hex::encode(Sha256::digest(s.as_bytes()));
+        let ha1 = sha("admin:shellypro4pm-f008d1d8b8b8:pw");
+        let ha2 = sha("GET:/rpc/Shelly.GetStatus");
+        let want = sha(&format!("{ha1}:60dc59c6:00000001:abc:auth:{ha2}"));
+        assert!(h.contains(&format!("response=\"{want}\"")), "{h}");
+        assert!(h.contains("realm=\"shellypro4pm-f008d1d8b8b8\"") && h.contains("uri=\"/rpc/Shelly.GetStatus\""));
+        assert!(digest_header("Basic realm=x", "a", "b", "GET", "/", "c").is_none());
+    }
+}

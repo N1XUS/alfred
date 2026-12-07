@@ -1,0 +1,395 @@
+// Typed REST client. Every path is relative (`api/...`), so the UI works at `/` and behind the relay at `/h/<hub_id>/`.
+import { signal } from "@rivetjs/reactivity";
+import type {
+  EnergyConfig,
+  EnergyPeriod,
+  EnergySummary,
+  PluginRegistryResponse,
+  StatMeta,
+  StatPeriod,
+  StatisticsResponse,
+  HaImportRequest,
+  HaImportResult,
+  AiAutomationDraft,
+  AiConfig,
+  AiModel,
+  TlsStatus,
+  UpdateStatus,
+  Area,
+  AuthResponse,
+  Automation,
+  Blueprint,
+  BlueprintDomain,
+  BlueprintImportRequest,
+  BlueprintImportResult,
+  BlueprintSummary,
+  BlueprintValidation,
+  Config,
+  ConfigEntry,
+  Conversation,
+  ConversationSummary,
+  CreatedToken,
+  Dashboard,
+  Device,
+  Dict,
+  EntityEntry,
+  EntityPatch,
+  Health,
+  HistoryResponse,
+  Insight,
+  Integration,
+  LogbookEntry,
+  OnboardingRequest,
+  OnboardingStatus,
+  PairResponse,
+  Plugin,
+  PluginLogLine,
+  RemoteStatus,
+  Scene,
+  Script,
+  ServiceCallResult,
+  ServiceDesc,
+  State,
+  SystemInfo,
+  TokenInfo,
+  Trace,
+  User,
+} from "./types.ts";
+
+const TOKEN_KEY = "alfred.token";
+
+/** Current access token (session or long-lived). Persisted in localStorage. */
+export const token = signal<string | null>(readStoredToken());
+
+function readStoredToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setToken(value: string | null): void {
+  token.set(value);
+  try {
+    if (value) localStorage.setItem(TOKEN_KEY, value);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* storage unavailable (private mode): keep the token in memory only */
+  }
+}
+
+/** Raised for every non-2xx response; `message` is the hub's error text when it sent one. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+/** Called once on any 401 from an authenticated call (the app shows the login screen). */
+let unauthorizedHandler: (() => void) | null = null;
+export function onUnauthorized(fn: () => void): void {
+  unauthorizedHandler = fn;
+}
+
+export interface RequestOptions {
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  body?: unknown;
+  /** false for the unauthenticated endpoints (onboarding, login, health). */
+  auth?: boolean;
+  signal?: AbortSignal;
+  query?: Record<string, string | undefined>;
+}
+
+export function apiUrl(path: string, query?: Record<string, string | undefined>): string {
+  let url = "api/" + path.replace(/^\/+/, "");
+  if (query) {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== "") params.set(k, v);
+    const qs = params.toString();
+    if (qs) url += "?" + qs;
+  }
+  return url;
+}
+
+export function authHeaders(): Record<string, string> {
+  const t = token();
+  return t ? { Authorization: `Bearer ${t}` } : {};
+}
+
+async function errorFromResponse(res: Response): Promise<ApiError> {
+  let message = `${res.status} ${res.statusText || "Request failed"}`;
+  let code: string | undefined;
+  try {
+    const text = await res.text();
+    if (text) {
+      try {
+        const body = JSON.parse(text) as {
+          message?: string;
+          error?: string | { message?: string; code?: string };
+          code?: string;
+        };
+        if (typeof body.error === "object" && body.error) {
+          message = body.error.message ?? message;
+          code = body.error.code;
+        } else {
+          message = body.message ?? (typeof body.error === "string" ? body.error : message);
+          code = body.code;
+        }
+      } catch {
+        message = text.slice(0, 300);
+      }
+    }
+  } catch {
+    /* body unreadable */
+  }
+  return new ApiError(message, res.status, code);
+}
+
+/** Low-level fetch with auth header + 401 handling; returns the Response (for streams / blobs). */
+export async function rawRequest(path: string, opts: RequestOptions = {}): Promise<Response> {
+  const auth = opts.auth ?? true;
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    ...(auth ? authHeaders() : {}),
+  };
+  let body: BodyInit | undefined;
+  if (opts.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(opts.body);
+  }
+  let res: Response;
+  try {
+    res = await fetch(apiUrl(path, opts.query), {
+      method: opts.method ?? "GET",
+      headers,
+      body,
+      signal: opts.signal,
+    });
+  } catch (err) {
+    if ((err as Error).name === "AbortError") throw err;
+    throw new ApiError("Cannot reach the hub. Check your connection.", 0, "network");
+  }
+  if (res.status === 401 && auth) {
+    unauthorizedHandler?.();
+    throw await errorFromResponse(res);
+  }
+  if (!res.ok) throw await errorFromResponse(res);
+  return res;
+}
+
+export async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  const res = await rawRequest(path, opts);
+  if (res.status === 204) return {} as T;
+  const text = await res.text();
+  return (text ? JSON.parse(text) : {}) as T;
+}
+
+const enc = encodeURIComponent;
+
+/** The typed API surface, one method per endpoint of docs/api.md. */
+export const api = {
+  // auth / onboarding
+  health: () => request<Health>("health", { auth: false }),
+  onboarding: () => request<OnboardingStatus>("onboarding", { auth: false }),
+  onboard: (body: OnboardingRequest) => request<AuthResponse>("onboarding", { method: "POST", body, auth: false }),
+  login: (username: string, password: string) =>
+    request<AuthResponse>("auth/login", {
+      method: "POST",
+      body: { username, password },
+      auth: false,
+    }),
+  logout: () => request<Dict>("auth/logout", { method: "POST" }),
+  me: () => request<User>("auth/me"),
+  tokens: () => request<TokenInfo[]>("auth/tokens"),
+  createToken: (name: string) => request<CreatedToken>("auth/tokens", { method: "POST", body: { name } }),
+  /** Revoke every other session and long-lived token of the current user. */
+  revokeAllTokens: () => request<Dict>("auth/revoke_all", { method: "POST" }),
+  deleteToken: (id: string) => request<Dict>(`auth/tokens/${enc(id)}`, { method: "DELETE" }),
+  users: () => request<User[]>("users"),
+  createUser: (body: { username: string; password: string; name: string; is_admin: boolean }) => request<User>("users", { method: "POST", body }),
+  updateUser: (id: string, body: { name?: string; is_admin?: boolean; password?: string }) => request<User>(`users/${enc(id)}`, { method: "PUT", body }),
+  deleteUser: (id: string) => request<Dict>(`users/${enc(id)}`, { method: "DELETE" }),
+
+  // core
+  config: () => request<Config>("config"),
+  patchConfig: (body: Partial<Config>) => request<Config>("config", { method: "PATCH", body }),
+  states: () => request<State[]>("states"),
+  state: (id: string) => request<State>(`states/${enc(id)}`),
+  services: () => request<ServiceDesc[]>("services"),
+  callService: (domain: string, service: string, data: Dict = {}) =>
+    request<ServiceCallResult>(`services/${enc(domain)}/${enc(service)}`, {
+      method: "POST",
+      body: data,
+    }),
+  fireEvent: (type: string, data: Dict = {}) => request<Dict>(`events/${enc(type)}`, { method: "POST", body: data }),
+  history: (entityIds: string[], start: string, end?: string) =>
+    request<HistoryResponse>("history", {
+      query: { entity_id: entityIds.join(","), start, end },
+    }),
+  logbook: (start: string, end?: string, entityId?: string) =>
+    request<LogbookEntry[]>("logbook", {
+      query: { start, end, entity_id: entityId },
+    }),
+  template: (template: string) =>
+    request<{ result: string }>("template", {
+      method: "POST",
+      body: { template },
+    }),
+  areas: () => request<Area[]>("areas"),
+  createArea: (body: { name: string; icon?: string | null; floor?: string | null }) => request<Area>("areas", { method: "POST", body }),
+  updateArea: (id: string, body: Partial<Area>) => request<Area>(`areas/${enc(id)}`, { method: "PATCH", body }),
+  deleteArea: (id: string) => request<Dict>(`areas/${enc(id)}`, { method: "DELETE" }),
+  devices: () => request<Device[]>("devices"),
+  updateDevice: (id: string, body: { name?: string; area_id?: string | null }) => request<Device>(`devices/${enc(id)}`, { method: "PATCH", body }),
+  entities: () => request<EntityEntry[]>("entities"),
+  updateEntity: (id: string, body: EntityPatch) => request<EntityEntry>(`entities/${enc(id)}`, { method: "PATCH", body }),
+  dashboards: () => request<Dashboard[]>("dashboards"),
+  saveDashboard: (d: Dashboard) => request<Dashboard>(`dashboards/${enc(d.id)}`, { method: "PUT", body: d }),
+
+  // automations / scripts / scenes
+  automations: () => request<Automation[]>("automations"),
+  automation: (id: string) => request<Automation>(`automations/${enc(id)}`),
+  createAutomation: (a: Automation) => request<Automation>("automations", { method: "POST", body: a }),
+  saveAutomation: (id: string, a: Automation) => request<Automation>(`automations/${enc(id)}`, { method: "PUT", body: a }),
+  deleteAutomation: (id: string) => request<Dict>(`automations/${enc(id)}`, { method: "DELETE" }),
+  triggerAutomation: (id: string) => request<Dict>(`automations/${enc(id)}/trigger`, { method: "POST" }),
+  traces: (id: string) => request<Trace[]>(`automations/${enc(id)}/traces`),
+  // blueprints
+  blueprints: (domain?: BlueprintDomain) => request<BlueprintSummary[]>("blueprints", { query: { domain } }),
+  blueprint: (domain: BlueprintDomain, path: string) => request<Blueprint>(`blueprints/${domain}/${path.split("/").map(enc).join("/")}`),
+  importBlueprint: (r: BlueprintImportRequest) => request<BlueprintImportResult>("blueprints/import", { method: "POST", body: r }),
+  reimportBlueprint: (domain: BlueprintDomain, path: string) =>
+    request<BlueprintImportResult>("blueprints/reimport", { method: "POST", body: { domain, path } }),
+  deleteBlueprint: (domain: BlueprintDomain, path: string) => request<Dict>(`blueprints/${domain}/${path.split("/").map(enc).join("/")}`, { method: "DELETE" }),
+  validateBlueprint: (domain: BlueprintDomain, path: string, input: Dict) =>
+    request<BlueprintValidation>("blueprints/validate", { method: "POST", body: { domain, path, input } }),
+  scripts: () => request<Script[]>("scripts"),
+  createScript: (s: Script) => request<Script>("scripts", { method: "POST", body: s }),
+  saveScript: (id: string, s: Script) => request<Script>(`scripts/${enc(id)}`, { method: "PUT", body: s }),
+  deleteScript: (id: string) => request<Dict>(`scripts/${enc(id)}`, { method: "DELETE" }),
+  scenes: () => request<Scene[]>("scenes"),
+  createScene: (s: Scene) => request<Scene>("scenes", { method: "POST", body: s }),
+  saveScene: (id: string, s: Scene) => request<Scene>(`scenes/${enc(id)}`, { method: "PUT", body: s }),
+  deleteScene: (id: string) => request<Dict>(`scenes/${enc(id)}`, { method: "DELETE" }),
+
+  // integrations / plugins
+  integrations: () => request<Integration[]>("integrations"),
+  createEntry: (domain: string, body: { title: string; options: Dict }) =>
+    request<ConfigEntry>(`integrations/${enc(domain)}/entries`, {
+      method: "POST",
+      body,
+    }),
+  updateEntry: (entryId: string, body: { title: string; options: Dict }) =>
+    request<ConfigEntry>(`integrations/entries/${enc(entryId)}`, {
+      method: "PUT",
+      body,
+    }),
+  deleteEntry: (entryId: string) => request<Dict>(`integrations/entries/${enc(entryId)}`, { method: "DELETE" }),
+  plugins: () => request<Plugin[]>("plugins"),
+  installPlugin: (source: string) => request<Plugin>("plugins/install", { method: "POST", body: { source } }),
+  pluginAction: (id: string, action: "start" | "stop" | "restart" | "enable" | "disable") =>
+    request<Plugin>(`plugins/${enc(id)}/${action}`, { method: "POST" }),
+  deletePlugin: (id: string) => request<Dict>(`plugins/${enc(id)}`, { method: "DELETE" }),
+  pluginLogs: (id: string) => request<PluginLogLine[]>(`plugins/${enc(id)}/logs`),
+
+  tlsStatus: () => request<TlsStatus>("tls/status"),
+  updateStatus: () => request<UpdateStatus>("system/update"),
+  /** Stage a new hub binary for the root update helper (raw body). */
+  uploadUpdate: async (file: Blob): Promise<UpdateStatus> => {
+    let res: Response;
+    try {
+      res = await fetch(apiUrl("system/update"), {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/octet-stream", ...authHeaders() },
+        body: file,
+      });
+    } catch {
+      throw new ApiError("Cannot reach the hub. Check your connection.", 0, "network");
+    }
+    if (!res.ok) throw await errorFromResponse(res);
+    return (await res.json()) as UpdateStatus;
+  },
+
+  // AI
+  aiConfig: () => request<AiConfig>("ai/config"),
+  saveAiConfig: (body: AiConfig & { api_key?: string }) => request<AiConfig>("ai/config", { method: "PUT", body }),
+  aiModels: (body: { provider: string; base_url?: string; api_key?: string }) => request<{ models: AiModel[] }>("ai/models", { method: "POST", body }),
+  conversations: () => request<ConversationSummary[]>("ai/conversations"),
+  conversation: (id: string) => request<Conversation>(`ai/conversations/${enc(id)}`),
+  aiAutomation: (prompt: string) =>
+    request<AiAutomationDraft>("ai/automation", {
+      method: "POST",
+      body: { prompt },
+    }),
+  insights: () => request<{ insights: Insight[] }>("ai/insights", { method: "POST" }),
+
+  // statistics / energy
+  statisticsMeta: () => request<StatMeta[]>("statistics/meta"),
+  statistics: (ids: string[], start: string, end: string, period: StatPeriod) =>
+    request<StatisticsResponse>("statistics", {
+      query: { entity_id: ids.join(","), start, end, period },
+    }),
+  energyConfig: () => request<EnergyConfig>("energy/config"),
+  saveEnergyConfig: (c: EnergyConfig) => request<EnergyConfig>("energy/config", { method: "PUT", body: c }),
+  energySummary: (start: string, end: string, period: EnergyPeriod) => request<EnergySummary>("energy/summary", { query: { start, end, period } }),
+
+  // plugin registry
+  pluginRegistry: (refresh = false) => request<PluginRegistryResponse>("plugins/registry", refresh ? { query: { refresh: "1" } } : {}),
+  savePluginRegistries: (registries: string[]) =>
+    request<PluginRegistryResponse>("plugins/registry", {
+      method: "PUT",
+      body: { registries },
+    }),
+  installFromRegistry: (id: string, registry?: string) =>
+    request<Plugin>("plugins/registry/install", {
+      method: "POST",
+      body: { id, ...(registry ? { registry } : {}) },
+    }),
+
+  // import
+  importHomeAssistant: (body: HaImportRequest) => request<HaImportResult>("import/homeassistant", { method: "POST", body }),
+
+  // remote / system
+  remote: () => request<RemoteStatus>("remote"),
+  /** `registration_token`: omit = keep, "" = clear. */
+  saveRemote: (body: { enabled: boolean; relay_url: string; registration_token?: string }) => request<RemoteStatus>("remote", { method: "PUT", body }),
+  /** `base_url` (LAN pairing) is used by the hub when the relay is not connected. */
+  pair: (name: string, baseUrl?: string) =>
+    request<PairResponse>("remote/pair", {
+      method: "POST",
+      body: { name, ...(baseUrl ? { base_url: baseUrl } : {}) },
+    }),
+  system: () => request<SystemInfo>("system"),
+  restart: () => request<Dict>("system/restart", { method: "POST" }),
+  systemLogs: (limit = 200) => request<unknown>("system/logs", { query: { limit: String(limit) } }),
+};
+
+/** Download `api/backup` (auth header needed, so not a plain link) and save it as a file. */
+export async function downloadBackup(): Promise<void> {
+  const res = await rawRequest("backup", { method: "GET" });
+  const blob = await res.blob();
+  const cd = res.headers.get("Content-Disposition") ?? "";
+  const match = /filename="?([^";]+)"?/i.exec(cd);
+  const name = match?.[1] ?? `alfred-backup-${new Date().toISOString().slice(0, 10)}.tar.gz`;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+/** Human message for any thrown value. */
+export function errorMessage(err: unknown): string {
+  if (err instanceof ApiError) return err.message;
+  if (err instanceof Error) return err.message;
+  return String(err);
+}

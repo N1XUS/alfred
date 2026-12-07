@@ -1,0 +1,8 @@
+{
+ "type": "version",
+ "driverVersion": "12.11.0",
+ "serverVersion": "1.35.0",
+ "homeId": 3245146787,
+ "minSchemaVersion": 0,
+ "maxSchemaVersion": 35
+}

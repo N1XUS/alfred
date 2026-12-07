@@ -1,0 +1,43 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "house-sketch",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8765",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "sketches"
+      ],
+      "port": 8765
+    },
+    {
+      "name": "ui-dev",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "ALFRED_HUB=http://127.0.0.1:8123",
+        "npm",
+        "--prefix",
+        "ui",
+        "run",
+        "dev"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "site",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "site",
+        "run",
+        "preview"
+      ],
+      "port": 4173
+    }
+  ]
+}

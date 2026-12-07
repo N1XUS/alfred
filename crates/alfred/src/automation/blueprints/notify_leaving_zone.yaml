@@ -1,0 +1,51 @@
+blueprint:
+  name: Zone notification
+  description: >-
+    Send a notification when a person leaves a zone. Compatible with Home
+    Assistant's homeassistant/notify_leaving_zone.yaml blueprint; the device
+    input picks the mobile app notify service of that device.
+  domain: automation
+  author: Alfred
+  input:
+    person_entity:
+      name: Person
+      selector:
+        entity:
+          filter:
+            domain: person
+    zone_entity:
+      name: Zone
+      selector:
+        entity:
+          filter:
+            domain: zone
+    notify_device:
+      name: Device to notify
+      description: Phone running the companion app.
+      selector:
+        device:
+          filter:
+            integration: mobile_app
+
+triggers:
+  - trigger: state
+    entity_id: !input person_entity
+
+variables:
+  zone_entity: !input zone_entity
+  zone_state: "{{ state_attr(zone_entity, 'friendly_name') or zone_entity }}"
+  person_entity: !input person_entity
+  person_name: "{{ state_attr(person_entity, 'friendly_name') or person_entity }}"
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ (zone_entity == 'zone.home' and trigger.from_state.state == 'home' and trigger.to_state.state != 'home')
+         or (trigger.from_state.state == zone_state and trigger.to_state.state != zone_state) }}
+
+actions:
+  - alias: Notify that the person left the zone
+    domain: mobile_app
+    type: notify
+    device_id: !input notify_device
+    message: "{{ person_name }} has left {{ zone_state }}"

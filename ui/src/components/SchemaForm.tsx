@@ -1,0 +1,213 @@
+// Form generated from a JSON Schema object (string / number / integer / boolean / enum / password).
+// Extensions: `format: "entity"` / `"entities"` (entity id picker; `x-domains` limits domains, `x-domain-from` takes
+// the domain from another field's value), `x-visible: { field: [values] }` (show only for those values), and string
+// arrays: `items.enum` (checkbox group) or `format: "areas"` (checkbox group of the hub's areas, by id).
+import type { Signal } from "@rivetjs/reactivity";
+import { Pick } from "./Pick.tsx";
+import { Switch } from "@rivetjs/ui/switch";
+import { CheckboxGroup } from "@rivetjs/ui/checkbox-group";
+import { Input } from "@rivetjs/ui/input";
+import { Label } from "@rivetjs/ui/label";
+import { TextArea } from "@rivetjs/ui/textarea";
+import type { Dict, JSONSchema } from "../api/types.ts";
+import { FIELD } from "./common.tsx";
+import { EntityField } from "./EntityField.tsx";
+import { areas } from "../api/store.ts";
+
+const typeOf = (s: JSONSchema): string => (Array.isArray(s.type) ? (s.type.find((t) => t !== "null") ?? "string") : (s.type ?? (s.enum ? "string" : "string")));
+
+/** Initial values: given options, else schema defaults. */
+export function schemaDefaults(schema: JSONSchema | null, options: Dict = {}): Dict {
+  const out: Dict = {};
+  for (const [k, p] of Object.entries(schema?.properties ?? {})) {
+    if (options[k] !== undefined) out[k] = options[k];
+    else if (p.default !== undefined) out[k] = p.default;
+    else if (typeOf(p) === "boolean") out[k] = false;
+  }
+  for (const [k, v] of Object.entries(options)) if (!(k in out)) out[k] = v;
+  return out;
+}
+
+/** Validate against the subset we render; returns field → message. */
+export function validateSchema(schema: JSONSchema | null, values: Dict): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const props = schema?.properties ?? {};
+  for (const k of schema?.required ?? []) {
+    const v = values[k];
+    if (v === undefined || v === null || v === "") errors[k] = "Required";
+  }
+  for (const [k, p] of Object.entries(props)) {
+    const v = values[k];
+    if (v === undefined || v === "" || errors[k]) continue;
+    const t = typeOf(p);
+    if (t === "integer" || t === "number") {
+      if (typeof v !== "number" || Number.isNaN(v)) errors[k] = "Must be a number";
+      else if (t === "integer" && !Number.isInteger(v)) errors[k] = "Must be a whole number";
+      else if (p.minimum !== undefined && v < p.minimum) errors[k] = `Minimum ${p.minimum}`;
+      else if (p.maximum !== undefined && v > p.maximum) errors[k] = `Maximum ${p.maximum}`;
+    }
+  }
+  return errors;
+}
+
+/** Placeholder the hub sends instead of a secret option value (to non-admins). Never send it back. */
+export const REDACTED = "********";
+
+/** Drop empty strings (optional fields are omitted) and redacted placeholders (the hub keeps the stored secret). */
+export function cleanValues(values: Dict): Dict {
+  const out: Dict = {};
+  for (const [k, v] of Object.entries(values)) if (v !== "" && v !== undefined && v !== REDACTED) out[k] = v;
+  return out;
+}
+
+export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Dict>; errors?: Record<string, string>; idPrefix: string }) {
+  const entries = Object.entries(props.schema?.properties ?? {});
+  const required = new Set(props.schema?.required ?? []);
+  const set = (k: string, v: unknown) => props.values.update((o) => ({ ...o, [k]: v }));
+
+  if (!entries.length) return <p class="text-sm text-muted">This integration has no options.</p>;
+
+  return (
+    <div class="flex flex-col gap-4">
+      {entries.map(([key, p]) => {
+        const rule = p["x-visible"] as Record<string, unknown[]> | undefined;
+        const visible = () =>
+          !rule ||
+          Object.entries(rule).every(([f, vals]) => {
+            const v = props.values()[f] ?? props.schema?.properties?.[f]?.default;
+            return vals.map(String).includes(String(v ?? ""));
+          });
+        return <div class={visible() ? "contents" : "hidden"}>{renderField(key, p)}</div>;
+      })}
+    </div>
+  );
+
+  function renderField(key: string, p: JSONSchema) {
+    const t = typeOf(p);
+    const label = p.title ?? key;
+    const id = `${props.idPrefix}-${key}`;
+    const err = () => props.errors?.[key];
+    if (p.format === "entity" || p.format === "entities") {
+      const from = p["x-domain-from"] as string | undefined;
+      const domains = () =>
+        from
+          ? [String(props.values()[from] ?? props.schema?.properties?.[from]?.default ?? "")].filter(Boolean)
+          : ((p["x-domains"] as string[] | undefined) ?? []);
+      return (
+        <div class="flex flex-col gap-1">
+          <Label for={id} isRequired={required.has(key)} class="text-sm">
+            {label}
+          </Label>
+          <EntityField
+            id={id}
+            domains={domains()}
+            multiple={p.format === "entities"}
+            value={() => props.values()[key]}
+            onChange={(v) => set(key, v)}
+            invalid={!!err()}
+          />
+          {err() ? <p class="text-xs text-danger">{err()}</p> : p.description ? <p class="text-xs text-muted">{p.description}</p> : null}
+        </div>
+      );
+    }
+    if (t === "array" && (p.format === "areas" || Array.isArray(p.items?.enum))) {
+      const items = () =>
+        p.format === "areas"
+          ? areas().map((a) => ({ value: a.id, label: a.name }))
+          : (p.items?.enum ?? []).map((v) => ({ value: String(v), label: String(v) }));
+      return (
+        <div class="flex flex-col gap-1">
+          <CheckboxGroup
+            variant={FIELD}
+            label={label}
+            class="grid grid-cols-2 gap-x-4 [&>*:first-child]:col-span-2"
+            items={items()}
+            value={() => (Array.isArray(props.values()[key]) ? (props.values()[key] as unknown[]).map(String) : [])}
+            onChange={(v: string[]) => set(key, v.length ? v : undefined)}
+          />
+          {p.format === "areas" && !areas().length ? (
+            <p class="text-xs text-muted">No areas defined yet.</p>
+          ) : p.description ? (
+            <p class="text-xs text-muted">{p.description}</p>
+          ) : null}
+        </div>
+      );
+    }
+    if (t === "boolean") {
+      return (
+        <div class="flex flex-col gap-1">
+          <Switch isSelected={() => !!props.values()[key]} onChange={(v: boolean) => set(key, v)} label={label} />
+          {p.description && <p class="text-xs text-muted">{p.description}</p>}
+        </div>
+      );
+    }
+    if (Array.isArray(p.enum)) {
+      const items = [...(required.has(key) ? [] : [{ value: "", label: "–" }]), ...p.enum.map((v) => ({ value: String(v), label: String(v) }))];
+      return (
+        <div class="flex flex-col gap-1">
+          <Pick
+            variant={FIELD}
+            label={label + (required.has(key) ? " *" : "")}
+            items={items}
+            value={String(props.values()[key] ?? "")}
+            onChange={(v: string) => {
+              const orig = p.enum!.find((x) => String(x) === v);
+              set(key, v === "" ? undefined : orig);
+            }}
+          />
+          {p.description && <p class="text-xs text-muted">{p.description}</p>}
+        </div>
+      );
+    }
+    const numeric = t === "integer" || t === "number";
+    const example = Array.isArray(p.examples) && p.examples.length ? String(p.examples[0]) : undefined;
+    if (p.format === "template" || p.format === "textarea") {
+      return (
+        <div class="flex flex-col gap-1">
+          <Label for={id} isRequired={required.has(key)} class="text-sm">
+            {label}
+          </Label>
+          <TextArea
+            variant={FIELD}
+            id={id}
+            class="min-h-[4.5rem] w-full font-mono text-xs"
+            spellCheck={false}
+            placeholder={example ?? (p.default !== undefined ? String(p.default) : "")}
+            value={() => String(props.values()[key] ?? "")}
+            onInput={(e) => set(key, e.currentTarget.value)}
+          />
+          {err() ? <p class="text-xs text-danger">{err()}</p> : p.description ? <p class="text-xs text-muted">{p.description}</p> : null}
+        </div>
+      );
+    }
+    return (
+      <div class="flex flex-col gap-1">
+        <Label for={id} isRequired={required.has(key)} class="text-sm">
+          {label}
+        </Label>
+        <Input
+          variant={FIELD}
+          id={id}
+          type={p.format === "password" ? "password" : numeric ? "number" : p.format === "uri" ? "url" : "text"}
+          autoComplete={p.format === "password" ? "new-password" : "off"}
+          inputMode={numeric ? (t === "integer" ? "numeric" : "decimal") : undefined}
+          min={p.minimum}
+          max={p.maximum}
+          step={t === "integer" ? 1 : "any"}
+          placeholder={
+            props.values()[key] === REDACTED ? "•••••••• (saved, leave empty to keep)" : p.default !== undefined ? String(p.default) : (example ?? "")
+          }
+          value={() =>
+            props.values()[key] === undefined || props.values()[key] === null || props.values()[key] === REDACTED ? "" : String(props.values()[key])
+          }
+          aria-invalid={err() ? true : undefined}
+          onInput={(e) => {
+            const raw = e.currentTarget.value;
+            set(key, numeric ? (raw === "" ? undefined : Number(raw)) : raw);
+          }}
+        />
+        {err() ? <p class="text-xs text-danger">{err()}</p> : p.description ? <p class="text-xs text-muted">{p.description}</p> : null}
+      </div>
+    );
+  }
+}

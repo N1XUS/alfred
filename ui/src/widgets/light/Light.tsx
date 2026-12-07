@@ -1,0 +1,198 @@
+// light.color widget (Hue-style) and the full light panel of the detail dialog.
+// Only controls the light supports are shown: supported_color_modes decides wheel / white / brightness; effect_list the effects.
+import { Icon } from "@rivetjs/kit/icon";
+import { computed, signal } from "@rivetjs/reactivity";
+import { clientEffect } from "@rivetjs/runtime/dom";
+import { Button } from "@rivetjs/ui/button";
+import { Segment } from "@rivetjs/ui/segment";
+import { Slider } from "@rivetjs/ui/slider";
+import { Sparkles } from "lucide";
+import { callService, isUnavailable } from "../../api/store.ts";
+import type { State } from "../../api/types.ts";
+import { entity } from "../../api/ws.ts";
+import { BrightnessSlider } from "../../components/controls.tsx";
+import { cap } from "../../lib/format.ts";
+import { kelvinRange, lightColorField, lightEffects, lightHasBrightness, lightHasColor, lightHasColorTemp, num } from "../caps.ts";
+import { WidgetFrame, WidgetHeader } from "../parts.tsx";
+import type { WidgetProps } from "../types.ts";
+import { type HS, type RGB, favoritesFrom, hsToRgb, kelvinToRgb, lightCss, lightHs, rgbCss, rgbHex, rgbToHs } from "./color.ts";
+import { HsWheel } from "./Wheel.tsx";
+
+function turnOn(st: State | undefined, data: Record<string, unknown>) {
+  if (st) void callService("light", "turn_on", { entity_id: st.entity_id, ...data });
+}
+
+export function sendColor(st: State | undefined, hs: HS) {
+  if (lightColorField(st) === "hs_color") turnOn(st, { hs_color: hs });
+  else turnOn(st, { rgb_color: hsToRgb(hs) });
+}
+
+/** Kelvin slider over a warm → cool gradient, limited to the light's min/max. */
+export function KelvinSlider(props: { entityId: string }) {
+  const st = entity(props.entityId);
+  const range = computed(() => kelvinRange(st()));
+  const remote = computed(() => Math.round(num(st()?.attributes.color_temp_kelvin) ?? (range()[0] + range()[1]) / 2));
+  const local = signal(remote());
+  clientEffect(() => {
+    local.set(remote());
+  });
+  const gradient = computed(() => {
+    const [a, b] = range();
+    const stops = [0, 0.25, 0.5, 0.75, 1].map((f) => rgbCss(kelvinToRgb(a + (b - a) * f)));
+    return `linear-gradient(to right, ${stops.join(", ")})`;
+  });
+  return (
+    <Slider
+      class="w-full"
+      aria-label="White temperature"
+      minValue={range()[0]}
+      maxValue={range()[1]}
+      step={50}
+      value={local}
+      isDisabled={isUnavailable(st())}
+      onChangeEnd={(v: number | number[]) => turnOn(st(), { color_temp_kelvin: Array.isArray(v) ? v[0] : v })}
+    >
+      <div class="mb-1 flex justify-between text-xs text-muted">
+        <span>White</span>
+        <span class="tabular-nums">{local()} K</span>
+      </div>
+      <Slider.Track class="h-3 rounded-full" style={{ background: gradient() }}>
+        <Slider.Thumb />
+      </Slider.Track>
+    </Slider>
+  );
+}
+
+export function EffectPicker(props: { entityId: string; compact?: boolean }) {
+  const st = entity(props.entityId);
+  const effects = computed(() => lightEffects(st()));
+  const current = computed(() => String(st()?.attributes.effect ?? ""));
+  return (
+    <div role="group" aria-label="Effects" class="flex flex-wrap gap-1.5">
+      {effects().map((fx) => (
+        <Button
+          size="sm"
+          variant={current() === fx ? "primary" : "tertiary"}
+          aria-pressed={current() === fx ? "true" : "false"}
+          class={props.compact ? "h-7 px-2.5 text-xs" : undefined}
+          isDisabled={isUnavailable(st())}
+          onPress={() => turnOn(st(), { effect: fx })}
+        >
+          {current() === fx && <Icon icon={Sparkles} size={12} />}
+          {cap(fx.replace(/_/g, " "))}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+export function FavoriteSwatches(props: { entityId: string; favorites: RGB[]; size?: "sm" | "md" }) {
+  const st = entity(props.entityId);
+  const hs = computed(() => (st()?.state === "on" ? lightHs(st()) : undefined));
+  const isCurrent = (c: RGB) => {
+    const cur = hs();
+    if (!cur) return false;
+    const f = rgbToHs(c);
+    return Math.abs(f[0] - cur[0]) <= 3 && Math.abs(f[1] - cur[1]) <= 3;
+  };
+  return (
+    <div role="group" aria-label="Favorite colors" class="flex flex-wrap gap-2">
+      {props.favorites.map((c) => (
+        <button
+          type="button"
+          class={[
+            "rounded-full border border-black/10 shadow-xs outline-none transition-transform duration-150 hover:scale-110 focus-visible:ring-2 focus-visible:ring-focus active:scale-95 dark:border-white/15",
+            props.size === "sm" ? "size-7" : "size-9",
+            isCurrent(c) && "ring-2 ring-foreground ring-offset-2 ring-offset-surface",
+          ]}
+          style={{ "background-color": rgbCss(c) }}
+          aria-label={`Set color ${rgbHex(c)}`}
+          aria-pressed={isCurrent(c) ? "true" : "false"}
+          disabled={isUnavailable(st())}
+          onClick={() => sendColor(st(), rgbToHs(c))}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** light.color widget. */
+export function LightColor(props: WidgetProps) {
+  const st = entity(props.entityId);
+  const favorites = computed(() => favoritesFrom(props.options.favorites));
+  const glow = computed(() => lightCss(st()));
+  const on = computed(() => st()?.state === "on");
+  return (
+    <WidgetFrame
+      entityId={props.entityId}
+      size={props.size}
+      widget="light.color"
+      style={{
+        background: on() ? `linear-gradient(150deg, color-mix(in oklab, ${glow()} 26%, var(--color-surface)), var(--color-surface) 70%)` : "",
+      }}
+    >
+      <WidgetHeader entityId={props.entityId} tone={on() ? "bg-white/70 text-amber-600 dark:bg-white/15 dark:text-amber-300" : undefined} />
+      {props.size === "large" && lightHasColor(st()) ? (
+        <div class="flex flex-1 flex-col items-center gap-3">
+          <HsWheel
+            class="w-full max-w-[11rem]"
+            value={lightHs(st())}
+            disabled={isUnavailable(st())}
+            onCommit={(hs) => sendColor(st(), hs)}
+            label={`Color of ${props.entityId}`}
+          />
+        </div>
+      ) : null}
+      <div class="mt-auto flex flex-col gap-3">
+        {lightHasBrightness(st()) && <BrightnessSlider state={st} />}
+        {props.size !== "small" && lightHasColorTemp(st()) && <KelvinSlider entityId={props.entityId} />}
+        {props.size !== "small" && lightHasColor(st()) && <FavoriteSwatches entityId={props.entityId} favorites={favorites()} size="sm" />}
+        {props.size === "large" && props.options.show_effects !== false && lightEffects(st()).length > 0 && <EffectPicker entityId={props.entityId} compact />}
+      </div>
+    </WidgetFrame>
+  );
+}
+
+/** Full light controls for the detail dialog. */
+export function LightPanel(props: { entityId: string }) {
+  const st = entity(props.entityId);
+  const hasColor = computed(() => lightHasColor(st()));
+  const hasTemp = computed(() => lightHasColorTemp(st()));
+  const mode = signal<string | number | null>(String(st()?.attributes.color_mode ?? "") === "color_temp" || !lightHasColor(st()) ? "white" : "color");
+  const favorites = favoritesFrom(undefined);
+  return (
+    <div class="flex flex-col gap-5">
+      {() => (!lightHasBrightness(st()) ? <p class="text-sm text-muted">This light only turns on and off. Use the switch above.</p> : null)}
+      {lightHasBrightness(st()) && <BrightnessSlider state={st} showOutput />}
+      {hasColor() && hasTemp() && (
+        <Segment aria-label="Color or white" size="sm" selectedKey={mode} class="self-start">
+          <Segment.Item id="color">Color</Segment.Item>
+          <Segment.Item id="white">White</Segment.Item>
+        </Segment>
+      )}
+      {() =>
+        hasColor() && (mode() === "color" || !hasTemp()) ? (
+          <div class="flex flex-col items-center gap-4">
+            <HsWheel
+              class="w-full max-w-[15rem]"
+              value={lightHs(st())}
+              disabled={isUnavailable(st())}
+              onCommit={(hs) => sendColor(st(), hs)}
+              label="Light color"
+            />
+            <FavoriteSwatches entityId={props.entityId} favorites={favorites} />
+          </div>
+        ) : null
+      }
+      {() => (hasTemp() && (mode() === "white" || !hasColor()) ? <KelvinSlider entityId={props.entityId} /> : null)}
+      {() =>
+        lightEffects(st()).length ? (
+          <div class="flex flex-col gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wide text-muted">Effects</span>
+            <EffectPicker entityId={props.entityId} />
+          </div>
+        ) : null
+      }
+    </div>
+  );
+}

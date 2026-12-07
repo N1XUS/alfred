@@ -1,0 +1,1 @@
+{"error": {"code": -32602, "data": {"method": "Player.Open", "stack": {"message": "Received value does not match any of the union type definitions", "name": "item", "type": "object"}}, "message": "Invalid params."}, "id": 7, "jsonrpc": "2.0"}

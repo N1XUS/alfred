@@ -1,0 +1,36 @@
+[package]
+name = "alfred-relay"
+description = "Self-hostable relay giving Alfred hubs remote access without port forwarding"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "alfred-relay"
+path = "src/main.rs"
+
+[features]
+default = []
+# Terminate TLS in-process (--tls-cert/--tls-key). Without it, put Caddy/nginx in front.
+tls = ["dep:axum-server", "dep:rustls"]
+
+[dependencies]
+alfred-tunnel = { path = "../alfred-tunnel" }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+futures = { workspace = true }
+axum = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+clap = { version = "4", features = ["derive", "env"] }
+axum-server = { version = "0.7", features = ["tls-rustls-no-provider"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+
+[dev-dependencies]
+reqwest = { workspace = true }
+tokio-tungstenite = { workspace = true }

@@ -1,0 +1,4 @@
+{"id": 10, "jsonrpc": "2.0", "result": {"limits": {"end": 2, "start": 0, "total": 2}, "seasons": [
+  {"label": "Season 1", "season": 1, "seasonid": 70, "showtitle": "Example Show", "thumbnail": ""},
+  {"label": "Season 2", "season": 2, "seasonid": 71, "showtitle": "Example Show", "thumbnail": ""}
+]}}
