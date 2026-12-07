@@ -13,8 +13,11 @@ use std::sync::Arc;
 /// `alarm_control_panel`, `humidifier`, `water_heater`, `tag` and `notify`
 /// are not handled (Zigbee2MQTT publishes none of them).
 pub const COMPONENTS: &[&str] = &[
-    "light", "switch", "sensor", "binary_sensor", "cover", "fan", "climate", "lock", "button", "number", "select", "text", "event", "update", "siren", "valve", "scene", "device_trigger",
+    "light", "switch", "sensor", "binary_sensor", "cover", "fan", "climate", "lock", "button", "number", "select", "text", "event", "update", "siren", "valve", "vacuum", "scene", "device_trigger",
 ];
+
+/// HA vacuum activities (`state` in the MQTT vacuum state JSON).
+pub const VACUUM_STATES: &[&str] = &["cleaning", "docked", "paused", "idle", "returning", "error"];
 
 /// Normalise a discovery topic component (`device_automation` → `device_trigger`).
 pub fn canonical_component(c: &str) -> &str {
@@ -123,6 +126,14 @@ static ABBREVIATIONS: &[(&str, &str)] = &[
     ("pl_open", "payload_open"),
     ("pl_prs", "payload_press"),
     ("pl_stop", "payload_stop"),
+    ("pl_strt", "payload_start"),
+    ("pl_paus", "payload_pause"),
+    ("pl_ret", "payload_return_to_base"),
+    ("pl_cln_sp", "payload_clean_spot"),
+    ("pl_loc", "payload_locate"),
+    ("send_cmd_t", "send_command_topic"),
+    ("set_fan_spd_t", "set_fan_speed_topic"),
+    ("fanspd_lst", "fan_speed_list"),
     ("pl_unlk", "payload_unlock"),
     ("pos_clsd", "position_closed"),
     ("pos_open", "position_open"),
@@ -701,6 +712,13 @@ impl Disc {
                 a.insert("supported_features".into(), json!(self.supported_features()));
                 a.insert("reports_position".into(), json!(self.reports_position()));
             }
+            "vacuum" => {
+                let sf = self.supported_features();
+                a.insert("supported_features".into(), json!(sf));
+                if sf & features::vacuum::FAN_SPEED != 0 {
+                    a.insert("fan_speed_list".into(), json!(self.list("fan_speed_list")));
+                }
+            }
             _ => {}
         }
         a
@@ -845,6 +863,27 @@ impl Disc {
                 }
                 if self.b("support_duration").unwrap_or(true) {
                     f |= feat::SIREN_DURATION;
+                }
+            }
+            "vacuum" => {
+                use features::vacuum as v;
+                let list = self.list("supported_features");
+                let names: Vec<&str> = if list.is_empty() { vec!["start", "stop", "return_home", "status", "battery", "clean_spot"] } else { list.iter().map(String::as_str).collect() };
+                f |= v::STATE;
+                for n in names {
+                    f |= match n {
+                        "start" => v::START,
+                        "stop" => v::STOP,
+                        "pause" => v::PAUSE,
+                        "return_home" => v::RETURN_HOME,
+                        "battery" => v::BATTERY,
+                        "status" => v::STATUS,
+                        "locate" => v::LOCATE,
+                        "clean_spot" => v::CLEAN_SPOT,
+                        "fan_speed" if self.has("set_fan_speed_topic") => v::FAN_SPEED,
+                        "send_command" if self.has("send_command_topic") => v::SEND_COMMAND,
+                        _ => 0,
+                    };
                 }
             }
             "valve" if self.has("command_topic") => {
@@ -1185,6 +1224,22 @@ impl Disc {
                 rt.attrs.insert("swing_horizontal_mode".into(), json!(v));
             }
             ("valve", "state_topic") => self.apply_valve(v, rt)?,
+            ("vacuum", "state_topic") => {
+                let j: Value = serde_json::from_str(&value).map_err(|e| anyhow!("vacuum state JSON: {e}"))?;
+                let o = j.as_object().ok_or_else(|| anyhow!("vacuum state is not a JSON object"))?;
+                if let Some(s) = o.get("state").and_then(Value::as_str) {
+                    if !VACUUM_STATES.contains(&s) {
+                        bail!("vacuum state '{s}' not recognised");
+                    }
+                    rt.state = Some(s.to_owned());
+                }
+                if let Some(b) = o.get("battery_level").and_then(Value::as_f64) {
+                    rt.attrs.insert("battery_level".into(), json!(b.round() as i64));
+                }
+                if let Some(f) = o.get("fan_speed") {
+                    rt.attrs.insert("fan_speed".into(), f.clone());
+                }
+            }
             _ => bail!("{}: unhandled topic key {key}", self.component),
         }
         Ok(*rt != before)
@@ -1914,6 +1969,50 @@ impl Disc {
                     new.state = Some(if p > 0.0 { "open" } else { "closed" }.into());
                 }
             }
+            ("vacuum", "start" | "pause" | "stop" | "return_to_base" | "clean_spot" | "locate" | "start_pause") => {
+                use features::vacuum as v;
+                let sf = self.supported_features();
+                let service = match service {
+                    "start_pause" if rt.state.as_deref() == Some("cleaning") => "pause",
+                    "start_pause" => "start",
+                    s => s,
+                };
+                let (bit, key, default) = match service {
+                    "start" => (v::START, "payload_start", "start"),
+                    "pause" => (v::PAUSE, "payload_pause", "pause"),
+                    "stop" => (v::STOP, "payload_stop", "stop"),
+                    "return_to_base" => (v::RETURN_HOME, "payload_return_to_base", "return_to_base"),
+                    "clean_spot" => (v::CLEAN_SPOT, "payload_clean_spot", "clean_spot"),
+                    _ => (v::LOCATE, "payload_locate", "locate"),
+                };
+                if sf & bit == 0 {
+                    bail!("this vacuum does not support {service}");
+                }
+                out.push((need(&cmd_topic)?, self.s_or(key, default)));
+                return Ok((out, None));
+            }
+            ("vacuum", "set_fan_speed") => {
+                let speed = str_arg("fan_speed")?;
+                let list = self.list("fan_speed_list");
+                if !list.is_empty() && !list.iter().any(|x| x == speed) {
+                    bail!("fan_speed '{speed}' not in fan_speed_list");
+                }
+                out.push((topic("set_fan_speed_topic")?, speed.to_owned()));
+                return Ok((out, None));
+            }
+            ("vacuum", "send_command") => {
+                let command = str_arg("command")?;
+                let payload = match data.get("params") {
+                    Some(p) if !p.is_null() => {
+                        let mut o = p.as_object().cloned().unwrap_or_default();
+                        o.insert("command".into(), json!(command));
+                        Value::Object(o).to_string()
+                    }
+                    _ => command.to_owned(),
+                };
+                out.push((topic("send_command_topic")?, payload));
+                return Ok((out, None));
+            }
             ("scene", "turn_on") => {
                 out.push((need(&cmd_topic)?, self.cmd_template(hub, "command_template", json!(self.s_or("payload_on", "ON")))?));
                 new.state = Some(chrono::Utc::now().to_rfc3339());
@@ -2169,7 +2268,7 @@ mod tests {
         assert_eq!(d.device_key().as_deref(), Some("mqtt_abc_1"));
         let d = Disc::new("sensor", None, "x", &obj(json!({"name": null, "stat_t": "t", "dev": {"ids": ["p"], "name": "Plug"}}))).unwrap();
         assert_eq!(d.friendly_name(), "Plug");
-        assert!(Disc::new("vacuum", None, "x", &obj(json!({"stat_t": "t"}))).is_err());
+        assert!(Disc::new("lawn_mower", None, "x", &obj(json!({"stat_t": "t"}))).is_err());
         assert!(Disc::new("sensor", None, "x", &obj(json!({}))).is_err());
     }
 
@@ -2618,5 +2717,41 @@ mod tests {
         assert!(back[0] == 255 && back[1] < 30 && back[2] < 30, "{back:?}");
         assert_eq!(hs_to_rgb(120.0, 100.0), [0, 255, 0]);
         assert_eq!(rgb_to_hs([0, 0, 255]), (240.0, 100.0));
+    }
+
+    #[tokio::test]
+    async fn vacuum_state_schema() {
+        let (h, _d) = hub();
+        // Valetudo-style discovery payload (abbreviated).
+        let v = Disc::new(
+            "vacuum",
+            None,
+            "robo",
+            &obj(json!({"cmd_t": "valetudo/robo/cmd", "stat_t": "valetudo/robo/state", "set_fan_spd_t": "valetudo/robo/fan/set", "fanspd_lst": ["low", "medium", "max"], "send_cmd_t": "valetudo/robo/custom", "sup_feat": ["start", "pause", "stop", "return_home", "battery", "status", "locate", "fan_speed", "send_command"], "pl_ret": "HOME"})),
+        )
+        .unwrap();
+        let mut rt = Rt::default();
+        assert!(v.apply_message(&h, "state_topic", r#"{"state": "cleaning", "battery_level": 61.4, "fan_speed": "max"}"#, &mut rt).unwrap());
+        let (st, a) = v.hub_state(&rt, true);
+        assert_eq!(st, "cleaning");
+        assert_eq!(a["battery_level"], json!(61));
+        assert_eq!(a["fan_speed"], json!("max"));
+        assert_eq!(a["fan_speed_list"], json!(["low", "medium", "max"]));
+        let sf = a["supported_features"].as_u64().unwrap();
+        assert!(sf & features::vacuum::FAN_SPEED != 0 && sf & features::vacuum::CLEAN_SPOT == 0);
+        assert!(v.apply_message(&h, "state_topic", r#"{"state": "flying"}"#, &mut rt).is_err());
+
+        let (msgs, opt) = v.build_commands(&h, "return_to_base", &Map::new(), &rt).unwrap();
+        assert_eq!(msgs, vec![("valetudo/robo/cmd".to_owned(), "HOME".to_owned())]);
+        assert!(opt.is_none(), "state comes back on the state topic");
+        let (msgs, _) = v.build_commands(&h, "start_pause", &Map::new(), &rt).unwrap();
+        assert_eq!(msgs[0].1, "pause", "cleaning → pause");
+        let (msgs, _) = v.build_commands(&h, "set_fan_speed", &obj(json!({"fan_speed": "low"})), &rt).unwrap();
+        assert_eq!(msgs, vec![("valetudo/robo/fan/set".to_owned(), "low".to_owned())]);
+        assert!(v.build_commands(&h, "set_fan_speed", &obj(json!({"fan_speed": "turbo"})), &rt).is_err());
+        assert!(v.build_commands(&h, "clean_spot", &Map::new(), &rt).is_err(), "not in supported_features");
+        let (msgs, _) = v.build_commands(&h, "send_command", &obj(json!({"command": "zone", "params": {"id": 3}})), &rt).unwrap();
+        assert_eq!(msgs[0].0, "valetudo/robo/custom");
+        assert_eq!(serde_json::from_str::<Value>(&msgs[0].1).unwrap(), json!({"command": "zone", "id": 3}));
     }
 }

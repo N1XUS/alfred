@@ -79,6 +79,7 @@ pub fn describe_trigger(hub: &Hub, t: &Value) -> String {
             format!("{}{} goes {}{}", ent(), t.get("attribute").map(|a| format!(" ({})", s(Some(a)))).unwrap_or_default(), c.join(" and "), dur(t.get("for")))
         }
         "time" => format!("the time is {}", s(t.get("at"))),
+        "calendar" => format!("an event of {} {}s", s(t.get("entity_id")), t.get("event").and_then(Value::as_str).unwrap_or("start")),
         "time_pattern" => format!("the clock matches hours={} minutes={} seconds={}", s(t.get("hours")), s(t.get("minutes")), s(t.get("seconds"))),
         "sun" => format!("{}{}", s(t.get("event")), t.get("offset").map(|o| format!(" (offset {})", s(Some(o)))).unwrap_or_default()),
         "event" => format!("event '{}' fires", s(t.get("event_type"))),

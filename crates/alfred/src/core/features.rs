@@ -74,7 +74,10 @@ pub mod vacuum {
     pub const RETURN_HOME: u64 = 16;
     pub const FAN_SPEED: u64 = 32;
     pub const BATTERY: u64 = 64;
+    pub const STATUS: u64 = 128;
+    pub const SEND_COMMAND: u64 = 256;
     pub const LOCATE: u64 = 512;
+    pub const CLEAN_SPOT: u64 = 1024;
     pub const STATE: u64 = 4096;
     pub const START: u64 = 8192;
 }

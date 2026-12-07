@@ -1,9 +1,11 @@
 //! Notifications: `notify.persistent_notification`, `notify.notify` (fan-out)
 //! and one `notify.<name>` service per configured target (ntfy, Telegram,
-//! Pushover, generic webhook).
+//! Pushover, generic webhook). Every target is also a `notify.*` entity
+//! (state: time of the last message) for `notify.send_message`, like HA's
+//! notify entities; the UI itself is `notify.alfred_ui`.
 
 use super::{Integration, SetupCtx};
-use crate::core::{slugify, Hub};
+use crate::core::{slugify, Context, EntityOwner, Hub, ServiceCall};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use once_cell::sync::Lazy;
@@ -155,6 +157,42 @@ fn register_base_services(hub: &Arc<Hub>) {
     );
 }
 
+/// A notify entity: `notify.send_message` delivers to its target (or the UI).
+struct NotifyEntity {
+    owner: String,
+    target: Option<Target>,
+}
+
+#[async_trait]
+impl EntityOwner for NotifyEntity {
+    fn owner_name(&self) -> String {
+        self.owner.clone()
+    }
+    async fn handle_service(&self, hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
+        if call.service != "send_message" {
+            bail!("notify entities only support send_message");
+        }
+        let m = message_from(&call)?;
+        match &self.target {
+            Some(t) => send(t, &m).await?,
+            None => hub.notify(m.title.as_deref().unwrap_or("Notification"), &m.message),
+        }
+        let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        for id in &call.entity_ids {
+            let attrs = hub.states.get(id).map(|s| s.attributes).unwrap_or_default();
+            hub.set_state(id, &now, attrs, call.context.clone());
+        }
+        Ok(Value::Null)
+    }
+}
+
+fn add_notify_entity(ctx: &mut SetupCtx, unique_id: &str, name: &str, target: Option<Target>) {
+    let owner: Arc<dyn EntityOwner> = Arc::new(NotifyEntity { owner: format!("notify:{}", ctx.entry.entry_id), target });
+    let id = ctx.add_entity(unique_id, "notify", name, None, None, Some(owner));
+    let attrs = crate::integrations::helpers_ext::base_attrs(name, None);
+    ctx.hub.set_state(&id, "unknown", attrs, Context::new());
+}
+
 /// Removes the target from the fan-out list when the entry unloads.
 struct TargetGuard(String);
 
@@ -217,7 +255,8 @@ impl Integration for Notify {
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
         register_base_services(&ctx.hub);
         if ctx.opt_str("kind").is_none() {
-            // The automatically created entry only provides the base services.
+            // The automatically created entry provides the base services and the UI entity.
+            add_notify_entity(ctx, "alfred_ui", "Alfred UI", None);
             return Ok(());
         }
         let target = target_from_options(&ctx.entry.options)?;
@@ -231,6 +270,7 @@ impl Integration for Notify {
             bail!("notify.{service} already exists");
         }
         TARGETS.lock().insert(entry_id.clone(), (service.clone(), target.clone()));
+        add_notify_entity(ctx, "target", &name, Some(target.clone()));
         let guard = TargetGuard(entry_id);
         ctx.spawn(async move {
             let _guard = guard;
@@ -296,5 +336,17 @@ mod tests {
         assert_eq!(target_from_options(&o(json!({"kind": "telegram", "bot_token": "b", "chat_id": 5}))).unwrap(), Target::Telegram { bot_token: "b".into(), chat_id: "5".into() });
         assert!(target_from_options(&o(json!({"kind": "pushover", "user_key": "u"}))).is_err());
         assert!(target_from_options(&o(json!({"kind": "webhook", "url": "not a url"}))).is_err());
+    }
+
+    #[tokio::test]
+    async fn ui_notify_entity_sends_message() {
+        use crate::integrations::helpers_ext::testutil::{call, hub, setup, state};
+        let (hub, _d) = hub();
+        let _ctx = setup(&hub, &Notify, "notify", "base", json!({})).await.unwrap();
+        assert_eq!(state(&hub, "notify.alfred_ui"), "unknown");
+        call(&hub, "notify", "send_message", json!({"entity_id": "notify.alfred_ui", "message": "Door left open", "title": "Hall"})).await.unwrap();
+        let st = state(&hub, "notify.alfred_ui");
+        assert!(chrono::DateTime::parse_from_rfc3339(&st).is_ok(), "{st}");
+        assert!(call(&hub, "notify", "send_message", json!({"entity_id": "notify.alfred_ui"})).await.is_err());
     }
 }

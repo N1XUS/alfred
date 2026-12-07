@@ -110,7 +110,7 @@ fn check_refs(hub: &Hub, what: &str, v: &Value, warnings: &mut BTreeSet<String>)
     for svc in s {
         let (d, n) = svc.split_once('.').unwrap_or((&svc, ""));
         // Entity services (light.turn_on, …) route by owner; only flag unknown non-entity services.
-        if !hub.services.has(d, n) && !crate::core::services::ENTITY_SERVICES.iter().any(|(dom, _, _, _)| *dom == d) && d != "homeassistant" {
+        if !hub.services.has(d, n) && !crate::core::services::ENTITY_SERVICES.iter().any(|(dom, s, _, _)| *dom == d && *s == n) && d != "homeassistant" {
             warnings.insert(format!("{what}: service {svc} does not exist here"));
         }
     }

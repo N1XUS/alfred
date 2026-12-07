@@ -298,6 +298,7 @@ impl Engine {
                     handles.push(tokio::spawn(async move { pattern_listener(eng, hub, id, (hours, minutes, seconds), user_id).await }))
                 }
                 Trigger::Sun { event, offset } => handles.push(tokio::spawn(async move { sun_listener(eng, hub, id, event, offset, user_id).await })),
+                Trigger::Calendar { entity_id, event, offset } => handles.push(tokio::spawn(async move { calendar_listener(eng, hub, id, entity_id, event, offset, user_id).await })),
                 Trigger::Mqtt { topic, .. } => crate::integrations::mqtt::add_trigger_topic(&topic),
                 _ => {}
             }
@@ -1180,6 +1181,63 @@ async fn sun_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, event: Strin
     }
 }
 
+/// Event instances of a calendar overlapping [from, to) via `calendar.get_events`.
+async fn calendar_events(hub: &Arc<Hub>, entity_id: &str, from: DateTime<Utc>, to: DateTime<Utc>) -> Result<Vec<Value>> {
+    let data = json!({ "entity_id": entity_id, "start_date_time": from.to_rfc3339(), "end_date_time": to.to_rfc3339() });
+    let r = hub.call_service("calendar", "get_events", Default::default(), data.as_object().cloned().unwrap_or_default(), Context::new()).await?;
+    Ok(r.response.get(entity_id).and_then(|v| v.get("events")).and_then(Value::as_array).cloned().unwrap_or_default())
+}
+
+fn event_time(v: &Value, tz: chrono_tz::Tz) -> Option<DateTime<Utc>> {
+    let s = v.as_str()?;
+    chrono::DateTime::parse_from_rfc3339(s).map(|t| t.with_timezone(&Utc)).ok().or_else(|| {
+        let d = chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok()?;
+        Some(crate::integrations::calendar::ics::local_to_utc(tz, d.and_hms_opt(0, 0, 0)?))
+    })
+}
+
+/// HA `calendar` trigger: fires at each event's start (or end) + offset. Events
+/// whose moment passed before the automation was loaded do not fire.
+async fn calendar_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, entity_id: String, event: String, offset: chrono::Duration, tid: Value) {
+    let mut fired: std::collections::HashSet<(String, String)> = Default::default();
+    let mut since = Utc::now();
+    loop {
+        let now = Utc::now();
+        let tz = hub.core_config().tz();
+        // Instances whose start/end lies in [now - offset - 1 day, now - offset + 1 day].
+        let base = now - offset;
+        // The calendar may not be loaded yet (hub start): retry soon.
+        let (events, mut next) = match calendar_events(&hub, &entity_id, base - chrono::Duration::days(1), base + chrono::Duration::days(1)).await {
+            Ok(e) => (e, now + chrono::Duration::minutes(5)),
+            Err(_) => (vec![], now + chrono::Duration::seconds(30)),
+        };
+        let mut due = vec![];
+        for ev in &events {
+            let Some(t) = event_time(&ev[event.as_str()], tz).map(|t| t + offset) else { continue };
+            let key = (ev["uid"].as_str().unwrap_or_default().to_owned(), ev["start"].to_string());
+            if t <= now && t > since - chrono::Duration::seconds(1) && !fired.contains(&key) {
+                due.push((key, ev.clone()));
+            } else if t > now && t < next {
+                next = t;
+            }
+        }
+        for (key, ev) in due {
+            fired.insert(key);
+            let Some(e) = eng.upgrade() else { return };
+            let all_day = ev["start"].as_str().is_some_and(|s| s.len() == 10);
+            let mut cal = ev.clone();
+            cal["all_day"] = json!(all_day);
+            let trig = json!({ "platform": "calendar", "event": event, "offset": offset.num_seconds(), "entity_id": entity_id, "calendar_event": cal, "id": tid, "description": format!("calendar event {}", ev["summary"].as_str().unwrap_or_default()) });
+            e.trigger(&id, trig, Context::new(), false);
+        }
+        since = now;
+        if fired.len() > 2000 {
+            fired.clear();
+        }
+        sleep_until(next).await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1250,6 +1308,34 @@ mod tests {
         eng.blueprints.delete("automation", "homeassistant/motion_light.yaml").unwrap();
         assert!(eng.reload_blueprint_users("automation", "homeassistant/motion_light.yaml").is_empty());
         assert_eq!(h.states.get("automation.bp_light").unwrap().state, "on");
+    }
+
+    #[tokio::test]
+    async fn calendar_trigger_fires_with_offset() {
+        let (h, _d) = hub();
+        h.services.set_owner("light.l", virtual_owner("t"));
+        h.set_state("light.l", "off", Default::default(), Context::new());
+        let mut ctx = crate::integrations::SetupCtx::new(h.clone(), crate::integrations::ConfigEntry { entry_id: "c".into(), domain: "local_calendar".into(), title: "Home".into(), options: json!({"name": "Home"}).as_object().cloned().unwrap(), enabled: true });
+        use crate::integrations::Integration as _;
+        crate::integrations::calendar::local::LocalCalendar.setup(&mut ctx).await.unwrap();
+        // Event starts in 3 s; the trigger fires 2 s before (offset -2 s).
+        let start = Utc::now() + chrono::Duration::seconds(3);
+        let data = json!({"entity_id": "calendar.home", "summary": "Guests", "start_date_time": start.to_rfc3339(), "end_date_time": (start + chrono::Duration::hours(1)).to_rfc3339()});
+        h.call_service("calendar", "create_event", Default::default(), data.as_object().cloned().unwrap(), Context::new()).await.unwrap();
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        let a: Automation = serde_json::from_value(json!({
+            "alias": "Before guests",
+            "triggers": [{"trigger": "calendar", "entity_id": "calendar.home", "event": "start", "offset": "-00:00:02"}],
+            "actions": [{"action": "light.turn_on", "target": {"entity_id": "light.l"}, "data": {"brightness": "{{ trigger.calendar_event.summary | length }}"}}]
+        }))
+        .unwrap();
+        eng.save(a).unwrap();
+        assert!(!h.states.is_state("light.l", "on"));
+        assert!(wait_for(|| h.states.is_state("light.l", "on")).await, "calendar trigger should fire: {:?}", eng.traces("before_guests"));
+        assert!(Utc::now() < start, "fired before the start (offset)");
+        assert_eq!(h.states.get("light.l").unwrap().attributes["brightness"], json!(6));
+        drop(ctx);
     }
 
     #[tokio::test]

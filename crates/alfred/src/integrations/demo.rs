@@ -247,9 +247,22 @@ pub fn apply_virtual(domain: &str, service: &str, state: &str, attrs: &Attribute
         }
         ("input_text", "set_value") => data.get("value").and_then(Value::as_str).unwrap_or_default().to_owned(),
         ("button" | "input_button", "press") => chrono::Utc::now().to_rfc3339(),
-        ("siren" | "humidifier", _) | ("vacuum", "start") => "on".into(),
+        ("vacuum", "start" | "clean_spot") => "cleaning".into(),
         ("vacuum", "pause") => "paused".into(),
+        ("vacuum", "stop") => "idle".into(),
         ("vacuum", "return_to_base") => "returning".into(),
+        ("vacuum", "start_pause") => if state == "cleaning" { "paused" } else { "cleaning" }.into(),
+        ("vacuum", "locate" | "send_command") => state.into(),
+        ("vacuum", "set_fan_speed") => {
+            let f = data.get("fan_speed").and_then(Value::as_str).ok_or_else(|| anyhow::anyhow!("fan_speed required"))?;
+            let ok = a.get("fan_speed_list").and_then(Value::as_array).is_none_or(|l| l.iter().any(|x| x.as_str() == Some(f)));
+            if !ok {
+                bail!("fan_speed '{f}' not in fan_speed_list");
+            }
+            a.insert("fan_speed".into(), json!(f));
+            state.into()
+        }
+        ("siren" | "humidifier", _) => "on".into(),
         ("valve", "open_valve" | "close_valve" | "set_valve_position") => {
             let p = match service {
                 "open_valve" => 100.0,
@@ -540,6 +553,10 @@ impl Integration for Demo {
                 "commands": {"tv": ["power", "vol_up", "vol_down", "mute", "ch_up", "ch_down", "input", "ok", "back"], "ac": ["power", "temp_up", "temp_down", "mode", "fan"]},
                 "learning": null, "last_command": null,
                 "supported_features": f::remote::LEARN_COMMAND | f::remote::DELETE_COMMAND})),
+            ("robot_vacuum", "vacuum", "Robot Vacuum", "Living Room", dev("robot_vacuum", "Robot Vacuum", "RV-1"), "docked", json!({
+                "battery_level": 100, "fan_speed": "standard", "fan_speed_list": ["quiet", "standard", "strong", "max"],
+                "supported_features": f::vacuum::START | f::vacuum::PAUSE | f::vacuum::STOP | f::vacuum::RETURN_HOME | f::vacuum::FAN_SPEED
+                    | f::vacuum::BATTERY | f::vacuum::STATE | f::vacuum::LOCATE | f::vacuum::CLEAN_SPOT})),
             ("doorbell", "button", "Doorbell Chime", "Hallway", None, "unknown", json!({})),
             ("scene_mode", "select", "House Mode", "Hallway", None, "home", json!({"options": ["home", "away", "night", "vacation"]})),
             ("target_humidity", "number", "Target Humidity", "Bedroom", None, "45", json!({"min": 30, "max": 70, "step": 1, "unit_of_measurement": "%"})),
@@ -750,6 +767,19 @@ mod tests {
         assert!(hub.states.get(r).unwrap().attributes["commands"].get("soundbar").is_none());
         call("turn_off", json!({})).await.unwrap();
         assert!(call("send_command", json!({"device": "tv", "command": "power"})).await.is_err());
+    }
+
+    #[test]
+    fn vacuum_activities() {
+        let a: Attributes = json!({"fan_speed_list": ["quiet", "max"]}).as_object().cloned().unwrap();
+        let d = |v: Value| v.as_object().cloned().unwrap_or_default();
+        assert_eq!(apply_virtual("vacuum", "start", "docked", &a, &d(json!({}))).unwrap().0, "cleaning");
+        assert_eq!(apply_virtual("vacuum", "start_pause", "cleaning", &a, &d(json!({}))).unwrap().0, "paused");
+        assert_eq!(apply_virtual("vacuum", "stop", "cleaning", &a, &d(json!({}))).unwrap().0, "idle");
+        assert_eq!(apply_virtual("vacuum", "return_to_base", "idle", &a, &d(json!({}))).unwrap().0, "returning");
+        let (st, at) = apply_virtual("vacuum", "set_fan_speed", "docked", &a, &d(json!({"fan_speed": "max"}))).unwrap();
+        assert_eq!((st.as_str(), at["fan_speed"].clone()), ("docked", json!("max")));
+        assert!(apply_virtual("vacuum", "set_fan_speed", "docked", &a, &d(json!({"fan_speed": "turbo"}))).is_err());
     }
 
     #[test]

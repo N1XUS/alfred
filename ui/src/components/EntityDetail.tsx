@@ -37,6 +37,8 @@ import { AlarmPanel } from "../widgets/helpers/Alarm.tsx";
 import { UpdatePanel, ValveControls } from "../widgets/helpers/Misc.tsx";
 import { TimerPanel } from "../widgets/helpers/Timer.tsx";
 import { TodoList } from "../widgets/helpers/Todo.tsx";
+import { Agenda } from "../widgets/helpers/Calendar.tsx";
+import { VacuumControls } from "../widgets/helpers/Vacuum.tsx";
 import { WidgetSettings } from "../widgets/WidgetSettings.tsx";
 import { CameraPanel } from "../widgets/camera/index.tsx";
 import { detailDevice, detailEntity, detailOpen, openDevice } from "./entityDialog.ts";
@@ -182,6 +184,10 @@ function DetailControls(props: { entityId: string }) {
         return <AlarmPanel entityId={props.entityId} />;
       case "todo":
         return <TodoList entityId={props.entityId} maxHeight="max-h-80" />;
+      case "calendar":
+        return <Agenda entityId={props.entityId} maxHeight="max-h-80" />;
+      case "vacuum":
+        return <VacuumControls entityId={props.entityId} size="md" />;
       case "valve":
         return <ValveControls entityId={props.entityId} size="md" />;
       case "update":

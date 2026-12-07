@@ -101,6 +101,8 @@ pub enum Trigger {
     Time { at: Vec<TimeAt> },
     TimePattern { hours: Pattern, minutes: Pattern, seconds: Pattern },
     Sun { event: String, offset: chrono::Duration },
+    /// HA `calendar` trigger: `event` start|end of events of `entity_id`, shifted by `offset`.
+    Calendar { entity_id: String, event: String, offset: chrono::Duration },
     Event { event_type: Vec<String>, event_data: Map<String, Value> },
     Webhook { webhook_id: String },
     Start,
@@ -241,6 +243,18 @@ pub fn parse_trigger(v: &Value) -> Result<Trigger> {
                 None => chrono::Duration::zero(),
             };
             Trigger::Sun { event, offset }
+        }
+        "calendar" => {
+            let entity_id = o.get("entity_id").and_then(Value::as_str).filter(|e| e.starts_with("calendar.")).ok_or_else(|| anyhow!("calendar trigger needs a calendar entity_id"))?.to_owned();
+            let event = o.get("event").and_then(Value::as_str).unwrap_or("start").to_owned();
+            if !matches!(event.as_str(), "start" | "end") {
+                bail!("calendar event must be start or end");
+            }
+            let offset = match o.get("offset") {
+                Some(v) => signed_duration(v)?,
+                None => chrono::Duration::zero(),
+            };
+            Trigger::Calendar { entity_id, event, offset }
         }
         "event" => Trigger::Event {
             event_type: str_list(o.get("event_type")).ok_or_else(|| anyhow!("event trigger needs event_type"))?,

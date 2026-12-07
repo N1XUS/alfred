@@ -379,7 +379,7 @@ impl Runner {
         let mut topics = vec![];
         for t in &parsed {
             match t {
-                super::model::Trigger::Time { .. } | super::model::Trigger::TimePattern { .. } | super::model::Trigger::Sun { .. } | super::model::Trigger::Start => bail!("wait_for_trigger supports state, numeric_state, event, webhook, mqtt and template triggers"),
+                super::model::Trigger::Time { .. } | super::model::Trigger::TimePattern { .. } | super::model::Trigger::Sun { .. } | super::model::Trigger::Calendar { .. } | super::model::Trigger::Start => bail!("wait_for_trigger supports state, numeric_state, event, webhook, mqtt and template triggers"),
                 super::model::Trigger::Mqtt { topic, .. } => {
                     crate::integrations::mqtt::add_trigger_topic(topic);
                     topics.push(topic.clone());

@@ -17,6 +17,7 @@ use tokio::task::JoinHandle;
 pub mod demo;
 pub mod esphome;
 pub mod helpers;
+pub mod calendar;
 pub mod helpers_ext;
 pub mod heating; // whole-house heating planner (integrations/heating)
 #[cfg(feature = "wifi-sensing")]
@@ -443,6 +444,8 @@ pub fn builtin() -> Vec<Arc<dyn Integration>> {
     #[cfg(feature = "wifi")]
     v.extend(wifi_builtin());
     v.extend(helpers_ext::all());
+    v.push(Arc::new(calendar::local::LocalCalendar));
+    v.push(Arc::new(calendar::feed::IcsCalendar));
     v.extend(crate::bluetooth::integrations());
     v
 }
