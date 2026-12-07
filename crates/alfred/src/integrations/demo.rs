@@ -18,6 +18,49 @@ pub fn apply_virtual(domain: &str, service: &str, state: &str, attrs: &Attribute
     let mut a = attrs.clone();
     let num = |k: &str| data.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()));
     let s = match (domain, service) {
+        ("humidifier", "set_mode") => {
+            let m = data.get("mode").and_then(Value::as_str).ok_or_else(|| anyhow::anyhow!("mode required"))?;
+            check_option(&a, "available_modes", m)?;
+            a.insert("mode".into(), json!(m));
+            state.into()
+        }
+        ("water_heater", "turn_on") => {
+            if state != "off" {
+                state.into()
+            } else {
+                a.get("last_operation_mode").and_then(Value::as_str).unwrap_or("eco").to_owned()
+            }
+        }
+        ("water_heater", "turn_off") => {
+            if state != "off" {
+                a.insert("last_operation_mode".into(), json!(state));
+            }
+            a.insert("operation_mode".into(), json!("off"));
+            "off".into()
+        }
+        ("water_heater", "set_operation_mode" | "set_temperature") => {
+            if let Some(t) = num("temperature") {
+                let (min, max) = (a.get("min_temp").and_then(Value::as_f64).unwrap_or(f64::MIN), a.get("max_temp").and_then(Value::as_f64).unwrap_or(f64::MAX));
+                if t < min || t > max {
+                    bail!("temperature {t} out of range [{min}, {max}]");
+                }
+                a.insert("temperature".into(), json!(t));
+            } else if service == "set_temperature" {
+                bail!("temperature required");
+            }
+            match data.get("operation_mode").and_then(Value::as_str) {
+                Some(m) => {
+                    check_option(&a, "operation_list", m)?;
+                    a.insert("operation_mode".into(), json!(m));
+                    m.to_owned()
+                }
+                None if service == "set_operation_mode" => bail!("operation_mode required"),
+                None => state.into(),
+            }
+        }
+        ("lawn_mower", "start_mowing") => "mowing".into(),
+        ("lawn_mower", "pause") => "paused".into(),
+        ("lawn_mower", "dock") => "docked".into(),
         (_, "turn_on") => {
             if domain == "light" {
                 if let Some(b) = num("brightness") {
@@ -372,6 +415,7 @@ pub fn virtual_owner(name: &str) -> Arc<dyn crate::core::EntityOwner> {
 const CAPABILITY_KEYS: &[&str] = &[
     "supported_features", "supported_color_modes", "min_color_temp_kelvin", "max_color_temp_kelvin", "effect_list", "hvac_modes", "preset_modes", "fan_modes",
     "swing_modes", "min_temp", "max_temp", "target_temp_step", "min_humidity", "max_humidity", "percentage_step", "source_list", "device_class", "volume_step",
+    "available_modes", "operation_list", "event_types",
 ];
 
 /// Weekday mornings/evenings, weekends all day; 17 °C otherwise.
@@ -394,6 +438,14 @@ fn demo_owner() -> Arc<dyn crate::core::EntityOwner> {
         f: move |hub: Arc<Hub>, call: ServiceCall| {
             let virt = virt.clone();
             async move {
+                if call.domain == "button" && call.service == "press" && call.entity_ids.iter().any(|i| i == "button.doorbell_chime") {
+                    // The chime button doubles as the doorbell: fire the event entity.
+                    if let Some(ev) = hub.states.get("event.doorbell") {
+                        let mut a = ev.attributes.clone();
+                        a.insert("event_type".into(), json!("ring"));
+                        hub.set_state("event.doorbell", &chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true), a, call.context.clone());
+                    }
+                }
                 if call.domain == "remote" && matches!(call.service.as_str(), "send_command" | "learn_command" | "delete_command") {
                     for id in &call.entity_ids {
                         remote_service(&hub, id, &call)?;
@@ -403,6 +455,22 @@ fn demo_owner() -> Arc<dyn crate::core::EntityOwner> {
                 virt.handle_service(hub, call).await
             }
         },
+    })
+}
+
+/// A 240×150 map-ish picture with a rain band that drifts with `tick`.
+fn demo_radar(tick: u32) -> Vec<u8> {
+    let (cx, cy) = (40.0 + (tick % 8) as f64 * 22.0, 60.0 + ((tick / 8) % 3) as f64 * 15.0);
+    crate::integrations::image::encode_png_rgb(240, 150, |x, y| {
+        let (fx, fy) = (x as f64, y as f64);
+        let d = (((fx - cx) / 55.0).powi(2) + ((fy - cy) / 30.0).powi(2)).sqrt();
+        let coast = fy > 110.0 + (fx / 18.0).sin() * 8.0;
+        let base: [f64; 3] = if coast { [28.0, 52.0, 78.0] } else { [44.0, 62.0, 48.0] };
+        let rain = (1.0 - d).clamp(0.0, 1.0);
+        let tint: [f64; 3] = if rain > 0.6 { [240.0, 200.0, 60.0] } else { [70.0, 150.0, 230.0] };
+        let k = (rain * 1.4).min(0.85);
+        let px = |i: usize| (base[i] * (1.0 - k) + tint[i] * k).round() as u8;
+        [px(0), px(1), px(2)]
     })
 }
 
@@ -558,6 +626,16 @@ impl Integration for Demo {
                 "supported_features": f::vacuum::START | f::vacuum::PAUSE | f::vacuum::STOP | f::vacuum::RETURN_HOME | f::vacuum::FAN_SPEED
                     | f::vacuum::BATTERY | f::vacuum::STATE | f::vacuum::LOCATE | f::vacuum::CLEAN_SPOT})),
             ("doorbell", "button", "Doorbell Chime", "Hallway", None, "unknown", json!({})),
+            ("doorbell_press", "event", "Doorbell", "Hallway", None, "unknown", json!({"device_class": "doorbell", "event_types": ["ring"]})),
+            ("dehumidifier", "humidifier", "Dehumidifier", "Bedroom", dev("dehumidifier", "Dehumidifier", "DH-20"), "off", json!({
+                "device_class": "dehumidifier", "humidity": 50, "current_humidity": 58, "min_humidity": 30, "max_humidity": 80, "mode": "normal",
+                "available_modes": ["normal", "eco", "sleep", "boost"], "action": "off", "supported_features": f::humidifier::MODES})),
+            ("hot_water", "water_heater", "Hot Water", "Utility", dev("hot_water", "Hot Water Cylinder", "WH-150"), "eco", json!({
+                "temperature": 55, "current_temperature": 51.5, "min_temp": 40, "max_temp": 65, "target_temp_step": 0.5, "unit_of_measurement": "°C",
+                "operation_mode": "eco", "operation_list": ["off", "eco", "electric", "heat_pump", "performance"],
+                "supported_features": f::water_heater::TARGET_TEMPERATURE | f::water_heater::OPERATION_MODE | f::water_heater::ON_OFF})),
+            ("mower", "lawn_mower", "Lawn Mower", "Garden", dev("mower", "Robot Mower", "LM-500"), "docked", json!({
+                "supported_features": f::lawn_mower::START_MOWING | f::lawn_mower::PAUSE | f::lawn_mower::DOCK})),
             ("scene_mode", "select", "House Mode", "Hallway", None, "home", json!({"options": ["home", "away", "night", "vacation"]})),
             ("target_humidity", "number", "Target Humidity", "Bedroom", None, "45", json!({"min": 30, "max": 70, "step": 1, "unit_of_measurement": "%"})),
         ];
@@ -585,6 +663,23 @@ impl Integration for Demo {
                 }
             }
         }
+
+        // A generated "rain radar" picture (image entity), redrawn every 10 minutes.
+        let radar = ctx.add_entity("rain_radar", "image", "Rain Radar", None, Some("Garden"), None);
+        let h = hub.clone();
+        ctx.spawn(async move {
+            let mut tick = 0u32;
+            loop {
+                let png = demo_radar(tick);
+                if let Ok(extra) = crate::integrations::image::set_bytes(&radar, "image/png", png) {
+                    let mut a = attrs(json!({"friendly_name": "Rain Radar", "content_type": "image/png"}));
+                    a.extend(extra);
+                    h.set_state(&radar, &chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true), a, Default::default());
+                }
+                tick = tick.wrapping_add(1);
+                tokio::time::sleep(Duration::from_secs(600)).await;
+            }
+        });
 
         // Sensors (read only) with simulated drift.
         let sensors: Vec<(&str, &str, &str, &str, Value)> = vec![
@@ -780,6 +875,42 @@ mod tests {
         let (st, at) = apply_virtual("vacuum", "set_fan_speed", "docked", &a, &d(json!({"fan_speed": "max"}))).unwrap();
         assert_eq!((st.as_str(), at["fan_speed"].clone()), ("docked", json!("max")));
         assert!(apply_virtual("vacuum", "set_fan_speed", "docked", &a, &d(json!({"fan_speed": "turbo"}))).is_err());
+    }
+
+    #[test]
+    fn humidifier_water_heater_mower() {
+        let d = |v: Value| v.as_object().cloned().unwrap_or_default();
+        let h = d(json!({"available_modes": ["normal", "eco"], "min_humidity": 30, "max_humidity": 80}));
+        assert_eq!(apply_virtual("humidifier", "set_mode", "on", &h, &d(json!({"mode": "eco"}))).unwrap().1["mode"], json!("eco"));
+        assert!(apply_virtual("humidifier", "set_mode", "on", &h, &d(json!({"mode": "turbo"}))).is_err());
+        assert_eq!(apply_virtual("humidifier", "set_humidity", "on", &h, &d(json!({"humidity": 95}))).unwrap().1["humidity"], json!(80.0));
+        let w = d(json!({"operation_list": ["off", "eco", "electric"], "min_temp": 40, "max_temp": 65}));
+        let (st, a) = apply_virtual("water_heater", "turn_off", "electric", &w, &Default::default()).unwrap();
+        assert_eq!(st, "off");
+        assert_eq!(apply_virtual("water_heater", "turn_on", "off", &a, &Default::default()).unwrap().0, "electric", "remembers the mode");
+        let (st, a) = apply_virtual("water_heater", "set_temperature", "eco", &w, &d(json!({"temperature": 60, "operation_mode": "electric"}))).unwrap();
+        assert_eq!((st.as_str(), a["temperature"].clone()), ("electric", json!(60.0)));
+        assert!(apply_virtual("water_heater", "set_temperature", "eco", &w, &d(json!({"temperature": 90}))).is_err());
+        assert!(apply_virtual("water_heater", "set_operation_mode", "eco", &w, &d(json!({"operation_mode": "gas"}))).is_err());
+        assert_eq!(apply_virtual("lawn_mower", "start_mowing", "docked", &Attributes::new(), &Default::default()).unwrap().0, "mowing");
+        assert_eq!(apply_virtual("lawn_mower", "dock", "mowing", &Attributes::new(), &Default::default()).unwrap().0, "docked");
+    }
+
+    #[tokio::test]
+    async fn doorbell_chime_fires_event_and_radar_has_picture() {
+        use crate::integrations::helpers_ext::testutil::{attr, call, hub, setup, state, wait_for};
+        let (h, _d) = hub();
+        let _ctx = setup(&h, &Demo, "demo", "demo", json!({})).await.unwrap();
+        assert_eq!(state(&h, "event.doorbell"), "unknown");
+        call(&h, "button", "press", json!({"entity_id": "button.doorbell_chime"})).await.unwrap();
+        assert!(chrono::DateTime::parse_from_rfc3339(&state(&h, "event.doorbell")).is_ok());
+        assert_eq!(attr(&h, "event.doorbell", "event_type"), json!("ring"));
+        wait_for(|| attr(&h, "image.rain_radar", "entity_picture").is_string(), "radar picture").await;
+        assert!(crate::integrations::image::exists("image.rain_radar"));
+        call(&h, "lawn_mower", "start_mowing", json!({"entity_id": "lawn_mower.lawn_mower"})).await.unwrap();
+        assert_eq!(state(&h, "lawn_mower.lawn_mower"), "mowing");
+        call(&h, "water_heater", "set_operation_mode", json!({"entity_id": "water_heater.hot_water", "operation_mode": "performance"})).await.unwrap();
+        assert_eq!(state(&h, "water_heater.hot_water"), "performance");
     }
 
     #[test]

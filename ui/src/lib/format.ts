@@ -112,6 +112,9 @@ export function formatState(st: State | undefined): string {
   if (domain === "todo" && isNumeric(s)) return s === "0" ? "All done" : `${s} to do`;
   if (domain === "update") return s === "on" ? `Update ${a.latest_version ?? ""} available` : "Up to date";
   if (domain === "button" || domain === "scene") return s && s !== "unknown" ? `Last ${relativeTime(s)}` : "Never";
+  if (domain === "event") return `${cap(String(a.event_type ?? "Event").replace(/_/g, " "))} ${relativeTime(s)}`;
+  if (domain === "image") return `Updated ${relativeTime(s)}`;
+  if (domain === "notify") return `Last sent ${relativeTime(s)}`;
   if (isNumeric(s)) return a.unit_of_measurement ? `${formatNumber(s)} ${a.unit_of_measurement}` : formatNumber(s);
   return cap(s.replace(/_/g, " "));
 }

@@ -86,6 +86,19 @@ pub mod humidifier {
     pub const MODES: u64 = 1;
 }
 
+pub mod water_heater {
+    pub const TARGET_TEMPERATURE: u64 = 1;
+    pub const OPERATION_MODE: u64 = 2;
+    pub const AWAY_MODE: u64 = 4;
+    pub const ON_OFF: u64 = 8;
+}
+
+pub mod lawn_mower {
+    pub const START_MOWING: u64 = 1;
+    pub const PAUSE: u64 = 2;
+    pub const DOCK: u64 = 4;
+}
+
 pub mod update {
     pub const INSTALL: u64 = 1;
     pub const PROGRESS: u64 = 4;

@@ -39,6 +39,7 @@ import { TimerPanel } from "../widgets/helpers/Timer.tsx";
 import { TodoList } from "../widgets/helpers/Todo.tsx";
 import { Agenda } from "../widgets/helpers/Calendar.tsx";
 import { VacuumControls } from "../widgets/helpers/Vacuum.tsx";
+import { EventSummary, HumidifierControls, ImageView, LawnMowerControls, WaterHeaterControls } from "../widgets/helpers/Appliances.tsx";
 import { WidgetSettings } from "../widgets/WidgetSettings.tsx";
 import { CameraPanel } from "../widgets/camera/index.tsx";
 import { detailDevice, detailEntity, detailOpen, openDevice } from "./entityDialog.ts";
@@ -188,6 +189,16 @@ function DetailControls(props: { entityId: string }) {
         return <Agenda entityId={props.entityId} maxHeight="max-h-80" />;
       case "vacuum":
         return <VacuumControls entityId={props.entityId} size="md" />;
+      case "humidifier":
+        return <HumidifierControls entityId={props.entityId} />;
+      case "water_heater":
+        return <WaterHeaterControls entityId={props.entityId} size="md" />;
+      case "lawn_mower":
+        return <LawnMowerControls entityId={props.entityId} size="md" />;
+      case "event":
+        return <EventSummary entityId={props.entityId} />;
+      case "image":
+        return <ImageView entityId={props.entityId} />;
       case "valve":
         return <ValveControls entityId={props.entityId} size="md" />;
       case "update":

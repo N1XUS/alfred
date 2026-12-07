@@ -9,15 +9,20 @@ use std::sync::Arc;
 
 /// Components we turn into entities (plus `device_trigger`, which fires events).
 /// `device_automation` (the topic name Zigbee2MQTT & co. use) is an alias of
-/// `device_trigger`. `image`, `camera`, `vacuum`, `lawn_mower`,
-/// `alarm_control_panel`, `humidifier`, `water_heater`, `tag` and `notify`
+/// `device_trigger`. `camera`, `alarm_control_panel`, `tag` and `notify`
 /// are not handled (Zigbee2MQTT publishes none of them).
 pub const COMPONENTS: &[&str] = &[
-    "light", "switch", "sensor", "binary_sensor", "cover", "fan", "climate", "lock", "button", "number", "select", "text", "event", "update", "siren", "valve", "vacuum", "scene", "device_trigger",
+    "light", "switch", "sensor", "binary_sensor", "cover", "fan", "climate", "lock", "button", "number", "select", "text", "event", "update", "siren", "valve", "vacuum", "humidifier", "water_heater", "lawn_mower", "image", "scene", "device_trigger",
 ];
 
 /// HA vacuum activities (`state` in the MQTT vacuum state JSON).
 pub const VACUUM_STATES: &[&str] = &["cleaning", "docked", "paused", "idle", "returning", "error"];
+
+/// HA lawn mower activities.
+pub const LAWN_MOWER_STATES: &[&str] = &["mowing", "docked", "paused", "returning", "error"];
+
+/// HA water heater operation modes (MQTT default `modes`).
+pub const WATER_HEATER_MODES: &[&str] = &["off", "eco", "electric", "gas", "heat_pump", "high_demand", "performance"];
 
 /// Normalise a discovery topic component (`device_automation` → `device_trigger`).
 pub fn canonical_component(c: &str) -> &str {
@@ -46,6 +51,8 @@ mod feat {
 
 /// Common abbreviations used in discovery payloads (subset of HA's table).
 static ABBREVIATIONS: &[(&str, &str)] = &[
+    ("act_stat_t", "activity_state_topic"),
+    ("act_val_tpl", "activity_value_template"),
     ("act_t", "action_topic"),
     ("act_tpl", "action_template"),
     ("atype", "automation_type"),
@@ -199,6 +206,17 @@ static ABBREVIATIONS: &[(&str, &str)] = &[
     ("hum_cmd_tpl", "target_humidity_command_template"),
     ("hum_stat_t", "target_humidity_state_topic"),
     ("hum_state_tpl", "target_humidity_state_template"),
+    ("dock_cmd_t", "dock_command_topic"),
+    ("dock_cmd_tpl", "dock_command_template"),
+    ("pause_cmd_t", "pause_command_topic"),
+    ("pause_cmd_tpl", "pause_command_template"),
+    ("strt_mow_cmd_t", "start_mowing_command_topic"),
+    ("strt_mow_cmd_tpl", "start_mowing_command_template"),
+    ("img_e", "image_encoding"),
+    ("img_t", "image_topic"),
+    ("url_t", "url_topic"),
+    ("url_tpl", "url_template"),
+    ("cont_type", "content_type"),
     ("max_hum", "max_humidity"),
     ("min_hum", "min_humidity"),
     ("osc_cmd_t", "oscillation_command_topic"),
@@ -421,7 +439,11 @@ impl Disc {
             if d.s("topic").is_none() {
                 bail!("device_trigger without topic");
             }
-        } else if d.component != "button" && d.s("state_topic").is_none() && d.s("command_topic").is_none() && d.component != "climate" {
+        } else if d.component == "image" {
+            if d.s("image_topic").is_none() && d.s("url_topic").is_none() {
+                bail!("image without image_topic/url_topic");
+            }
+        } else if !matches!(d.component.as_str(), "button" | "climate" | "water_heater" | "lawn_mower") && d.s("state_topic").is_none() && d.s("command_topic").is_none() {
             bail!("{} without state_topic/command_topic", d.component);
         }
         Ok(d)
@@ -554,6 +576,10 @@ impl Disc {
                 "action_topic",
             ],
             "update" => &["state_topic", "json_attributes_topic", "latest_version_topic"],
+            "humidifier" => &["state_topic", "json_attributes_topic", "target_humidity_state_topic", "mode_state_topic", "current_humidity_topic", "action_topic"],
+            "water_heater" => &["json_attributes_topic", "mode_state_topic", "temperature_state_topic", "current_temperature_topic"],
+            "lawn_mower" => &["activity_state_topic", "json_attributes_topic"],
+            "image" => &["image_topic", "url_topic", "json_attributes_topic"],
             _ => &["state_topic", "json_attributes_topic"],
         };
         keys.iter().filter_map(|k| self.s(k).map(|t| (*k, t))).collect()
@@ -561,8 +587,12 @@ impl Disc {
 
     /// Optimistic: no way to learn the state from the device.
     pub fn optimistic(&self) -> bool {
-        let state_key = if self.component == "climate" { "mode_state_topic" } else { "state_topic" };
-        self.b("optimistic").unwrap_or(false) || (self.s(state_key).is_none() && !matches!(self.component.as_str(), "button" | "event"))
+        let state_key = match self.component.as_str() {
+            "climate" | "water_heater" => "mode_state_topic",
+            "lawn_mower" => "activity_state_topic",
+            _ => "state_topic",
+        };
+        self.b("optimistic").unwrap_or(false) || (self.s(state_key).is_none() && !matches!(self.component.as_str(), "button" | "event" | "image"))
     }
 
     /// Template key that processes messages for a topic key.
@@ -574,6 +604,7 @@ impl Disc {
                 }
                 if self.cfg.contains_key("state_value_template") { "state_value_template" } else { "value_template" }
             }
+            ("humidifier", "state_topic") => "state_value_template",
             (_, "state_topic") => "value_template",
             (_, "json_attributes_topic") => "json_attributes_template",
             (_, "topic") => "value_template",
@@ -581,10 +612,15 @@ impl Disc {
             ("cover", "tilt_status_topic") => "tilt_status_template",
             ("update", "latest_version_topic") => "latest_version_template",
             ("climate", "preset_mode_state_topic") => "preset_mode_value_template",
+            ("humidifier", "action_topic") => "action_template",
+            ("humidifier", "current_humidity_topic") => "current_humidity_template",
+            ("humidifier", "target_humidity_state_topic") => "target_humidity_state_template",
+            ("humidifier", "mode_state_topic") => "mode_state_template",
+            ("image", "url_topic") => "url_template",
             // HA climate naming: `x_state_topic` → `x_state_template`,
             // `x_topic` → `x_template` (mode, temperature*, fan/swing mode,
             // target humidity, current temperature/humidity, action).
-            ("climate", k) => return k.strip_suffix("_topic").map(|b| format!("{b}_template")),
+            ("climate" | "water_heater", k) => return k.strip_suffix("_topic").map(|b| format!("{b}_template")),
             (_, k) => return Some(k.replace("_state_topic", "_value_template")),
         };
         Some(k.to_owned())
@@ -711,6 +747,29 @@ impl Disc {
             "valve" => {
                 a.insert("supported_features".into(), json!(self.supported_features()));
                 a.insert("reports_position".into(), json!(self.reports_position()));
+            }
+            "humidifier" => {
+                let sf = self.supported_features();
+                a.insert("supported_features".into(), json!(sf));
+                a.insert("device_class".into(), json!(self.s_or("device_class", "humidifier")));
+                a.insert("min_humidity".into(), json!(self.f("min_humidity").unwrap_or(0.0)));
+                a.insert("max_humidity".into(), json!(self.f("max_humidity").unwrap_or(100.0)));
+                if sf & features::humidifier::MODES != 0 {
+                    a.insert("available_modes".into(), json!(self.list("modes")));
+                }
+            }
+            "water_heater" => {
+                let unit = self.s("temperature_unit").unwrap_or_else(|| "C".into());
+                let celsius = !unit.to_uppercase().contains('F');
+                a.insert("operation_list".into(), json!(self.list_or("modes", WATER_HEATER_MODES)));
+                a.insert("min_temp".into(), json!(self.f("min_temp").unwrap_or(if celsius { 43.3 } else { 110.0 })));
+                a.insert("max_temp".into(), json!(self.f("max_temp").unwrap_or(if celsius { 60.0 } else { 140.0 })));
+                a.insert("target_temp_step".into(), json!(self.f("precision").unwrap_or(if celsius { 0.5 } else { 1.0 })));
+                a.insert("unit_of_measurement".into(), json!(if celsius { "°C" } else { "°F" }));
+                a.insert("supported_features".into(), json!(self.supported_features()));
+            }
+            "lawn_mower" => {
+                a.insert("supported_features".into(), json!(self.supported_features()));
             }
             "vacuum" => {
                 let sf = self.supported_features();
@@ -886,6 +945,27 @@ impl Disc {
                     };
                 }
             }
+            "humidifier" if self.has("mode_command_topic") && !self.list("modes").is_empty() => f |= features::humidifier::MODES,
+            "water_heater" => {
+                use features::water_heater as w;
+                if self.has("temperature_command_topic") {
+                    f |= w::TARGET_TEMPERATURE;
+                }
+                if self.has("mode_command_topic") {
+                    f |= w::OPERATION_MODE;
+                }
+                if self.has("power_command_topic") {
+                    f |= w::ON_OFF;
+                }
+            }
+            "lawn_mower" => {
+                use features::lawn_mower as m;
+                for (k, bit) in [("start_mowing_command_topic", m::START_MOWING), ("pause_command_topic", m::PAUSE), ("dock_command_topic", m::DOCK)] {
+                    if self.has(k) {
+                        f |= bit;
+                    }
+                }
+            }
             "valve" if self.has("command_topic") => {
                 if self.reports_position() {
                     f |= feat::VALVE_SET_POSITION;
@@ -1015,7 +1095,7 @@ impl Disc {
                     bail!("binary_sensor payload '{v}' matches neither payload_on nor payload_off");
                 }
             }
-            ("switch" | "fan" | "siren", "state_topic") | ("light", "state_topic") if !self.json_schema() => {
+            ("switch" | "fan" | "siren" | "humidifier", "state_topic") | ("light", "state_topic") if !self.json_schema() => {
                 let on = self.s("state_on").unwrap_or_else(|| self.s_or("payload_on", "ON"));
                 let off = self.s("state_off").unwrap_or_else(|| self.s_or("payload_off", "OFF"));
                 if payload_matches(v, &on) {
@@ -1224,6 +1304,57 @@ impl Disc {
                 rt.attrs.insert("swing_horizontal_mode".into(), json!(v));
             }
             ("valve", "state_topic") => self.apply_valve(v, rt)?,
+            ("humidifier", "target_humidity_state_topic" | "current_humidity_topic") => {
+                let attr = if key == "current_humidity_topic" { "current_humidity" } else { "humidity" };
+                if v.is_empty() || v == "None" {
+                    rt.attrs.insert(attr.into(), Value::Null);
+                } else {
+                    rt.attrs.insert(attr.into(), json!(num().ok_or_else(|| anyhow!("{attr} '{v}' not numeric"))?));
+                }
+            }
+            ("humidifier", "mode_state_topic") => {
+                let modes = self.list("modes");
+                if v == "None" || v.is_empty() {
+                    rt.attrs.insert("mode".into(), Value::Null);
+                } else if !modes.iter().any(|m| m == v) {
+                    bail!("humidifier mode '{v}' not in modes");
+                } else {
+                    rt.attrs.insert("mode".into(), json!(v));
+                }
+            }
+            ("humidifier", "action_topic") => {
+                if !matches!(v, "off" | "humidifying" | "drying" | "idle") {
+                    bail!("humidifier action '{v}' not recognised");
+                }
+                rt.attrs.insert("action".into(), json!(v));
+            }
+            ("water_heater", "mode_state_topic") => {
+                if !self.list_or("modes", WATER_HEATER_MODES).iter().any(|m| m == v) {
+                    bail!("water_heater mode '{v}' not in modes");
+                }
+                rt.state = Some(v.to_owned());
+                rt.attrs.insert("operation_mode".into(), json!(v));
+            }
+            ("water_heater", "temperature_state_topic" | "current_temperature_topic") => {
+                let attr = if key == "current_temperature_topic" { "current_temperature" } else { "temperature" };
+                rt.attrs.insert(attr.into(), json!(num().ok_or_else(|| anyhow!("{attr} '{v}' not numeric"))?));
+            }
+            ("lawn_mower", "activity_state_topic") => {
+                if v.is_empty() || v == "None" {
+                    rt.state = Some(crate::core::STATE_UNKNOWN.into());
+                } else if !LAWN_MOWER_STATES.contains(&v) {
+                    bail!("lawn_mower activity '{v}' not recognised");
+                } else {
+                    rt.state = Some(v.to_owned());
+                }
+            }
+            ("image", "url_topic") => {
+                if v.is_empty() {
+                    bail!("empty image url");
+                }
+                rt.attrs.insert("url".into(), json!(v));
+                rt.state = Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+            }
             ("vacuum", "state_topic") => {
                 let j: Value = serde_json::from_str(&value).map_err(|e| anyhow!("vacuum state JSON: {e}"))?;
                 let o = j.as_object().ok_or_else(|| anyhow!("vacuum state is not a JSON object"))?;
@@ -1396,6 +1527,22 @@ impl Disc {
         rt.attrs = attrs;
         rt.state = Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
         Ok(())
+    }
+
+    /// `image_topic` payload: raw bytes, or base64 with `image_encoding: b64`.
+    /// Returns `(content_type, bytes)`.
+    pub fn image_payload(&self, payload: &[u8]) -> Result<(String, Vec<u8>)> {
+        use base64::Engine;
+        let bytes = if self.s("image_encoding").as_deref() == Some("b64") {
+            let text = std::str::from_utf8(payload).map_err(|_| anyhow!("b64 image payload is not text"))?;
+            base64::engine::general_purpose::STANDARD.decode(text.trim()).map_err(|e| anyhow!("b64 image payload: {e}"))?
+        } else {
+            payload.to_vec()
+        };
+        if bytes.is_empty() {
+            bail!("empty image payload");
+        }
+        Ok((self.s_or("content_type", "image/jpeg"), bytes))
     }
 
     /// `valve` state: a state word, a position (`reports_position`) or a
@@ -1969,6 +2116,82 @@ impl Disc {
                     new.state = Some(if p > 0.0 { "open" } else { "closed" }.into());
                 }
             }
+            ("humidifier", "turn_on" | "turn_off" | "toggle") => {
+                let on = match service {
+                    "toggle" => rt.state.as_deref() != Some("on"),
+                    s => s == "turn_on",
+                };
+                let p = if on { self.s_or("payload_on", "ON") } else { self.s_or("payload_off", "OFF") };
+                out.push((need(&cmd_topic)?, self.cmd_template(hub, "command_template", json!(p))?));
+                new.state = Some(if on { "on" } else { "off" }.into());
+            }
+            ("humidifier", "set_humidity") => {
+                let h = num("humidity").ok_or_else(|| anyhow!("humidity required"))?;
+                let (min, max) = (self.f("min_humidity").unwrap_or(0.0), self.f("max_humidity").unwrap_or(100.0));
+                if h < min || h > max {
+                    bail!("humidity {h} out of range [{min}, {max}]");
+                }
+                let jv = if h.fract() == 0.0 { json!(h as i64) } else { json!(h) };
+                out.push((topic("target_humidity_command_topic")?, self.cmd_template(hub, "target_humidity_command_template", jv.clone())?));
+                new.attrs.insert("humidity".into(), jv);
+                attr_opt = !self.has("target_humidity_state_topic");
+            }
+            ("humidifier", "set_mode") => {
+                let m = str_arg("mode")?;
+                if !self.list("modes").iter().any(|x| x == m) {
+                    bail!("mode '{m}' not in modes");
+                }
+                out.push((topic("mode_command_topic")?, self.cmd_template(hub, "mode_command_template", json!(m))?));
+                new.attrs.insert("mode".into(), json!(m));
+                attr_opt = !self.has("mode_state_topic");
+            }
+            ("water_heater", "set_temperature" | "set_operation_mode" | "turn_on" | "turn_off") => {
+                let mode_cmd = |m: &str, out: &mut Vec<(String, String)>, new: &mut Rt| -> Result<()> {
+                    if !self.list_or("modes", WATER_HEATER_MODES).iter().any(|x| x == m) {
+                        bail!("operation_mode '{m}' not in modes");
+                    }
+                    out.push((topic("mode_command_topic")?, self.cmd_template(hub, "mode_command_template", json!(m))?));
+                    new.state = Some(m.to_owned());
+                    new.attrs.insert("operation_mode".into(), json!(m));
+                    Ok(())
+                };
+                match service {
+                    "set_temperature" => {
+                        let t = num("temperature").ok_or_else(|| anyhow!("temperature required"))?;
+                        let unit = self.s("temperature_unit").unwrap_or_else(|| "C".into());
+                        let celsius = !unit.to_uppercase().contains('F');
+                        let (min, max) = (self.f("min_temp").unwrap_or(if celsius { 43.3 } else { 110.0 }), self.f("max_temp").unwrap_or(if celsius { 60.0 } else { 140.0 }));
+                        if t < min || t > max {
+                            bail!("temperature {t} out of range [{min}, {max}]");
+                        }
+                        let jv = if t.fract() == 0.0 { json!(t as i64) } else { json!(t) };
+                        out.push((topic("temperature_command_topic")?, self.cmd_template(hub, "temperature_command_template", jv.clone())?));
+                        new.attrs.insert("temperature".into(), jv);
+                        attr_opt = !self.has("temperature_state_topic");
+                        if let Some(m) = data.get("operation_mode").and_then(Value::as_str) {
+                            mode_cmd(m, &mut out, &mut new)?;
+                        }
+                    }
+                    "set_operation_mode" => mode_cmd(str_arg("operation_mode")?, &mut out, &mut new)?,
+                    _ => {
+                        let on = service == "turn_on";
+                        let p = if on { self.s_or("payload_on", "ON") } else { self.s_or("payload_off", "OFF") };
+                        out.push((topic("power_command_topic")?, self.cmd_template(hub, "power_command_template", json!(p))?));
+                        if !on {
+                            new.state = Some("off".into());
+                        }
+                    }
+                }
+            }
+            ("lawn_mower", "start_mowing" | "pause" | "dock") => {
+                let (key, tpl, st) = match service {
+                    "start_mowing" => ("start_mowing_command_topic", "start_mowing_command_template", "mowing"),
+                    "pause" => ("pause_command_topic", "pause_command_template", "paused"),
+                    _ => ("dock_command_topic", "dock_command_template", "docked"),
+                };
+                out.push((topic(key)?, self.cmd_template(hub, tpl, json!(service))?));
+                new.state = Some(st.into());
+            }
             ("vacuum", "start" | "pause" | "stop" | "return_to_base" | "clean_spot" | "locate" | "start_pause") => {
                 use features::vacuum as v;
                 let sf = self.supported_features();
@@ -2268,7 +2491,7 @@ mod tests {
         assert_eq!(d.device_key().as_deref(), Some("mqtt_abc_1"));
         let d = Disc::new("sensor", None, "x", &obj(json!({"name": null, "stat_t": "t", "dev": {"ids": ["p"], "name": "Plug"}}))).unwrap();
         assert_eq!(d.friendly_name(), "Plug");
-        assert!(Disc::new("lawn_mower", None, "x", &obj(json!({"stat_t": "t"}))).is_err());
+        assert!(Disc::new("tag", None, "x", &obj(json!({"stat_t": "t"}))).is_err());
         assert!(Disc::new("sensor", None, "x", &obj(json!({}))).is_err());
     }
 
@@ -2753,5 +2976,75 @@ mod tests {
         let (msgs, _) = v.build_commands(&h, "send_command", &obj(json!({"command": "zone", "params": {"id": 3}})), &rt).unwrap();
         assert_eq!(msgs[0].0, "valetudo/robo/custom");
         assert_eq!(serde_json::from_str::<Value>(&msgs[0].1).unwrap(), json!({"command": "zone", "id": 3}));
+    }
+
+    #[tokio::test]
+    async fn humidifier_water_heater_lawn_mower() {
+        let (h, _d) = hub();
+        let hu = Disc::new(
+            "humidifier",
+            None,
+            "hu",
+            &obj(json!({"cmd_t": "hu/set", "stat_t": "hu/state", "hum_cmd_t": "hu/hum/set", "hum_stat_t": "hu/hum", "mode_cmd_t": "hu/mode/set", "mode_stat_t": "hu/mode", "modes": ["normal", "eco"], "curr_hum_t": "hu/cur", "act_t": "hu/act", "min_hum": 30, "max_hum": 80, "dev_cla": "dehumidifier"})),
+        )
+        .unwrap();
+        let a = hu.static_attrs();
+        assert_eq!((a["device_class"].clone(), a["min_humidity"].clone(), a["available_modes"].clone()), (json!("dehumidifier"), json!(30.0), json!(["normal", "eco"])));
+        assert_eq!(a["supported_features"], json!(features::humidifier::MODES));
+        let mut rt = Rt::default();
+        for (k, m) in [("state_topic", "ON"), ("target_humidity_state_topic", "55"), ("mode_state_topic", "eco"), ("current_humidity_topic", "61.5"), ("action_topic", "drying")] {
+            hu.apply_message(&h, k, m, &mut rt).unwrap();
+        }
+        let (st, a) = hu.hub_state(&rt, true);
+        assert_eq!((st.as_str(), a["humidity"].clone(), a["mode"].clone(), a["current_humidity"].clone(), a["action"].clone()), ("on", json!(55.0), json!("eco"), json!(61.5), json!("drying")));
+        assert!(hu.apply_message(&h, "mode_state_topic", "turbo", &mut rt).is_err());
+        assert_eq!(hu.build_commands(&h, "set_humidity", &obj(json!({"humidity": 45})), &rt).unwrap().0, vec![("hu/hum/set".to_owned(), "45".to_owned())]);
+        assert!(hu.build_commands(&h, "set_humidity", &obj(json!({"humidity": 90})), &rt).is_err());
+        assert_eq!(hu.build_commands(&h, "set_mode", &obj(json!({"mode": "normal"})), &rt).unwrap().0[0].1, "normal");
+        assert_eq!(hu.build_commands(&h, "turn_off", &Map::new(), &rt).unwrap().0, vec![("hu/set".to_owned(), "OFF".to_owned())]);
+
+        let wh = Disc::new("water_heater", None, "wh", &obj(json!({"mode_cmd_t": "wh/mode/set", "mode_stat_t": "wh/mode", "temp_cmd_t": "wh/t/set", "temp_stat_t": "wh/t", "curr_temp_t": "wh/cur", "pow_cmd_t": "wh/power", "modes": ["off", "eco", "electric"]}))).unwrap();
+        let a = wh.static_attrs();
+        use features::water_heater as w;
+        assert_eq!(a["supported_features"], json!(w::TARGET_TEMPERATURE | w::OPERATION_MODE | w::ON_OFF));
+        assert_eq!((a["min_temp"].clone(), a["max_temp"].clone(), a["operation_list"].clone()), (json!(43.3), json!(60.0), json!(["off", "eco", "electric"])));
+        let mut rt = Rt::default();
+        for (k, m) in [("mode_state_topic", "eco"), ("temperature_state_topic", "55"), ("current_temperature_topic", "48.5")] {
+            wh.apply_message(&h, k, m, &mut rt).unwrap();
+        }
+        let (st, a) = wh.hub_state(&rt, true);
+        assert_eq!((st.as_str(), a["temperature"].clone(), a["current_temperature"].clone()), ("eco", json!(55.0), json!(48.5)));
+        let (msgs, _) = wh.build_commands(&h, "set_temperature", &obj(json!({"temperature": 50, "operation_mode": "electric"})), &rt).unwrap();
+        assert_eq!(msgs, vec![("wh/t/set".to_owned(), "50".to_owned()), ("wh/mode/set".to_owned(), "electric".to_owned())]);
+        assert!(wh.build_commands(&h, "set_temperature", &obj(json!({"temperature": 90})), &rt).is_err());
+        assert!(wh.build_commands(&h, "set_operation_mode", &obj(json!({"operation_mode": "gas"})), &rt).is_err(), "not in modes");
+        assert_eq!(wh.build_commands(&h, "turn_on", &Map::new(), &rt).unwrap().0, vec![("wh/power".to_owned(), "ON".to_owned())]);
+
+        let lm = Disc::new("lawn_mower", None, "lm", &obj(json!({"act_stat_t": "lm/act", "strt_mow_cmd_t": "lm/start", "dock_cmd_t": "lm/dock", "dock_cmd_tpl": "{\"cmd\": \"{{ value }}\"}"}))).unwrap();
+        use features::lawn_mower as m;
+        assert_eq!(lm.static_attrs()["supported_features"], json!(m::START_MOWING | m::DOCK));
+        let mut rt = Rt::default();
+        lm.apply_message(&h, "activity_state_topic", "mowing", &mut rt).unwrap();
+        assert_eq!(lm.hub_state(&rt, true).0, "mowing");
+        assert!(lm.apply_message(&h, "activity_state_topic", "flying", &mut rt).is_err());
+        let (msgs, opt) = lm.build_commands(&h, "dock", &Map::new(), &rt).unwrap();
+        assert_eq!(msgs, vec![("lm/dock".to_owned(), r#"{"cmd": "dock"}"#.to_owned())]);
+        assert!(opt.is_none(), "activity comes back on its topic");
+        assert!(lm.build_commands(&h, "pause", &Map::new(), &rt).is_err(), "no pause topic");
+        let opt_lm = Disc::new("lawn_mower", None, "lm2", &obj(json!({"strt_mow_cmd_t": "lm2/start"}))).unwrap();
+        assert_eq!(opt_lm.build_commands(&h, "start_mowing", &Map::new(), &Rt::default()).unwrap().1.unwrap().state.as_deref(), Some("mowing"), "optimistic");
+    }
+
+    #[test]
+    fn image_payloads() {
+        assert!(Disc::new("image", None, "i", &obj(json!({"name": "x"}))).is_err());
+        let raw = Disc::new("image", None, "i", &obj(json!({"img_t": "cam/snap", "cont_type": "image/png"}))).unwrap();
+        assert_eq!(raw.image_payload(&[0x89, b'P', b'N', b'G']).unwrap(), ("image/png".to_owned(), vec![0x89, b'P', b'N', b'G']));
+        let b64 = Disc::new("image", None, "j", &obj(json!({"img_t": "cam/snap", "img_e": "b64"}))).unwrap();
+        assert_eq!(b64.image_payload(b"AQID").unwrap(), ("image/jpeg".to_owned(), vec![1, 2, 3]));
+        assert!(b64.image_payload(b"!!").is_err());
+        assert!(raw.image_payload(b"").is_err());
+        assert!(!raw.optimistic());
+        assert_eq!(raw.state_topics().iter().map(|(k, _)| *k).collect::<Vec<_>>(), vec!["image_topic"]);
     }
 }

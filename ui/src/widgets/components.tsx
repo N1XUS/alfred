@@ -20,6 +20,7 @@ export { AlarmWidget } from "./helpers/Alarm.tsx";
 export { TodoWidget } from "./helpers/Todo.tsx";
 export { CalendarWidget } from "./helpers/Calendar.tsx";
 export { VacuumWidget } from "./helpers/Vacuum.tsx";
+export { EventWidget, HumidifierWidget, ImageWidget, LawnMowerWidget, WaterHeaterWidget } from "./helpers/Appliances.tsx";
 export { UpdateWidget, ValveWidget } from "./helpers/Misc.tsx";
 
 const card = (h: string) => lazyOptions(() => <Skeleton class={`h-full w-full rounded-2xl ${h}`} />, "this widget");

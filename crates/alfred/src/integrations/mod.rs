@@ -18,6 +18,7 @@ pub mod demo;
 pub mod esphome;
 pub mod helpers;
 pub mod calendar;
+pub mod image;
 pub mod helpers_ext;
 pub mod heating; // whole-house heating planner (integrations/heating)
 #[cfg(feature = "wifi-sensing")]

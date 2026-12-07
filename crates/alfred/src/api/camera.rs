@@ -6,6 +6,7 @@
 //! - `GET /api/webrtc/{entity_id}` (WebSocket): byte-for-byte proxy to the
 //!   camera's go2rtc `/api/ws?src=…` (WebRTC signalling and MSE segments).
 //! - `GET /api/frigate/events/{id}/{thumbnail.jpg|snapshot.jpg|clip.mp4}`.
+//! - `GET /api/image_proxy/{entity_id}`: current picture of an `image` entity.
 //! - `POST /api/camera/sign_path {path, expires?}` → `{path: "…?authSig=…"}`.
 //!
 //! The media endpoints accept a Bearer header, the entity's rotating
@@ -30,7 +31,7 @@ use std::time::Duration;
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message as TMsg};
 
 /// Path prefixes `camera/sign_path` will sign.
-const SIGNABLE: &[&str] = &["/api/camera_proxy/", "/api/camera_proxy_stream/", "/api/webrtc/", "/api/frigate/events/"];
+const SIGNABLE: &[&str] = &["/api/image_proxy/", "/api/camera_proxy/", "/api/camera_proxy_stream/", "/api/webrtc/", "/api/frigate/events/"];
 const UPSTREAM_CONNECT: Duration = Duration::from_secs(10);
 /// Largest single WebSocket message relayed (go2rtc MSE segments are far smaller).
 const MAX_WS_MESSAGE: usize = 8 * 1024 * 1024;
@@ -39,6 +40,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/camera_proxy/{entity_id}", get(proxy))
         .route("/api/camera_proxy_stream/{entity_id}", get(proxy_stream))
+        .route("/api/image_proxy/{entity_id}", get(image_proxy))
         .route("/api/webrtc/{entity_id}", get(webrtc))
         .route("/api/camera/sign_path", post(sign_path))
         .route("/api/frigate/events/{id}/{file}", get(frigate_media))
@@ -115,6 +117,19 @@ async fn proxy(State(s): State<AppState>, Path(entity_id): Path<String>, headers
     let cam = authorized_camera(&s, &headers, &uri, &entity_id)?;
     let img = cam.image().await.map_err(unavailable)?;
     Ok((media_headers(image_type(&img.content_type)), img.bytes).into_response())
+}
+
+async fn image_proxy(State(s): State<AppState>, Path(entity_id): Path<String>, headers: HeaderMap, uri: Uri) -> ApiResult<Response> {
+    use crate::integrations::image;
+    let by_token = query_param(&uri, "token").is_some_and(|t| image::token_valid(&entity_id, &t));
+    if !by_token {
+        authorize(&s, &headers, &uri, None)?;
+    }
+    if !image::exists(&entity_id) {
+        return Err(not_found("image"));
+    }
+    let (ct, bytes) = image::fetch(&entity_id).await.map_err(unavailable)?;
+    Ok((media_headers(image_type(&ct)), bytes).into_response())
 }
 
 async fn proxy_stream(State(s): State<AppState>, Path(entity_id): Path<String>, headers: HeaderMap, uri: Uri) -> ApiResult<Response> {

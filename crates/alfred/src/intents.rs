@@ -555,7 +555,7 @@ fn all_domains(hub: &Arc<Hub>) -> Vec<&'static str> {
     let _ = hub;
     vec![
         "light", "switch", "fan", "cover", "climate", "lock", "media_player", "sensor", "binary_sensor", "button", "number", "select", "input_boolean", "input_number", "input_select", "input_text",
-        "counter", "person", "device_tracker", "sun", "weather", "zone", "scene", "script", "automation", "valve", "vacuum", "siren", "humidifier", "water_heater", "alarm_control_panel", "camera",
+        "counter", "person", "device_tracker", "sun", "weather", "zone", "scene", "script", "automation", "valve", "vacuum", "siren", "humidifier", "water_heater", "alarm_control_panel", "camera", "lawn_mower", "event", "image", "calendar", "notify",
     ]
 }
 

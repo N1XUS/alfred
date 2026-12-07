@@ -341,3 +341,28 @@ async fn device_related_lists_entities_and_users() {
     let (st, _) = call(&t, "GET", "/api/devices/nope/related", Some(&t.user), None, None).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn image_proxy_token_or_bearer() {
+    let t = setup();
+    let a = crate::integrations::image::set_bytes("image.api_test", "image/png", vec![1u8, 2, 3]).unwrap();
+    let pic = a["entity_picture"].as_str().unwrap().to_owned();
+    let req = |uri: &str, bearer: Option<&str>| {
+        let mut b = Request::builder().uri(uri);
+        if let Some(tok) = bearer {
+            b = b.header("authorization", format!("Bearer {tok}"));
+        }
+        b.body(Body::empty()).unwrap()
+    };
+    let res = t.app.clone().oneshot(req(&pic, None)).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()["content-type"], "image/png");
+    assert_eq!(res.into_body().collect().await.unwrap().to_bytes().as_ref(), &[1, 2, 3]);
+    let res = t.app.clone().oneshot(req("/api/image_proxy/image.api_test?token=wrong", None)).await.unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    let res = t.app.clone().oneshot(req("/api/image_proxy/image.api_test", Some(&t.user))).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let res = t.app.clone().oneshot(req("/api/image_proxy/image.nope", Some(&t.user))).await.unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    crate::integrations::image::remove("image.api_test");
+}

@@ -348,6 +348,7 @@ impl Conn {
                 continue;
             }
             let changed = match role {
+                Role::Key(k @ ("image_topic" | "url_topic")) if ent.disc.component == "image" => self.apply_image(ent, k, payload, &text),
                 Role::Avail(i) => ent.disc.apply_availability(&self.hub, i, &text, &mut ent.rt),
                 Role::Key(k) => match ent.disc.apply_message(&self.hub, k, &text, &mut ent.rt) {
                     Ok(c) => c,
@@ -359,6 +360,30 @@ impl Conn {
             };
             if changed || matches!(role, Role::Key("state_topic")) && ent.disc.b("force_update").unwrap_or(false) {
                 self.push_state(ent);
+            }
+        }
+    }
+
+    /// `image` entities: store the picture (bytes or URL) for `/api/image_proxy`.
+    fn apply_image(&self, ent: &mut Ent, key: &str, payload: &[u8], text: &str) -> bool {
+        let Some(id) = ent.entity_id.clone() else { return false };
+        let res = if key == "image_topic" {
+            ent.disc.image_payload(payload).and_then(|(ct, bytes)| crate::integrations::image::set_bytes(&id, &ct, bytes))
+        } else {
+            ent.disc.apply_message(&self.hub, key, text, &mut ent.rt).and_then(|_| {
+                let url = ent.rt.attrs.get("url").and_then(Value::as_str).unwrap_or_default().to_owned();
+                crate::integrations::image::set_url(&id, &url)
+            })
+        };
+        match res {
+            Ok(attrs) => {
+                ent.rt.attrs.extend(attrs);
+                ent.rt.state = Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+                true
+            }
+            Err(e) => {
+                tracing::debug!("mqtt image {id}: {e:#}");
+                false
             }
         }
     }
@@ -477,6 +502,9 @@ impl Conn {
         });
         if let Some(id) = &ent.entity_id {
             inner.by_entity.remove(id);
+            if ent.disc.component == "image" {
+                crate::integrations::image::remove(id);
+            }
         }
         drop(inner);
         let triggers = trigger_topics();
