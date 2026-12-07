@@ -20,6 +20,7 @@ pub mod helpers;
 pub mod calendar;
 pub mod image;
 pub mod met;
+pub mod netatmo;
 pub mod nordpool;
 pub mod oauth2;
 pub mod octopus;
@@ -474,6 +475,7 @@ pub fn builtin() -> Vec<Arc<dyn Integration>> {
     v.push(Arc::new(nordpool::NordPool));
     v.push(Arc::new(tibber::Tibber));
     v.push(Arc::new(octopus::OctopusEnergy));
+    v.push(Arc::new(netatmo::Netatmo));
     v.extend(crate::bluetooth::integrations());
     v
 }

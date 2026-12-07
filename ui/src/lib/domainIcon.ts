@@ -98,6 +98,7 @@ const ICONS: Record<string, IconData> = {
   nordpool: Gauge,
   tibber: Gauge,
   octopus_energy: Gauge,
+  netatmo: Flame,
 };
 
 export function domainIcon(domain: string, plugin = false): IconData {
