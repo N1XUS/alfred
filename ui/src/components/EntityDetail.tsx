@@ -10,9 +10,9 @@ import { Segment } from "@rivetjs/ui/segment";
 import { Switch } from "@rivetjs/ui/switch";
 import { Tabs } from "@rivetjs/ui/tabs";
 import { TextField } from "@rivetjs/ui/textfield";
-import { Save } from "lucide";
+import { Cpu, Save } from "lucide";
 import { api } from "../api/client.ts";
-import { areas, attempt, callService, domainOf, entityAreaId, entityName, isUnavailable, registryById, upsertRegistry, areaById } from "../api/store.ts";
+import { areas, devices, attempt, callService, domainOf, entityAreaId, entityName, isUnavailable, registryById, upsertRegistry, areaById } from "../api/store.ts";
 import { entity } from "../api/ws.ts";
 import { dateTime, formatState, isActive, isNumeric, relativeTime } from "../lib/format.ts";
 import { entityIcon } from "../lib/icons.ts";
@@ -39,7 +39,8 @@ import { TimerPanel } from "../widgets/helpers/Timer.tsx";
 import { TodoList } from "../widgets/helpers/Todo.tsx";
 import { WidgetSettings } from "../widgets/WidgetSettings.tsx";
 import { CameraPanel } from "../widgets/camera/index.tsx";
-import { detailEntity, detailOpen } from "./entityDialog.ts";
+import { detailDevice, detailEntity, detailOpen, openDevice } from "./entityDialog.ts";
+import { DeviceDetailBody } from "./DeviceDetail.tsx";
 import { HistoryChart } from "./HistoryChart.tsx";
 import { FIELD } from "./common.tsx";
 
@@ -47,6 +48,8 @@ export function EntityDetailHost() {
   return (
     <Modal.Content isOpen={detailOpen} size="lg" scroll="inside" placement="center">
       {() => {
+        const dev = detailDevice();
+        if (dev) return untrack(() => <DeviceDetailBody deviceId={dev} />);
         const id = detailEntity();
         return id ? untrack(() => <EntityDetailBody entityId={id} />) : null;
       }}
@@ -62,6 +65,10 @@ function EntityDetailBody(props: { entityId: string }) {
   const area = computed(() => {
     const a = entityAreaId(props.entityId);
     return a ? areaById().get(a)?.name : undefined;
+  });
+  const device = computed(() => {
+    const d = registryById().get(props.entityId)?.device_id;
+    return d ? devices().find((x) => x.id === d) : undefined;
   });
 
   return (
@@ -82,6 +89,12 @@ function EntityDetailBody(props: { entityId: string }) {
               {props.entityId}
               {area() ? ` · ${area()}` : ""}
             </p>
+            {device() && (
+              <button type="button" class="mt-0.5 inline-flex max-w-full items-center gap-1 truncate text-xs font-medium text-accent hover:underline" onClick={() => openDevice(device()!.id)}>
+                <Icon icon={Cpu} size={12} />
+                {device()!.name}
+              </button>
+            )}
           </div>
         </div>
       </Modal.Header>

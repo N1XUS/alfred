@@ -271,6 +271,8 @@ fn specs() -> Vec<Spec> {
             "List entities with current state. Filter by domain (light, sensor…), area id, state, or a free-text query matched against id, name and aliases.",
             obj(json!({"domain": str_(), "area": str_(), "query": str_(), "state": str_(), "limit": {"type": "integer", "minimum": 1, "maximum": 500}}), &[])),
         spec!("get_state", "Get entity state", Read, true, false, "Full state and attributes of one entity.", obj(json!({"entity_id": str_()}), &["entity_id"])),
+        spec!("get_device", "Get device", Read, true, false, "One device (by device_id, e.g. from get_state or entity registry): manufacturer/model/firmware, area, its entities with state, the automations/scripts/scenes that use it, and its last 24 h of activity.",
+            obj(json!({"device_id": str_()}), &["device_id"])),
         spec!("get_history", "Entity history", Read, true, false, "State history of an entity over the last N hours (default 24, max 720), downsampled to at most `points` (default 60).",
             obj(json!({"entity_id": str_(), "hours": {"type": "number"}, "points": {"type": "integer", "minimum": 2, "maximum": 500}}), &["entity_id"])),
         spec!("get_logbook", "Logbook", Read, true, false, "Recent events in the home (things turned on/off, automations triggered) over the last N hours (default 6).",

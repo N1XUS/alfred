@@ -71,7 +71,7 @@ Snapshot 2026-12-06. ✅ have · 🟡 partial · ❌ missing. Priority: **P0** n
 | Map | ❌ | persons/zones/device trackers map, zone editor on map | P1 |
 | Developer tools | 🟡 template API only | states editor, actions caller w/ response, template live preview, events listener, statistics fixer | P1 |
 | Calendar / todo / media browser panels | ❌ | depend on domains above | P2 |
-| Device page | 🟡 | per-device page: entities, automations using it, logbook, diagnostics, related | P1 |
+| Device page | ✅ device sheet | `GET /api/devices/{id}/related` + AI `get_device`: info, entities, readings with 24 h charts, automations/scripts/scenes using it, 24 h activity; entity dialog links to its device • missing: diagnostics download, device actions (rename/area in sheet) | P2 rest |
 | Search / quick bar | ❌ | global search, `e`/`c` quick bars | P2 |
 | i18n | ❌ English only | translation catalogs (@rivetjs/i18n), integration strings | P1 |
 | Notifications inbox | ❌ | persistent notifications panel | P1 |

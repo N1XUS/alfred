@@ -17,6 +17,45 @@ Horizons:
 
 Open: personal-grade vs product for other households (decides depth of image/docs/signing/relay/Kit). Until decided, build product-grade where cheap.
 
+## HA parity push (user, 2026-12-07) — ranked by user pain
+Order of work: P1 history/stats + device page → P2 domains → P3 OAuth flows + cloud → P4 router presence → P5 Pi image. Each item = backend + AI/MCP tools + ≤1 glance card (product direction below).
+
+Tier 1 — switching blockers
+- ✅ P1 Long-term statistics: hourly rollups (mean/min/max for measurements, sum/change for meters), kept forever (`core/statistics.rs`); ☐ 5-min short-term tier
+- ✅ P1 History + statistics API (`/api/history`, `/api/statistics`), AI tools `get_history` / `get_statistics`
+- ✅ P1 Device page: `GET /api/devices/{id}/related` + AI `get_device` (entities, automations/scripts/scenes using it, 24 h activity); device sheet in the entity dialog (readings w/ 24 h charts, entities, used by, activity); ☐ diagnostics download
+- ☐ P1 Helpers: statistics, trend, filter, history_stats
+- ☐ P2 Domains: calendar (local + CalDAV), vacuum, notify entities, humidifier, water_heater, lawn_mower, image, event
+- ☐ P3 Config flows: multi-step, OAuth2 application credentials, reauth, options flow
+- ☐ P3 Cloud integrations: Tado, Netatmo, Roborock/Dreame (vacuum), Ecobee, Daikin
+- ☐ P3 Energy producers: SolarEdge, Enphase, Fronius, EV chargers; energy-price feeds (Nord Pool, Octopus, Tibber)
+- ☐ P3 Weather: built-in met.no default + forecast service
+- ☐ P4 Router presence: UniFi, Fritz!Box, OpenWrt/luci; BLE presence
+- ☐ Integration breadth strategy: HA-integration bridge (run HA Python integrations as plugin) vs SDK push; plugin store with community index
+- ☐ Native radios: ZHA-style coordinator (EZSP/ZNP), Thread border router
+
+Tier 2 — daily polish
+- ☐ Automations: device triggers/conditions/actions; zone, tag, calendar, conversation triggers
+- ☐ Script `fields:` + run dialog; `response_variable`, `continue_on_error`, `stop`
+- ☐ Trace timeline; scene live capture
+- ☐ Dashboards: more card types, conditional cards, badges, custom cards API
+- ☐ Panels: map + zone editor, calendar, developer tools, global search, notifications inbox
+- ☐ i18n
+- ☐ Backups: scheduled, encrypted, retention, remote targets (S3/WebDAV/SMB)
+
+Tier 3 — appliance
+- ☐ P5 Flashable Alfred Pi image with Mosquitto + Zigbee2MQTT bundled; OTA OS updates
+- ☐ Repairs / issue registry, diagnostics download, system health
+- ☐ Firmware update entities (ESPHome, Shelly, Tuya OTA, Z2M)
+- ☐ Security: TOTP MFA, trusted networks, IP ban, per-area/entity permissions
+- ☐ Data export: Prometheus `/metrics`, InfluxDB, MQTT statestream
+
+Tier 4 — ecosystem
+- ☐ Per-integration docs site, blueprint exchange, community channel
+- ☐ Reference hardware ("Alfred Kit")
+
+Skipped by user: Alexa/Google; mobile apps (deferred).
+
 ## Product direction (user, 2026-12-06) — AI-first
 - Config + control = AI agent (built-in assistant) + MCP server for external agents (Claude etc.); no complex config UI
 - UI = simplest possible, fancy glanceable elements: status at a glance, occasional checks, chat, approvals

@@ -7,6 +7,7 @@ pub mod engine;
 pub mod explain;
 pub mod import;
 pub mod model;
+pub mod related;
 
 pub use engine::Engine;
 pub use model::{Automation, Scene, Script};

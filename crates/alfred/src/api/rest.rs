@@ -43,6 +43,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/areas/{id}", axum::routing::patch(patch_area).delete(delete_area))
         .route("/api/devices", get(devices))
         .route("/api/devices/{id}", axum::routing::patch(patch_device))
+        .route("/api/devices/{id}/related", get(device_related))
         .route("/api/entities", get(entities))
         .route("/api/entities/{entity_id}", get(get_entity).patch(patch_entity))
         .route("/api/dashboards", get(dashboards))
@@ -436,6 +437,15 @@ async fn delete_area(State(s): State<AppState>, _a: Admin, Path(id): Path<String
 
 async fn devices(State(s): State<AppState>, _u: CurrentUser) -> Json<Value> {
     Json(json!(s.hub.registry.devices()))
+}
+
+/// Device page: entities, automations/scripts/scenes using it, last 24 h of activity.
+async fn device_related(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let (hub, engine) = (s.hub.clone(), s.engine.clone());
+    let out = tokio::task::spawn_blocking(move || crate::automation::related::device_overview(&hub, &engine, &id, &|_| true, 24))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    out.map(Json).ok_or_else(|| not_found("device"))
 }
 
 #[derive(Deserialize)]

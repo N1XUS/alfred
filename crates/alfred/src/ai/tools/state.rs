@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 use std::sync::Arc;
 
 const NAMES: &[&str] = &[
-    "get_entities", "get_state", "get_history", "get_logbook", "get_statistics", "search", "list_areas", "list_services", "list_automations", "get_automation", "render_template", "list_scripts", "list_scenes", "call_service", "run_script",
+    "get_entities", "get_state", "get_device", "get_history", "get_logbook", "get_statistics", "search", "list_areas", "list_services", "list_automations", "get_automation", "render_template", "list_scripts", "list_scenes", "call_service", "run_script",
     "activate_scene",
 ];
 
@@ -79,6 +79,23 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> R
             let mut v = serde_json::to_value(&st)?;
             v["area"] = json!(hub.registry.entity_area(&id));
             v["labels"] = json!(super::labels::entity_labels(hub, &id));
+            v["device_id"] = json!(hub.registry.entity(&id).and_then(|e| e.device_id));
+            Ok(v)
+        }
+        "get_device" => {
+            let id = s("device_id").unwrap_or_default();
+            let (hub2, engine) = (hub.clone(), t.engine.clone());
+            let g = grant.clone();
+            let restricted = grant.restricted();
+            let v = tokio::task::spawn_blocking(move || {
+                let h = hub2.clone();
+                crate::automation::related::device_overview(&hub2, &engine, &id, &move |e| g.allows(&h, e), 24)
+            })
+            .await?
+            .ok_or_else(|| anyhow!("device not found"))?;
+            if restricted && v["entities"].as_array().is_none_or(Vec::is_empty) {
+                bail!("device not found");
+            }
             Ok(v)
         }
         "get_history" => {

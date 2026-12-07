@@ -159,6 +159,16 @@ export interface Device {
   identifiers: unknown[];
 }
 
+export interface DeviceRelated {
+  device: Device;
+  area: { id: string; name: string } | null;
+  entities: { entity_id: string; name?: string; state: string; unit?: string | null; device_class?: string | null; state_class?: string | null; last_changed?: string }[];
+  automations: { id: string; alias: string; enabled: boolean; last_triggered: string | null; uses: string[] }[];
+  scripts: { id: string; alias: string; uses: string[] }[];
+  scenes: { id: string; name: string; uses: string[] }[];
+  logbook: { when: string; entity_id: string | null; name: string; message: string; user_id: string | null }[];
+}
+
 export interface ServiceField {
   description?: string;
   example?: unknown;

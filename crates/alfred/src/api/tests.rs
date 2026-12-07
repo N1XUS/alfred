@@ -316,3 +316,28 @@ async fn blueprints_api() {
     assert_eq!(r["blueprints"]["imported"], json!(["automation/me/door_chime.yaml"]));
     assert_eq!(r["automations"]["imported"], json!(["chime2"]));
 }
+
+#[tokio::test]
+async fn device_related_lists_entities_and_users() {
+    let t = setup();
+    let hub = &t.state.0.hub;
+    hub.registry.upsert_device(crate::core::registry::Device { id: "dev1".into(), name: "Desk lamp".into(), platform: "demo".into(), ..Default::default() });
+    hub.registry.get_or_create_entity("demo", Some("lamp"), "light.desk", Some("dev1".into()), None);
+    hub.registry.get_or_create_entity("demo", Some("lamp2"), "light.desk_lamp", None, None);
+    let (st, _) = call(&t, "POST", "/api/automations", Some(&t.admin), Some(json!({ "alias": "Desk on", "triggers": [{ "trigger": "time", "at": "07:00" }], "actions": [{ "action": "light.turn_on", "target": { "entity_id": "light.desk" } }] })), None).await;
+    assert!(st.is_success());
+    let (st, _) = call(&t, "POST", "/api/automations", Some(&t.admin), Some(json!({ "alias": "Other lamp", "triggers": [{ "trigger": "time", "at": "08:00" }], "actions": [{ "action": "light.turn_on", "target": { "entity_id": "light.desk_lamp" } }] })), None).await;
+    assert!(st.is_success());
+
+    let (st, v) = call(&t, "GET", "/api/devices/dev1/related", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["device"]["name"], "Desk lamp");
+    assert_eq!(v["entities"].as_array().unwrap().len(), 1);
+    assert_eq!(v["entities"][0]["entity_id"], "light.desk");
+    let autos = v["automations"].as_array().unwrap();
+    assert_eq!(autos.len(), 1, "{v}");
+    assert_eq!(autos[0]["alias"], "Desk on");
+
+    let (st, _) = call(&t, "GET", "/api/devices/nope/related", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}
