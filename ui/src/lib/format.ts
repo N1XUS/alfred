@@ -115,7 +115,12 @@ export function formatState(st: State | undefined): string {
   if (domain === "event") return `${cap(String(a.event_type ?? "Event").replace(/_/g, " "))} ${relativeTime(s)}`;
   if (domain === "image") return `Updated ${relativeTime(s)}`;
   if (domain === "notify") return `Last sent ${relativeTime(s)}`;
-  if (isNumeric(s)) return a.unit_of_measurement ? `${formatNumber(s)} ${a.unit_of_measurement}` : formatNumber(s);
+  if (isNumeric(s)) {
+    const unit = a.unit_of_measurement;
+    // Energy prices need cents and tenths of cents.
+    const frac = typeof unit === "string" && /\/(kWh|MWh)$/.test(unit) ? 3 : 1;
+    return unit ? `${formatNumber(s, frac)} ${unit}` : formatNumber(s, frac);
+  }
   return cap(s.replace(/_/g, " "));
 }
 

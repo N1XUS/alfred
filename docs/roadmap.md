@@ -28,8 +28,8 @@ Tier 1 — switching blockers
 - ✅ P2 Domains: ✅ calendar (`local_calendar` + `ics_calendar` feeds, RRULE, get/create/update/delete_event, `calendar` trigger w/ offset, agenda card); ✅ vacuum (MQTT/Valetudo state schema, demo, controls card); ✅ notify entities (`notify.send_message`, `notify.alfred_ui` + one per target); ✅ humidifier, water_heater, lawn_mower (MQTT discovery + demo + controls cards); ✅ event (demo doorbell, last-event card); ✅ image (MQTT image/url topics, `/api/image_proxy` w/ rotating token, picture card); ✅ CalDAV (`caldav`: principal/home discovery, two-way PUT/DELETE w/ etags, overrides kept)
 - ☐ P3 Config flows: multi-step, OAuth2 application credentials, reauth, options flow
 - ☐ P3 Cloud integrations: Tado, Netatmo, Roborock/Dreame (vacuum), Ecobee, Daikin
-- ☐ P3 Energy producers: SolarEdge, Enphase, Fronius, EV chargers; energy-price feeds (Nord Pool, Octopus, Tibber)
-- ☐ P3 Weather: built-in met.no default + forecast service
+- ◐ P3 Energy producers: ☐ SolarEdge, Enphase, Fronius, EV chargers; energy-price feeds: ✅ Nord Pool (`nordpool`: day-ahead 15/60 min, VAT + surcharge, `raw_today`/`raw_tomorrow` for the heating planner, `nordpool.get_prices` / `cheapest_window`, price-bars card), ☐ Octopus, Tibber
+- ✅ P3 Weather: built-in met.no default (`met`, auto-set up, coords rounded to ~1 km, Expires/If-Modified-Since), `weather.get_forecasts` daily/hourly
 - ☐ P4 Router presence: UniFi, Fritz!Box, OpenWrt/luci; BLE presence
 - ☐ Integration breadth strategy: HA-integration bridge (run HA Python integrations as plugin) vs SDK push; plugin store with community index
 - ☐ Native radios: ZHA-style coordinator (EZSP/ZNP), Thread border router

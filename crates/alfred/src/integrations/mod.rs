@@ -19,6 +19,8 @@ pub mod esphome;
 pub mod helpers;
 pub mod calendar;
 pub mod image;
+pub mod met;
+pub mod nordpool;
 pub mod helpers_ext;
 pub mod heating; // whole-house heating planner (integrations/heating)
 #[cfg(feature = "wifi-sensing")]
@@ -448,6 +450,8 @@ pub fn builtin() -> Vec<Arc<dyn Integration>> {
     v.push(Arc::new(calendar::local::LocalCalendar));
     v.push(Arc::new(calendar::feed::IcsCalendar));
     v.push(Arc::new(calendar::caldav::CalDav));
+    v.push(Arc::new(met::Met));
+    v.push(Arc::new(nordpool::NordPool));
     v.extend(crate::bluetooth::integrations());
     v
 }

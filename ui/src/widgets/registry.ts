@@ -55,6 +55,7 @@ import {
   ValveWidget,
 } from "./components.tsx";
 import { gaugeDefaults } from "./sensor/Gauge.tsx";
+import { hasPriceProfile, PricesWidget } from "./sensor/Prices.tsx";
 import { CameraLiveWidget, CameraSnapshotWidget } from "./camera/index.tsx";
 import { presetFor } from "./sensor/thresholds.ts";
 import type { WidgetDef, WidgetSize } from "./types.ts";
@@ -112,6 +113,16 @@ export const WIDGETS: WidgetDef[] = [
 
   // ---------- sensor ----------
   tile("sensor.value", ["sensor"], "The value with its unit."),
+  {
+    id: "sensor.prices",
+    label: "Price bars",
+    description: "Electricity prices per hour today (large: and tomorrow), the current hour outlined, cheap hours green.",
+    domains: ["sensor"],
+    supports: hasPriceProfile,
+    sizes: ["medium", "large"],
+    defaultSize: "medium",
+    component: PricesWidget,
+  },
   {
     id: "sensor.big_icon",
     label: "Big icon",
