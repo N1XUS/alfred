@@ -24,7 +24,7 @@ Tier 1 — switching blockers
 - ✅ P1 Long-term statistics: hourly rollups (mean/min/max for measurements, sum/change for meters), kept forever (`core/statistics.rs`); ☐ 5-min short-term tier
 - ✅ P1 History + statistics API (`/api/history`, `/api/statistics`), AI tools `get_history` / `get_statistics`
 - ✅ P1 Device page: `GET /api/devices/{id}/related` + AI `get_device` (entities, automations/scripts/scenes using it, 24 h activity); device sheet in the entity dialog (readings w/ 24 h charts, entities, used by, activity); ☐ diagnostics download
-- ☐ P1 Helpers: statistics, trend, filter, history_stats
+- ✅ P1 Helpers: statistics, trend, filter, history_stats (`integrations/helpers_ext/`, HA option names; AI creates them via the helper tools)
 - ☐ P2 Domains: calendar (local + CalDAV), vacuum, notify entities, humidifier, water_heater, lawn_mower, image, event
 - ☐ P3 Config flows: multi-step, OAuth2 application credentials, reauth, options flow
 - ☐ P3 Cloud integrations: Tado, Netatmo, Roborock/Dreame (vacuum), Ecobee, Daikin
@@ -130,7 +130,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 
 - ☐ Calendars: local calendar, CalDAV, Google (OAuth); calendar entity + panel
 - ☐ Domains: notify entities, vacuum, humidifier, water_heater, lawn_mower, image, event
-- ☐ Helpers: statistics, trend, filter, history_stats, generic hygrostat, template helpers in UI, visual schedule editor, YAML import of helper configs
+- ◐ Helpers: ✅ statistics, trend, filter, history_stats; ☐ generic hygrostat, template helpers in UI, visual schedule editor, YAML import of helper configs
 
 ## Stage 4 — automations & scripting
 - ☐ Device triggers/conditions/actions (device-level abstractions)

@@ -3,7 +3,7 @@
 //!
 //! - `timer`, `schedule`, `group`, `min_max`, `utility_meter`, `integration`
 //!   (Riemann sum), `derivative`, `threshold`, `generic_thermostat`,
-//!   `switch_as_x` helpers;
+//!   `switch_as_x`, `statistics`, `history_stats`, `trend`, `filter` helpers;
 //! - `manual` alarm panel (`alarm_control_panel`), `local_todo` (`todo`) and the
 //!   hub's own `update` entity.
 //!
@@ -20,14 +20,18 @@ use std::time::Duration;
 
 pub mod alarm;
 pub mod derivative;
+pub mod filter;
+pub mod history_stats;
 pub mod group;
 pub mod riemann;
 pub mod schedule;
+pub mod statistics;
 pub mod switch_as_x;
 pub mod thermostat;
 pub mod threshold;
 pub mod timer;
 pub mod todo;
+pub mod trend;
 pub mod update;
 pub mod utility_meter;
 
@@ -43,6 +47,10 @@ pub fn all() -> Vec<Arc<dyn Integration>> {
         Arc::new(threshold::Threshold),
         Arc::new(thermostat::GenericThermostat),
         Arc::new(switch_as_x::SwitchAsX),
+        Arc::new(statistics::Statistics),
+        Arc::new(history_stats::HistoryStats),
+        Arc::new(trend::Trend),
+        Arc::new(filter::FilterHelper),
         Arc::new(alarm::ManualAlarm),
         Arc::new(todo::LocalTodo),
         Arc::new(update::HubUpdate),
