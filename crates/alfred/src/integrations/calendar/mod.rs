@@ -9,13 +9,15 @@
 //!   `start_date`/`end_date` or `in: {days|weeks}`, `description`, `location`,
 //!   `rrule`); Alfred adds `update_event` / `delete_event` (by `uid`).
 //! - Sources: `local_calendar` (stored on the hub, writable) and `ics_calendar`
-//!   (subscribed iCal URL, e.g. Google's secret address; read-only).
+//!   (subscribed iCal URL, e.g. Google's secret address; read-only), `caldav`
+//!   and `google_calendar` (OAuth2, two-way).
 //!
 //! Automations use the `calendar` trigger (`event: start|end`, `offset`), see
 //! `automation::engine::calendar_listener`.
 
 pub mod caldav;
 pub mod feed;
+pub mod google;
 pub mod ics;
 pub mod local;
 
@@ -127,6 +129,10 @@ pub trait Source: Send + Sync {
     /// Delete by uid; false when unknown.
     async fn remove(&self, _uid: &str) -> Result<bool> {
         bail!("this calendar is read-only")
+    }
+    /// A uid for a new event (Google needs its own id alphabet).
+    fn new_uid(&self) -> String {
+        format!("{}@alfred", ulid::Ulid::new().to_string().to_lowercase())
     }
 }
 
@@ -301,7 +307,7 @@ impl Calendar {
                 if let Some(r) = &rrule {
                     ics::parse_rrule(r, tz)?;
                 }
-                let uid = format!("{}@alfred", ulid::Ulid::new().to_string().to_lowercase());
+                let uid = self.source.new_uid();
                 let ev = CalEvent { uid: uid.clone(), summary, start, end, description: text(d, "description").flatten(), location: text(d, "location").flatten(), rrule, exdates: vec![] };
                 self.source.put(ev).await?;
                 Ok(json!({ "uid": uid }))

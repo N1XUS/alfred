@@ -369,6 +369,8 @@ export interface ConfigEntry {
   options: Dict;
   state: "loaded" | "failed" | "not_loaded";
   error?: string | null;
+  /** OAuth2 integrations only. */
+  link_state?: "linked" | "reauth_required" | "not_linked";
 }
 
 export interface Integration {
@@ -379,6 +381,8 @@ export interface Integration {
   config_schema: JSONSchema | null;
   configured: boolean;
   entries: ConfigEntry[];
+  /** Set when the integration signs in with a cloud account (OAuth2). */
+  oauth2?: { console_url: string; credentials: boolean } | null;
 }
 
 export type PluginStatus = "running" | "stopped" | "crashed" | "disabled";

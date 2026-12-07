@@ -8,6 +8,7 @@ mod heating;
 mod homekit;
 mod house;
 mod media;
+mod oauth2;
 mod rest;
 #[cfg(test)]
 mod tests;
@@ -87,6 +88,7 @@ pub fn router(state: AppState) -> axum::Router {
         .merge(homekit::routes())
         .merge(house::routes())
         .merge(media::routes())
+        .merge(oauth2::routes())
         .merge(voice::routes())
         .merge(zwave_matter::routes())
         .merge(zigbee2mqtt::routes())

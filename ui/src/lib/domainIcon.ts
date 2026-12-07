@@ -4,10 +4,12 @@ import {
   Activity,
   Bell,
   Bluetooth,
+  CalendarDays,
   Camera,
   Cast,
   Clock,
   CloudDownload,
+  CloudSun,
   Cpu,
   Film,
   Flame,
@@ -88,6 +90,12 @@ const ICONS: Record<string, IconData> = {
   frigate: Camera,
   go2rtc: Camera,
   xiaomi_miio: Gauge,
+  local_calendar: CalendarDays,
+  ics_calendar: CalendarDays,
+  caldav: CalendarDays,
+  google_calendar: CalendarDays,
+  met: CloudSun,
+  nordpool: Gauge,
 };
 
 export function domainIcon(domain: string, plugin = false): IconData {

@@ -1,0 +1,190 @@
+// OAuth2 account linking for cloud integrations: application credentials (the user's own OAuth client),
+// the redirect URI to register, "Sign in" (provider consent in a new tab) and the paste-URL fallback for hubs
+// the provider can't redirect to (Google allows only https or loopback redirect URIs).
+import { Icon } from "@rivetjs/kit/icon";
+import { signal } from "@rivetjs/reactivity";
+import { clientEffect } from "@rivetjs/runtime/dom";
+import { Button } from "@rivetjs/ui/button";
+import { Input } from "@rivetjs/ui/input";
+import { Label } from "@rivetjs/ui/label";
+import { toast } from "@rivetjs/ui/toast";
+import { Copy, ExternalLink, KeyRound, LogIn } from "lucide";
+import { api } from "../api/client.ts";
+import { attempt } from "../api/store.ts";
+import type { ConfigEntry, Dict, Integration } from "../api/types.ts";
+import { FIELD } from "./common.tsx";
+
+export function OAuthConnect(props: {
+  integration: Integration;
+  /** Re-link this entry; null creates a new one from `title` + `options()`. */
+  entry: ConfigEntry | null;
+  title: () => string;
+  /** Validates the form and returns the options, or null when invalid. */
+  options: () => Dict | null;
+  onDone: () => void;
+}) {
+  const domain = props.integration.domain;
+  const hasCreds = signal(!!props.integration.oauth2?.credentials);
+  const editCreds = signal(!props.integration.oauth2?.credentials);
+  const clientId = signal("");
+  const clientSecret = signal("");
+  const redirect = signal("");
+  const step = signal<"start" | "waiting">("start");
+  const pasted = signal("");
+  const authUrl = signal("");
+  const busy = signal(false);
+
+  clientEffect(() => {
+    redirect.set(new URL("api/oauth2/callback", location.href).toString());
+  });
+
+  const saveCreds = async () => {
+    if (!clientId().trim()) {
+      toast.danger("Enter the client ID");
+      return false;
+    }
+    const ok = await attempt(
+      () => api.setAppCredential(domain, { client_id: clientId().trim(), client_secret: clientSecret().trim() || undefined }),
+      "Could not save the credentials",
+    );
+    if (!ok) return false;
+    hasCreds.set(true);
+    editCreds.set(false);
+    clientSecret.set("");
+    return true;
+  };
+
+  const signIn = async () => {
+    const options = props.entry ? undefined : props.options();
+    if (!props.entry && !options) return;
+    busy.set(true);
+    // Open the tab inside the click (popup blockers), navigate it once the URL is known.
+    const tab = window.open("about:blank", "_blank");
+    try {
+      if (editCreds() && !(await saveCreds())) return tab?.close();
+      const r = await attempt(
+        () => api.oauthAuthorize(domain, { redirect_uri: redirect().trim(), entry_id: props.entry?.entry_id, title: props.title(), options: options ?? undefined }),
+        "Could not start the sign-in",
+      );
+      if (!r) return tab?.close();
+      authUrl.set(r.url);
+      if (tab) {
+        tab.opener = null;
+        tab.location.href = r.url;
+      }
+      step.set("waiting");
+    } finally {
+      busy.set(false);
+    }
+  };
+
+  const finish = async () => {
+    busy.set(true);
+    const e = await attempt(() => api.oauthComplete(pasted().trim()), "Could not finish the sign-in");
+    busy.set(false);
+    if (!e) return;
+    if (e.state === "failed") toast.warning(`${e.title} is connected but failed to load`, { description: e.error ?? undefined, timeout: 8000 });
+    else toast.success(`${e.title} connected`);
+    props.onDone();
+  };
+
+  return (
+    <section aria-label="Account" class="flex flex-col gap-3 rounded-xl border border-separator p-3">
+      <div class="flex items-center gap-2">
+        <Icon icon={KeyRound} size={16} class="text-muted" />
+        <p class="text-sm font-medium text-foreground">{props.entry ? "Sign in again" : "Sign in"}</p>
+        {() =>
+          hasCreds() &&
+          !editCreds() && (
+            <Button size="sm" variant="ghost" class="ms-auto" onPress={() => editCreds.set(true)}>
+              Change OAuth client
+            </Button>
+          )
+        }
+      </div>
+      {() =>
+        editCreds() && (
+          <div class="flex flex-col gap-3">
+            <p class="text-xs text-muted">
+              Alfred talks to {props.integration.name} with your own OAuth client, so nothing passes through a third party. Create one
+              (type “Web application”), add the redirect URI below to it, and paste its ID and secret.{" "}
+              {props.integration.oauth2?.console_url && (
+                <a class="inline-flex items-center gap-1 text-accent underline" href={props.integration.oauth2.console_url} target="_blank" rel="noopener noreferrer">
+                  Open the developer console
+                  <Icon icon={ExternalLink} size={12} />
+                </a>
+              )}
+            </p>
+            <div class="flex flex-col gap-1">
+              <Label for={`oa-${domain}-id`} isRequired class="text-sm">
+                Client ID
+              </Label>
+              <Input variant={FIELD} id={`oa-${domain}-id`} autoComplete="off" value={() => clientId()} onInput={(e) => clientId.set(e.currentTarget.value)} />
+            </div>
+            <div class="flex flex-col gap-1">
+              <Label for={`oa-${domain}-secret`} class="text-sm">
+                Client secret
+              </Label>
+              <Input
+                variant={FIELD}
+                id={`oa-${domain}-secret`}
+                type="password"
+                autoComplete="new-password"
+                placeholder={hasCreds() ? "•••••••• (saved, leave empty to keep)" : ""}
+                value={() => clientSecret()}
+                onInput={(e) => clientSecret.set(e.currentTarget.value)}
+              />
+            </div>
+          </div>
+        )
+      }
+      <div class="flex flex-col gap-1">
+        <Label for={`oa-${domain}-redirect`} class="text-sm">
+          Redirect URI
+        </Label>
+        <div class="flex gap-2">
+          <Input variant={FIELD} id={`oa-${domain}-redirect`} class="min-w-0 flex-1" value={() => redirect()} onInput={(e) => redirect.set(e.currentTarget.value)} />
+          <Button
+            isIconOnly
+            variant="tertiary"
+            aria-label="Copy redirect URI"
+            onPress={() => void navigator.clipboard.writeText(redirect()).then(() => toast.success("Redirect URI copied"))}
+          >
+            <Icon icon={Copy} size={16} />
+          </Button>
+        </div>
+        <p class="text-xs text-muted">Must be registered in the OAuth client exactly. Google accepts https:// or http://localhost / 127.0.0.1 only.</p>
+      </div>
+      {() =>
+        step() === "start" ? (
+          <Button variant="primary" class="self-start" isPending={busy()} onPress={signIn}>
+            <Icon icon={LogIn} size={16} />
+            Sign in with {props.integration.name}
+          </Button>
+        ) : (
+          <div class="flex flex-col gap-2">
+            <p class="text-xs text-muted">
+              Approve access in the new tab (
+              <a class="text-accent underline" href={authUrl()} target="_blank" rel="noopener noreferrer">
+                open it again
+              </a>
+              ). When it shows “connected”, press Done. If it ends on a page that can’t load, copy that page’s full address here.
+            </p>
+            <Input variant={FIELD} aria-label="Address of the page after approving" placeholder="https://…/api/oauth2/callback?state=…&code=…" value={() => pasted()} onInput={(e) => pasted.set(e.currentTarget.value)} />
+            <div class="flex gap-2">
+              <Button variant="primary" isPending={busy()} isDisabled={!pasted().trim()} onPress={finish}>
+                Finish with this address
+              </Button>
+              <Button variant="secondary" onPress={() => props.onDone()}>
+                Done
+              </Button>
+              <Button variant="ghost" onPress={() => step.set("start")}>
+                Start over
+              </Button>
+            </div>
+          </div>
+        )
+      }
+    </section>
+  );
+}

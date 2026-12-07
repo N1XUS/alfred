@@ -16,6 +16,7 @@ import { toast } from "@rivetjs/ui/toast";
 import {
   ChevronRight,
   Download,
+  LogIn,
   Ellipsis,
   ExternalLink,
   FileText,
@@ -48,6 +49,7 @@ import { DiscoveredSection } from "../components/Discovered.tsx";
 import { BindkeyNotice } from "../components/DiscoveryFlow.tsx";
 import { discoveryApi, refreshDiscovered, type Discovered } from "../api/discovery.ts";
 import { Tip } from "../components/Tip.tsx";
+import { OAuthConnect } from "../components/OAuthConnect.tsx";
 import { domainIcon } from "../lib/domainIcon.ts";
 
 export function Integrations(props: { tab: "integrations" | "plugins" }) {
@@ -191,6 +193,8 @@ function IntegrationsView() {
       void load();
       return;
     }
+    // New cloud-account entries are created by signing in (OAuthConnect).
+    if (c.integration.oauth2 && !c.entry) return;
     const errs = validateSchema(c.integration.config_schema, values());
     errors.set(errs);
     if (Object.keys(errs).length) return;
@@ -240,6 +244,7 @@ function IntegrationsView() {
     if (key === "configure") edit(integration, entry);
     else if (key === "add") edit(integration, null);
     else if (key === "homekit") showHomeKit(entry);
+    else if (key === "reconnect") edit(integration, entry);
     else if (key === "network") navigate(`/${entry.domain === "zwave_js" ? "zwave" : "matter"}/${encodeURIComponent(entry.entry_id)}`);
     else if (key === "remove") void remove(entry);
   };
@@ -292,7 +297,12 @@ function IntegrationsView() {
                       <p class="truncate text-xs text-muted">{r().entry.title === r().integration.name ? r().integration.description : r().integration.name}</p>
                       {r().entry.error && <p class="mt-0.5 line-clamp-2 text-xs text-danger">{r().entry.error}</p>}
                     </div>
-                    {r().entry.state !== "loaded" && (
+                    {r().entry.link_state === "reauth_required" ? (
+                      <span class="flex shrink-0 items-center gap-1.5 text-xs text-muted">
+                        <Status color="warning" size="sm" />
+                        Sign in again
+                      </span>
+                    ) : r().entry.state !== "loaded" && (
                       <span class="flex shrink-0 items-center gap-1.5 text-xs text-muted">
                         <Status color={ENTRY_STATE[r().entry.state]?.color ?? "default"} size="sm" />
                         {ENTRY_STATE[r().entry.state]?.label ?? r().entry.state}
@@ -312,6 +322,12 @@ function IntegrationsView() {
                               <Icon icon={Pencil} size={16} />
                               <Label>Configure</Label>
                             </Dropdown.Item>
+                            {r().integration.oauth2 && (
+                              <Dropdown.Item id="reconnect" textValue="Reconnect account">
+                                <Icon icon={LogIn} size={16} />
+                                <Label>Reconnect account</Label>
+                              </Dropdown.Item>
+                            )}
                             {r().entry.domain === "homekit" && r().entry.state === "loaded" && (
                               <Dropdown.Item id="homekit" textValue="HomeKit pairing">
                                 <Icon icon={QrCode} size={16} />
@@ -431,6 +447,22 @@ function IntegrationsView() {
                     <BindkeyNotice properties={c.properties} />
                     <TextField variant={FIELD} label="Name" value={title} description="Shown in lists and the logbook." />
                     <SchemaForm schema={c.integration.config_schema} values={values} errors={errors()} idPrefix={`cfg-${c.integration.domain}`} />
+                    {c.integration.oauth2 && (
+                      <OAuthConnect
+                        integration={c.integration}
+                        entry={c.entry}
+                        title={() => title().trim() || c.integration.name}
+                        options={() => {
+                          const errs = validateSchema(c.integration.config_schema, values());
+                          errors.set(errs);
+                          return Object.keys(errs).length ? null : cleanValues(values());
+                        }}
+                        onDone={() => {
+                          open.set(false);
+                          void load();
+                        }}
+                      />
+                    )}
                     <button type="submit" class="hidden" />
                   </form>
                 ))
@@ -441,9 +473,11 @@ function IntegrationsView() {
           <Button slot="close" variant="secondary">
             Cancel
           </Button>
-          <Button variant="primary" isPending={saving()} onPress={save}>
-            {current()?.entry ? "Save" : "Add"}
-          </Button>
+          {!(current()?.integration.oauth2 && !current()?.entry) && (
+            <Button variant="primary" isPending={saving()} onPress={save}>
+              {current()?.entry ? "Save" : "Add"}
+            </Button>
+          )}
         </Modal.Footer>
       </Modal.Content>
     </div>

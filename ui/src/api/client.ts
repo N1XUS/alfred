@@ -293,6 +293,14 @@ export const api = {
       body,
     }),
   deleteEntry: (entryId: string) => request<Dict>(`integrations/entries/${enc(entryId)}`, { method: "DELETE" }),
+  // OAuth2 account linking (cloud integrations)
+  setAppCredential: (domain: string, body: { client_id: string; client_secret?: string }) =>
+    request<Dict>(`application_credentials/${enc(domain)}`, { method: "PUT", body }),
+  appCredentials: () =>
+    request<{ domain: string; name: string; console_url: string; client_id: string | null; has_secret: boolean }[]>("application_credentials"),
+  oauthAuthorize: (domain: string, body: { redirect_uri: string; entry_id?: string; title?: string; options?: Dict }) =>
+    request<{ url: string }>(`oauth2/${enc(domain)}/authorize`, { method: "POST", body }),
+  oauthComplete: (url: string) => request<ConfigEntry>("oauth2/complete", { method: "POST", body: { url } }),
   plugins: () => request<Plugin[]>("plugins"),
   installPlugin: (source: string) => request<Plugin>("plugins/install", { method: "POST", body: { source } }),
   pluginAction: (id: string, action: "start" | "stop" | "restart" | "enable" | "disable") =>

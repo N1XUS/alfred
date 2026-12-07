@@ -232,6 +232,13 @@ Blueprint = { "domain": "automation"|"script", "path", "name", "description", "a
 | GET | `/api/integrations` | – | `[{ "domain","name","description","kind":"builtin"\|"plugin","config_schema": JSONSchema, "configured": bool, "entries":[ConfigEntry] }]` |
 | POST | `/api/integrations/:domain/entries` | `{ "title","options":{} }` | `ConfigEntry` |
 | PUT/DELETE | `/api/integrations/entries/:entry_id` | `{ "title","options" }` | `ConfigEntry` / `{}` |
+| GET | `/api/application_credentials` | – (admin) | `[{ "domain","name","console_url","client_id","has_secret" }]` for OAuth2 integrations; the secret is never returned |
+| PUT/DELETE | `/api/application_credentials/:domain` | `{ "client_id","client_secret"? }` (admin; empty secret keeps the stored one) | `{}` |
+| POST | `/api/oauth2/:domain/authorize` | `{ "redirect_uri","entry_id"?,"title"?,"options"? }` (admin; `entry_id` = reconnect) | `{ "url" }`: provider consent page (PKCE, single-use 15-min `state`) |
+| GET | `/api/oauth2/callback` | `?code&state` (no session: `state` is the credential) | HTML "connected" page; entry created or reloaded |
+| POST | `/api/oauth2/complete` | `{ "url" }` (admin; the pasted redirect URL when the hub wasn't reachable there) | `ConfigEntry` |
+
+OAuth2 integrations list `"oauth2": { "console_url","credentials": bool }` in `/api/integrations` and `"link_state": "linked"|"reauth_required"|"not_linked"` per entry. Tokens live in hub storage (`oauth2/tokens/<entry_id>`), never in entry options; refreshed a minute before expiry; a refused refresh (`invalid_grant`) sets `reauth_required` + a notification (UI: Reconnect).
 | GET | `/api/integrations/esphome/discover` | – (admin; ~5 s mDNS scan of `_esphomelib._tcp`) | `[{ "name","host","port" }]`, without devices whose host or `<name>.local` is already an `esphome` entry |
 | GET | `/api/discovery` | – (admin) | `[{ "id":"domain:unique_id","domain","integration","kind","name","host","port","unique_id","sources":["mdns"\|"ssdp"\|"tuya"\|"mqtt"],"properties":{},"first_seen","last_seen","ignored" }]`; configured devices omitted; ignored ones flagged (also when not currently seen). Live: bus event `discovery_updated` `{ "count": n }` (debounced; refetch the list) |
 | POST | `/api/discovery/scan` | – (admin) | `{}`; immediate SSDP M-SEARCH |

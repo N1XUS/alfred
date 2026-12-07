@@ -655,6 +655,7 @@ async fn integrations(State(s): State<AppState>, u: CurrentUser) -> Json<Value> 
         .iter()
         .map(|i| {
             let schema = i.config_schema();
+            let oauth = i.oauth2().map(|o| json!({ "console_url": o.console_url, "credentials": crate::integrations::oauth2::credential(&s.hub, i.domain()).is_some() }));
             let es: Vec<Value> = entries
                 .iter()
                 .filter(|e| e.domain == i.domain())
@@ -663,10 +664,14 @@ async fn integrations(State(s): State<AppState>, u: CurrentUser) -> Json<Value> 
                     if !admin {
                         super::redact_options(&mut st.entry.options, Some(&schema));
                     }
-                    json!(st)
+                    let mut v = json!(st);
+                    if oauth.is_some() {
+                        v["link_state"] = json!(crate::integrations::oauth2::link_state(&s.hub, &e.entry_id));
+                    }
+                    v
                 })
                 .collect();
-            json!({ "domain": i.domain(), "name": i.name(), "description": i.description(), "kind": "builtin", "config_schema": schema, "single_instance": i.single_instance(), "scannable": i.can_scan(), "configured": !es.is_empty(), "entries": es })
+            json!({ "domain": i.domain(), "name": i.name(), "description": i.description(), "kind": "builtin", "config_schema": schema, "single_instance": i.single_instance(), "scannable": i.can_scan(), "configured": !es.is_empty(), "oauth2": oauth, "entries": es })
         })
         .collect();
     for p in plugin_list(&s, admin) {

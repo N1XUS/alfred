@@ -21,6 +21,7 @@ pub mod calendar;
 pub mod image;
 pub mod met;
 pub mod nordpool;
+pub mod oauth2;
 pub mod helpers_ext;
 pub mod heating; // whole-house heating planner (integrations/heating)
 #[cfg(feature = "wifi-sensing")]
@@ -142,6 +143,11 @@ pub trait Integration: Send + Sync + 'static {
     async fn scan(&self) -> Result<Vec<wifi_common::ScanFound>> {
         bail!("{} has no network scan", self.name())
     }
+    /// OAuth2 endpoints when the integration signs in with a cloud account
+    /// (entries are created through Connect; see [`oauth2`]).
+    fn oauth2(&self) -> Option<oauth2::Spec> {
+        None
+    }
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()>;
 }
 
@@ -227,6 +233,10 @@ impl IntegrationManager {
         Arc::new(m)
     }
 
+    pub fn hub(&self) -> &Arc<Hub> {
+        &self.hub
+    }
+
     pub fn list(&self) -> Vec<Arc<dyn Integration>> {
         let mut v: Vec<_> = self.integrations.values().cloned().collect();
         v.sort_by_key(|i| i.name());
@@ -291,12 +301,17 @@ impl IntegrationManager {
     }
 
     pub async fn create_entry(self: &Arc<Self>, domain: &str, title: &str, options: Map<String, Value>) -> Result<ConfigEntry> {
+        self.create_entry_with_id(&ulid::Ulid::new().to_string().to_lowercase(), domain, title, options).await
+    }
+
+    /// Create an entry with a chosen id (OAuth2 stores the token first).
+    pub async fn create_entry_with_id(self: &Arc<Self>, entry_id: &str, domain: &str, title: &str, options: Map<String, Value>) -> Result<ConfigEntry> {
         let i = self.get(domain).ok_or_else(|| anyhow!("unknown integration {domain}"))?;
         if i.single_instance() && self.entries().iter().any(|e| e.domain == domain) {
             bail!("{} supports a single instance only", i.name());
         }
         validate_options(&i.config_schema(), &options)?;
-        let entry = ConfigEntry { entry_id: ulid::Ulid::new().to_string().to_lowercase(), domain: domain.into(), title: title.into(), options, enabled: true };
+        let entry = ConfigEntry { entry_id: entry_id.to_owned(), domain: domain.into(), title: title.into(), options, enabled: true };
         self.hub.storage.set(&format!("{K_ENTRY}{}", entry.entry_id), &entry)?;
         self.load(&entry).await;
         if let Some(err) = self.errors.lock().get(&entry.entry_id) {
@@ -331,6 +346,7 @@ impl IntegrationManager {
         self.unload(entry_id, true);
         self.hub.storage.delete(&format!("{K_ENTRY}{entry_id}"))?;
         self.errors.lock().remove(entry_id);
+        oauth2::remove_entry(&self.hub, entry_id);
         Ok(())
     }
 
@@ -450,6 +466,7 @@ pub fn builtin() -> Vec<Arc<dyn Integration>> {
     v.push(Arc::new(calendar::local::LocalCalendar));
     v.push(Arc::new(calendar::feed::IcsCalendar));
     v.push(Arc::new(calendar::caldav::CalDav));
+    v.push(Arc::new(calendar::google::GoogleCalendar));
     v.push(Arc::new(met::Met));
     v.push(Arc::new(nordpool::NordPool));
     v.extend(crate::bluetooth::integrations());
