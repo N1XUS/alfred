@@ -601,6 +601,10 @@ pub fn register(ctx: &mut SetupCtx, rt: &Arc<Runtime>) {
             }
             apply(&rt, c).await
         });
+    reg(ctx, rt, "get_tariff", "Get energy tariff",
+        "The electricity tariff shared by heating, smart charging and the savings report: {kind: flat|tou|sensor|select, price (standard price per kWh), windows:[{from, to, price}] (cheaper hours), entity_id, select_prices, gas_price, unit}.",
+        json!({}),
+        |rt, _call| async move { Ok(serde_json::to_value(rt.config().tariff)?) });
     reg(ctx, rt, "set_tariff", "Set energy tariff",
         "tariff: {kind: flat|tou|sensor|select, price (€/kWh), windows:[{from:'23:00', to:'07:00', price}], entity_id (price sensor with forecast attribute, or tariff select), select_prices {option: price}, gas_price (per kWh of gas), unit}. Admin only.",
         json!({"tariff": {"required": true, "description": "Tariff JSON"}}),

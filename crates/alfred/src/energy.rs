@@ -88,6 +88,19 @@ fn as_series(m: &BTreeMap<String, f64>) -> Value {
     Value::Array(m.iter().map(|(s, v)| json!({ "start": s, "value": (v * 1000.0).round() / 1000.0 })).collect())
 }
 
+/// Cost of hourly kWh (keyed by RFC 3339 hour start) under a time-of-use tariff.
+pub fn tou_cost(hourly: &BTreeMap<String, f64>, t: &crate::integrations::heating::config::Tariff, tz: chrono_tz::Tz) -> f64 {
+    use chrono::Timelike;
+    let sum: f64 = hourly
+        .iter()
+        .filter_map(|(s, kwh)| {
+            let l = DateTime::parse_from_rfc3339(s).ok()?.with_timezone(&tz);
+            Some(kwh * crate::integrations::heating::tariff::tou_price(t, l.hour() * 60 + l.minute()))
+        })
+        .sum();
+    (sum * 100.0).round() / 100.0
+}
+
 pub fn summary(hub: &Hub, start: DateTime<Utc>, end: DateTime<Utc>, period: Period) -> Result<Value> {
     let c = config(hub);
     let mut ids: Vec<String> = SOURCES.iter().flat_map(|k| c.source(k).iter().cloned()).collect();
@@ -110,7 +123,12 @@ pub fn summary(hub: &Hub, start: DateTime<Utc>, end: DateTime<Utc>, period: Peri
     let t = |k: &str| totals.get(k).and_then(Value::as_f64).unwrap_or(0.0);
     let (solar, export, import) = (t("solar"), t("grid_export"), t("grid_import"));
     totals.insert("self_consumed_solar".into(), json!(((solar - export).max(0.0) * 1000.0).round() / 1000.0));
-    if let Some(p) = c.price_per_kwh {
+    // Time-of-use tariff (cheaper hours): price each hour of grid import at its own price.
+    let tou = crate::integrations::heating::runtime().map(|r| r.config().tariff).filter(|t| t.kind == crate::integrations::heating::config::TariffKind::Tou && !t.windows.is_empty());
+    if let Some(t) = tou.filter(|_| !c.grid_import.is_empty()) {
+        let hourly = statistics::query(hub, &c.grid_import, start, end, Period::Hour)?;
+        totals.insert("cost".into(), json!(tou_cost(&sum_series(&hourly, &c.grid_import), &t, hub.core_config().tz())));
+    } else if let Some(p) = c.price_per_kwh {
         totals.insert("cost".into(), json!(((import * p) * 100.0).round() / 100.0));
     }
     let period_s = match period {
@@ -133,6 +151,16 @@ pub fn summary(hub: &Hub, start: DateTime<Utc>, end: DateTime<Utc>, period: Peri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cheaper_hours_price_each_hour_of_grid_import() {
+        use crate::integrations::heating::config::{Tariff, TariffKind, TouWindow};
+        let t = Tariff { kind: TariffKind::Tou, price: 0.30, windows: vec![TouWindow { from: "23:00".into(), to: "07:00".into(), price: 0.10 }], ..Default::default() };
+        let tz: chrono_tz::Tz = "Europe/Bucharest".parse().unwrap();
+        // 21:00 and 22:00 UTC are 23:00 and 00:00 local (cheap); 06:00 UTC is 08:00 local.
+        let hourly: BTreeMap<String, f64> = [("2026-01-05T21:00:00+00:00", 2.0), ("2026-01-05T22:00:00+00:00", 3.0), ("2026-01-06T06:00:00+00:00", 1.0)].into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
+        assert_eq!(tou_cost(&hourly, &t, tz), 0.8);
+    }
     use crate::core::storage::{HistoryPoint, Storage};
     use chrono::Duration;
 

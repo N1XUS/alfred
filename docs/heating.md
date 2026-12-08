@@ -33,6 +33,7 @@ Examples:
 | `set_topology` | Replace the whole config | admin |
 | `add_zone`, `update_zone`, `remove_zone`, `add_source`, `add_circuit`, `map_entities` | Incremental edits | admin |
 | `set_comfort` | ideal / band / eco / precharge / floor blocks / schedule template / weekly schedule | admin |
+| `get_tariff` | The shared electricity tariff (also used by the energy cost, smart charging, savings) | anyone |
 | `set_tariff`, `set_settings` | Tariff and global settings | admin |
 | `calibrate_felt` | "Feels like X" correction per zone | admin |
 | `reset_learning`, `set_automation_enabled` | Forget learned parameters; switch smart behaviours on or off | admin |

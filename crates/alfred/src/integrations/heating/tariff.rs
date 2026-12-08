@@ -9,17 +9,25 @@ use chrono::{DateTime, Duration, Timelike, Utc};
 use chrono_tz::Tz;
 use serde_json::Value;
 
-/// Price of a TOU tariff at a local minute of day.
+/// Price of a TOU tariff at a local minute of day. Periods may overlap: the narrowest one covering
+/// the minute wins (03:00–04:00 at 0.10 inside 23:00–05:00 at 0.15 → 0.10 from 03 to 04), the lower
+/// price on a tie; outside every period the standard price.
 pub fn tou_price(t: &Tariff, minute: u32) -> f64 {
+    let mut best: Option<(u32, f64)> = None;
     for w in &t.windows {
         let (Some(f), Some(to)) = (hhmm(&w.from), hhmm(&w.to)) else { continue };
         let inside = if f <= to { minute >= f && minute < to } else { minute >= f || minute < to };
-        if inside {
-            return w.price;
+        if !inside {
+            continue;
+        }
+        let len = (to + 1440 - f) % 1440;
+        if best.is_none_or(|(l, p)| len < l || (len == l && w.price < p)) {
+            best = Some((len, w.price));
         }
     }
-    t.price
+    best.map_or(t.price, |b| b.1)
 }
+
 
 fn parse_time(v: &Value) -> Option<DateTime<Utc>> {
     v.as_str().and_then(|s| DateTime::parse_from_rfc3339(s).ok()).map(|d| d.with_timezone(&Utc))
@@ -84,5 +92,27 @@ pub fn level(price: f64, all: &[f64]) -> &'static str {
         "expensive"
     } else {
         "normal"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::integrations::heating::config::TouWindow;
+
+    #[test]
+    fn the_narrowest_overlapping_period_sets_the_price() {
+        let w = |from: &str, to: &str, price: f64| TouWindow { from: from.into(), to: to.into(), price };
+        let t = Tariff { kind: TariffKind::Tou, price: 0.35, windows: vec![w("23:00", "05:00", 0.15), w("03:00", "04:00", 0.10)], ..Default::default() };
+        let at = |h: u32, m: u32| tou_price(&t, h * 60 + m);
+        assert_eq!(at(23, 30), 0.15);
+        assert_eq!(at(2, 59), 0.15);
+        assert_eq!(at(3, 0), 0.10);
+        assert_eq!(at(3, 59), 0.10);
+        assert_eq!(at(4, 0), 0.15);
+        assert_eq!(at(5, 0), 0.35);
+        // Same period twice: the lower price.
+        let dup = Tariff { windows: vec![w("12:00", "14:00", 0.2), w("12:00", "14:00", 0.18)], ..t.clone() };
+        assert_eq!(tou_price(&dup, 13 * 60), 0.18);
     }
 }

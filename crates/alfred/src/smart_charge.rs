@@ -150,7 +150,8 @@ pub fn price_slots(hub: &Hub, price_entity: Option<&str>, now: DateTime<Utc>) ->
     // Heating tariff (time-of-use or its price sensor), hourly for 36 h.
     let rt = crate::integrations::heating::runtime()?;
     let cfg = rt.config();
-    if !cfg.is_configured() {
+    // The shared tariff (Energy settings) counts even without heating rooms, unless it is the default flat price.
+    if !cfg.is_configured() && cfg.tariff.kind == crate::integrations::heating::config::TariffKind::Flat {
         return None;
     }
     let t = &cfg.tariff;

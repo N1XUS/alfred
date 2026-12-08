@@ -21,6 +21,10 @@ import { formatNumber } from "../lib/format.ts";
 import type { IconData } from "../lib/icons.ts";
 import { Tip } from "../components/Tip.tsx";
 import { Savings } from "../components/energy/Savings.tsx";
+import { buildTariff, fillDraft, TariffEditor, tariffDraft, tariffSummary } from "../components/energy/TariffEditor.tsx";
+import { Disclosure } from "@rivetjs/ui/disclosure";
+import type { Content } from "@rivetjs/runtime/jsx-runtime";
+import { getTariff, setTariff, unitFor } from "../api/tariff.ts";
 import { SmartCharging } from "../components/energy/SmartCharging.tsx";
 
 type RangeKind = "day" | "week" | "month" | "year";
@@ -384,11 +388,17 @@ function EnergyConfigModal(props: { open: ReturnType<typeof signal<boolean>>; co
     devices: [],
     ...(init ?? {}),
   } as EnergyConfig);
-  const price = signal(init?.price_per_kwh != null ? String(init.price_per_kwh) : "");
+  const tariff = tariffDraft(init?.price_per_kwh ?? null);
   const currency = signal(init?.currency ?? "");
   const meta = signal<StatMeta[] | null>(null);
   const metaError = signal("");
   const saving = signal(false);
+
+  clientEffect(() => {
+    getTariff()
+      .then((t) => fillDraft(tariff, t))
+      .catch(() => undefined);
+  });
 
   clientEffect(() => {
     statisticsMeta()
@@ -400,16 +410,18 @@ function EnergyConfigModal(props: { open: ReturnType<typeof signal<boolean>>; co
   });
 
   const save = async () => {
-    const p = price().trim();
-    if (p && !Number.isFinite(Number(p))) {
-      toast.danger("Price must be a number");
+    const t = buildTariff(tariff, unitFor(currency(), tariff.loaded()?.unit ?? "€/kWh"));
+    if (typeof t === "string") {
+      toast.danger(t);
       return;
     }
     saving.set(true);
     try {
+      if (t) await setTariff(t);
       const body: EnergyConfig = {
         ...draft(),
-        price_per_kwh: p ? Number(p) : null,
+        // Standard price: the energy cost uses it when there are no cheaper hours.
+        price_per_kwh: t ? t.price : tariff.mode() === "flat" || tariff.mode() === "tou" ? null : (init?.price_per_kwh ?? null),
         currency: currency().trim() || null,
       };
       const saved = await api.saveEnergyConfig(body);
@@ -424,6 +436,11 @@ function EnergyConfigModal(props: { open: ReturnType<typeof signal<boolean>>; co
   };
 
   const keys = [...ENERGY_KEYS, "devices"] as (EnergyKey | "devices")[];
+  const meterCount = () => keys.reduce((n, k) => n + (draft()[k]?.length ?? 0), 0);
+  const meterSummary = () => (meterCount() ? `${meterCount()} meter${meterCount() === 1 ? "" : "s"} picked` : "None picked yet");
+  // Meters open until some are picked; the price section stays open (it is short).
+  const metersOpen = signal(untrack(meterCount) === 0);
+  const priceOpen = signal(true);
 
   return (
     <Modal.Content isOpen={props.open} size="lg">
@@ -431,23 +448,25 @@ function EnergyConfigModal(props: { open: ReturnType<typeof signal<boolean>>; co
         <Modal.Heading>Energy settings</Modal.Heading>
       </Modal.Header>
       <Modal.Body>
-        <div class="flex flex-col gap-5">
-          <p class="text-sm text-muted">
-            Pick meters that keep a running total (energy in kWh, gas in m³, water in L). Only sensors with long-term statistics are listed.
-          </p>
-          {metaError() && <p class="text-sm text-danger">Could not load sensors: {metaError()}</p>}
-          {keys.map((k) => (
-            <SourcePicker
-              label={SOURCE_LABELS[k]}
-              value={() => draft()[k] ?? []}
-              options={() => meta() ?? []}
-              onChange={(ids) => draft.set({ ...draft(), [k]: ids })}
-            />
-          ))}
-          <div class="grid gap-3 sm:grid-cols-2">
-            <TextField variant={FIELD} label="Price per kWh (optional)" value={price} inputMode="decimal" placeholder="0.30" />
-            <TextField variant={FIELD} label="Currency" value={currency} placeholder="EUR" />
-          </div>
+        <div class="flex flex-col gap-3">
+          <Section title="Electricity price" hint={tariffSummary(tariff)} open={priceOpen}>
+            <TariffEditor draft={tariff} />
+            <TextField variant={FIELD} class="max-w-56" label="Currency" value={currency} placeholder="EUR" />
+          </Section>
+          <Section title="Meters" hint={meterSummary()} open={metersOpen}>
+            <p class="text-sm text-muted">
+              Pick meters that keep a running total (energy in kWh, gas in m³, water in L). Only sensors with long-term statistics are listed.
+            </p>
+            {metaError() && <p class="text-sm text-danger">Could not load sensors: {metaError()}</p>}
+            {keys.map((k) => (
+              <SourcePicker
+                label={SOURCE_LABELS[k]}
+                value={() => draft()[k] ?? []}
+                options={() => meta() ?? []}
+                onChange={(ids) => draft.set({ ...draft(), [k]: ids })}
+              />
+            ))}
+          </Section>
         </div>
       </Modal.Body>
       <Modal.Footer>
@@ -462,12 +481,32 @@ function EnergyConfigModal(props: { open: ReturnType<typeof signal<boolean>>; co
   );
 }
 
+/** A collapsible section of the energy settings dialog. */
+function Section(props: { title: string; hint: string; open: ReturnType<typeof signal<boolean>>; children?: Content }) {
+  return (
+    <Disclosure isExpanded={props.open} class="rounded-xl border border-separator/70 bg-surface px-4">
+      <Disclosure.Heading>
+        <Button slot="trigger" variant="ghost" class="-mx-2 w-[calc(100%+1rem)] justify-between font-normal">
+          <span class="flex flex-col items-start text-left">
+            <span class="font-medium">{props.title}</span>
+            <span class="text-xs text-muted">{props.hint}</span>
+          </span>
+          <Disclosure.Indicator />
+        </Button>
+      </Disclosure.Heading>
+      <Disclosure.Content>
+        <Disclosure.Body class="flex flex-col gap-4 pb-4 pt-1">{props.children}</Disclosure.Body>
+      </Disclosure.Content>
+    </Disclosure>
+  );
+}
+
 function SourcePicker(props: { label: string; value: () => string[]; options: () => StatMeta[]; onChange: (ids: string[]) => void }) {
   const pick = signal("");
   const items = computed(() => [
     {
       value: "",
-      label: props.options().length ? "Add a sensor…" : "No sensors with statistics",
+      label: "Add a sensor…",
     },
     ...props
       .options()

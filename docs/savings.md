@@ -22,6 +22,13 @@ What Alfred saved per week / 30 days / year, and tips for saving more. Code: `cr
 - Energy automations from learning (`idea:<id>`, kind energy, state new): no estimate. Action: `learning.accept_suggestion {id}` (admin).
 - Dismiss: hidden 30 days (kv `savings/dismissed`).
 
+## Electricity price (shared tariff)
+
+- One tariff for heating, smart charging, the savings report and the energy cost: heating config `tariff` (`heating.get_tariff` / admin `heating.set_tariff`), set even without heating rooms.
+- UI: Energy settings dialog, collapsible "Electricity price" section (first) + "Meters": "One price" or "Cheaper hours" (standard price + periods `from–to at price`, wrap past midnight; empty prices refused). Periods may overlap: the narrowest one covering an hour sets its price (03:00–04:00 at 0.10 inside 23:00–05:00 at 0.15 → 0.10 from 03 to 04; `tariff::tou_price`). A price sensor set up through Alfred shows as "Price sensor" and is kept unless replaced. Currency code → unit (`EUR` → `€/kWh`).
+- Energy cost with cheaper hours: hourly grid import × price of that local hour (`energy::tou_cost`); else `price_per_kwh` (= standard price).
+- Smart charging / savings EV tip use this tariff when no price sensor exists, also without heating rooms (unless the default flat price).
+
 ## Access
 
 - Services: `savings.report {period: week|month|year}` (read), `savings.dismiss_tip {id, days?}`. AI tool calls on `savings` are not announced in the brief.
