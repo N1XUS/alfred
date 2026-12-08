@@ -747,6 +747,12 @@ impl Assistant {
         bail!("the model could not produce a valid answer")
     }
 
+    /// One-shot JSON answer for a feature that validates it itself (savings analysis). Only what the
+    /// caller puts in `prompt` is sent.
+    pub async fn json_reply(&self, system: &str, prompt: &str) -> Result<Value> {
+        self.json_answer(system, prompt, |v| if v.is_object() { Ok(()) } else { Err(anyhow!("expected a JSON object")) }).await
+    }
+
     /// Setup interview: read a home description into `{floors, rooms, heating, emitters}` (checked by
     /// [`crate::onboarding::Described::from_ai`]). Only the description is sent, no home data.
     pub async fn read_home_description(&self, text: &str) -> Result<Value> {

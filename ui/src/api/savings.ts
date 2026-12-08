@@ -35,11 +35,18 @@ export interface SavingsReport {
   days: { date: string; money: number; has_data: boolean }[];
   tips: SavingsTip[];
   tips_monthly: number;
+  /** Last AI analysis (`savings.analyze`), null before the first. */
+  ai: { at: string | null };
 }
 
 export async function getSavings(period: SavingsPeriod): Promise<SavingsReport> {
   const r = await api.callService("savings", "report", { period });
   return r.response as SavingsReport;
+}
+
+/** Ask the AI for tips from a summary of the home's data (admin). */
+export async function analyzeSavings(): Promise<void> {
+  await api.callService("savings", "analyze", {});
 }
 
 export async function dismissTip(id: string): Promise<void> {

@@ -20,6 +20,7 @@ What Alfred saved per week / 30 days / year, and tips for saving more. Code: `cr
 - Room 1° cooler (`setpoint:<zone>`): last 14 finished days, ≥ 3 days with data; heat loss ∝ inside − outside → saving ≈ daily cost × 30 / (target − outdoor). Skipped when the difference < 3° or < 0.5/month. Top 2. Action: ask Alfred ("Lower the target in X by 1°").
 - Smart charging (`ev:<switch>`): `switch.*_charging` with `sensor.*_status` not in smart charging; next 24 h prices (`smart_charge::price_slots`): (average − cheapest 3 h) × 11 kW × 3 h × 20 charges/month. Action: `smart_charge.set {switch}` (admin).
 - Energy automations from learning (`idea:<id>`, kind energy, state new): no estimate. Action: `learning.accept_suggestion {id}` (admin).
+- AI tips (`ai:<hash>`, `crate::savings::analyze`): admin presses "Find more with AI" (`savings.analyze`) → compact JSON summary to the configured AI provider (Settings → AI; a local model works too): 30 days of heating cost vs plain thermostat, per-room cost / target / outdoor means, other features' savings, tariff, grid kWh per hour of day and per tracked device (14 days), biggest power draws now (name + W), chargers, 7-day weather forecast (low / high, rain, wind, condition; daily or hourly folded into days), and the rule tips (not to repeat). No people, presence or addresses. Answer: ≤ 5 `{title, why, monthly|null, ask}`; malformed entries dropped. Kept in kv `savings/ai`, re-run weekly once asked. Action: ask Alfred (`ask`). Marked with a sparkle.
 - Dismiss: hidden 30 days (kv `savings/dismissed`).
 
 ## Electricity price (shared tariff)
@@ -31,11 +32,12 @@ What Alfred saved per week / 30 days / year, and tips for saving more. Code: `cr
 
 ## Access
 
-- Services: `savings.report {period: week|month|year}` (read), `savings.dismiss_tip {id, days?}`. AI tool calls on `savings` are not announced in the brief.
+- Services: `savings.report {period: week|month|year}` (read, also `ai:{at}`), `savings.dismiss_tip {id, days?}`, admin-only `savings.analyze`. AI tool calls on `savings` are not announced in the brief.
 - `GET /api/savings?period=` (any signed-in user).
 - Evening summary on Sundays: "This week Alfred saved …" + biggest tip ≥ 1/month (`docs/brief.md`).
 
 ## Not yet
 
 - Heating/DHW split, solar self-use, tariff comparison tips.
+- AI estimates are the model's arithmetic on the summary, not checked against a simulation.
 - Estimates use rules of thumb (indoor–outdoor ratio, 20 charges/month), not a simulation of the house.

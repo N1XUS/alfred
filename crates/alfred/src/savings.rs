@@ -16,9 +16,12 @@
 //!   the cheapest hours instead of the average price of the next 24 h;
 //! - energy automations the learning engine suggested (no estimate).
 //!
+//! - AI tips from a summary of the home's data (`analyze`, on request then weekly).
+//!
 //! Dismissed tips stay hidden for 30 days (`savings/dismissed`).
 //!
-//! Services: `savings.report {period}` (week | month | year), `savings.dismiss_tip {id, days?}`;
+//! Services: `savings.report {period}` (week | month | year), `savings.dismiss_tip {id, days?}`,
+//! admin-only `savings.analyze`;
 //! `GET /api/savings?period=`.
 
 use crate::core::Hub;
@@ -432,8 +435,20 @@ pub fn sample(hub: &Hub, now: DateTime<Utc>) -> Result<()> {
     hub.storage.set(K_DAYS, &days)
 }
 
-/// All current tips (dismissed ones left out), biggest monthly estimate first.
+/// All current tips: the built-in rules plus the kept AI tips, dismissed ones left out, biggest monthly
+/// estimate first.
 pub fn tips(hub: &Hub, now: DateTime<Utc>) -> Vec<Tip> {
+    let unit = load(hub).iter().rev().find_map(|d| d.heating.as_ref().map(|h| h.unit.clone())).unwrap_or_else(|| "€".into());
+    let mut out = rule_tips(hub, now);
+    out.extend(analyze::tips(hub, &unit));
+    let hidden = dismissed(hub);
+    out.retain(|t| hidden.get(&t.id).is_none_or(|until| *until <= now));
+    out.sort_by(|a, b| b.monthly.unwrap_or(-1.0).total_cmp(&a.monthly.unwrap_or(-1.0)));
+    out
+}
+
+/// Tips from the built-in rules (none hidden).
+pub fn rule_tips(hub: &Hub, now: DateTime<Utc>) -> Vec<Tip> {
     let today = now.with_timezone(&hub.core_config().tz()).date_naive();
     let mut out = setpoint_tips(&load(hub), today);
     // Chargers with a status sensor that smart charging does not handle yet.
@@ -464,9 +479,6 @@ pub fn tips(hub: &Hub, now: DateTime<Utc>) -> Vec<Tip> {
             });
         }
     }
-    let hidden = dismissed(hub);
-    out.retain(|t| hidden.get(&t.id).is_none_or(|until| *until <= now));
-    out.sort_by(|a, b| b.monthly.unwrap_or(-1.0).total_cmp(&a.monthly.unwrap_or(-1.0)));
     out
 }
 
@@ -479,6 +491,7 @@ pub fn view(hub: &Hub, period: &str, now: DateTime<Utc>) -> Result<Value> {
     let monthly: f64 = tips.iter().filter_map(|t| t.monthly).sum();
     v["tips"] = json!(tips);
     v["tips_monthly"] = json!(r2(monthly));
+    v["ai"] = json!({"at": analyze::stored(hub).at});
     Ok(v)
 }
 
@@ -505,6 +518,7 @@ impl Savings {
                 if let Err(e) = sample(&h, Utc::now()) {
                     tracing::warn!("savings: {e:#}");
                 }
+                analyze::refresh_if_due(&h, Utc::now()).await;
             }
         });
     }
@@ -521,6 +535,14 @@ pub fn register_services(hub: &Arc<Hub>) {
     );
     hub.register_service(
         DOMAIN,
+        "analyze",
+        "Find savings tips with AI",
+        "Send a summary of the home's energy data (30 days of heating cost, rooms, tariff, hourly grid use, devices, biggest power draws; no people or presence) to the configured AI provider and keep up to 5 tips it finds (refreshed weekly afterwards). Response: {at, tips:[{title, why, monthly, ask}]}. Admin only.",
+        json!({}),
+        Arc::new(|hub: Arc<Hub>, _call: crate::core::ServiceCall| Box::pin(async move { Ok(json!(analyze::analyze(&hub, Utc::now()).await?)) })),
+    );
+    hub.register_service(
+        DOMAIN,
         "dismiss_tip",
         "Hide a savings tip",
         "Hide a tip from the savings report (30 days by default).",
@@ -531,6 +553,8 @@ pub fn register_services(hub: &Arc<Hub>) {
         crate::service_fn!(|hub, call| dismiss(&hub, call.get_str("id").ok_or_else(|| anyhow!("id required"))?, call.get_f64("days").unwrap_or(DISMISS_DAYS), Utc::now())),
     );
 }
+
+pub mod analyze;
 
 #[cfg(test)]
 mod tests;

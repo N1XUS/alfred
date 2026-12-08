@@ -123,3 +123,86 @@ async fn the_report_service_lists_tips_and_hides_dismissed_ones() {
     assert_eq!(r["period"], "week");
     assert_eq!(r["tips"], json!([]));
 }
+
+#[test]
+fn ai_answers_keep_only_well_formed_tips() {
+    let ok = json!({"tips": [
+        {"title": "Dehumidifier off at night", "why": "It draws 300 W from 23:00 to 07:00: 2.4 kWh × 0.35 × 30 ≈ €25.", "monthly": 25.2, "ask": "Turn the dehumidifier off from 23:00 to 07:00"},
+        {"title": "", "why": "x", "monthly": 1, "ask": "y"},
+        {"title": "No estimate", "why": "Because.", "monthly": null, "ask": "Do it"},
+        {"title": "Bad money", "why": "Because.", "monthly": -3, "ask": "Do it"},
+        {"title": "Missing ask", "why": "Because.", "monthly": 2}
+    ]});
+    let t = analyze::parse(&ok).unwrap();
+    assert_eq!(t.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["Dehumidifier off at night", "No estimate"]);
+    assert_eq!(t[0].monthly, Some(25.2));
+    assert_eq!(t[1].monthly, None);
+    assert!(analyze::parse(&json!({"tips": []})).unwrap().is_empty());
+    assert!(analyze::parse(&json!({"tips": [{"title": "x"}]})).is_err());
+    assert!(analyze::parse(&json!({"advice": "turn things off"})).is_err());
+}
+
+#[tokio::test]
+async fn ai_tips_come_from_a_data_summary_and_join_the_report() {
+    let (h, _d) = hub();
+    let now = Utc::now();
+    let today = now.with_timezone(&h.core_config().tz()).date_naive();
+    let days: Vec<Day> = (1..=6).rev().map(|k| heat_day(&(today - Duration::days(k)).to_string(), 2.0, 2.5)).collect();
+    h.storage.set(K_DAYS, &days).unwrap();
+    crate::integrations::helpers_ext::testutil::virtual_entity(&h, "sensor.dehumidifier_power", "310", json!({"friendly_name": "Dehumidifier power", "unit_of_measurement": "W"}));
+    register_services(&h);
+    // A weather entity with only an hourly forecast: -2° at night, 6° by day, 1 mm of rain an hour on day 2.
+    crate::integrations::helpers_ext::testutil::virtual_entity(&h, "weather.home", "cloudy", json!({"friendly_name": "Home"}));
+    let start = h.now_local().date_naive().and_hms_opt(0, 0, 0).unwrap().and_local_timezone(h.core_config().tz()).unwrap().with_timezone(&Utc) + Duration::days(1);
+    h.register_service(
+        "weather",
+        "get_forecasts",
+        "Forecast",
+        "test",
+        json!({}),
+        Arc::new(move |_hub, call| {
+            Box::pin(async move {
+                let hourly = call.data.get("type").and_then(Value::as_str) == Some("hourly");
+                let list: Vec<Value> = if hourly {
+                    (0..48).map(|k| json!({"datetime": (start + Duration::hours(k)).to_rfc3339(), "temperature": if k % 24 < 8 { -2.0 } else { 6.0 }, "precipitation": if k >= 24 { 1.0 } else { 0.0 }, "condition": "cloudy"})).collect()
+                } else {
+                    vec![]
+                };
+                Ok(json!({ call.entity_ids[0].clone(): {"forecast": list} }))
+            })
+        }),
+    );
+
+    analyze::clear_analyst();
+    let err = call(&h, DOMAIN, "analyze", json!({})).await.unwrap_err();
+    assert!(format!("{err:#}").contains("AI is not set up"), "{err:#}");
+
+    let seen = Arc::new(parking_lot::Mutex::new(String::new()));
+    let s2 = seen.clone();
+    analyze::set_analyst(Arc::new(move |system: String, prompt: String| {
+        *s2.lock() = format!("{system}\n{prompt}");
+        Box::pin(async move { Ok(json!({"tips": [{"title": "Dehumidifier off at night", "why": "310 W all night.", "monthly": 20, "ask": "Turn the dehumidifier off at night"}]})) })
+    }));
+    let r = call(&h, DOMAIN, "analyze", json!({})).await.unwrap().response;
+    assert_eq!(r["tips"][0]["title"], "Dehumidifier off at night");
+    let sent = seen.lock().clone();
+    // The summary carries the data the tips must rest on, and the rule tips so they are not repeated.
+    assert!(sent.contains("\"room\":\"Living room\"") && sent.contains("\"cost_per_day\":2.0"), "{sent}");
+    assert!(sent.contains("\"name\":\"Dehumidifier power\",\"watts\":310.0"), "{sent}");
+    assert!(sent.contains("\"existing_tips\":[\"Living room 1° cooler\"]"), "{sent}");
+    let day1 = (today + Duration::days(1)).to_string();
+    assert!(sent.contains(&format!("{{\"condition\":\"cloudy\",\"date\":\"{day1}\",\"high_c\":6.0,\"low_c\":-2.0,\"rain_mm\":0.0")), "{sent}");
+    assert!(sent.contains("\"rain_mm\":24.0"), "{sent}");
+    assert!(sent.contains("Use `forecast`"), "{sent}");
+
+    let rep = call(&h, DOMAIN, "report", json!({})).await.unwrap().response;
+    let tips: Vec<&str> = rep["tips"].as_array().unwrap().iter().map(|t| t["kind"].as_str().unwrap()).collect();
+    assert_eq!(tips, ["ai", "heating"]);
+    assert_eq!(rep["tips"][0]["action"], json!({"label": "Ask Alfred", "ask": "Turn the dehumidifier off at night"}));
+    assert!(rep["ai"]["at"].is_string());
+    let id = rep["tips"][0]["id"].as_str().unwrap().to_owned();
+    call(&h, DOMAIN, "dismiss_tip", json!({"id": id})).await.unwrap();
+    let rep = call(&h, DOMAIN, "report", json!({})).await.unwrap().response;
+    assert_eq!(rep["tips"].as_array().unwrap().len(), 1);
+    analyze::clear_analyst();
+}

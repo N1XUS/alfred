@@ -10,7 +10,7 @@ import { Segment } from "@rivetjs/ui/segment";
 import { toast } from "@rivetjs/ui/toast";
 import { Car, Droplets, Flame, Lightbulb, PiggyBank, Sparkles, X } from "lucide";
 import { api, errorMessage } from "../../api/client.ts";
-import { dismissTip, getSavings, type SavedAmount, type SavingsPeriod, type SavingsReport, type SavingsTip } from "../../api/savings.ts";
+import { analyzeSavings, dismissTip, getSavings, type SavedAmount, type SavingsPeriod, type SavingsReport, type SavingsTip } from "../../api/savings.ts";
 import { isAdmin } from "../../api/store.ts";
 import { ask } from "../../lib/chat.ts";
 import { formatNumber } from "../../lib/format.ts";
@@ -31,6 +31,12 @@ export function money(value: number, unit: string, digits = 2): string {
 }
 
 const amount = (a: SavedAmount) => (a.money ? money(a.value, a.unit) : `${formatNumber(a.value, 0)} ${a.unit}`);
+
+/** "today", "yesterday", "3 days ago". */
+function ago(iso: string): string {
+  const days = Math.floor((Date.now() - Date.parse(iso)) / 86_400_000);
+  return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
+}
 
 function shortDate(iso: string): string {
   const [, m, d] = iso.split("-");
@@ -87,6 +93,19 @@ export function Savings() {
       await load();
     } catch (err) {
       toast.danger(`Could not apply “${t.title}”`, { description: errorMessage(err) });
+    }
+  };
+  const analyzing = signal(false);
+  const runAi = async () => {
+    analyzing.set(true);
+    try {
+      await analyzeSavings();
+      await load();
+      toast.success("AI looked at your data", { description: "Its tips are marked with a sparkle." });
+    } catch (err) {
+      toast.danger("Could not get AI tips", { description: errorMessage(err) });
+    } finally {
+      analyzing.set(false);
     }
   };
   const hide = async (t: SavingsTip) => {
@@ -157,21 +176,40 @@ export function Savings() {
             </div>
           </Show>
 
-          <Show when={report()!.tips.length > 0}>
+          <Show when={report()!.tips.length > 0 || isAdmin()}>
             <div class="mt-5 border-t border-separator/60 pt-4">
-              <h3 class="mb-1 flex items-center gap-2 text-sm font-medium">
-                <Icon icon={Lightbulb} size={16} class="text-warning" />
-                Ways to save more
-                <Show when={report()!.tips_monthly >= 0.5}>
-                  <span class="font-normal text-muted">· about {money(report()!.tips_monthly, report()!.unit, 0)} a month</span>
+              <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
+                <h3 class="flex items-center gap-2 text-sm font-medium">
+                  <Icon icon={Lightbulb} size={16} class="text-warning" />
+                  Ways to save more
+                  <Show when={report()!.tips_monthly >= 0.5}>
+                    <span class="font-normal text-muted">· about {money(report()!.tips_monthly, report()!.unit, 0)} a month</span>
+                  </Show>
+                </h3>
+                <Show when={isAdmin()}>
+                  <Tip label="Sends a summary of your energy data and the weather forecast to your AI provider">
+                    <Button size="sm" variant="secondary" isPending={analyzing()} onPress={() => void runAi()}>
+                      <Icon icon={Sparkles} size={16} />
+                      {report()!.ai?.at ? "Look again with AI" : "Find more with AI"}
+                    </Button>
+                  </Tip>
                 </Show>
-              </h3>
+              </div>
+              <Show when={report()!.ai?.at}>
+                <p class="text-xs text-muted">AI looked at your data {ago(report()!.ai!.at!)}; it looks again every week.</p>
+              </Show>
+              <Show when={report()!.tips.length === 0}>
+                <p class="py-2 text-sm text-muted">No tips right now. The AI can look for more in your heating, meters, devices and the coming week's weather.</p>
+              </Show>
               <ul class="flex flex-col divide-y divide-separator/60">
                 <For each={report()!.tips} by={(t) => t.id}>
                   {(t) => (
                     <li class="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:gap-3">
                       <div class="min-w-0 flex-1">
                         <p class="text-sm font-medium">
+                          <Show when={t().kind === "ai"}>
+                            <Icon icon={Sparkles} size={14} class="mr-1.5 inline align-[-2px] text-accent" title="Found by AI" />
+                          </Show>
                           {t().title}
                           <Show when={t().monthly != null}>
                             <span class="ml-2 font-normal tabular-nums text-success">≈ {money(t().monthly!, t().unit, t().monthly! >= 10 ? 0 : 2)} a month</span>

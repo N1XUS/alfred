@@ -278,6 +278,20 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
             })
         }));
     }
+    {
+        // Savings report: AI tips from a summary of the home's energy data (`savings.analyze`).
+        let ai = Arc::downgrade(&ai);
+        alfred::savings::analyze::set_analyst(Arc::new(move |system: String, prompt: String| {
+            let ai = ai.clone();
+            Box::pin(async move {
+                let ai = ai.upgrade().ok_or_else(|| anyhow::anyhow!("assistant gone"))?;
+                if !ai.enabled() {
+                    anyhow::bail!("AI is not set up. Pick a provider in Settings → AI to get tips from your data.");
+                }
+                ai.json_reply(&system, &prompt).await
+            })
+        }));
+    }
     alfred::voice::Voice::init(&hub, ai.clone(), cfg.http.port, &cfg.voice);
     // After integrations + plugins: their matchers feed the shared watchers.
     let discovery = alfred::discovery::Discovery::new(hub.clone(), integrations.clone(), plugins.clone(), cfg.discovery.clone());
