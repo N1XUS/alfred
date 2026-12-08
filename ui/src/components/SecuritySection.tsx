@@ -14,6 +14,7 @@ import { api, errorMessage } from "../api/client.ts";
 import { attempt, isAdmin, user } from "../api/store.ts";
 import type { BlockedLogin, MfaStatus, TrustedNetworks } from "../api/types.ts";
 import { FIELD, Loading, LoadError, Panel } from "./common.tsx";
+import { OtpField } from "./OtpField.tsx";
 import { relativeTime } from "../lib/format.ts";
 
 export function SecuritySection() {
@@ -200,16 +201,7 @@ function TwoFactorPanel() {
               <summary class="cursor-pointer">Can't scan? Enter the key</summary>
               <p class="mt-2 break-all font-mono text-sm text-foreground select-all">{secret().replace(/(.{4})/g, "$1 ").trim()}</p>
             </details>
-            <TextField
-              class="w-full"
-              variant={FIELD}
-              label="Code from the app"
-              value={code}
-              autoComplete="one-time-code"
-              inputMode="numeric"
-              spellCheck={false}
-              isRequired
-            />
+            <OtpField label="Code from the app" value={code} isDisabled={busy()} onComplete={() => void finishSetup()} />
             <button type="submit" class="hidden" />
           </form>
         </Modal.Body>
@@ -272,7 +264,7 @@ function TwoFactorPanel() {
             }}
           >
             <p class="text-sm text-muted">Your old recovery codes stop working.</p>
-            <TextField variant={FIELD} label="Code from your app" value={regenCode} autoComplete="one-time-code" inputMode="numeric" isRequired />
+            <OtpField label="Code from your app" value={regenCode} autoFocus isDisabled={busy()} onComplete={() => void regenerate()} />
             <button type="submit" class="hidden" />
           </form>
         </Modal.Body>

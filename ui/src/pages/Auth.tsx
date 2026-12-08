@@ -6,11 +6,12 @@ import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Card } from "@rivetjs/ui/card";
 import { TextField } from "@rivetjs/ui/textfield";
-import { ArrowLeft, CloudOff, LogIn, MapPin, RefreshCw, ShieldCheck, Sparkles } from "lucide";
+import { ArrowLeft, CloudOff, KeyRound, LogIn, MapPin, RefreshCw, ShieldCheck, Sparkles } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
 import { bootError, completeAuth, setupCodeRequired, startApp } from "../api/store.ts";
 import { FIELD } from "../components/common.tsx";
 import { LocateButton } from "../components/LocateButton.tsx";
+import { OtpField } from "../components/OtpField.tsx";
 import { TimeZonePicker } from "../components/TimeZonePicker.tsx";
 
 function AuthFrame(props: { title: string; subtitle: string; children?: Content }) {
@@ -41,6 +42,13 @@ export function Login() {
   // Second step: set once the password is accepted and the account has two-factor on.
   const challenge = signal("");
   const code = signal("");
+  // Recovery codes contain letters: shown in a text field instead of the digit slots.
+  const recovery = signal(false);
+  const toggleRecovery = () => {
+    recovery.update((r) => !r);
+    code.set("");
+    error.set("");
+  };
 
   const submit = async (e?: Event) => {
     e?.preventDefault();
@@ -72,13 +80,14 @@ export function Login() {
   };
 
   const back = () => {
+    recovery.set(false);
     challenge.set("");
     code.set("");
     error.set("");
   };
 
   return (
-    <AuthFrame title={challenge() ? "Two-factor sign-in" : "Welcome back"} subtitle={challenge() ? "Enter the code from your authenticator app" : "Sign in to your Alfred hub"}>
+    <AuthFrame title={challenge() ? "Two-factor sign-in" : "Welcome back"} subtitle={challenge() ? "One more step to sign in" : "Sign in to your Alfred hub"}>
       <form class="flex flex-col gap-4" aria-busy={busy()} onSubmit={submit}>
         {error() && (
           <Alert status="danger">
@@ -90,19 +99,23 @@ export function Login() {
         )}
         {challenge() ? (
           <>
-            <TextField
-              isReadOnly={busy()}
-              variant={FIELD}
-              label="Code"
-              value={code}
-              autoComplete="one-time-code"
-              inputMode="numeric"
-              spellCheck={false}
-              autoFocus
-              isRequired
-              name="code"
-              description="6 digits from the app, or one of your recovery codes."
-            />
+            {recovery() ? (
+              <TextField
+                isReadOnly={busy()}
+                variant={FIELD}
+                label="Recovery code"
+                value={code}
+                autoComplete="off"
+                spellCheck={false}
+                autoFocus
+                isRequired
+                name="code"
+                placeholder="abcd-efgh"
+                description="One of the codes you saved when you turned on two-factor. Each works once."
+              />
+            ) : (
+              <OtpField label="Code from your authenticator app" value={code} autoFocus isDisabled={busy()} onComplete={() => void submit()} />
+            )}
             <Button type="submit" variant="primary" class="w-full" isPending={busy()}>
               <Icon icon={ShieldCheck} size={16} />
               Verify
@@ -110,6 +123,10 @@ export function Login() {
             <Button variant="ghost" size="sm" class="self-center" isDisabled={busy()} onPress={back}>
               <Icon icon={ArrowLeft} size={14} />
               Use a different account
+            </Button>
+            <Button variant="ghost" size="sm" class="self-center -mt-3" isDisabled={busy()} onPress={toggleRecovery}>
+              <Icon icon={KeyRound} size={14} />
+              {recovery() ? "Use the authenticator app" : "Use a recovery code"}
             </Button>
           </>
         ) : (
