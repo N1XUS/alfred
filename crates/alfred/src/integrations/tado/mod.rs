@@ -71,7 +71,7 @@ impl Integration for Tado {
             "type": "object",
             "properties": {
                 "scan_minutes": { "type": "integer", "title": "Refresh every (minutes)", "default": 20, "minimum": 1, "maximum": 240, "description": "One request per home each time. tado allows 100 requests a day without Auto-Assist (20 or more minutes), 20 000 with it." },
-                "overlay_termination": { "type": "string", "title": "A new setpoint lasts", "enum": ["next_time_block", "manual", "tado_mode"], "default": "next_time_block", "description": "next_time_block: until the schedule's next block; manual: until changed; tado_mode: as set in the tado app" }
+                "overlay_termination": { "type": "string", "title": "A new setpoint lasts", "enum": ["next_time_block", "manual", "tado_mode"], "enumNames": ["Until the next schedule block", "Until changed", "As set in the tado app"], "default": "next_time_block" }
             }
         })
     }

@@ -56,6 +56,48 @@ pub const ZONES: &[(&str, &str)] = &[
     ("SI", "10YSI-ELES-----O"),
     ("SK", "10YSK-SEPS-----K"),
 ];
+
+/// Name shown in the form for a bidding-zone code.
+fn zone_label(code: &str) -> &'static str {
+    match code {
+        "AT" => "Austria",
+        "BE" => "Belgium",
+        "BG" => "Bulgaria",
+        "CH" => "Switzerland",
+        "CZ" => "Czechia",
+        "DE-LU" => "Germany + Luxembourg",
+        "DK1" => "Denmark West (DK1)",
+        "DK2" => "Denmark East (DK2)",
+        "EE" => "Estonia",
+        "ES" => "Spain",
+        "FI" => "Finland",
+        "FR" => "France",
+        "GR" => "Greece",
+        "HR" => "Croatia",
+        "HU" => "Hungary",
+        "IE-SEM" => "Ireland + Northern Ireland (SEM)",
+        "IT-North" => "Italy North",
+        "LT" => "Lithuania",
+        "LV" => "Latvia",
+        "NL" => "Netherlands",
+        "NO1" => "Norway Oslo (NO1)",
+        "NO2" => "Norway Kristiansand (NO2)",
+        "NO3" => "Norway Trondheim (NO3)",
+        "NO4" => "Norway Tromsø (NO4)",
+        "NO5" => "Norway Bergen (NO5)",
+        "PL" => "Poland",
+        "PT" => "Portugal",
+        "RO" => "Romania",
+        "SE1" => "Sweden Luleå (SE1)",
+        "SE2" => "Sweden Sundsvall (SE2)",
+        "SE3" => "Sweden Stockholm (SE3)",
+        "SE4" => "Sweden Malmö (SE4)",
+        "SI" => "Slovenia",
+        "SK" => "Slovakia",
+        _ => "",
+    }
+}
+
 /// Day-ahead results are on the platform around 13:00 CET.
 const PUBLISHED: (Tz, u32, u32) = (chrono_tz::Europe::Brussels, 13, 0);
 
@@ -79,12 +121,13 @@ impl Integration for Entsoe {
     }
     fn config_schema(&self) -> Value {
         let zones: Vec<&str> = ZONES.iter().map(|(z, _)| *z).collect();
+        let labels: Vec<&str> = ZONES.iter().map(|(z, _)| zone_label(z)).collect();
         json!({
             "type": "object",
             "required": ["security_token", "zone"],
             "properties": {
                 "security_token": { "type": "string", "title": "Security token", "format": "password", "description": "transparency.entsoe.eu → My account settings → Web API security token (ask the ENTSO-E helpdesk for API access first)" },
-                "zone": { "type": "string", "title": "Bidding zone", "enum": zones },
+                "zone": { "type": "string", "title": "Bidding zone", "enum": zones, "enumNames": labels },
                 "vat_percent": { "type": "number", "title": "VAT (%)", "default": 0, "minimum": 0, "maximum": 50 },
                 "surcharge": { "type": "number", "title": "Fixed surcharge per kWh", "description": "Grid fees, energy tax, supplier margin (added before VAT)", "default": 0 }
             }
@@ -393,6 +436,7 @@ mod tests {
         codes.sort();
         codes.dedup();
         assert_eq!(codes.len(), ZONES.len());
+        assert!(ZONES.iter().all(|(z, _)| !zone_label(z).is_empty()));
     }
 
     #[tokio::test]

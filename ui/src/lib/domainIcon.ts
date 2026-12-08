@@ -101,6 +101,7 @@ const ICONS: Record<string, IconData> = {
   tibber: Gauge,
   octopus_energy: Gauge,
   netatmo: Flame,
+  tado: Flame,
   fronius: Sun,
   enphase_envoy: Sun,
   go_e: Car,

@@ -367,6 +367,8 @@ export interface JSONSchema {
   description?: string;
   default?: unknown;
   enum?: unknown[];
+  /** Display labels for `enum`, same order (the stored value stays the enum entry). */
+  enumNames?: string[];
   format?: string;
   properties?: Record<string, JSONSchema>;
   required?: string[];

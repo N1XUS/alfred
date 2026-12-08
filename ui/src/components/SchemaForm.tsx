@@ -142,7 +142,7 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
       );
     }
     if (Array.isArray(p.enum)) {
-      const items = [...(required.has(key) ? [] : [{ value: "", label: "–" }]), ...p.enum.map((v) => ({ value: String(v), label: String(v) }))];
+      const items = [...(required.has(key) ? [] : [{ value: "", label: "–" }]), ...p.enum.map((v, i) => ({ value: String(v), label: p.enumNames?.[i] ?? String(v) }))];
       return (
         <div class="flex flex-col gap-1">
           <Pick
