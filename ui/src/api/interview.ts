@@ -1,0 +1,93 @@
+// First-run setup interview (crates/alfred/src/onboarding.rs): /api/onboarding/interview. Each answer is applied
+// by the hub at once (the house plan is rebuilt, so Home's 3D house builds itself through `house_updated`).
+import { signal } from "@rivetjs/reactivity";
+import { request } from "./client.ts";
+
+export type InterviewKind = "choice" | "multi" | "devices" | "ideas" | "done";
+
+export interface InterviewChoice {
+  id: string;
+  label: string;
+  selected: boolean;
+}
+export interface InterviewItem {
+  id: string;
+  label: string;
+  /** devices: the room it goes to */
+  room?: string;
+  /** ideas: plain-language reason */
+  why?: string;
+  selected: boolean;
+}
+export interface InterviewSummary {
+  floors: number;
+  rooms: number;
+  heating: string;
+  devices: number;
+  automations: number;
+  minutes_to_first_automation: number | null;
+}
+export interface InterviewView {
+  active: boolean;
+  status: "active" | "done" | "skipped" | "none";
+  step?: string;
+  index?: number;
+  total?: number;
+  can_back?: boolean;
+  /** the house plan was built by this interview */
+  house_from_interview?: boolean;
+  elapsed_s?: number;
+  kind?: InterviewKind;
+  question?: string;
+  hint?: string;
+  choices?: InterviewChoice[];
+  allow_text?: boolean;
+  placeholder?: string;
+  items?: InterviewItem[];
+  unmatched?: number;
+  summary?: InterviewSummary;
+}
+export interface InterviewAnswer {
+  choice?: string;
+  choices?: string[];
+  text?: string;
+}
+
+const P = "onboarding/interview";
+
+/** Current interview (null until loaded; `active:false` when there is none). */
+export const interview = signal<InterviewView | null>(null);
+/** The user closed the finished interview's summary (until the next load). */
+export const interviewClosed = signal(false);
+/** Floor level the interview is asking about: Home's house switches to it. */
+export const interviewFloor = signal<number | null>(null);
+
+const roomsFloor = (step: string | undefined) => {
+  const m = step?.match(/^rooms:(\d+)$/);
+  return m ? Number(m[1]) : null;
+};
+
+function track(v: InterviewView): InterviewView {
+  // Asking about a floor shows it (when it already has rooms); a floor just answered stays in view.
+  const asked = roomsFloor(v.step) ?? roomsFloor(interview()?.step ?? undefined);
+  interview.set(v);
+  if (asked != null) interviewFloor.set(asked);
+  return v;
+}
+
+export async function loadInterview(): Promise<InterviewView> {
+  return track(await request<InterviewView>(P));
+}
+export async function answerInterview(a: InterviewAnswer): Promise<InterviewView> {
+  return track(await request<InterviewView>(P, { method: "POST", body: a }));
+}
+export async function interviewBack(): Promise<InterviewView> {
+  return track(await request<InterviewView>(`${P}/back`, { method: "POST" }));
+}
+export async function skipInterview(all: boolean): Promise<InterviewView> {
+  return track(await request<InterviewView>(`${P}/skip`, { method: "POST", body: { all } }));
+}
+export async function restartInterview(): Promise<InterviewView> {
+  interviewClosed.set(false);
+  return track(await request<InterviewView>(`${P}/restart`, { method: "POST" }));
+}

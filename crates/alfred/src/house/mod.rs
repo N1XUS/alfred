@@ -14,6 +14,7 @@ pub mod derive;
 pub mod edit;
 pub mod geom;
 pub mod import;
+pub mod layout;
 pub mod model;
 pub mod render;
 pub mod vision;

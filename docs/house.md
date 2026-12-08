@@ -112,3 +112,10 @@ Read API (`crate::house`): `facts(hub)`, `area_facts(hub, area_id)`, `entity_fac
   - Heating: 18 kW electric boiler (3 × 6 kW, night tariff); floor 1 one water underfloor circuit (slab) + radiators; floor 2 radiators; electric mats 150 W/m² in `bath2` and `bath_sec` (`bath_sec` mat 5 m² = 0.75 kW, `assumed: true`).
   - Devices: TRVs, sensors at floor / 1.5 m / ceiling, contacts, lights, TV, speaker, Wi-Fi router + AP, entrance camera, washing machine plug, boiler. Entities the demo doesn't create = placeholders.
   - Reseeded on start while stored plan still equals the last seed (`house/demo_seed`); user-edited plans kept.
+
+## Auto-layout (`house/layout.rs`)
+- Room list → believable plan: default size per kind (living 5.2×4.4, bedroom 3.8×3.4, bath 2.6×2.4 …), squarified treemap into one rectangular footprint shared by all floors (walls line up, rooms tile it exactly).
+- `parse_rooms("kitchen, 2 bedrooms and a wc")` → Kitchen, Bedroom 1, Bedroom 2, WC; `kind_of` maps names to kinds.
+- Optional assumed emitters (radiators on an exterior wall / underfloor / mixed: underfloor on the ground floor) and heat source (boiler room → garage → kitchen → hall).
+- Every room / emitter `assumed: true` (labels show "?"); fix by import, drag, or `house.update_room`.
+- Used by the first-run interview (`docs/onboarding.md`).

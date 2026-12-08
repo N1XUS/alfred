@@ -12,7 +12,7 @@ North star: **a home that runs itself, privately.** Plug in a Pi, describe the h
 
 Horizons:
 - Now (weeks): installer + release hosting; deploy 2026-12-07 UI work; real heating with ordered hardware (SLZB-06, SNZB-02P, Shelly boiler relay, plugs on DHW heaters); ✅ nightly backups (turn on + point at NAS after deploy).
-- Next (quarter): Pi image; onboarding interview; one-tap signed updates; heating/DHW savings report.
+- Next (quarter): Pi image; ✅ onboarding interview (2026-12-08, `docs/onboarding.md`: scripted, offline, house auto-layout, devices into rooms, starter automations; next: add discovered devices inline, LLM free-form answers); one-tap signed updates; heating/DHW savings report.
 - Later (year): encrypted relay; solar/battery/EV planner; local AI; plugin SDK; Kit; public demo.
 
 Open: personal-grade vs product for other households (decides depth of image/docs/signing/relay/Kit). Until decided, build product-grade where cheap.

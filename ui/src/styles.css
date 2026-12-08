@@ -987,3 +987,108 @@ html {
     0 1px 0 color-mix(in oklab, white 8%, transparent) inset,
     0 24px 60px -32px color-mix(in oklab, var(--hero-shadow) 70%, transparent);
 }
+
+/* ---------- setup interview (composer slot) ---------- */
+.home-interview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem 1rem;
+  border-radius: 1.75rem;
+  background: var(--glass-strong);
+  backdrop-filter: blur(24px) saturate(1.5);
+  max-height: min(62vh, 32rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.home-interview__top {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-inline: -0.5rem -0.25rem;
+}
+.home-interview__progress {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+  overflow: hidden;
+}
+.home-interview__progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 400ms cubic-bezier(0.2, 0, 0, 1);
+}
+.home-interview__avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
+}
+.home-interview__avatar[data-done] {
+  color: var(--success);
+  background: color-mix(in oklab, var(--success) 14%, transparent);
+}
+.home-interview__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-left: 2.5rem;
+}
+.home-interview__list {
+  padding-left: 2.5rem;
+  max-height: min(14rem, 30vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+@media (max-width: 639.98px) {
+  .home-interview__chips,
+  .home-interview__list {
+    padding-left: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-interview__progress > span {
+    transition: none;
+  }
+}
+.home-interview-welcome {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding-bottom: var(--home-composer-h);
+}
+.home-interview-welcome__mark {
+  display: grid;
+  place-items: center;
+  width: 5rem;
+  height: 5rem;
+  margin-bottom: 0.5rem;
+  border-radius: 1.75rem;
+  color: var(--accent);
+  background: var(--glass-strong);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+}
+.home-interview__found {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin-left: 2.5rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: 1rem;
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+}
+@media (max-width: 639.98px) {
+  .home-interview__found {
+    margin-left: 0;
+  }
+}

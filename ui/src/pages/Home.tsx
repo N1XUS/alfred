@@ -8,13 +8,15 @@ import { clientEffect, For, lazyComponent, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Segment } from "@rivetjs/ui/segment";
 import { Skeleton } from "@rivetjs/ui/skeleton";
-import { BellRing, Box, ChevronDown, ChevronRight, DoorOpen, Flame, Lightbulb, Map as MapIcon, ShieldCheck, Sparkles, User } from "lucide";
+import { BellRing, Box, ChevronDown, ChevronRight, DoorOpen, FileUp, Flame, House, Lightbulb, Map as MapIcon, ShieldCheck, Sparkles, User } from "lucide";
 import { fmtMoney, fmtPower, heating, watchHeating } from "../api/heating.ts";
 import { house, houseError, loadHouse, type HouseResponse } from "../api/house.ts";
 import { callService, entityName, isAdmin } from "../api/store.ts";
 import { ideas, refreshIdeas } from "../lib/ideas.ts";
 import { refreshRepairs, repairs } from "../lib/repairs.ts";
 import { IdeasCard } from "../components/home/IdeasCard.tsx";
+import { InterviewCard } from "../components/home/Interview.tsx";
+import { interview, interviewClosed, interviewFloor, loadInterview, restartInterview } from "../api/interview.ts";
 import { connection, subscribeEvents } from "../api/ws.ts";
 import { DeviceCard, DeviceRow, GlassCard, RoomCard } from "../components/home/Cards.tsx";
 import { Composer } from "../components/home/Composer.tsx";
@@ -76,6 +78,27 @@ export function Home() {
     if (connection() !== "connected") return;
     return subscribeEvents("house_updated", () => void loadHouse());
   });
+  // First-run interview (admins): shown in the composer's place while it runs, and its summary once it ends.
+  const sawInterview = signal(false);
+  clientEffect(() => {
+    if (isAdmin()) void loadInterview().catch(() => {});
+  });
+  clientEffect(() => {
+    if (interview()?.active) sawInterview.set(true);
+  });
+  const interviewing = computed(() => {
+    const iv = interview();
+    if (!iv || !isAdmin()) return false;
+    return iv.active || (iv.status === "done" && sawInterview() && !interviewClosed());
+  });
+  // "I have a floor plan instead": the import screen; once a plan is saved the interview carries on from heating.
+  const importing = signal(false);
+  clientEffect(() => {
+    if (!house()?.plan) return;
+    importing.set(false);
+    const iv = interview();
+    if (iv?.active && iv.step === "floors" && !iv.house_from_interview) void restartInterview().catch(() => {});
+  });
   // relative texts ("empty for 25 min"): one tick a minute, only while the home page is mounted
   clientEffect(() => {
     now.set(Date.now());
@@ -127,9 +150,12 @@ export function Home() {
       <div class="home-house">
         {() => {
           const s = view();
+          const asking = interviewing() && !importing();
           return untrack(() =>
             s === "plan" ? (
               <HouseStage card={card} live={live} />
+            ) : s === "none" && asking ? (
+              <InterviewWelcome onImport={() => importing.set(true)} />
             ) : s === "none" ? (
               <div class="home-firstrun">
                 <FirstRun />
@@ -161,10 +187,37 @@ export function Home() {
             <AnswerSheet />
           </div>
         </Show>
-        <div class="home-composer-slot">
-          <Composer suggestions={() => suggestions(view() === "none")} hideSuggestions={!!card()} />
-        </div>
+        {() =>
+          interviewing() && !importing()
+            ? untrack(() => (
+                <div class="home-composer-slot">
+                  <InterviewCard />
+                </div>
+              ))
+            : untrack(() => (
+                <div class="home-composer-slot">
+                  <Composer suggestions={() => suggestions(view() === "none")} hideSuggestions={!!card()} />
+                </div>
+              ))
+        }
       </div>
+    </div>
+  );
+}
+
+/** Before the first rooms are named: where the house will appear, and the floor-plan alternative. */
+function InterviewWelcome(props: { onImport: () => void }) {
+  return (
+    <div class="home-interview-welcome">
+      <span class="home-interview-welcome__mark" aria-hidden="true">
+        <Icon icon={House} size={40} strokeWidth={1.25} />
+      </span>
+      <p class="text-lg font-medium text-foreground">Welcome home</p>
+      <p class="max-w-[22rem] text-center text-sm text-muted">A few quick questions and Alfred sketches your house here, puts your devices in their rooms and starts running things for you.</p>
+      <Button size="sm" variant="ghost" class="rounded-full text-muted" onPress={props.onImport}>
+        <Icon icon={FileUp} size={14} />
+        I have a floor plan instead
+      </Button>
     </div>
   );
 }
@@ -205,6 +258,12 @@ function HouseStage(props: { card: CardSignal; live: () => Map<string, RoomLive>
     return c?.kind === "room" ? c.id : null;
   });
   // a room opened from elsewhere (sidebar) brings its floor; a floor switch closes the card of a room not on it
+  // the setup interview asking about a floor shows that floor
+  clientEffect(() => {
+    const level = interviewFloor();
+    const f = level == null ? undefined : floors().find((x) => x.level === level);
+    if (f) floorKey.set(f.id);
+  });
   clientEffect(() => {
     const id = selectedRoom();
     const r = id ? roomOf(id) : undefined;
@@ -253,13 +312,19 @@ function HouseStage(props: { card: CardSignal; live: () => Map<string, RoomLive>
         );
       }}
       <div class="home-switches">
-        <Show when={floors().length > 1}>
-          <Segment aria-label="Floor" size="sm" selectedKey={floorKey} class="glass-chip home-floors">
-            {untrack(floors).map((f) => (
-              <Segment.Item id={f.id}>{f.name}</Segment.Item>
-            ))}
-          </Segment>
-        </Show>
+        {() => {
+          // re-created when floors come and go (the setup interview adds them live)
+          const fl = floors();
+          return fl.length > 1
+            ? untrack(() => (
+                <Segment aria-label="Floor" size="sm" selectedKey={floorKey} class="glass-chip home-floors">
+                  {fl.map((f) => (
+                    <Segment.Item id={f.id}>{f.name}</Segment.Item>
+                  ))}
+                </Segment>
+              ))
+            : null;
+        }}
         <Tip label={mode() === "iso" ? "Show floor plan" : "Show 3D house"}>
           <Button
             isIconOnly

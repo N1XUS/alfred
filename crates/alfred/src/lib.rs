@@ -15,6 +15,7 @@ pub mod intents;
 pub mod learning;
 pub mod logbuf;
 pub mod mcp;
+pub mod onboarding;
 pub mod plugins;
 pub mod remote;
 pub mod repairs;

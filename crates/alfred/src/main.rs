@@ -253,6 +253,7 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     // After integrations so the current schedule blocks can be applied right away.
     let _climate_schedules = alfred::core::climate_schedule::ClimateScheduler::start(hub.clone()).await;
     alfred::house::register_services(&hub);
+    alfred::onboarding::register_services(&hub);
     let engine = alfred::automation::Engine::new(hub.clone());
     engine.start().await?;
     let _learning = alfred::learning::Learning::start(hub.clone(), engine.clone()).await;

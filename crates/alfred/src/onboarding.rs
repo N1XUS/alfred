@@ -1,0 +1,748 @@
+//! First-run interview: a short, scripted conversation that turns a fresh hub into a home that runs itself.
+//!
+//! Floors → rooms per floor → heating → emitters → devices into rooms → starter automations. Every answer is
+//! applied immediately (the house plan is rebuilt with [`crate::house::layout`] and saved, so the 3D house
+//! builds itself live). Works without any AI provider; the assistant / MCP drive the same steps through the
+//! `onboarding.*` services. State lives at `onboarding/interview`.
+//!
+//! The interview starts on its own only on a hub without a house plan; `onboarding.restart` starts it again
+//! (an existing plan is kept: the house steps are skipped).
+
+use crate::core::{Context, Hub, Target};
+use crate::house::{self, layout, layout::Emitters, layout::FloorSpec, layout::RoomSpec};
+use anyhow::{anyhow, bail, Result};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+const K_STATE: &str = "onboarding/interview";
+/// Serializes read-modify-write of the interview (UI + assistant may answer at once).
+static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Interview {
+    /// active | done | skipped
+    pub status: String,
+    /// floors | rooms:N | heating | emitters | devices | ideas | done
+    pub step: String,
+    /// Previous steps (for back).
+    #[serde(default)]
+    pub history: Vec<String>,
+    #[serde(default)]
+    pub floors: Vec<FloorSpec>,
+    /// boiler | heat_pump | electric | district | unknown
+    #[serde(default)]
+    pub heating: Option<String>,
+    #[serde(default)]
+    pub emitters: Option<Emitters>,
+    /// The house plan was built by this interview (so later answers may rebuild it).
+    #[serde(default)]
+    pub owns_plan: bool,
+    /// Areas this interview created (removed again when their room goes away).
+    #[serde(default)]
+    pub areas_created: Vec<String>,
+    /// (device id, room name) the user confirmed.
+    #[serde(default)]
+    pub placed: Vec<(String, String)>,
+    /// Automations created from starter ideas.
+    #[serde(default)]
+    pub automations: Vec<String>,
+    pub started: DateTime<Utc>,
+    #[serde(default)]
+    pub first_automation: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub finished: Option<DateTime<Utc>>,
+}
+
+impl Interview {
+    fn new(has_plan: bool) -> Self {
+        Self {
+            status: "active".into(),
+            step: if has_plan { "heating".into() } else { "floors".into() },
+            history: vec![],
+            floors: vec![],
+            heating: None,
+            emitters: None,
+            owns_plan: false,
+            areas_created: vec![],
+            placed: vec![],
+            automations: vec![],
+            started: Utc::now(),
+            first_automation: None,
+            finished: None,
+        }
+    }
+}
+
+/// An answer: one choice, several choices (rooms / devices / ideas by id) and/or free text.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Answer {
+    #[serde(default)]
+    pub choice: Option<String>,
+    #[serde(default)]
+    pub choices: Option<Vec<String>>,
+    #[serde(default)]
+    pub text: Option<String>,
+}
+
+fn load(hub: &Hub) -> Option<Interview> {
+    hub.storage.get::<Interview>(K_STATE).ok().flatten()
+}
+
+fn store(hub: &Hub, iv: &Interview) -> Result<()> {
+    hub.storage.set(K_STATE, iv)
+}
+
+/// Current interview; a hub with no house plan and no interview yet gets a fresh one.
+fn current(hub: &Hub) -> Option<Interview> {
+    load(hub).or_else(|| house::load(hub).is_none().then(|| Interview::new(false)))
+}
+
+const FLOOR_NAMES: [&str; 4] = ["Ground floor", "First floor", "Second floor", "Third floor"];
+
+fn floor_label(iv: &Interview, i: usize) -> String {
+    if iv.floors.len() <= 1 {
+        "your home".into()
+    } else {
+        iv.floors.get(i).map(|f| format!("the {}", f.name.to_lowercase())).unwrap_or_default()
+    }
+}
+
+/// Default room chips for a floor (pre-selected = typical).
+fn room_defaults(floors: usize, i: usize) -> Vec<(&'static str, bool)> {
+    if floors <= 1 {
+        vec![
+            ("Living room", true),
+            ("Kitchen", true),
+            ("Hall", true),
+            ("Bedroom", true),
+            ("Bathroom", true),
+            ("Bedroom 2", false),
+            ("Office", false),
+            ("WC", false),
+            ("Dining room", false),
+            ("Storage", false),
+        ]
+    } else if i == 0 {
+        vec![
+            ("Living room", true),
+            ("Kitchen", true),
+            ("Hall", true),
+            ("WC", true),
+            ("Dining room", false),
+            ("Office", false),
+            ("Utility room", false),
+            ("Garage", false),
+            ("Bedroom", false),
+            ("Bathroom", false),
+        ]
+    } else {
+        vec![
+            ("Bedroom", true),
+            ("Bedroom 2", true),
+            ("Bathroom", true),
+            ("Landing", true),
+            ("Bedroom 3", false),
+            ("Office", false),
+            ("WC", false),
+            ("Storage", false),
+        ]
+    }
+}
+
+fn heated_by_water(h: Option<&str>) -> bool {
+    matches!(h, Some("boiler" | "heat_pump" | "district"))
+}
+
+/// Steps from `from` onward, given the answers so far (for progress + next).
+fn plan_steps(iv: &Interview) -> Vec<String> {
+    let mut s = vec![];
+    // house steps only when this interview builds the plan (it started at floors)
+    let house_steps = iv.history.iter().any(|h| h == "floors") || iv.step == "floors" || iv.step.starts_with("rooms:");
+    if house_steps {
+        s.push("floors".to_owned());
+        for i in 0..iv.floors.len().max(1) {
+            s.push(format!("rooms:{i}"));
+        }
+    }
+    s.push("heating".into());
+    if heated_by_water(iv.heating.as_deref()) || iv.heating.is_none() {
+        s.push("emitters".into());
+    }
+    s.push("devices".into());
+    s.push("ideas".into());
+    s
+}
+
+fn next_step(iv: &Interview) -> String {
+    let steps = plan_steps(iv);
+    let i = steps.iter().position(|x| *x == iv.step);
+    match i {
+        Some(i) => steps.get(i + 1).cloned().unwrap_or_else(|| "done".into()),
+        None => "done".into(),
+    }
+}
+
+// ---------------------------------------------------------------- devices + ideas
+
+/// Does a device name mention a room? Whole words only, and a numbered room in the name must be that room
+/// ("Bedroom 4 Radiator" is not in "Bedroom"; "Bedroom 2 Lamp" is in "Bedroom 2").
+fn names_room(device: &str, room: &str) -> bool {
+    let d = device.to_lowercase();
+    let r = room.to_lowercase();
+    if r.is_empty() {
+        return false;
+    }
+    let mut start = 0;
+    while let Some(i) = d[start..].find(&r) {
+        let a = start + i;
+        let b = a + r.len();
+        let before = d[..a].chars().last().is_none_or(|c| !c.is_alphanumeric());
+        let rest = &d[b..];
+        let after = rest.chars().next().is_none_or(|c| !c.is_alphanumeric());
+        let numbered = rest.starts_with(' ') && rest.trim_start().chars().next().is_some_and(|c| c.is_ascii_digit());
+        if before && after && !numbered {
+            return true;
+        }
+        start = b;
+    }
+    false
+}
+
+/// The hub's own devices (host monitor, sun …): not something to put in a room.
+const INTERNAL_PLATFORMS: [&str; 5] = ["system_monitor", "sun", "backup", "update", "alfred"];
+
+/// Devices without an area, matched to a room by name ("Kitchen ceiling" → Kitchen). Unmatched ones are
+/// counted only.
+fn device_proposals(hub: &Hub) -> (Vec<Value>, usize) {
+    let Some(plan) = house::load(hub) else { return (vec![], 0) };
+    let mut rooms: Vec<String> = plan.rooms().filter(|(_, r)| !r.outdoor()).map(|(_, r)| r.name.clone()).collect();
+    // longest names first: "Bedroom 2" before "Bedroom"
+    rooms.sort_by_key(|r| std::cmp::Reverse(r.len()));
+    let mut out = vec![];
+    let mut unmatched = 0;
+    for d in hub.registry.devices().into_iter().filter(|d| d.area_id.is_none() && !INTERNAL_PLATFORMS.contains(&d.platform.as_str())) {
+        match rooms.iter().find(|r| names_room(&d.name, r)) {
+            Some(room) => out.push(json!({ "id": d.id, "label": d.name, "room": room, "selected": true })),
+            None => unmatched += 1,
+        }
+    }
+    (out, unmatched)
+}
+
+async fn call(hub: &Arc<Hub>, domain: &str, service: &str, data: Value, ctx: Context) -> Result<Value> {
+    let data: Map<String, Value> = data.as_object().cloned().unwrap_or_default();
+    Ok(hub.call_service(domain, service, Target::default(), data, ctx).await?.response)
+}
+
+/// Starter ideas: the learning engine's device templates (motion → lights, window → heating, leak → valve …),
+/// refreshed now so the rooms just created count.
+async fn ideas(hub: &Arc<Hub>, ctx: Context) -> Vec<Value> {
+    if !hub.services.has("learning", "retrain") {
+        return vec![];
+    }
+    if let Err(e) = call(hub, "learning", "retrain", json!({}), ctx.clone()).await {
+        tracing::warn!("onboarding: refreshing suggestions failed: {e:#}");
+    }
+    let r = call(hub, "learning", "get_suggestions", json!({ "state": "new", "limit": 6, "include_draft": false }), ctx).await.unwrap_or_default();
+    r.get("suggestions")
+        .and_then(Value::as_array)
+        .map(|v| {
+            v.iter()
+                .filter(|s| s.get("kind").and_then(Value::as_str) == Some("device"))
+                .take(3)
+                .map(|s| json!({ "id": s["id"], "label": s["title"], "why": s["why"], "selected": true }))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+// ---------------------------------------------------------------- house
+
+fn heat_kind(h: Option<&str>) -> Option<&'static str> {
+    match h {
+        Some("boiler" | "district") => Some("boiler"),
+        Some("heat_pump") => Some("heat_pump"),
+        Some("electric") => Some("electric"),
+        _ => None,
+    }
+}
+
+/// Rebuild + save the plan from the answers (only a plan this interview owns), keep confirmed device
+/// placements, and drop areas whose room went away.
+fn rebuild(hub: &Hub, iv: &mut Interview, ctx: Context) -> Result<()> {
+    if !iv.owns_plan && house::load(hub).is_some() {
+        // A plan the user brought: only fill in a missing heat source.
+        if let (Some(mut plan), Some(kind)) = (house::load(hub), heat_kind(iv.heating.as_deref())) {
+            if plan.heat_source.is_none() {
+                if let Some(built) = layout_heat_source(&plan, kind) {
+                    plan.heat_source = Some(built);
+                    house::save(hub, plan, true, ctx)?;
+                }
+            }
+        }
+        return Ok(());
+    }
+    if !iv.floors.iter().any(|f| !f.rooms.is_empty()) {
+        return Ok(());
+    }
+    let mut plan = layout::build(&iv.floors, iv.emitters, heat_kind(iv.heating.as_deref()))?;
+    for (device, room) in &iv.placed {
+        if let Some(entity) = primary_entity(hub, device) {
+            if let Some((fi, ri)) = house::edit::find_room(&plan, room) {
+                let f = &plan.floors[fi];
+                let c = house::geom::label_point(&f.rooms[ri].polygon);
+                plan.placements.push(house::Placement { entity_id: entity, floor_id: f.id.clone(), x: c[0], y: c[1], height_m: 1.5 });
+            }
+        }
+    }
+    let before: BTreeSet<String> = hub.registry.areas().into_iter().map(|a| a.id).collect();
+    let (saved, _) = house::save(hub, plan, true, ctx)?;
+    iv.owns_plan = true;
+    for a in hub.registry.areas() {
+        if !before.contains(&a.id) && !iv.areas_created.contains(&a.id) {
+            iv.areas_created.push(a.id);
+        }
+    }
+    let used: BTreeSet<String> = saved.rooms().filter_map(|(_, r)| r.area_id.clone()).collect();
+    iv.areas_created.retain(|a| {
+        if used.contains(a) {
+            return true;
+        }
+        hub.registry.delete_area(a);
+        false
+    });
+    Ok(())
+}
+
+fn layout_heat_source(plan: &house::HousePlan, kind: &str) -> Option<house::HeatSource> {
+    let specs: Vec<FloorSpec> = plan
+        .floors
+        .iter()
+        .map(|f| FloorSpec { name: f.name.clone(), level: f.level, rooms: f.rooms.iter().map(|r| RoomSpec { name: r.name.clone(), kind: r.kind.clone() }).collect() })
+        .collect();
+    let built = layout::build(&specs, None, Some(kind)).ok()?;
+    let hs = built.heat_source?;
+    // Same room name on the real plan: its label point.
+    let room = built.floors.iter().find_map(|f| f.rooms.iter().find(|r| house::geom::contains(&r.polygon, hs.at)).map(|r| r.name.clone()))?;
+    let (pfi, pri) = house::edit::find_room(plan, &room)?;
+    let f = &plan.floors[pfi];
+    Some(house::HeatSource { floor_id: f.id.clone(), at: house::geom::label_point(&f.rooms[pri].polygon), ..hs })
+}
+
+/// The entity drawn for a device on the plan: a light / climate / sensor before diagnostics.
+fn primary_entity(hub: &Hub, device_id: &str) -> Option<String> {
+    let mut ents = hub.registry.entities_of_device(device_id);
+    let rank = |e: &str| match e.split('.').next().unwrap_or("") {
+        "light" | "climate" | "cover" | "lock" | "fan" | "media_player" => 0,
+        "switch" | "binary_sensor" => 1,
+        "sensor" => 2,
+        _ => 3,
+    };
+    ents.sort_by_key(|e| rank(e));
+    ents.into_iter().next()
+}
+
+// ---------------------------------------------------------------- view
+
+fn choice(id: &str, label: &str, selected: bool) -> Value {
+    json!({ "id": id, "label": label, "selected": selected })
+}
+
+/// What the UI / assistant shows for the current step.
+async fn view(hub: &Arc<Hub>, iv: &Interview, ctx: Context) -> Value {
+    let steps = plan_steps(iv);
+    let index = steps.iter().position(|s| *s == iv.step).unwrap_or(steps.len());
+    let base = json!({
+        "active": iv.status == "active",
+        "status": iv.status,
+        "step": iv.step,
+        "index": index,
+        "total": steps.len(),
+        "can_back": !iv.history.is_empty() && iv.status == "active",
+        "house_from_interview": iv.owns_plan,
+        "elapsed_s": (iv.finished.unwrap_or_else(Utc::now) - iv.started).num_seconds(),
+    });
+    let mut v = base;
+    let set = |v: &mut Value, extra: Value| {
+        if let (Some(o), Some(e)) = (v.as_object_mut(), extra.as_object()) {
+            o.extend(e.clone());
+        }
+    };
+    let step = iv.step.as_str();
+    if iv.status != "active" || step == "done" {
+        set(&mut v, json!({ "kind": "done", "summary": summary(hub, iv) }));
+        return v;
+    }
+    match step {
+        "floors" => {
+            let n = iv.floors.len();
+            set(
+                &mut v,
+                json!({
+                    "kind": "choice",
+                    "question": "Let's sketch your home. How many floors does it have?",
+                    "hint": "Count the floors you live on. A flat is one.",
+                    "choices": [choice("1", "One (a flat or bungalow)", n == 1), choice("2", "Two", n == 2), choice("3", "Three", n == 3), choice("4", "Four", n == 4)],
+                    "allow_text": false,
+                }),
+            );
+        }
+        s if s.starts_with("rooms:") => {
+            let i: usize = s[6..].parse().unwrap_or(0);
+            let have: Vec<String> = iv.floors.get(i).map(|f| f.rooms.iter().map(|r| r.name.clone()).collect()).unwrap_or_default();
+            let mut choices: Vec<Value> = vec![];
+            for (name, on) in room_defaults(iv.floors.len(), i) {
+                let selected = if have.is_empty() { on } else { have.iter().any(|h| h.eq_ignore_ascii_case(name)) };
+                choices.push(choice(name, name, selected));
+            }
+            for h in &have {
+                if !choices.iter().any(|c| c["id"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(h))) {
+                    choices.push(choice(h, h, true));
+                }
+            }
+            set(
+                &mut v,
+                json!({
+                    "kind": "multi",
+                    "question": format!("Which rooms are on {}?", floor_label(iv, i)),
+                    "hint": "Tap to add or remove. Missing one? Type it, e.g. \"2 bedrooms, pantry\". Sizes are a first guess; fix them any time.",
+                    "choices": choices,
+                    "allow_text": true,
+                    "placeholder": "Other rooms…",
+                }),
+            );
+        }
+        "heating" => {
+            let h = iv.heating.as_deref();
+            set(
+                &mut v,
+                json!({
+                    "kind": "choice",
+                    "question": "How is your home heated?",
+                    "hint": "Alfred plans heating around it: when to warm up, what it costs.",
+                    "choices": [
+                        choice("boiler", "Gas or oil boiler", h == Some("boiler")),
+                        choice("heat_pump", "Heat pump", h == Some("heat_pump")),
+                        choice("electric", "Electric heaters", h == Some("electric")),
+                        choice("district", "District heating", h == Some("district")),
+                        choice("unknown", "Not sure", h == Some("unknown")),
+                    ],
+                    "allow_text": false,
+                }),
+            );
+        }
+        "emitters" => {
+            let e = iv.emitters;
+            let mut choices = vec![choice("radiators", "Radiators", e == Some(Emitters::Radiators)), choice("underfloor", "Underfloor heating", e == Some(Emitters::Underfloor))];
+            if iv.floors.len() > 1 {
+                choices.push(choice("mixed", "Underfloor downstairs, radiators upstairs", e == Some(Emitters::Mixed)));
+            }
+            choices.push(choice("unknown", "Not sure", false));
+            set(&mut v, json!({ "kind": "choice", "question": "What warms the rooms?", "hint": "Underfloor heats slowly, so Alfred starts it earlier.", "choices": choices, "allow_text": false }));
+        }
+        "devices" => {
+            let (items, unmatched) = device_proposals(hub);
+            set(
+                &mut v,
+                json!({
+                    "kind": "devices",
+                    "question": if !items.is_empty() {
+                        format!("I found {} {} that fit your rooms. Put them there?", items.len(), if items.len() == 1 { "device" } else { "devices" })
+                    } else if unmatched > 0 {
+                        format!("{unmatched} {} set up, but none named after a room.", if unmatched == 1 { "device is" } else { "devices are" })
+                    } else {
+                        "Now your devices. None are set up yet.".to_owned()
+                    },
+                    "hint": if items.is_empty() && unmatched == 0 { "Lights, sensors, plugs, thermostats: add them now or later, then Alfred puts them in their rooms.".to_owned() } else if items.is_empty() { "Drag them onto the house later, or tell Alfred where they are.".to_owned() } else if unmatched > 0 { format!("{unmatched} more without a room: drag them onto the house later, or ask Alfred.") } else { "Untick anything in the wrong place.".to_owned() },
+                    "items": items,
+                    "unmatched": unmatched,
+                }),
+            );
+        }
+        "ideas" => {
+            let items = ideas(hub, ctx).await;
+            set(
+                &mut v,
+                json!({
+                    "kind": "ideas",
+                    "question": if items.is_empty() { "That's the house. Automations come next.".to_owned() } else { "Here is what I can take care of right away.".to_owned() },
+                    "hint": if items.is_empty() { "Once devices are in their rooms, Alfred proposes automations for them (and learns from what you do by hand).".to_owned() } else { "Each one runs locally and can be undone. Untick what you don't want.".to_owned() },
+                    "items": items,
+                }),
+            );
+        }
+        _ => {}
+    }
+    v
+}
+
+fn summary(hub: &Hub, iv: &Interview) -> Value {
+    let plan = house::load(hub);
+    let floors = plan.as_ref().map(|p| p.floors.len()).unwrap_or(0);
+    let rooms = plan.as_ref().map(|p| p.rooms().filter(|(_, r)| !r.outdoor()).count()).unwrap_or(0);
+    let heating = match iv.heating.as_deref() {
+        Some("boiler") => "a boiler",
+        Some("heat_pump") => "a heat pump",
+        Some("electric") => "electric heaters",
+        Some("district") => "district heating",
+        _ => "",
+    };
+    json!({
+        "floors": floors,
+        "rooms": rooms,
+        "heating": heating,
+        "devices": iv.placed.len(),
+        "automations": iv.automations.len(),
+        "minutes_to_first_automation": iv.first_automation.map(|t| ((t - iv.started).num_seconds() as f64 / 60.0 * 10.0).round() / 10.0),
+    })
+}
+
+// ---------------------------------------------------------------- answers
+
+fn rooms_from(a: &Answer) -> Vec<RoomSpec> {
+    let mut out: Vec<RoomSpec> = a.choices.clone().unwrap_or_default().into_iter().filter(|c| !c.trim().is_empty()).map(|c| RoomSpec { kind: Some(layout::kind_of(&c).to_owned()), name: c.trim().to_owned() }).collect();
+    if let Some(t) = a.text.as_deref() {
+        for r in layout::parse_rooms(t) {
+            if !out.iter().any(|o| o.name.eq_ignore_ascii_case(&r.name)) {
+                out.push(r);
+            }
+        }
+    }
+    out.truncate(30);
+    out
+}
+
+fn one_choice(a: &Answer) -> Option<String> {
+    a.choice.clone().or_else(|| a.choices.as_ref().and_then(|c| c.first().cloned())).or_else(|| a.text.clone()).map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty())
+}
+
+async fn apply_answer(hub: &Arc<Hub>, iv: &mut Interview, a: &Answer, ctx: Context) -> Result<()> {
+    let step = iv.step.clone();
+    match step.as_str() {
+        "floors" => {
+            let c = one_choice(a).ok_or_else(|| anyhow!("how many floors? (1 to 4)"))?;
+            let n: usize = c
+                .split_whitespace()
+                .find_map(|w| w.parse().ok().or_else(|| ["one", "two", "three", "four"].iter().position(|x| *x == w).map(|i| i + 1)))
+                .ok_or_else(|| anyhow!("how many floors? (1 to 4)"))?;
+            if !(1..=4).contains(&n) {
+                bail!("Alfred handles 1 to 4 floors for now");
+            }
+            iv.floors.truncate(n);
+            while iv.floors.len() < n {
+                let i = iv.floors.len();
+                iv.floors.push(FloorSpec { name: FLOOR_NAMES[i].into(), level: i as i32, rooms: vec![] });
+            }
+            if n == 1 {
+                iv.floors[0].name = "Ground floor".into();
+            }
+            rebuild(hub, iv, ctx)?;
+        }
+        s if s.starts_with("rooms:") => {
+            let i: usize = s[6..].parse().unwrap_or(0);
+            let rooms = rooms_from(a);
+            if rooms.is_empty() {
+                bail!("name at least one room");
+            }
+            let f = iv.floors.get_mut(i).ok_or_else(|| anyhow!("no floor {i}"))?;
+            f.rooms = rooms;
+            // a device confirmed for a room that is gone loses its spot
+            let names: BTreeSet<String> = iv.floors.iter().flat_map(|f| f.rooms.iter().map(|r| r.name.to_lowercase())).collect();
+            iv.placed.retain(|(_, r)| names.contains(&r.to_lowercase()));
+            rebuild(hub, iv, ctx)?;
+        }
+        "heating" => {
+            let c = one_choice(a).ok_or_else(|| anyhow!("pick how the home is heated"))?;
+            if !["boiler", "heat_pump", "electric", "district", "unknown"].contains(&c.as_str()) {
+                bail!("unknown heating '{c}' (boiler, heat_pump, electric, district or unknown)");
+            }
+            iv.heating = Some(c.clone());
+            if !heated_by_water(Some(&c)) {
+                iv.emitters = None;
+            }
+            rebuild(hub, iv, ctx)?;
+        }
+        "emitters" => {
+            let c = one_choice(a).ok_or_else(|| anyhow!("pick what warms the rooms"))?;
+            iv.emitters = match c.as_str() {
+                "radiators" => Some(Emitters::Radiators),
+                "underfloor" => Some(Emitters::Underfloor),
+                "mixed" => Some(Emitters::Mixed),
+                "unknown" => None,
+                other => bail!("unknown emitters '{other}' (radiators, underfloor, mixed or unknown)"),
+            };
+            rebuild(hub, iv, ctx)?;
+        }
+        "devices" => {
+            let (items, _) = device_proposals(hub);
+            let chosen: BTreeSet<String> = a.choices.clone().unwrap_or_default().into_iter().collect();
+            for it in items {
+                let (Some(id), Some(room)) = (it["id"].as_str(), it["room"].as_str()) else { continue };
+                if !chosen.contains(id) {
+                    continue;
+                }
+                let area = house::load(hub).and_then(|p| p.rooms().find(|(_, r)| r.name == room).and_then(|(_, r)| r.area_id.clone()));
+                if let Some(area) = area {
+                    hub.registry.update_device(id, |d| d.area_id = Some(area.clone()));
+                }
+                if let Some(entity) = primary_entity(hub, id) {
+                    if let Err(e) = house::edit::place_device(hub, &json!({ "entity_id": entity, "room": room }), ctx.clone(), false) {
+                        tracing::warn!("onboarding: placing {entity} failed: {e:#}");
+                    }
+                }
+                iv.placed.retain(|(d, _)| d != id);
+                iv.placed.push((id.to_owned(), room.to_owned()));
+            }
+        }
+        "ideas" => {
+            for id in a.choices.clone().unwrap_or_default() {
+                let r = call(hub, "learning", "accept_suggestion", json!({ "id": id }), ctx.clone()).await?;
+                if let Some(aid) = r.get("automation_id").and_then(Value::as_str) {
+                    iv.automations.push(aid.to_owned());
+                    iv.first_automation.get_or_insert_with(Utc::now);
+                }
+            }
+        }
+        _ => bail!("the interview is finished"),
+    }
+    Ok(())
+}
+
+fn advance(iv: &mut Interview) {
+    let next = next_step(iv);
+    iv.history.push(iv.step.clone());
+    iv.step = next;
+    if iv.step == "done" {
+        iv.status = "done".into();
+        iv.finished = Some(Utc::now());
+    }
+}
+
+// ---------------------------------------------------------------- public API
+
+/// Current question (`{active:false}` when there is no interview).
+pub async fn get(hub: &Arc<Hub>, ctx: Context) -> Value {
+    let _g = LOCK.lock().await;
+    match current(hub) {
+        Some(iv) => view(hub, &iv, ctx).await,
+        None => json!({ "active": false, "status": "none" }),
+    }
+}
+
+/// Answer the current step and move on.
+pub async fn answer(hub: &Arc<Hub>, a: Answer, ctx: Context) -> Result<Value> {
+    let _g = LOCK.lock().await;
+    let mut iv = current(hub).ok_or_else(|| anyhow!("no interview running (onboarding.restart starts one)"))?;
+    if iv.status != "active" {
+        bail!("the interview is finished (onboarding.restart starts it again)");
+    }
+    apply_answer(hub, &mut iv, &a, ctx.clone()).await?;
+    advance(&mut iv);
+    store(hub, &iv)?;
+    Ok(view(hub, &iv, ctx).await)
+}
+
+/// Skip the current step (`all`: end the interview; the house built so far stays).
+pub async fn skip(hub: &Arc<Hub>, all: bool, ctx: Context) -> Result<Value> {
+    let _g = LOCK.lock().await;
+    let mut iv = current(hub).ok_or_else(|| anyhow!("no interview running"))?;
+    if all {
+        iv.status = if iv.automations.is_empty() && !iv.owns_plan { "skipped".into() } else { "done".into() };
+        iv.history.push(iv.step.clone());
+        iv.step = "done".into();
+        iv.finished = Some(Utc::now());
+    } else {
+        if iv.step == "floors" || iv.step.starts_with("rooms:") {
+            bail!("the house steps can't be skipped one by one; skip the whole interview instead");
+        }
+        advance(&mut iv);
+    }
+    store(hub, &iv)?;
+    Ok(view(hub, &iv, ctx).await)
+}
+
+/// Go back one step (answers are kept and shown pre-selected).
+pub async fn back(hub: &Arc<Hub>, ctx: Context) -> Result<Value> {
+    let _g = LOCK.lock().await;
+    let mut iv = current(hub).ok_or_else(|| anyhow!("no interview running"))?;
+    let prev = iv.history.pop().ok_or_else(|| anyhow!("already at the first question"))?;
+    iv.step = prev;
+    iv.status = "active".into();
+    iv.finished = None;
+    store(hub, &iv)?;
+    Ok(view(hub, &iv, ctx).await)
+}
+
+/// Start again. An existing house plan is kept (the interview starts at heating).
+pub async fn restart(hub: &Arc<Hub>, ctx: Context) -> Result<Value> {
+    let _g = LOCK.lock().await;
+    let iv = Interview::new(house::load(hub).is_some());
+    store(hub, &iv)?;
+    Ok(view(hub, &iv, ctx).await)
+}
+
+fn answer_from(call: &crate::core::ServiceCall) -> Answer {
+    serde_json::from_value(Value::Object(call.data.clone())).unwrap_or_default()
+}
+
+/// Register `onboarding.*` (the assistant / MCP get them as tools).
+pub fn register_services(hub: &Arc<Hub>) {
+    type Fut = futures::future::BoxFuture<'static, Result<Value>>;
+    let reg = |svc: &str, name: &str, desc: &str, fields: Value, op: fn(Arc<Hub>, crate::core::ServiceCall) -> Fut| {
+        hub.register_service("onboarding", svc, name, desc, fields, Arc::new(move |hub: Arc<Hub>, call: crate::core::ServiceCall| op(hub, call)));
+    };
+    reg(
+        "get",
+        "Get setup interview",
+        "The first-run setup interview's current question: {active, step (floors | rooms:N | heating | emitters | devices | ideas | done), question, hint, kind (choice | multi | devices | ideas | done), choices:[{id, label, selected}], items, summary}. Ask the user the question in your own words and answer with onboarding.answer.",
+        json!({}),
+        |hub, call| Box::pin(async move { Ok(get(&hub, call.context.clone()).await) }),
+    );
+    reg(
+        "answer",
+        "Answer setup interview",
+        "Answer the current setup question and get the next one. choice = one choice id (floors: \"1\"-\"4\"; heating: boiler | heat_pump | electric | district | unknown; emitters: radiators | underfloor | mixed | unknown). choices = room names for a rooms step (the full list for that floor), device ids to place (devices), suggestion ids to turn on (ideas; only with the user's OK). text = free-text rooms (\"2 bedrooms, office\"). The house plan is rebuilt after each house answer.",
+        json!({
+            "choice": { "description": "one choice id", "selector": { "text": {} } },
+            "choices": { "description": "list of choice ids / room names", "selector": { "object": {} } },
+            "text": { "description": "free text (rooms)", "selector": { "text": {} } }
+        }),
+        |hub, call| Box::pin(async move { answer(&hub, answer_from(&call), call.context.clone()).await }),
+    );
+    reg("back", "Back in setup interview", "Go back to the previous setup question.", json!({}), |hub, call| Box::pin(async move { back(&hub, call.context.clone()).await }));
+    reg(
+        "skip",
+        "Skip setup step",
+        "Skip the current setup question, or with all=true end the interview (the house built so far stays).",
+        json!({ "all": { "description": "end the whole interview", "selector": { "boolean": {} } } }),
+        |hub, call| Box::pin(async move { skip(&hub, call.data.get("all").and_then(Value::as_bool).unwrap_or(false), call.context.clone()).await }),
+    );
+    reg(
+        "restart",
+        "Restart setup interview",
+        "Start the setup interview again. An existing house plan is kept (it starts at the heating question).",
+        json!({}),
+        |hub, call| Box::pin(async move { restart(&hub, call.context.clone()).await }),
+    );
+}
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+mod match_tests {
+    #[test]
+    fn device_names_match_rooms_by_whole_words() {
+        use super::names_room as n;
+        assert!(n("Kitchen Spots", "Kitchen"));
+        assert!(n("Bedroom 2 Lamp", "Bedroom 2"));
+        assert!(!n("Bedroom 4 Radiator", "Bedroom"));
+        assert!(!n("Bedroom 2 Lamp", "Bedroom"));
+        assert!(n("Master Bedroom Radiator", "Bedroom"));
+        assert!(!n("Hallway sensor", "Hall"));
+        assert!(!n("Kitchenette plug", "Kitchen"));
+    }
+}
