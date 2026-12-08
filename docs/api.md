@@ -127,6 +127,9 @@ Automation = {
     { "platform": "homeassistant" | "start" },
     { "platform": "template", "value_template": "{{ states('sensor.x') | float > 3 }}" },
     { "platform": "mqtt", "topic": "zigbee2mqtt/button", "payload"?: "single" },
+    { "platform": "zone", "entity_id": "person.anna" | [...], "zone": "zone.home", "event"?: "enter" | "leave" },  // in zone = GPS within radius (minus gps_accuracy), else state names the zone ("home" for zone.home)
+    { "platform": "tag", "tag_id": "abc" | [...], "device_id"?: "..." | [...] },  // tag_scanned event (POST /api/events/tag_scanned {tag_id, device_id})
+    { "platform": "conversation", "command": ["[it's ]party time", "play {album} by {artist}"] },  // typed/spoken sentence; answered before the intent engine / AI agent (never sent to the provider); trigger.sentence, trigger.slots
     { "platform": "device", "domain": "mqtt", "device_id": "mqtt_zigbee2mqtt_0x…", "type": "action", "subtype": "on_press_release" }  // MQTT device_automation triggers (= event trigger on mqtt_device_trigger)
   ],
   "conditions": [
@@ -148,7 +151,8 @@ Automation = {
     { "scene": "scene.movie" },
     { "notify": "message text", "title"?: "..." },
     { "ai": "Prompt for the assistant; it may call tools" },
-    { "variables": { "x": "{{ ... }}" } }
+    { "variables": { "x": "{{ ... }}" } },
+    { "set_conversation_response": "Playing {{ trigger.slots.album }}" }  // reply of a conversation-triggered run (default "Done")
   ],
   "recovery"?: { "catch_up_within_min": 0, "retry_attempts": 0, "retry_interval_s": 60, "resume_within_min": 0 },
   "last_triggered": "ISO" | null

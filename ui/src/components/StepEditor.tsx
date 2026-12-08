@@ -35,6 +35,9 @@ const TRIGGER_KINDS: Item[] = [
   { value: "start", label: "Hub start" },
   { value: "template", label: "Template" },
   { value: "mqtt", label: "MQTT message" },
+  { value: "zone", label: "Enter / leave zone" },
+  { value: "tag", label: "Tag scanned" },
+  { value: "conversation", label: "Sentence (assistant)" },
 ];
 const CONDITION_KINDS: Item[] = [
   { value: "state", label: "Entity state" },
@@ -63,6 +66,7 @@ const ACTION_KINDS: Item[] = [
   { value: "wait_for_trigger", label: "Wait for trigger" },
   { value: "variables", label: "Set variables" },
   { value: "stop", label: "Stop" },
+  { value: "set_conversation_response", label: "Answer the sentence" },
   { value: "other", label: "Advanced (JSON)" },
 ];
 const KINDS: Record<StepKind, Item[]> = {
@@ -122,6 +126,12 @@ function baseDefaults(kind: StepKind, type: string, prev: Dict): Dict {
         return { platform: type, value_template: "" };
       case "mqtt":
         return { platform: type, topic: "" };
+      case "zone":
+        return { platform: type, entity_id: entity, zone: "zone.home", event: "enter" };
+      case "tag":
+        return { platform: type, tag_id: "" };
+      case "conversation":
+        return { platform: type, command: [] };
       default:
         return { platform: type };
     }
@@ -180,6 +190,8 @@ function baseDefaults(kind: StepKind, type: string, prev: Dict): Dict {
       return { variables: {} };
     case "stop":
       return { stop: "" };
+    case "set_conversation_response":
+      return { set_conversation_response: "" };
     default:
       return { wait_template: "" };
   }
@@ -593,6 +605,71 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
             <F k="payload" label="Payload (optional)" placeholder="single" />
           </div>
         );
+      case "zone":
+        return (
+          <div class={grid}>
+            <F k="entity_id" label="Person or tracker" entity placeholder="person.alex" wide />
+            <F k="zone" label="Zone" entity placeholder="zone.home" />
+            <Pick
+              variant={FIELD}
+              label="Event"
+              items={[
+                { value: "enter", label: "Enters" },
+                { value: "leave", label: "Leaves" },
+              ]}
+              value={str("event")() || "enter"}
+              onChange={setStr("event")}
+            />
+          </div>
+        );
+      case "tag":
+        return (
+          <div class="flex flex-col gap-2">
+            <div class={grid}>
+              <F k="tag_id" label="Tag ID (comma-separated for any of)" multi placeholder="A7-6B-90-5F" />
+              <F k="device_id" label="Scanner device (optional)" multi />
+            </div>
+            <p class="text-xs text-muted">
+              Fires on the <code class="font-mono">tag_scanned</code> event, e.g. <code class="font-mono">POST api/events/tag_scanned</code> with{" "}
+              <code class="font-mono">{"{ \"tag_id\": … }"}</code>.
+            </p>
+          </div>
+        );
+      case "conversation": {
+        // Local text: the saved list drops blank lines, which would fight the cursor while typing.
+        const lines = signal(
+          untrack(() => {
+            const c = v().command;
+            return Array.isArray(c) ? c.join("\n") : c ? String(c) : "";
+          }),
+        );
+        return (
+          <div class="flex flex-col gap-1">
+            <span class="text-xs font-medium">Sentences (one per line)</span>
+            <TextArea
+              variant={FIELD}
+              aria-label="Sentences"
+              class="min-h-[4.5rem] w-full font-mono text-xs"
+              spellCheck={false}
+              placeholder={"[it's ]party time\nplay {album} by {artist}"}
+              value={lines}
+              onInput={(e) => {
+                lines.set(e.currentTarget.value);
+                props.patch({
+                  command: e.currentTarget.value
+                    .split("\n")
+                    .map((x) => x.trim())
+                    .filter(Boolean),
+                });
+              }}
+            />
+            <p class="text-xs text-muted">
+              Typed or spoken to the assistant; a match runs this automation instead of the AI. <code class="font-mono">[optional]</code>,{" "}
+              <code class="font-mono">(a|b)</code>, <code class="font-mono">{"{slot}"}</code> → <code class="font-mono">{"{{ trigger.slots.slot }}"}</code>.
+            </p>
+          </div>
+        );
+      }
       default:
         return jsonFallback();
     }
@@ -763,6 +840,15 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
       );
     case "variables":
       return <JsonField label="Variables (name → value or template)" rows={5} value={v().variables ?? {}} onChange={(x) => props.patch({ variables: x })} />;
+    case "set_conversation_response":
+      return (
+        <TemplateField
+          label="Answer (template)"
+          placeholder="Playing {{ trigger.slots.album }}"
+          value={str("set_conversation_response")()}
+          onChange={setStr("set_conversation_response")}
+        />
+      );
     case "stop":
       return (
         <div class={grid}>

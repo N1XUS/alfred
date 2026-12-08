@@ -59,6 +59,9 @@ fn trigger_text(t: &Toolbox, tr: &Value) -> String {
         "template" => format!("when the template {} becomes true", s(tr, "value_template").unwrap_or("?")),
         "mqtt" => format!("when an MQTT message arrives on {}", s(tr, "topic").unwrap_or("?")),
         "homeassistant" => format!("when the hub {}", s(tr, "event").unwrap_or("starts")),
+        "zone" => format!("when {} {} {}", ent_names(t, tr), if s(tr, "event") == Some("leave") { "leaves" } else { "enters" }, s(tr, "zone").unwrap_or("zone.home")),
+        "tag" => format!("when tag {} is scanned", tr.get("tag_id").map(|v| v.to_string()).unwrap_or_default()),
+        "conversation" => format!("when someone says {}", tr.get("command").map(|v| v.to_string()).unwrap_or_default()),
         other => format!("on a {other} trigger"),
     }
 }

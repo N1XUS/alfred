@@ -87,6 +87,12 @@ pub fn describe_trigger(hub: &Hub, t: &Value) -> String {
         "homeassistant" | "start" => "Alfred starts".into(),
         "template" => "a template becomes true".into(),
         "mqtt" => format!("an MQTT message arrives on {}", s(t.get("topic"))),
+        "zone" => format!("{} {} {}", ent(), if t.get("event").and_then(Value::as_str) == Some("leave") { "leaves" } else { "enters" }, names(hub, t.get("zone"))),
+        "tag" => format!("tag {} is scanned{}", s(t.get("tag_id")), t.get("device_id").map(|d| format!(" by {}", s(Some(d)))).unwrap_or_default()),
+        "conversation" => {
+            let c: Vec<String> = as_list(t.get("command").unwrap_or(&Value::Null)).iter().map(|c| format!("\"{}\"", s(Some(c)))).collect();
+            format!("someone says {}", c.join(" or "))
+        }
         other => format!("a {other} trigger fires"),
     }
 }
@@ -190,6 +196,9 @@ pub fn describe_action(hub: &Hub, a: &Value) -> String {
     if o.contains_key("stop") {
         return "stops".into();
     }
+    if let Some(r) = o.get("set_conversation_response") {
+        return format!("answers \"{}\"", s(Some(r)));
+    }
     "runs a step".into()
 }
 
@@ -289,4 +298,23 @@ pub fn explain(hub: &Arc<Hub>, engine: &Engine, id: &str) -> Result<Value> {
         "why_last_run": why,
         "conditions_now": conditions_now,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::Context;
+
+    #[test]
+    fn describes_zone_tag_and_conversation_triggers() {
+        let (st, d) = crate::core::storage::Storage::temp();
+        let hub = Hub::new(st, d.path().to_owned()).unwrap();
+        let mut a = crate::core::Attributes::new();
+        a.insert("friendly_name".into(), json!("Anna"));
+        hub.set_state("person.anna", "home", a, Context::new());
+        assert_eq!(describe_trigger(&hub, &json!({"trigger": "zone", "entity_id": "person.anna", "zone": "zone.home", "event": "leave"})), "Anna leaves zone.home");
+        assert_eq!(describe_trigger(&hub, &json!({"trigger": "tag", "tag_id": "abc", "device_id": "phone"})), "tag abc is scanned by phone");
+        assert_eq!(describe_trigger(&hub, &json!({"trigger": "conversation", "command": ["party time", "let's party"]})), "someone says \"party time\" or \"let's party\"");
+        assert_eq!(describe_action(&hub, &json!({"set_conversation_response": "Done!"})), "answers \"Done!\"");
+    }
 }

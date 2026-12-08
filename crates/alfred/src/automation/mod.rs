@@ -9,6 +9,7 @@ pub mod import;
 pub mod model;
 pub mod recovery;
 pub mod related;
+pub mod sentence;
 
 pub use engine::Engine;
 pub use model::{Automation, Scene, Script};
