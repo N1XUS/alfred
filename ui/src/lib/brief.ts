@@ -1,4 +1,5 @@
-// Daily brief (crates/alfred/src/brief.rs): what Alfred did on its own in the last 24 h, why, and one-tap undo.
+// Daily brief (crates/alfred/src/brief.rs): what Alfred did in the last 24 h (on its own or when asked in chat / over
+// MCP), why, and one-tap undo.
 import { signal } from "@rivetjs/reactivity";
 import { request } from "../api/client.ts";
 
@@ -18,6 +19,10 @@ export interface BriefItem {
   text: string;
   why: string;
   learned: boolean;
+  /** who acted: an automation, Alfred's chat assistant, or an MCP client */
+  by: "automation" | "assistant" | "mcp";
+  /** the viewer asked for it */
+  mine: boolean;
   changes: BriefChange[];
   undone: string | null;
   /** changed back by hand soon after */
@@ -36,6 +41,8 @@ export interface BriefAttention {
 export interface Brief {
   headline: string;
   total: number;
+  /** of total, done on someone's request (chat or MCP) */
+  asked: number;
   new: number;
   items: BriefItem[];
   heating: { text: string; saved: number; cost: number; unit: string; adjustments: number; plan: string | null } | null;

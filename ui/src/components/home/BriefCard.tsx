@@ -1,12 +1,12 @@
-// Home glance: what Alfred did on its own in the last 24 h (automation runs that changed something), each with its
-// reason and one-tap Undo, today's heating in one line, and automations the household keeps undoing ("Pause it",
+// Home glance: what Alfred did in the last 24 h (automation runs and actions people asked for in chat or over MCP
+// that changed something), each with its reason and one-tap Undo, today's heating in one line, and automations the household keeps undoing ("Pause it",
 // "Keep it", or tell Alfred what to change). Opening the card marks everything seen.
 import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
 import { clientEffect, For, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { toast } from "@rivetjs/ui/toast";
-import { Flame, Hand, Sparkles, Undo2, Workflow } from "lucide";
+import { Flame, Hand, MessageCircle, Plug, Sparkles, Undo2, Workflow } from "lucide";
 import { errorMessage } from "../../api/client.ts";
 import { isAdmin } from "../../api/store.ts";
 import { brief, keepFromBrief, markBriefSeen, pauseFromBrief, undoBrief, type BriefAttention, type BriefItem } from "../../lib/brief.ts";
@@ -37,7 +37,12 @@ function ItemRow(props: { item: BriefItem }) {
   const state = i.undone ? "Undone" : i.reverted ? "You changed it back" : "";
   return (
     <li class="flex gap-2.5 py-2.5" data-new={i.new || undefined}>
-      <Icon icon={i.learned ? Sparkles : Workflow} size={16} class={["mt-0.5 shrink-0", i.learned ? "text-accent" : "text-muted"]} />
+      <Icon
+        icon={i.by === "assistant" ? MessageCircle : i.by === "mcp" ? Plug : i.learned ? Sparkles : Workflow}
+        size={16}
+        class={["mt-0.5 shrink-0", i.learned ? "text-accent" : "text-muted"]}
+        aria-label={i.by === "automation" ? (i.learned ? "Routine Alfred learned" : "Automation") : "Asked for"}
+      />
       <div class="min-w-0 flex-1">
         <p class={["text-sm leading-snug", state ? "text-muted line-through decoration-muted/50" : "text-foreground"]}>{i.text}</p>
         <p class="text-xs leading-snug text-muted">
@@ -137,7 +142,7 @@ export function BriefCard(props: { onClose: () => void }) {
                 </For>
               </ul>
             ) : (
-              <p class="py-2 text-sm text-muted">When your automations or routines Alfred learned change something, it shows up here with the reason, and you can undo it.</p>
+              <p class="py-2 text-sm text-muted">When your automations, routines Alfred learned, or things you ask Alfred to do change something, it shows up here with the reason, and you can undo it.</p>
             )}
           </div>
         );

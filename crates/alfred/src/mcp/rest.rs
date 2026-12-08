@@ -36,6 +36,8 @@ fn user_grant(u: &crate::auth::User) -> Grant {
         areas: vec![],
         source: Source::Ui,
         principal: format!("ui:{}", u.id),
+        call_ctx: None,
+        request: None,
     }
 }
 

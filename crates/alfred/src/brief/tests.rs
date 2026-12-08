@@ -148,7 +148,7 @@ fn plain_language() {
     assert_eq!(change_text(&c("cover", "open", "closed", "")), "Closed Living room");
     assert_eq!(change_text(&c("light", "on", "on", "")), "Adjusted Living room");
     assert_eq!(change_text(&c("switch", "off", "on", "")), "Turned on Living room");
-    let e = |changes: Vec<Change>| Entry { id: "x".into(), at: Utc::now(), automation: "automation.a".into(), name: "A".into(), why: String::new(), learned: false, changes, undone: None, reverted: None };
+    let e = |changes: Vec<Change>| Entry { id: "x".into(), at: Utc::now(), automation: "automation.a".into(), name: "A".into(), why: String::new(), learned: false, changes, undone: None, reverted: None, by: String::new(), user_id: None, request: None };
     let mut lamp = c("light", "off", "on", "");
     lamp.name = "Floor lamp".into();
     let mut spots = c("light", "off", "on", "");
@@ -163,4 +163,98 @@ fn plain_language() {
     assert_eq!(why(&hub, "", "time 07:00:00"), "Scheduled for 07:00");
     assert_eq!(why(&hub, "", "state of binary_sensor.door"), "binary_sensor.door changed");
     assert_eq!(why(&hub, "Lights off when everyone left", "sunset"), "Lights off when everyone left");
+}
+
+/// An assistant grant for user `u1` acting for one chat message.
+fn chat(text: &str) -> crate::ai::tools::Grant {
+    use crate::ai::tools::{Grant, Level, Source};
+    Grant {
+        user_id: Some("u1".into()),
+        user_name: None,
+        level: Level::Control,
+        allow_sensitive: false,
+        entities: vec![],
+        areas: vec![],
+        source: Source::Assistant,
+        principal: "assistant:u1".into(),
+        call_ctx: Some(Context::user("u1")),
+        request: Some(text.into()),
+    }
+}
+
+async fn tool(t: &Arc<crate::ai::tools::Toolbox>, g: &crate::ai::tools::Grant, service: &str, entity: &str) {
+    let args = json!({ "domain": "light", "service": service, "entity_id": entity });
+    let out = t.call(g, "call_service", args, Default::default()).await;
+    assert!(out.into_result().is_ok());
+}
+
+#[tokio::test]
+async fn what_the_assistant_did_is_one_entry_per_message_with_undo() {
+    let (hub, engine, brief, _d) = setup().await;
+    let mut a = crate::core::Attributes::new();
+    a.insert("friendly_name".into(), json!("Porch light"));
+    hub.states.set("light.porch", "off", a, false, Context::new());
+    hub.storage.set("auth/users/u1", &json!({ "name": "Dana" })).unwrap();
+    let t = crate::ai::tools::Toolbox::new(hub.clone(), engine.clone());
+
+    // two tool calls for one message → one entry; the words never go on the bus
+    let mut bus = hub.bus.subscribe();
+    let g = chat("turn on the hall and porch lights");
+    tool(&t, &g, "turn_on", "light.hall").await;
+    tool(&t, &g, "turn_on", "light.porch").await;
+    settle().await;
+    while let Ok(ev) = bus.try_recv() {
+        assert!(!serde_json::to_string(&*ev).unwrap().contains("porch lights"), "{ev:?}");
+    }
+    let v = brief.view(Some("u1")).await;
+    assert_eq!(v["total"], 1, "{v}");
+    let item = &v["items"][0];
+    assert_eq!(item["by"], "assistant");
+    assert_eq!(item["text"], "Turned on Hall light and Porch light");
+    assert_eq!(item["why"], "You asked: \u{201c}turn on the hall and porch lights\u{201d}");
+    assert_eq!(item["mine"], true);
+    assert_eq!(v["headline"], "Alfred did 1 thing you asked for since yesterday.");
+
+    // someone else sees who asked, not the words
+    let other = brief.view(Some("u2")).await;
+    assert_eq!(other["items"][0]["why"], "Dana asked Alfred");
+    assert_eq!(other["items"][0]["mine"], false);
+
+    // undo puts both back, and is not itself listed
+    let id = item["id"].as_str().unwrap().to_owned();
+    brief.undo(&id, Context::user("u1")).await.unwrap();
+    settle().await;
+    assert_eq!(hub.states.get("light.hall").unwrap().state, "off");
+    assert_eq!(hub.states.get("light.porch").unwrap().state, "off");
+    let v = brief.view(Some("u1")).await;
+    assert_eq!(v["total"], 1);
+    assert!(v["items"][0]["undone"].is_string());
+    assert!(v["attention"].as_array().unwrap().is_empty(), "agent entries never ask about an automation");
+}
+
+#[tokio::test]
+async fn reading_or_brief_tools_are_not_listed() {
+    let (hub, engine, brief, _d) = setup().await;
+    let t = crate::ai::tools::Toolbox::new(hub.clone(), engine.clone());
+    let g = chat("what is on?");
+    assert!(t.call(&g, "get_state", json!({ "entity_id": "light.hall" }), Default::default()).await.into_result().is_ok());
+    settle().await;
+    assert_eq!(brief.view(Some("u1")).await["total"], 0);
+}
+
+#[tokio::test]
+async fn asking_the_assistant_to_undo_an_automation_counts_as_overriding_it() {
+    let (hub, engine, brief, _d) = setup().await;
+    let t = crate::ai::tools::Toolbox::new(hub.clone(), engine.clone());
+    for _ in 0..2 {
+        run(&engine, "state of binary_sensor.hall_motion").await;
+        tool(&t, &chat("hall light off"), "turn_off", "light.hall").await;
+        settle().await;
+    }
+    let v = brief.view(Some("u1")).await;
+    assert_eq!(v["total"], 4, "{v}");
+    assert_eq!(v["headline"], "Alfred did 4 things since yesterday, 2 on request.");
+    let runs: Vec<&Value> = v["items"].as_array().unwrap().iter().filter(|i| i["by"] == "automation").collect();
+    assert!(runs.iter().all(|i| i["reverted"].is_string()), "{v}");
+    assert_eq!(v["attention"][0]["automation"], "automation.hall_motion");
 }

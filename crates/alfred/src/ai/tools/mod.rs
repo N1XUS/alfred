@@ -92,6 +92,10 @@ pub struct Grant {
     pub source: Source,
     /// Rate-limit / confirmation principal key (token id or user id).
     pub principal: String,
+    /// Context the calls run in (one per chat message, so its actions group in the brief); `None` = a new one per call.
+    pub call_ctx: Option<Context>,
+    /// What the user asked (chat message), for the brief's "why".
+    pub request: Option<String>,
 }
 
 impl Grant {
@@ -113,6 +117,8 @@ impl Grant {
             areas: vec![],
             source: Source::Assistant,
             principal: format!("assistant:{}", caller.user_id.as_deref().unwrap_or("-")),
+            call_ctx: None,
+            request: None,
         }
     }
 
@@ -130,7 +136,7 @@ impl Grant {
     }
 
     pub fn ctx(&self) -> Context {
-        self.user_id.clone().map(Context::user).unwrap_or_default()
+        self.call_ctx.clone().unwrap_or_else(|| self.user_id.clone().map(Context::user).unwrap_or_default())
     }
 
     pub fn who(&self) -> String {
@@ -566,8 +572,19 @@ impl Toolbox {
     }
 
     async fn execute(self: &Arc<Self>, grant: &Grant, name: &str, args: &Value, opts: &CallOpts) -> Outcome {
+        // One context per call, used by every service call it makes (the brief and `why` follow it).
         let ctx = grant.ctx();
+        let fixed;
+        let grant = if grant.call_ctx.is_none() {
+            fixed = Grant { call_ctx: Some(ctx.clone()), ..grant.clone() };
+            &fixed
+        } else {
+            grant
+        };
         self.contexts.record_tool(&ctx, grant, name);
+        if Self::spec_level(name).is_none_or(|l| l > Level::Read) && !matches!(grant.source, Source::Ui) && !matches!(args.get("domain").and_then(Value::as_str), Some("brief" | "ai")) {
+            crate::brief::announce(&self.hub, &ctx, grant.source.name(), &grant.who(), grant.request.as_deref());
+        }
         let r = match name {
             n if state::handles(n) => state::run(self, grant, n, args).await,
             n if explain::handles(n) => explain::run(self, grant, n, args).await,

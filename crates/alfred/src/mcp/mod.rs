@@ -352,6 +352,8 @@ pub fn grant_for(user: &User, info: &TokenInfo, client: Option<String>) -> Grant
         areas,
         source: Source::Mcp { token_id: Some(info.id.clone()), token_name: Some(info.name.clone()), client: client_name.or(client) },
         principal,
+        call_ctx: None,
+        request: None,
     }
 }
 

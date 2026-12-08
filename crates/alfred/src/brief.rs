@@ -6,6 +6,10 @@
 //! before, so it can be undone. Heating / schedule adjustments are only counted; the heating line in the brief
 //! comes from the heating runtime's status (today's cost and saving).
 //!
+//! Agents too: the built-in assistant and MCP clients announce their actions (`agent_action`, see [`announce`]);
+//! everything one chat message changed becomes one entry ("You asked: …"). Only the person who asked sees their
+//! words; others see who asked.
+//!
 //! Feedback: undoing an entry, or changing an entity back by hand within [`REVERT_MIN`] minutes, counts
 //! against that automation. Two or more in a week puts it under `attention` ("Pause it" / "Keep it").
 //!
@@ -14,7 +18,7 @@
 
 use crate::automation::engine::apply_scene_states;
 use crate::automation::Engine;
-use crate::core::{bus, slugify, Context, Event, Hub, State, Target, EVENT_AUTOMATION_TRIGGERED, EVENT_CALL_SERVICE, EVENT_STATE_CHANGED};
+use crate::core::{bus, slugify, Context, Event, Hub, State, Target, EVENT_AGENT_ACTION, EVENT_AUTOMATION_TRIGGERED, EVENT_CALL_SERVICE, EVENT_STATE_CHANGED};
 use anyhow::{anyhow, bail, Result};
 use chrono::{DateTime, Duration, Utc};
 use parking_lot::Mutex;
@@ -68,6 +72,14 @@ pub struct Entry {
     /// Changed back by hand soon after.
     #[serde(default)]
     pub reverted: Option<DateTime<Utc>>,
+    /// Who acted: empty = an automation; `assistant` | `mcp` = an agent asked by `user_id`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub by: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<String>,
+    /// The chat message (assistant); shown only to `user_id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<String>,
 }
 
 impl Entry {
@@ -196,6 +208,37 @@ fn lower_first(s: &str) -> String {
     c.next().map(|f| f.to_lowercase().chain(c).collect()).unwrap_or_default()
 }
 
+/// An agent is about to act in `ctx` (`source`: `assistant` | `mcp`; `who`: display name, e.g. the MCP client;
+/// `request`: what the user asked). Its changes then show in the brief. Repeats for one context are ignored.
+pub fn announce(hub: &Hub, ctx: &Context, source: &str, who: &str, request: Option<&str>) {
+    // The words stay off the bus: any signed-in user can subscribe to all events over the websocket.
+    if let Some(r) = request.map(str::trim).filter(|r| !r.is_empty()) {
+        let mut q = REQUESTS.lock();
+        if !q.iter().any(|(id, _)| *id == ctx.id) {
+            q.push_back((ctx.id.clone(), r.chars().take(200).collect()));
+            while q.len() > 200 {
+                q.pop_front();
+            }
+        }
+    }
+    hub.bus.fire(Event::new(EVENT_AGENT_ACTION, json!({ "source": source, "who": who }), ctx.clone()));
+}
+
+/// context id → what the user asked, handed from [`announce`] to the brief without the bus.
+static REQUESTS: Mutex<VecDeque<(String, String)>> = Mutex::new(VecDeque::new());
+
+fn take_request(ctx_id: &str) -> Option<String> {
+    let mut q = REQUESTS.lock();
+    let i = q.iter().position(|(id, _)| id == ctx_id)?;
+    q.remove(i).map(|(_, r)| r)
+}
+
+fn user_name(hub: &Hub, id: &str) -> Option<String> {
+    let u: Value = hub.storage.get(&format!("auth/users/{id}")).ok().flatten()?;
+    let s = |k: &str| u.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+    s("name").or_else(|| s("username"))
+}
+
 /// Plain-language reason from the automation's description or its trigger.
 fn why(hub: &Hub, description: &str, source: &str) -> String {
     if !description.trim().is_empty() {
@@ -269,8 +312,37 @@ impl Brief {
                     changes: vec![],
                     undone: None,
                     reverted: None,
+                    by: String::new(),
+                    user_id: None,
+                    request: None,
                 };
                 let mut l = self.live.lock();
+                l.link(&ev.context.id, &ev.context.id);
+                l.pending.insert(ev.context.id.clone(), e);
+            }
+            EVENT_AGENT_ACTION => {
+                let s = |k: &str| ev.data.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+                let request = take_request(&ev.context.id);
+                let mut l = self.live.lock();
+                if l.runs.contains_key(&ev.context.id) {
+                    return; // another tool call of the same message
+                }
+                let by = s("source").unwrap_or_else(|| "assistant".into());
+                let who = s("who").unwrap_or_else(|| "An assistant".into());
+                let e = Entry {
+                    id: ev.context.id.clone(),
+                    at: ev.time_fired,
+                    automation: String::new(),
+                    name: if by == "assistant" { "Alfred".into() } else { who },
+                    why: String::new(),
+                    learned: false,
+                    changes: vec![],
+                    undone: None,
+                    reverted: None,
+                    by,
+                    user_id: ev.context.user_id.clone(),
+                    request,
+                };
                 l.link(&ev.context.id, &ev.context.id);
                 l.pending.insert(ev.context.id.clone(), e);
             }
@@ -315,9 +387,12 @@ impl Brief {
                         ev.context.user_id.is_none().then(|| l.targets.get(&new.entity_id).filter(|(_, t)| ev.time_fired - *t <= Duration::seconds(LINK_S)).map(|(r, _)| r.clone())).flatten()
                     })
                 };
-                match run {
-                    Some(run) => self.record(&run, &old, &new),
-                    None => self.check_revert(&new, ev.time_fired),
+                // a person's change (by hand, or through an agent they asked) may put back what a run did
+                if run.is_none() || ev.context.user_id.is_some() {
+                    self.check_revert(&new, ev.time_fired);
+                }
+                if let Some(run) = run {
+                    self.record(&run, &old, &new);
                 }
             }
             _ => {}
@@ -413,7 +488,7 @@ impl Brief {
         let week = Utc::now() - Duration::days(7);
         let keep: BTreeMap<String, DateTime<Utc>> = self.hub.storage.get(K_KEEP).ok().flatten().unwrap_or_default();
         let mut by: BTreeMap<&str, (usize, usize, &str)> = BTreeMap::new(); // automation → (overrides, runs, name)
-        for e in log.iter().filter(|e| e.at >= week) {
+        for e in log.iter().filter(|e| e.at >= week && e.by.is_empty()) {
             let x = by.entry(e.automation.as_str()).or_insert((0, 0, e.name.as_str()));
             x.1 += 1;
             if e.overridden() {
@@ -444,6 +519,7 @@ impl Brief {
             let log = self.log.lock();
             let recent: Vec<&Entry> = log.iter().rev().filter(|e| e.at >= day && !e.changes.is_empty()).collect();
             let new = recent.iter().filter(|e| seen.is_none_or(|s| e.at > s)).count();
+            let asked = recent.iter().filter(|e| !e.by.is_empty()).count();
             let items: Vec<Value> = recent
                 .iter()
                 .take(20)
@@ -454,7 +530,9 @@ impl Brief {
                         "automation": e.automation,
                         "name": e.name,
                         "text": entry_text(e),
-                        "why": e.why,
+                        "why": self.why_for(e, user),
+                        "by": if e.by.is_empty() { "automation" } else { e.by.as_str() },
+                        "mine": e.user_id.is_some() && e.user_id.as_deref() == user,
                         "learned": e.learned,
                         "changes": e.changes.iter().map(|c| json!({ "entity_id": c.entity_id, "name": c.name, "from": c.from, "to": c.to, "text": change_text(c) })).collect::<Vec<_>>(),
                         "undone": e.undone,
@@ -464,26 +542,52 @@ impl Brief {
                     })
                 })
                 .collect();
-            (items, recent.len(), new, self.attention(&log))
+            (items, (recent.len(), asked), new, self.attention(&log))
         };
+        let (total, asked) = total;
         let adjustments = self.live.lock().heating.iter().filter(|t| **t >= day).count();
         let heating = self.heating_line(adjustments);
         let headline = match (total, &heating) {
             (0, None) => "Nothing to report yet. Alfred lists here what it does on its own.".to_owned(),
             (0, Some(_)) => "Alfred looked after the heating.".to_owned(),
-            (1, _) => "Alfred did 1 thing for you since yesterday.".to_owned(),
-            (n, _) => format!("Alfred did {n} things for you since yesterday."),
+            (n, _) => {
+                let things = if n == 1 { "1 thing".to_owned() } else { format!("{n} things") };
+                match asked {
+                    0 => format!("Alfred did {things} for you since yesterday."),
+                    a if a == n => format!("Alfred did {things} you asked for since yesterday."),
+                    a => format!("Alfred did {things} since yesterday, {a} on request."),
+                }
+            }
         };
         json!({
             "headline": headline,
             "since": day,
             "seen": seen,
             "total": total,
+            "asked": asked,
             "new": new,
             "items": items,
             "heating": heating,
             "attention": attention,
         })
+    }
+
+    /// Why an entry happened, for `viewer`: an automation's reason, or who asked an agent. A chat message is
+    /// shown only to the person who wrote it.
+    fn why_for(&self, e: &Entry, viewer: Option<&str>) -> String {
+        if e.by.is_empty() {
+            return e.why.clone();
+        }
+        let mine = e.user_id.is_some() && e.user_id.as_deref() == viewer;
+        let through = if e.by == "assistant" { String::new() } else { format!(" through {}", e.name) };
+        match (&e.request, mine) {
+            (Some(r), true) => format!("You asked{through}: \u{201c}{r}\u{201d}"),
+            (None, true) => format!("You asked{through}"),
+            _ => match e.user_id.as_deref().and_then(|u| user_name(&self.hub, u)) {
+                Some(n) => format!("{n} asked{}", if through.is_empty() { " Alfred".to_owned() } else { through }),
+                None => format!("Asked{}", if through.is_empty() { " in chat".to_owned() } else { through }),
+            },
+        }
     }
 
     /// Today's heating in one line (only when heating is set up).
@@ -514,7 +618,7 @@ impl Brief {
             "brief",
             "get",
             "Get daily brief",
-            "What Alfred did on its own in the last 24 h: {headline, items:[{id, at, name (automation), text (what changed), why, learned, changes, undone, reverted, can_undo, new}], heating:{text, saved, cost}, attention:[{automation, name, overrides, text}]}. Use it to tell the user what you did for them; brief.undo puts a run back.",
+            "What Alfred did in the last 24 h, on its own (automations) or when asked (chat, MCP): {headline, total, asked, items:[{id, at, by (automation|assistant|mcp), name, text (what changed), why, learned, mine, changes, undone, reverted, can_undo, new}], heating:{text, saved, cost}, attention:[{automation, name, overrides, text}]}. Use it to tell the user what you did for them; brief.undo puts a run back.",
             json!({}),
             Arc::new(move |_hub, call| {
                 let m = m.clone();
@@ -526,7 +630,7 @@ impl Brief {
             "brief",
             "undo",
             "Undo what Alfred did",
-            "Put back every entity an automation run changed (id from brief.get items). Only within 24 h. Counts as feedback against that automation.",
+            "Put back every entity an item changed (an automation run or an asked-for action; id from brief.get items). Only within 24 h. Undoing an automation run counts as feedback against that automation.",
             json!({ "id": { "description": "item id from brief.get", "required": true, "selector": { "text": {} } } }),
             Arc::new(move |_hub, call| {
                 let m = m.clone();

@@ -404,7 +404,7 @@ impl Assistant {
             Err(e) => {
                 // Provider down (no internet, outage): basic commands still work.
                 tracing::warn!("AI provider failed, trying offline intents: {e:#}");
-                match crate::intents::handle(&self.hub, text, caller.ctx()).await {
+                match crate::intents::handle(&self.hub, text, self.intent_ctx(&caller, text)).await {
                     Some(r) => self.converse_local(text, conversation_id, &caller, events, Some(r)).await,
                     None => Err(e),
                 }
@@ -443,7 +443,7 @@ impl Assistant {
     ) -> Result<Reply> {
         let r = match handled {
             Some(r) => Some(r),
-            None => crate::intents::handle(&self.hub, text, caller.ctx()).await,
+            None => crate::intents::handle(&self.hub, text, self.intent_ctx(caller, text)).await,
         };
         let reply = match &r {
             Some(r) => r.reply.clone(),
@@ -502,6 +502,14 @@ impl Assistant {
         let system = self.system_prompt(caller);
         let data = self.home_data();
         let mut tools = self.tools(caller);
+        // Every action from this message shares one context: one "You asked …" entry in the brief.
+        let grant = {
+            let mut g = self.grant(caller);
+            g.call_ctx = Some(caller.ctx());
+            g.request = Some(text.chars().take(200).collect());
+            g
+        };
+        let grant = &grant;
         // Floor plan pictures attached to this message can be read by the hub's vision pipeline.
         let plan_files: Vec<&provider::Attachment> = files.iter().filter(|f| f.media_type.starts_with("image/") || f.media_type == "application/pdf").collect();
         if !plan_files.is_empty() && !caller.read_only {
@@ -547,7 +555,7 @@ impl Assistant {
                 } else if c.name == VIEW_HOUSE_PLAN {
                     self.view_house_plan()
                 } else {
-                    self.run_tool(c, caller).await
+                    self.run_tool(c, grant).await
                 }
             });
             let outs = futures::future::join_all(futs).await;
@@ -654,6 +662,15 @@ impl Assistant {
     }
 
     /// Grant for a chat caller (same registry and rules as MCP).
+    /// Context for an offline intent run, announced so its changes show in the brief as "You asked …".
+    fn intent_ctx(&self, caller: &Caller, text: &str) -> Context {
+        let ctx = caller.ctx();
+        if !caller.read_only {
+            crate::brief::announce(&self.hub, &ctx, "assistant", "Assistant", Some(text));
+        }
+        ctx
+    }
+
     fn grant(&self, caller: &Caller) -> tools::Grant {
         tools::Grant::assistant(caller, &self.config())
     }
@@ -693,8 +710,8 @@ impl Assistant {
 
     /// Tool result for the provider loop. A held sensitive action comes back as a
     /// normal result (status confirmation_required + ui_hint) so the model asks the user.
-    async fn run_tool(&self, c: &ToolCall, caller: &Caller) -> Result<Value, String> {
-        match self.toolbox.call(&self.grant(caller), &c.name, c.input.clone(), tools::CallOpts::default()).await {
+    async fn run_tool(&self, c: &ToolCall, grant: &tools::Grant) -> Result<Value, String> {
+        match self.toolbox.call(grant, &c.name, c.input.clone(), tools::CallOpts::default()).await {
             tools::Outcome::Confirm(p) => Ok(p.result()),
             o => o.into_result(),
         }

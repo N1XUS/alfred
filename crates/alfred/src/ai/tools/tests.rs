@@ -11,7 +11,7 @@ fn toolbox() -> (Arc<Toolbox>, tempfile::TempDir) {
 }
 
 fn grant(level: Level) -> Grant {
-    Grant { user_id: Some("u".into()), user_name: None, level, allow_sensitive: false, entities: vec![], areas: vec![], source: Source::Ui, principal: "p".into() }
+    Grant { user_id: Some("u".into()), user_name: None, level, allow_sensitive: false, entities: vec![], areas: vec![], source: Source::Ui, principal: "p".into(), call_ctx: None, request: None }
 }
 
 #[test]
