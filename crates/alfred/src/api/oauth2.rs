@@ -9,6 +9,11 @@
 //!   the single-use `state` is the credential).
 //! - `POST /api/oauth2/complete`: `{url}`, the pasted redirect URL when the
 //!   browser could not reach the hub at the redirect URI.
+//! - `POST /api/oauth2/{domain}/device`: `{entry_id?, title?, options?}` →
+//!   `{flow_id, user_code, verification_uri, verification_uri_complete?,
+//!   interval, expires_in}` (device authorization integrations).
+//! - `POST /api/oauth2/device/{flow_id}`: one poll → `{status: "pending",
+//!   interval}` or `{status: "done", entry}`; 400 when declined / expired.
 
 use super::{Admin, ApiError, ApiResult, AppState};
 use crate::integrations::oauth2;
@@ -27,6 +32,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/oauth2/{domain}/authorize", post(authorize))
         .route("/api/oauth2/callback", get(callback))
         .route("/api/oauth2/complete", post(complete))
+        .route("/api/oauth2/{domain}/device", post(device_start))
+        .route("/api/oauth2/device/{flow_id}", post(device_poll))
 }
 
 fn spec_for(s: &AppState, domain: &str) -> Result<oauth2::Spec, ApiError> {
@@ -39,7 +46,8 @@ async fn list_credentials(State(s): State<AppState>, _a: Admin) -> Json<Value> {
         .list()
         .iter()
         .filter_map(|i| {
-            let spec = i.oauth2()?;
+            // Built-in public clients need no credentials.
+            let spec = i.oauth2().filter(|s| s.client_id.is_none())?;
             let c = oauth2::credential(&s.hub, i.domain());
             Some(json!({ "domain": i.domain(), "name": i.name(), "console_url": spec.console_url, "client_id": c.as_ref().map(|c| c.client_id.clone()), "has_secret": c.is_some_and(|c| !c.client_secret.is_empty()) }))
         })
@@ -70,6 +78,18 @@ async fn delete_credential(State(s): State<AppState>, _a: Admin, Path(domain): P
     Ok(Json(json!({})))
 }
 
+/// The new entry's options must validate before the user signs in, not after.
+fn check_target(s: &AppState, domain: &str, entry_id: Option<&String>, options: &Map<String, Value>) -> Result<(), ApiError> {
+    if let Some(id) = entry_id {
+        if !s.integrations.entries().iter().any(|e| &e.entry_id == id && e.domain == domain) {
+            return Err(ApiError(StatusCode::NOT_FOUND, "entry not found".into()));
+        }
+    } else if let Some(i) = s.integrations.get(domain) {
+        crate::integrations::validate_options(&i.config_schema(), options).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct AuthorizeReq {
     redirect_uri: String,
@@ -84,14 +104,7 @@ struct AuthorizeReq {
 async fn authorize(State(s): State<AppState>, _a: Admin, Path(domain): Path<String>, Json(r): Json<AuthorizeReq>) -> ApiResult<Json<Value>> {
     let spec = spec_for(&s, &domain)?;
     let options = r.options.unwrap_or_default();
-    if let Some(id) = &r.entry_id {
-        if !s.integrations.entries().iter().any(|e| &e.entry_id == id && e.domain == domain) {
-            return Err(ApiError(StatusCode::NOT_FOUND, "entry not found".into()));
-        }
-    } else if let Some(i) = s.integrations.get(&domain) {
-        // Fail before the user signs in, not after.
-        crate::integrations::validate_options(&i.config_schema(), &options).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
-    }
+    check_target(&s, &domain, r.entry_id.as_ref(), &options)?;
     let (url, _) = oauth2::authorize(&s.hub, &domain, &spec, r.entry_id, r.title.unwrap_or_default(), options, &r.redirect_uri).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
     Ok(Json(json!({ "url": url })))
 }
@@ -133,6 +146,36 @@ async fn complete(State(s): State<AppState>, _a: Admin, Json(r): Json<CompleteRe
     let schema = s.integrations.get(&e.domain).map(|i| i.config_schema());
     super::redact_options(&mut st.entry.options, schema.as_ref());
     Ok(Json(json!(st)))
+}
+
+#[derive(Deserialize)]
+struct DeviceReq {
+    #[serde(default)]
+    entry_id: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    options: Option<Map<String, Value>>,
+}
+
+async fn device_start(State(s): State<AppState>, _a: Admin, Path(domain): Path<String>, Json(r): Json<DeviceReq>) -> ApiResult<Json<Value>> {
+    let spec = spec_for(&s, &domain)?;
+    let options = r.options.unwrap_or_default();
+    check_target(&s, &domain, r.entry_id.as_ref(), &options)?;
+    let d = oauth2::device_start(&s.hub, &domain, &spec, r.entry_id, r.title.unwrap_or_default(), options).await.map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+    Ok(Json(json!(d)))
+}
+
+async fn device_poll(State(s): State<AppState>, _a: Admin, Path(flow_id): Path<String>) -> ApiResult<Json<Value>> {
+    match oauth2::device_poll(&s.integrations, &flow_id).await.map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))? {
+        oauth2::DevicePoll::Pending { interval } => Ok(Json(json!({ "status": "pending", "interval": interval }))),
+        oauth2::DevicePoll::Done(e) => {
+            let mut st = s.integrations.entry_status(&e);
+            let schema = s.integrations.get(&e.domain).map(|i| i.config_schema());
+            super::redact_options(&mut st.entry.options, schema.as_ref());
+            Ok(Json(json!({ "status": "done", "entry": st })))
+        }
+    }
 }
 
 fn esc(s: &str) -> String {

@@ -396,7 +396,8 @@ export interface Integration {
   configured: boolean;
   entries: ConfigEntry[];
   /** Set when the integration signs in with a cloud account (OAuth2). */
-  oauth2?: { console_url: string; credentials: boolean } | null;
+  /** `device`: signs in with a device code (open a link, confirm a code) instead of a redirect. */
+  oauth2?: { console_url: string; credentials: boolean; device?: boolean } | null;
 }
 
 export type PluginStatus = "running" | "stopped" | "crashed" | "disabled";

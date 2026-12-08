@@ -655,7 +655,7 @@ async fn integrations(State(s): State<AppState>, u: CurrentUser) -> Json<Value> 
         .iter()
         .map(|i| {
             let schema = i.config_schema();
-            let oauth = i.oauth2().map(|o| json!({ "console_url": o.console_url, "credentials": crate::integrations::oauth2::credential(&s.hub, i.domain()).is_some() }));
+            let oauth = i.oauth2().map(|o| json!({ "console_url": o.console_url, "credentials": crate::integrations::oauth2::client(&s.hub, i.domain(), &o).is_some(), "device": o.device_authorize_url.is_some() }));
             let es: Vec<Value> = entries
                 .iter()
                 .filter(|e| e.domain == i.domain())
