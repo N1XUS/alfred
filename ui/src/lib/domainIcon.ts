@@ -97,6 +97,7 @@ const ICONS: Record<string, IconData> = {
   google_calendar: CalendarDays,
   met: CloudSun,
   nordpool: Gauge,
+  entsoe: Gauge,
   tibber: Gauge,
   octopus_energy: Gauge,
   netatmo: Flame,

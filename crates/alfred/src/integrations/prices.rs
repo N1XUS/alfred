@@ -1,5 +1,5 @@
 //! Shared core of the electricity-price integrations (`nordpool`, `tibber`,
-//! `octopus_energy`): a price sensor per source, the fetch schedule, and the
+//! `octopus_energy`, `entsoe`): a price sensor per source, the fetch schedule, and the
 //! services that work across all of them.
 //!
 //! Sensor: the price now; attributes `raw_today` / `raw_tomorrow`
