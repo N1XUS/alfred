@@ -21,6 +21,7 @@ import { relativeTime } from "../lib/format.ts";
 import { namedIcon } from "../lib/icons.ts";
 import { describeAction } from "./automationText.ts";
 import { Tip } from "../components/Tip.tsx";
+import { hasFields, ScriptRunDialog } from "../components/ScriptRunDialog.tsx";
 
 type Kind = "scripts" | "scenes";
 type Item = Script | Scene;
@@ -298,17 +299,23 @@ function CardShell(props: {
 function ScriptCard(props: { script: Script; onEdit: () => void; onDelete: () => void }) {
   const st = entity(`script.${props.script.id}`);
   const busy = signal(false);
-  const run = async () => {
+  const runOpen = signal(false);
+  // Each script is entity `script.<id>`; `turn_on` passes `variables` (the script's fields) and does not wait.
+  const start = async (variables: Dict = {}) => {
     busy.set(true);
-    // Assumption: each script is exposed as entity `script.<id>` (contract: script domain supports turn_on).
     const ok = await callService("script", "turn_on", {
       entity_id: `script.${props.script.id}`,
+      ...(Object.keys(variables).length ? { variables } : {}),
     });
     if (ok) toast.success(`“${props.script.alias}” started`);
     busy.set(false);
+    return ok;
   };
+  const run = () => (hasFields(props.script) ? runOpen.set(true) : void start());
   const running = computed(() => st()?.state === "on");
   return (
+    <>
+    {hasFields(props.script) && <ScriptRunDialog script={props.script} isOpen={runOpen} onRun={start} />}
     <CardShell
       icon={namedIcon(props.script.icon)}
       fallbackIcon={ScrollText}
@@ -318,11 +325,12 @@ function ScriptCard(props: { script: Script; onEdit: () => void; onDelete: () =>
       active={running()}
       lines={props.script.sequence.map(describeAction)}
       running={busy()}
-      runLabel="Run"
+      runLabel={hasFields(props.script) ? "Run…" : "Run"}
       onRun={run}
       onEdit={props.onEdit}
       onDelete={props.onDelete}
     />
+    </>
   );
 }
 

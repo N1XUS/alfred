@@ -21,6 +21,9 @@ pub struct TraceStep {
     pub result: Value,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Variables this step set or changed (new values), for the trace timeline.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changed: Option<Map<String, Value>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -33,11 +36,14 @@ pub struct Trace {
     pub error: Option<String>,
     /// "finished" | "conditions_failed" | "stopped" | "error" | "aborted" | "running"
     pub outcome: String,
+    /// Variables the run started with (script fields, automation `variables`; not `trigger` / `this`).
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    pub variables: Map<String, Value>,
 }
 
 impl Trace {
     pub fn new(trigger: Value) -> Self {
-        Self { run_id: ulid::Ulid::new().to_string(), started: Utc::now(), finished: None, trigger, steps: vec![], error: None, outcome: "running".into() }
+        Self { run_id: ulid::Ulid::new().to_string(), started: Utc::now(), finished: None, trigger, steps: vec![], error: None, outcome: "running".into(), variables: Map::new() }
     }
 }
 
@@ -234,7 +240,20 @@ impl Runner {
     fn step(&self, path: &str, result: Value, error: Option<String>) {
         let mut t = self.trace.lock();
         if t.steps.len() < MAX_STEPS {
-            t.steps.push(TraceStep { path: path.to_owned(), at: Utc::now(), result, error });
+            t.steps.push(TraceStep { path: path.to_owned(), at: Utc::now(), result, error, changed: None });
+        }
+    }
+
+    /// Attach the variables an action changed to its own step (only when that step is the
+    /// latest one, i.e. a leaf action; blocks like `if` / `choose` leave it to their children).
+    fn note_changes(&self, path: &str, before: &Map<String, Value>, after: &Map<String, Value>) {
+        let changed: Map<String, Value> = after.iter().filter(|(k, v)| k.as_str() != "repeat" && before.get(*k) != Some(*v)).map(|(k, v)| (k.clone(), v.clone())).collect();
+        if changed.is_empty() {
+            return;
+        }
+        let mut t = self.trace.lock();
+        if let Some(last) = t.steps.last_mut().filter(|s| s.path == path) {
+            last.changed = Some(changed);
         }
     }
 
@@ -252,7 +271,10 @@ impl Runner {
                     continue;
                 }
                 let continue_on_error = a.get("continue_on_error").and_then(Value::as_bool).unwrap_or(false);
-                match self.one(a, vars, &p).await {
+                let before = vars.clone();
+                let r = self.one(a, vars, &p).await;
+                self.note_changes(&p, &before, vars);
+                match r {
                     Ok(Flow::Continue) => {}
                     Ok(Flow::Stop) => return Ok(Flow::Stop),
                     Err(e) if continue_on_error => self.step(&p, Value::Null, Some(format!("{e:#} (continued)"))),
@@ -470,6 +492,11 @@ impl Runner {
 
         if let Some(reason) = o.get("stop") {
             let error = o.get("error").and_then(Value::as_bool).unwrap_or(false);
+            // `response_variable`: the script returns that variable (HA `stop` + response).
+            if let Some(var) = o.get("response_variable").and_then(Value::as_str) {
+                let v = vars.get(var).cloned().ok_or_else(|| anyhow::anyhow!("stop: response variable '{var}' is not set"))?;
+                vars.insert("response".into(), v);
+            }
             self.step(p, json!({ "stop": reason }), None);
             if error {
                 bail!("stopped: {}", reason.as_str().unwrap_or("error"));

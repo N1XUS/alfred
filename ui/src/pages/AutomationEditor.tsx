@@ -15,6 +15,7 @@ import { toast } from "@rivetjs/ui/toast";
 import { ArrowLeft, LayoutTemplate, Play, Save, Sparkles, Trash2, Unplug, X } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
 import { attempt, isAdmin } from "../api/store.ts";
+import { TraceTimeline } from "../components/TraceTimeline.tsx";
 import type { Action, Automation, AutomationMode, Blueprint, Condition, Dict, Recovery, Trace, Trigger } from "../api/types.ts";
 import { BlueprintForm, cleanInputs, validateInputs } from "../components/BlueprintForm.tsx";
 import { LoadError, Loading, Panel, SectionTitle, FIELD } from "../components/common.tsx";
@@ -799,24 +800,11 @@ function TraceCard(props: { trace: Trace; initiallyOpen: boolean }) {
       </button>
       {open() && (
         <div class="border-t border-separator px-4 py-3">
-          <p class="mb-1 text-xs font-medium text-muted">Trigger</p>
-          <pre class="mb-3 overflow-x-auto rounded-lg bg-surface-secondary p-2 font-mono text-xs">{JSON.stringify(props.trace.trigger, null, 2)}</pre>
-          <p class="mb-2 text-xs font-medium text-muted">Steps</p>
-          <ol class="relative flex flex-col gap-2 border-l border-separator pl-4">
-            {props.trace.steps.map((s) => (
-              <li class="relative">
-                <span class={["absolute -left-[1.3rem] top-1.5 size-2.5 rounded-full ring-4 ring-surface", s.error ? "bg-danger" : "bg-accent"]} />
-                <p class="font-mono text-xs">{s.path}</p>
-                {s.error ? (
-                  <p class="text-xs text-danger">{s.error}</p>
-                ) : s.result !== null && s.result !== undefined ? (
-                  <pre class="mt-1 overflow-x-auto rounded-lg bg-surface-secondary p-2 font-mono text-[11px] text-muted">
-                    {JSON.stringify(s.result, null, 2)}
-                  </pre>
-                ) : null}
-              </li>
-            ))}
-          </ol>
+          <details class="mb-3">
+            <summary class="cursor-pointer text-xs font-medium text-muted">Trigger</summary>
+            <pre class="mt-1 overflow-x-auto rounded-lg bg-surface-secondary p-2 font-mono text-xs">{JSON.stringify(props.trace.trigger, null, 2)}</pre>
+          </details>
+          <TraceTimeline trace={props.trace} />
         </div>
       )}
     </div>

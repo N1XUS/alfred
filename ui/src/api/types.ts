@@ -329,8 +329,12 @@ export interface Recovery {
 
 export interface TraceStep {
   path: string;
+  /** ISO time the step finished. */
+  at?: string;
   result: unknown;
   error: string | null;
+  /** Variables this step set or changed. */
+  changed?: Dict;
 }
 
 export interface Trace {
@@ -340,6 +344,9 @@ export interface Trace {
   trigger: unknown;
   steps: TraceStep[];
   error: string | null;
+  outcome?: string;
+  /** Variables the run started with (script fields, automation variables). */
+  variables?: Dict;
 }
 
 export interface Script {

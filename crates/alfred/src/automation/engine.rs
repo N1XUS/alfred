@@ -457,7 +457,7 @@ impl Engine {
         let hub = self.hub.clone();
         let trace = Arc::new(Mutex::new(Trace::new(trigger.clone())));
         if let Some(r) = resume {
-            trace.lock().steps.push(super::actions::TraceStep { path: "resume".into(), at: Utc::now(), result: json!({ "resumed_at_action": r.index, "was_due": r.resume_at }), error: None });
+            trace.lock().steps.push(super::actions::TraceStep { path: "resume".into(), at: Utc::now(), result: json!({ "resumed_at_action": r.index, "was_due": r.resume_at }), error: None, changed: None });
             return self.run_actions(id, def, trigger, ctx, retry_state, trace, r.vars, r.index).await;
         }
         let mut vars: Map<String, Value> = Map::new();
@@ -471,6 +471,7 @@ impl Engine {
                 Err(e) => tracing::warn!("automation {id} variable {k}: {e:#}"),
             }
         }
+        trace.lock().variables = vars.iter().filter(|(k, _)| !matches!(k.as_str(), "trigger" | "this")).map(|(k, v)| (k.clone(), v.clone())).collect();
         if !skip_conditions {
             match conditions::check_all(&hub, &def.conditions, &vars) {
                 Ok(true) => {}
@@ -648,6 +649,7 @@ impl Engine {
             if let Some(st) = hub.states.get(&entity_id) {
                 hub.set_state(&entity_id, "on", st.attributes, ctx.clone());
             }
+            trace.lock().variables = vars_in.clone();
             let mut vars = vars_in;
             let runner = Runner::new(hub.clone(), trace.clone(), ctx.child());
             let r = runner.run(&s.sequence, &mut vars, "sequence").await;
@@ -1552,6 +1554,48 @@ mod tests {
         assert_eq!(r.response, json!("ok"));
         assert!(h.states.is_state("light.a", "on") && h.states.is_state("switch.b", "on"));
         assert_eq!(h.states.get("light.a").unwrap().attributes["brightness"], json!(50));
+    }
+
+    #[tokio::test]
+    async fn trace_records_inputs_and_changed_variables() {
+        let (h, _d) = hub();
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        eng.save_script(
+            serde_json::from_value(json!({"alias": "Echo", "fields": {"minutes": {"selector": {"number": {}}}}, "sequence": [
+                {"variables": {"double": "{{ minutes * 2 }}"}},
+                {"if": [{"condition": "template", "value_template": "{{ true }}"}], "then": [{"variables": {"inner": "x"}}]}
+            ]}))
+            .unwrap(),
+        )
+        .unwrap();
+        let mut data = Map::new();
+        data.insert("minutes".into(), json!(5));
+        h.call_service("script", "echo", Target::default(), data, Context::new()).await.unwrap();
+        let t = &eng.traces("script.echo")[0];
+        assert_eq!(t.variables["minutes"], json!(5));
+        let changed = |path: &str| t.steps.iter().find(|s| s.path == path).and_then(|s| s.changed.clone());
+        assert_eq!(changed("sequence/0").unwrap()["double"], json!(10));
+        assert_eq!(changed("sequence/1/then/0").unwrap()["inner"], json!("x"));
+        assert!(changed("sequence/1").is_none(), "blocks leave changes to their children");
+    }
+
+    #[tokio::test]
+    async fn stop_returns_response_variable() {
+        let (h, _d) = hub();
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        eng.save_script(
+            serde_json::from_value(json!({"alias": "Answer", "sequence": [
+                {"variables": {"result": {"value": "{{ 6 * 7 }}"}}},
+                {"if": [{"condition": "template", "value_template": "{{ true }}"}], "then": [{"stop": "done", "response_variable": "result"}]},
+                {"variables": {"result": "never"}}
+            ]}))
+            .unwrap(),
+        )
+        .unwrap();
+        let r = h.call_service("script", "answer", Target::default(), Map::new(), Context::new()).await.unwrap();
+        assert_eq!(r.response["value"], json!(42));
     }
 
     #[tokio::test]
