@@ -323,6 +323,8 @@ export interface Recovery {
   retry_attempts?: number;
   /** Seconds between retries (default 60, up to a day). */
   retry_interval_s?: number;
+  /** Continue a run cut off by a restart during a delay if at most this many minutes late (0 = drop it). */
+  resume_within_min?: number;
 }
 
 export interface TraceStep {

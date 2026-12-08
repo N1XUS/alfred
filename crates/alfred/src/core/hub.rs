@@ -134,6 +134,11 @@ impl Hub {
         self.shutdown_tx.subscribe()
     }
 
+    /// Shutdown has started (tasks being dropped now are not cancelled by a user).
+    pub fn is_shutting_down(&self) -> bool {
+        *self.shutdown_tx.borrow()
+    }
+
     pub fn trigger_shutdown(&self) {
         let _ = self.shutdown_tx.send(true);
     }

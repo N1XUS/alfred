@@ -139,7 +139,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 - ☐ `response_variable` everywhere, `continue_on_error`, `stop` with response
 - ☐ Trace timeline graph with changed variables
 - ✅ Outage recovery: heartbeat + per-automation `recovery` (catch up missed time/sun triggers within N min, retry failed actions N times, N s/min apart; editor → Recovery), outage / clock-not-set notifications; conflict rules: new trigger cancels a pending retry, retries / late runs yield to newer commands on their target; climate schedules retry failed sends + re-apply on reconnect
-- ☐ Resume in-flight runs (long `delay` / `wait`) after a restart
+- ✅ Resume interrupted runs after a restart: top-level `delay` checkpoints, `recovery.resume_within_min`; ☐ nested delays / waits
 - ☐ Scene editor live capture
 
 ## Stage 5 — frontend

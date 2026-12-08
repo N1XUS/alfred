@@ -150,7 +150,7 @@ Automation = {
     { "ai": "Prompt for the assistant; it may call tools" },
     { "variables": { "x": "{{ ... }}" } }
   ],
-  "recovery"?: { "catch_up_within_min": 0, "retry_attempts": 0, "retry_interval_s": 60 },
+  "recovery"?: { "catch_up_within_min": 0, "retry_attempts": 0, "retry_interval_s": 60, "resume_within_min": 0 },
   "last_triggered": "ISO" | null
 }
 ```
@@ -161,6 +161,7 @@ Recovery (Alfred extension, all off by default; UI: automation editor → Recove
 - Notification after an outage: which automations were caught up, which missed ones were skipped.
 - Clock behind the heartbeat (no time sync yet after a power cut; Pi has no RTC) → no catch-up + "Clock not set" notification.
 - `retry_attempts` / `retry_interval_s`: a failing service / device action is retried up to `retry_attempts` times (max 100), `retry_interval_s` apart (default 60, 1 s – 1 day); each failure is a trace step; out of retries → the run fails as before ("gave up after N attempts").
+- `resume_within_min`: run saved (`automation_runs/<run>`) when it enters a top-level `delay` ≥ 30 s; deleted when the delay ends or the run is cancelled, kept on shutdown. On start it continues after the delay at its due time if ≤ N min late, the automation is enabled and its actions are unchanged; otherwise dropped + "Interrupted automations" notification. Nested delays (inside choose / repeat / if) and waits are not resumed.
 - Conflicts:
   - New trigger while a run of the same automation waits to retry → the retry is cancelled (trace outcome `superseded`) in every mode, then the mode applies as usual.
   - A retry is skipped (trace step `skipped`, run continues) if its target got a successful command from elsewhere (user, other automation, script, schedule, heating) since the first attempt.

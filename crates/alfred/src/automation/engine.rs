@@ -1,6 +1,6 @@
 //! Automation engine: trigger listeners, run modes, traces, scripts & scenes.
 
-use super::actions::{Flow, RetryState, Runner, SharedTrace, Superseded, Trace};
+use super::actions::{Checkpoint, Flow, RetryState, Runner, SavedGuard, SavedRun, SharedTrace, Superseded, Trace};
 use super::blueprint::BlueprintStore;
 use super::conditions;
 use super::model::*;
@@ -18,6 +18,8 @@ use std::time::Duration;
 use tokio::task::JoinHandle;
 
 const K_AUTO: &str = "automations/";
+/// Runs saved at a long top-level delay (`recovery.resume_within_min`).
+const K_RUNS: &str = "automation_runs/";
 const K_SCRIPT: &str = "scripts/";
 const K_SCENE: &str = "scenes/";
 const MAX_TRACES: usize = 10;
@@ -132,6 +134,17 @@ impl Engine {
     pub fn recover(&self, now: DateTime<Utc>) {
         let hub = &self.hub;
         let tz = hub.core_config().tz();
+        // Runs cut off mid-delay (any restart, not only outages).
+        let (resumed, dropped) = self.resume_saved(now);
+        if !resumed.is_empty() || !dropped.is_empty() {
+            tracing::info!("interrupted runs: resumed {resumed:?}, dropped {dropped:?}");
+        }
+        if !dropped.is_empty() {
+            hub.notify(
+                "Interrupted automations",
+                &format!("These automations were waiting in a delay when the hub stopped and were not continued (too late for their Recovery window, changed meanwhile, or disabled): {}.", dropped.join(", ")),
+            );
+        }
         let (from, now) = match super::recovery::outage(hub.previous_alive, now) {
             Ok(Some(w)) => w,
             Ok(None) => return,
@@ -393,14 +406,60 @@ impl Engine {
         let st2 = st.clone();
         let handle = tokio::spawn(async move {
             let _guard = if def.mode == Mode::Queued { Some(queue.lock().await) } else { None };
-            eng.execute(&id2, def, trigger, ctx, skip_conditions, st2).await;
+            eng.execute(&id2, def, trigger, ctx, skip_conditions, st2, None).await;
         });
         rt.runs.push((handle, st));
     }
 
-    async fn execute(&self, id: &str, def: Automation, trigger: Value, ctx: Context, skip_conditions: bool, retry_state: Arc<RetryState>) {
+    /// Continue a run saved before a restart, at its due time.
+    fn resume(&self, def: Automation, saved: SavedRun) {
+        let eng = self.arc();
+        let id = def.id.clone();
+        let st = Arc::new(RetryState::default());
+        let st2 = st.clone();
+        let handle = tokio::spawn(async move {
+            // Still waiting: keep it saved in case the hub stops again.
+            let key = format!("{K_RUNS}{}", ulid::Ulid::new());
+            let hub = eng.hub.clone();
+            let _ = hub.storage.set(&key, &saved);
+            let guard = SavedGuard(hub, key);
+            sleep_until(saved.resume_at).await;
+            drop(guard);
+            let trigger = saved.trigger.clone();
+            eng.execute(&def.id.clone(), def, trigger, Context::new(), true, st2, Some(saved)).await;
+        });
+        if let Some(rt) = self.autos.lock().get_mut(&id) {
+            rt.runs.push((handle, st));
+        }
+    }
+
+    /// Saved runs → (resumed, dropped) aliases. Each saved run is used once.
+    fn resume_saved(&self, now: DateTime<Utc>) -> (Vec<String>, Vec<String>) {
+        let (mut resumed, mut dropped) = (vec![], vec![]);
+        let saved = self.hub.storage.scan::<SavedRun>(K_RUNS).unwrap_or_default();
+        for (key, run) in saved {
+            let _ = self.hub.storage.delete(&key);
+            let Some(def) = self.get(&run.automation) else { continue };
+            let unchanged = serde_json::to_string(&def.actions).ok().as_deref() == Some(run.actions.as_str());
+            let window = chrono::Duration::minutes(def.recovery.resume_within_min as i64);
+            if def.enabled && unchanged && def.recovery.resume_within_min > 0 && now - run.resume_at <= window {
+                resumed.push(def.alias.clone());
+                self.resume(def, run);
+            } else {
+                dropped.push(def.alias.clone());
+            }
+        }
+        (resumed, dropped)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn execute(&self, id: &str, def: Automation, trigger: Value, ctx: Context, skip_conditions: bool, retry_state: Arc<RetryState>, resume: Option<SavedRun>) {
         let hub = self.hub.clone();
         let trace = Arc::new(Mutex::new(Trace::new(trigger.clone())));
+        if let Some(r) = resume {
+            trace.lock().steps.push(super::actions::TraceStep { path: "resume".into(), at: Utc::now(), result: json!({ "resumed_at_action": r.index, "was_due": r.resume_at }), error: None });
+            return self.run_actions(id, def, trigger, ctx, retry_state, trace, r.vars, r.index).await;
+        }
         let mut vars: Map<String, Value> = Map::new();
         vars.insert("trigger".into(), trigger.clone());
         vars.insert("this".into(), json!({ "entity_id": format!("automation.{}", slugify(id)), "id": id }));
@@ -430,6 +489,13 @@ impl Engine {
                 }
             }
         }
+        self.run_actions(id, def, trigger, ctx, retry_state, trace, vars, 0).await;
+    }
+
+    /// Run the actions from `start` (0, or after a resumed delay) and record the outcome.
+    #[allow(clippy::too_many_arguments)]
+    async fn run_actions(&self, id: &str, def: Automation, trigger: Value, ctx: Context, retry_state: Arc<RetryState>, trace: SharedTrace, mut vars: Map<String, Value>, start: usize) {
+        let hub = self.hub.clone();
         // Mark triggered.
         let now = Utc::now();
         let updated = {
@@ -453,8 +519,16 @@ impl Engine {
         self.store_trace(id, trace.clone(), false);
         // A caught-up trigger is late: its calls yield to newer commands.
         let stale_since = trigger.get("catch_up").and_then(Value::as_bool).filter(|c| *c).and_then(|_| serde_json::from_value::<DateTime<Utc>>(trigger["scheduled"].clone()).ok());
-        let runner = Runner { retry: def.recovery.retry(), retry_state, stale_since, ..Runner::new(hub.clone(), trace.clone(), run_ctx) };
-        let result = runner.run(&def.actions, &mut vars, "action").await;
+        let run_id = trace.lock().run_id.clone();
+        let checkpoint = (def.recovery.resume_within_min > 0).then(|| {
+            let mut base = Map::new();
+            base.insert("automation".into(), json!(id));
+            base.insert("actions".into(), json!(serde_json::to_string(&def.actions).unwrap_or_default()));
+            base.insert("trigger".into(), trigger.clone());
+            Checkpoint { key: format!("{K_RUNS}{run_id}"), base }
+        });
+        let runner = Runner { retry: def.recovery.retry(), retry_state, stale_since, checkpoint, ..Runner::new(hub.clone(), trace.clone(), run_ctx) };
+        let result = runner.run_from(&def.actions, &mut vars, "action", start).await;
         {
             let mut t = trace.lock();
             t.finished = Some(Utc::now());

@@ -64,11 +64,16 @@ pub struct Recovery {
     /// Seconds between retries (default 60, up to a day).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_interval_s: Option<u32>,
+    /// A run interrupted by a restart while in a top-level `delay` continues
+    /// after the delay on start, if that point is at most this many minutes
+    /// past. 0 = interrupted runs are dropped.
+    #[serde(default)]
+    pub resume_within_min: u32,
 }
 
 impl Recovery {
     pub fn is_off(&self) -> bool {
-        self.catch_up_within_min == 0 && self.retry_attempts == 0 && self.retry_interval_s.is_none()
+        self.catch_up_within_min == 0 && self.retry_attempts == 0 && self.retry_interval_s.is_none() && self.resume_within_min == 0
     }
 
     /// (retries, interval) when retries are on.

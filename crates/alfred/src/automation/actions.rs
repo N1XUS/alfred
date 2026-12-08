@@ -63,11 +63,47 @@ pub struct Runner {
     pub stale_since: Option<DateTime<Utc>>,
     /// Context ids of this run's own calls (their commands are not "newer").
     pub own: Mutex<std::collections::HashSet<String>>,
+    /// Save the run at top-level delays so it can continue after a restart.
+    pub checkpoint: Option<Checkpoint>,
 }
+
+/// Where a resumable run is saved (`storage key`) and what identifies it.
+pub struct Checkpoint {
+    pub key: String,
+    pub base: Map<String, Value>,
+}
+
+/// Saved state of a run sleeping in a top-level delay.
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+pub struct SavedRun {
+    pub automation: String,
+    /// The automation's actions when saved: a changed automation is not resumed.
+    pub actions: String,
+    pub trigger: Value,
+    /// Index of the action after the delay.
+    pub index: usize,
+    pub resume_at: DateTime<Utc>,
+    pub vars: Map<String, Value>,
+}
+
+/// Deletes the saved run when the delay ends or the run is cancelled, but
+/// keeps it when the hub is shutting down (that is what it is for).
+pub struct SavedGuard(pub Arc<Hub>, pub String);
+
+impl Drop for SavedGuard {
+    fn drop(&mut self) {
+        if !self.0.is_shutting_down() {
+            let _ = self.0.storage.delete(&self.1);
+        }
+    }
+}
+
+/// Delays shorter than this are not worth a write (SD card).
+const CHECKPOINT_MIN: Duration = Duration::from_secs(30);
 
 impl Runner {
     pub fn new(hub: Arc<Hub>, trace: SharedTrace, context: Context) -> Self {
-        Self { hub, trace, context, retry: None, retry_state: Default::default(), stale_since: None, own: Default::default() }
+        Self { hub, trace, context, retry: None, retry_state: Default::default(), stale_since: None, own: Default::default(), checkpoint: None }
     }
 }
 
@@ -203,8 +239,13 @@ impl Runner {
     }
 
     pub fn run<'a>(&'a self, actions: &'a [Value], vars: &'a mut Map<String, Value>, path: &'a str) -> BoxFuture<'a, Result<Flow>> {
+        self.run_from(actions, vars, path, 0)
+    }
+
+    /// Run `actions[start..]` (resuming a saved run).
+    pub fn run_from<'a>(&'a self, actions: &'a [Value], vars: &'a mut Map<String, Value>, path: &'a str, start: usize) -> BoxFuture<'a, Result<Flow>> {
         Box::pin(async move {
-            for (i, a) in actions.iter().enumerate() {
+            for (i, a) in actions.iter().enumerate().skip(start) {
                 let p = format!("{path}/{i}");
                 let enabled = a.get("enabled").and_then(Value::as_bool).unwrap_or(true);
                 if !enabled {
@@ -267,6 +308,24 @@ impl Runner {
                 other => parse_duration(other)?,
             };
             self.step(p, json!({ "delay_s": d.as_secs_f64() }), None);
+            // Top-level delay of a resumable run: save where to continue.
+            let top = p.strip_prefix("action/").and_then(|i| i.parse::<usize>().ok());
+            let _saved = match (&self.checkpoint, top) {
+                (Some(c), Some(i)) if d >= CHECKPOINT_MIN => {
+                    let mut v = c.base.clone();
+                    v.insert("index".into(), json!(i + 1));
+                    v.insert("resume_at".into(), json!(Utc::now() + chrono::Duration::from_std(d).unwrap_or_default()));
+                    v.insert("vars".into(), Value::Object(vars.clone()));
+                    match hub.storage.set(&c.key, &Value::Object(v)) {
+                        Ok(()) => Some(SavedGuard(hub.clone(), c.key.clone())),
+                        Err(e) => {
+                            tracing::warn!("saving run for resume: {e:#}");
+                            None
+                        }
+                    }
+                }
+                _ => None,
+            };
             tokio::time::sleep(d).await;
             return Ok(Flow::Continue);
         }

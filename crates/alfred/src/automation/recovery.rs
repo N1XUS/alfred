@@ -384,3 +384,107 @@ mod conflict_tests {
         assert!(h.states.is_state("switch.heater", "off"), "the later missed trigger wins: {:?} {:?}", eng.traces("on_earlier"), eng.traces("off_later"));
     }
 }
+
+#[cfg(test)]
+mod resume_tests {
+    use crate::automation::actions::SavedRun;
+    use crate::automation::Engine;
+    use crate::core::storage::Storage;
+    use crate::core::{Context, Hub};
+    use crate::integrations::demo::virtual_owner;
+    use chrono::{Duration, Utc};
+    use serde_json::json;
+    use std::sync::Arc;
+
+    async fn until(cond: impl Fn() -> bool) -> bool {
+        for _ in 0..250 {
+            if cond() {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        false
+    }
+
+    fn hub(s: &Storage, d: &tempfile::TempDir) -> Arc<Hub> {
+        let h = Hub::new(s.clone(), d.path().to_owned()).unwrap();
+        h.services.set_owner("light.porch", virtual_owner("t"));
+        h.set_state("light.porch", "on", Default::default(), Context::new());
+        h
+    }
+
+    fn saved(s: &Storage) -> Vec<(String, SavedRun)> {
+        s.scan::<SavedRun>("automation_runs/").unwrap()
+    }
+
+    /// Porch light off 40 min after the event.
+    fn porch(mode: &str, window: u32) -> crate::automation::Automation {
+        serde_json::from_value(json!({"id": "porch", "alias": "Porch off later", "mode": mode, "triggers": [{"trigger": "event", "event_type": "home"}],
+            "actions": [{"delay": "00:40:00"}, {"action": "light.turn_off", "target": {"entity_id": "light.porch"}}], "recovery": {"resume_within_min": window}})).unwrap()
+    }
+
+    #[tokio::test]
+    async fn interrupted_delay_continues_after_restart() {
+        let (s, d) = Storage::temp();
+        let h1 = hub(&s, &d);
+        let e1 = Engine::new(h1.clone());
+        e1.start().await.unwrap();
+        e1.save(porch("single", 30)).unwrap();
+        h1.bus.fire(crate::core::Event::new("home", json!({}), Context::new()));
+        assert!(until(|| saved(&s).len() == 1).await, "saved at the delay");
+        let (key, mut run) = saved(&s).remove(0);
+        assert_eq!(run.index, 1);
+        assert!(run.resume_at > Utc::now() + Duration::minutes(39));
+        // Power cut / restart: the saved run survives shutdown.
+        h1.trigger_shutdown();
+        drop(e1);
+        // The hub was off past the end of the delay (10 min ago, within 30).
+        run.resume_at = Utc::now() - Duration::minutes(10);
+        s.set(&key, &run).unwrap();
+
+        let h2 = hub(&s, &d);
+        let e2 = Engine::new(h2.clone());
+        e2.start().await.unwrap();
+        assert!(until(|| h2.states.is_state("light.porch", "off")).await, "{:?}", e2.traces("porch"));
+        let t = e2.traces("porch")[0].clone();
+        assert_eq!(t.steps[0].path, "resume");
+        assert_eq!(t.outcome, "finished");
+        assert!(until(|| saved(&s).is_empty()).await, "used once");
+    }
+
+    #[tokio::test]
+    async fn too_late_or_cancelled_runs_are_dropped() {
+        let (s, d) = Storage::temp();
+        let h1 = hub(&s, &d);
+        let e1 = Engine::new(h1.clone());
+        e1.start().await.unwrap();
+        e1.save(porch("restart", 30)).unwrap();
+        h1.bus.fire(crate::core::Event::new("home", json!({}), Context::new()));
+        assert!(until(|| saved(&s).len() == 1).await);
+        let first = saved(&s)[0].0.clone();
+        // Restart mode: a new trigger cancels the waiting run; its save goes too.
+        h1.bus.fire(crate::core::Event::new("home", json!({}), Context::new()));
+        assert!(until(|| saved(&s).len() == 1 && saved(&s)[0].0 != first).await, "{:?}", saved(&s).iter().map(|x| &x.0).collect::<Vec<_>>());
+        h1.trigger_shutdown();
+        drop(e1);
+        // Back 2 h after the delay ended: outside the 30 min window.
+        let (key, mut run) = saved(&s).remove(0);
+        run.resume_at = Utc::now() - Duration::hours(2);
+        s.set(&key, &run).unwrap();
+
+        let h2 = hub(&s, &d);
+        let mut rx = h2.bus.subscribe();
+        let e2 = Engine::new(h2.clone());
+        e2.start().await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert!(h2.states.is_state("light.porch", "on"), "not continued");
+        assert!(saved(&s).is_empty());
+        let mut msgs = vec![];
+        while let Ok(ev) = rx.try_recv() {
+            if ev.event_type == crate::core::EVENT_NOTIFICATION {
+                msgs.push(ev.data["message"].as_str().unwrap_or_default().to_owned());
+            }
+        }
+        assert!(msgs.iter().any(|m| m.contains("Porch off later") && m.contains("not continued")), "{msgs:?}");
+    }
+}

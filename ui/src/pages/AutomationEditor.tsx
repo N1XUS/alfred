@@ -50,6 +50,7 @@ export function AutomationEditor(props: { id: string | null }) {
   const enabled = signal(true);
   // Recovery (outages): 0 = off.
   const catchUpMin = signal(0);
+  const resumeMin = signal(0);
   const retryCount = signal(0);
   // Interval shown as a number + unit; stored in seconds.
   const retryEvery = signal(1);
@@ -121,6 +122,7 @@ export function AutomationEditor(props: { id: string | null }) {
     mode.set(a.mode ?? "single");
     enabled.set(a.enabled ?? true);
     catchUpMin.set(rec?.catch_up_within_min ?? 0);
+    resumeMin.set(rec?.resume_within_min ?? 0);
     retryCount.set(rec?.retry_attempts ?? 0);
     const secs = rec?.retry_interval_s ?? 60;
     retryUnit.set(secs % 60 === 0 ? "min" : "s");
@@ -135,6 +137,7 @@ export function AutomationEditor(props: { id: string | null }) {
   const recovery = (): Recovery | undefined => {
     const r: Recovery = {};
     if (catchUpMin() > 0) r.catch_up_within_min = Math.round(catchUpMin());
+    if (resumeMin() > 0) r.resume_within_min = Math.round(resumeMin());
     if (retryCount() > 0) {
       r.retry_attempts = Math.round(retryCount());
       const secs = Math.round(retryEvery() * (retryUnit() === "min" ? 60 : 1));
@@ -543,7 +546,7 @@ export function AutomationEditor(props: { id: string | null }) {
                     {() => {
                       version();
                       return untrack(() => (
-                        <RecoverySettings catchUpMin={catchUpMin} retryCount={retryCount} retryEvery={retryEvery} retryUnit={retryUnit} />
+                        <RecoverySettings catchUpMin={catchUpMin} resumeMin={resumeMin} retryCount={retryCount} retryEvery={retryEvery} retryUnit={retryUnit} />
                       ));
                     }}
                   </div>
@@ -587,21 +590,26 @@ export function AutomationEditor(props: { id: string | null }) {
 type NumSignal = { (): number; set(v: number): void };
 
 /** Advanced: what to do when the hub was off or a device did not answer. */
-function RecoverySettings(props: { catchUpMin: NumSignal; retryCount: NumSignal; retryEvery: NumSignal; retryUnit: Signal<string> }) {
-  const { catchUpMin, retryCount, retryEvery, retryUnit } = props;
+function RecoverySettings(props: { catchUpMin: NumSignal; resumeMin: NumSignal; retryCount: NumSignal; retryEvery: NumSignal; retryUnit: Signal<string> }) {
+  const { catchUpMin, resumeMin, retryCount, retryEvery, retryUnit } = props;
   const catchUp = signal(catchUpMin() > 0);
+  const resume = signal(resumeMin() > 0);
   const retry = signal(retryCount() > 0);
-  const open = signal(catchUp() || retry());
+  const open = signal(catchUp() || resume() || retry());
   clientEffect(() => {
     if (catchUp() && catchUpMin() <= 0) catchUpMin.set(60);
     if (!catchUp() && catchUpMin() > 0) catchUpMin.set(0);
+  });
+  clientEffect(() => {
+    if (resume() && resumeMin() <= 0) resumeMin.set(60);
+    if (!resume() && resumeMin() > 0) resumeMin.set(0);
   });
   clientEffect(() => {
     if (retry() && retryCount() <= 0) retryCount.set(3);
     if (!retry() && retryCount() > 0) retryCount.set(0);
   });
   const summary = () =>
-    [catchUp() && `catch up ≤ ${catchUpMin()} min`, retry() && `retry ${retryCount()}× every ${retryEvery()} ${retryUnit() === "min" ? "min" : "s"}`].filter(Boolean).join(" · ") || "off";
+    [catchUp() && `catch up ≤ ${catchUpMin()} min`, resume() && `finish ≤ ${resumeMin()} min late`, retry() && `retry ${retryCount()}× every ${retryEvery()} ${retryUnit() === "min" ? "min" : "s"}`].filter(Boolean).join(" · ") || "off";
   return (
     <Disclosure isExpanded={open} class="rounded-xl border border-separator/70 bg-surface px-4">
       <Disclosure.Heading>
@@ -634,6 +642,29 @@ function RecoverySettings(props: { catchUpMin: NumSignal; retryCount: NumSignal;
                     onChange={(v) => catchUpMin.set(Math.max(1, v ?? 1))}
                   />
                   <span>minutes ago</span>
+                </label>
+              )
+            }
+          </div>
+          <div class="flex flex-col gap-2">
+            <Switch isSelected={resume} label="Finish runs interrupted by a restart" />
+            <p class="text-xs text-muted">
+              A run waiting in a delay (for example "turn the light off after 30 minutes") continues after the hub restarts, unless the
+              automation was changed meanwhile.
+            </p>
+            {() =>
+              resume() && (
+                <label class="flex items-center gap-2 text-sm">
+                  <span>If less than</span>
+                  <NumInput
+                    aria-label="Resume window in minutes"
+                    class="w-24"
+                    min={1}
+                    max={1440}
+                    value={() => resumeMin()}
+                    onChange={(v) => resumeMin.set(Math.max(1, v ?? 1))}
+                  />
+                  <span>minutes late</span>
                 </label>
               )
             }
