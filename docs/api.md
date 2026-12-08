@@ -24,6 +24,8 @@ All paths relative to hub base. UI must call them **relative** (`api/...`, never
 | POST | `/api/auth/mfa/enable` | `{ "code" }` | `{ "recovery_codes": [10] }` (shown once; stored as sha256) |
 | POST | `/api/auth/mfa/recovery_codes` | `{ "code" }` (current TOTP) | `{ "recovery_codes": [10] }`; old codes stop working |
 | DELETE | `/api/auth/mfa` | `{ "password" }` | `{}`; turns two-factor off |
+| GET | `/api/auth/trusted_networks` (admin) | – | `{ "networks": [cidr], "your_ip", "via_relay", "trusted_here" }`; sign-ins from these networks skip the two-factor code (password still required). Relay traffic (`x-alfred-via: relay`, stamped by the hub-side tunnel) is never trusted |
+| PUT | `/api/auth/trusted_networks` (admin) | `{ "networks": [cidr] }` | same as GET; 400 on invalid or too-wide ranges (< /8 IPv4, < /32 IPv6) |
 | GET | `/api/auth/blocked` (admin) | – | `[{ "key","failures","last_failure","retry_in" }]`; `key` = `ip`, `ip\|username` or `mfa\|user_id`; last 24 h, in memory. Active backoffs also raise a `security:logins:*` repair |
 | DELETE | `/api/auth/blocked/:key` (admin) | – | `{ "cleared": n }`; an ip key also clears its `ip\|username` pairs |
 | POST | `/api/auth/logout` | – | `{}` |

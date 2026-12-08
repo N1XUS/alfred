@@ -95,6 +95,12 @@ pub fn b64_decode(s: &str) -> Result<Vec<u8>, base64::DecodeError> {
     base64::engine::general_purpose::STANDARD.decode(s)
 }
 
+/// Header the hub-side tunnel sets on every request it forwards to the local hub
+/// (any copy sent by the remote client is dropped), so the hub can tell relay traffic
+/// from a local reverse proxy: both arrive from loopback with `X-Forwarded-For`.
+pub const VIA_HEADER: &str = "x-alfred-via";
+pub const VIA_RELAY: &str = "relay";
+
 /// Hop-by-hop headers that must never cross the tunnel (either direction).
 pub fn is_hop_by_hop(name: &str) -> bool {
     matches!(

@@ -290,6 +290,13 @@ impl FromRequestParts<AppState> for Admin {
     }
 }
 
+/// Request came through the remote-access relay (the hub-side tunnel stamps every
+/// forwarded request and drops any client-sent copy). A direct client sending the header
+/// only makes itself less trusted.
+pub fn via_relay(headers: &axum::http::HeaderMap) -> bool {
+    headers.contains_key(alfred_tunnel::proto::VIA_HEADER)
+}
+
 /// Client IP, honouring X-Forwarded-For only from trusted proxies.
 pub struct ClientIp(pub String);
 

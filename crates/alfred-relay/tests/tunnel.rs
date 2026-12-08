@@ -38,6 +38,7 @@ async fn start_fake_hub() -> SocketAddr {
                     "x-forwarded-proto": get("x-forwarded-proto"),
                     "x-forwarded-for": get("x-forwarded-for"),
                     "x-custom": get("x-custom"),
+                    "x-alfred-via": get("x-alfred-via"),
                 }))
             }),
         )
@@ -401,6 +402,7 @@ async fn spoofed_forwarded_for_ignored_unless_trusted_proxy() {
     let v: serde_json::Value = client()
         .get(format!("http://{relay}/h/{hub_id}/api/headers"))
         .header("x-forwarded-for", "10.9.9.9")
+        .header("x-alfred-via", "lan")
         .send()
         .await
         .unwrap()
@@ -408,6 +410,7 @@ async fn spoofed_forwarded_for_ignored_unless_trusted_proxy() {
         .await
         .unwrap();
     assert_eq!(v["x-forwarded-for"], "127.0.0.1");
+    assert_eq!(v["x-alfred-via"], "relay", "the tunnel marks relay traffic and drops a client's copy");
 
     let hub = start_fake_hub().await;
     let (relay, _) = start_relay_with(None, |c| c.trusted_proxies = vec!["127.0.0.1".parse().unwrap()]).await;

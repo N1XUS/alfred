@@ -480,3 +480,35 @@ async fn two_factor_login_over_http() {
     let (_, v) = call(&t, "GET", "/api/auth/mfa", Some(&t.user), None, None).await;
     assert_eq!(v["enabled"], false);
 }
+
+#[tokio::test]
+async fn trusted_network_skips_second_factor_but_never_via_relay() {
+    let t = setup();
+    let bob = t.state.auth.users().into_iter().find(|u| u.username == "bob").unwrap();
+    let (secret, _) = t.state.auth.mfa_setup(&bob.id).unwrap();
+    let step = crate::auth::totp::step_of(chrono::Utc::now().timestamp() as u64);
+    t.state.auth.mfa_enable(&bob.id, &format!("{:06}", crate::auth::totp::code_at(&crate::auth::totp::base32_decode(&secret).unwrap(), step))).unwrap();
+    let (st, _) = call(&t, "PUT", "/api/auth/trusted_networks", Some(&t.user), Some(json!({ "networks": ["192.168.1.0/24"] })), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, v) = call(&t, "PUT", "/api/auth/trusted_networks", Some(&t.admin), Some(json!({ "networks": ["192.168.1.0/24"] })), Some("192.168.1.20:5000")).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v["trusted_here"], true);
+    let login = json!({ "username": "bob", "password": "password123" });
+    let (_, v) = call(&t, "POST", "/api/auth/login", None, Some(login.clone()), Some("192.168.1.9:4000")).await;
+    assert!(v["token"].is_string(), "home network: password only");
+    let (_, v) = call(&t, "POST", "/api/auth/login", None, Some(login.clone()), Some("192.168.2.9:4000")).await;
+    assert_eq!(v["mfa_required"], true);
+    // Relay traffic reports a client address, possibly a private one: never trusted.
+    let mut req = Request::builder()
+        .method("POST")
+        .uri("/api/auth/login")
+        .header("content-type", "application/json")
+        .header("x-forwarded-for", "192.168.1.9")
+        .header("x-alfred-via", "relay")
+        .body(Body::from(login.to_string()))
+        .unwrap();
+    req.extensions_mut().insert(ConnectInfo("127.0.0.1:6000".parse::<SocketAddr>().unwrap()));
+    let res = t.app.clone().oneshot(req).await.unwrap();
+    let v: Value = serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(v["mfa_required"], true);
+}

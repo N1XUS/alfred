@@ -110,6 +110,7 @@ pub struct TokenInfo {
 
 const K_USER: &str = "auth/users/";
 const K_TOKEN: &str = "auth/tokens/";
+const K_TRUSTED_NETS: &str = "auth/trusted_networks";
 const SESSION_DAYS: i64 = 30;
 
 /// Failed logins allowed per (ip, username) before backoff starts.
@@ -168,6 +169,33 @@ pub struct Auth {
     challenges: Mutex<HashMap<String, Challenge>>,
     /// Authenticator secrets offered by setup and not yet confirmed, per user.
     pending_totp: Mutex<HashMap<String, (String, DateTime<Utc>)>>,
+}
+
+/// Parse `addr/prefix` (or a bare address = single host) into (network, prefix, is_v4).
+fn parse_cidr(s: &str) -> Option<(u128, u32, bool)> {
+    let (a, p) = s.trim().split_once('/').map_or((s.trim(), None), |(a, p)| (a, Some(p)));
+    let ip: std::net::IpAddr = a.parse().ok()?;
+    let (bits, v4, max) = match ip.to_canonical() {
+        std::net::IpAddr::V4(v) => (u32::from(v) as u128, true, 32),
+        std::net::IpAddr::V6(v) => (u128::from(v), false, 128),
+    };
+    let prefix = match p {
+        Some(p) => p.parse::<u32>().ok().filter(|p| *p <= max)?,
+        None => max,
+    };
+    Some((bits & mask(prefix, max), prefix, v4))
+}
+
+/// Network mask with the top `prefix` of `max` (32 or 128) bits set.
+fn mask(prefix: u32, max: u32) -> u128 {
+    let full = if max >= 128 { u128::MAX } else { (1u128 << max) - 1 };
+    full & !full.checked_shr(prefix).unwrap_or(0)
+}
+
+/// Whether `ip` is inside any of `nets` (CIDR strings; invalid entries never match).
+pub fn ip_in_networks(ip: &str, nets: &[String]) -> bool {
+    let Some((addr, _, v4)) = parse_cidr(ip) else { return false };
+    nets.iter().filter_map(|n| parse_cidr(n)).any(|(net, prefix, nv4)| nv4 == v4 && addr & mask(prefix, if v4 { 32 } else { 128 }) == net)
 }
 
 /// Backoff for `n` failures with `free` free attempts: none, then 30 s doubling up to 1 h.
@@ -416,7 +444,9 @@ impl Auth {
 
     /// Login. Throttled per (client ip, username) and per client ip with exponential
     /// backoff, so a remote attacker cannot lock a user out from everywhere.
-    pub fn login(&self, username: &str, password: &str, client: &str) -> Result<Login> {
+    /// `trusted_network`: the client is on a home network where the second factor is
+    /// skipped (never true for relay traffic; see [`Auth::is_trusted_network`]).
+    pub fn login(&self, username: &str, password: &str, client: &str, trusted_network: bool) -> Result<Login> {
         let username = username.trim().to_lowercase();
         let pair = format!("{client}|{username}");
         let wait = self.wait_secs(&pair, FREE_FAILURES_PAIR).max(self.wait_secs(client, FREE_FAILURES_IP));
@@ -435,7 +465,7 @@ impl Auth {
             bail!("invalid username or password");
         };
         self.failures.lock().remove(&pair);
-        if user.totp.is_some() {
+        if user.totp.is_some() && !trusted_network {
             let challenge = random_token();
             let mut c = self.challenges.lock();
             let now = Utc::now();
@@ -445,6 +475,33 @@ impl Auth {
         }
         let token = self.issue(&user.id, "Login", TokenKind::Session)?;
         Ok(Login::Token(token, user))
+    }
+
+    /// Home networks (CIDR) where two-factor sign-in is skipped; the password is still needed.
+    pub fn trusted_networks(&self) -> Vec<String> {
+        self.storage.get(K_TRUSTED_NETS).ok().flatten().unwrap_or_default()
+    }
+
+    pub fn set_trusted_networks(&self, nets: Vec<String>) -> Result<Vec<String>> {
+        let mut out = Vec::new();
+        for n in nets.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
+            let Some((_, prefix, v4)) = parse_cidr(n) else { bail!("not a network: {n} (use e.g. 192.168.1.0/24)") };
+            // Refuse "everything" ranges: they would turn two-factor off for the internet.
+            if prefix < if v4 { 8 } else { 32 } {
+                bail!("{n} is too wide; list your home network, e.g. 192.168.1.0/24");
+            }
+            if !out.iter().any(|o: &String| o == n) {
+                out.push(n.to_owned());
+            }
+        }
+        self.storage.set(K_TRUSTED_NETS, &out)?;
+        Ok(out)
+    }
+
+    /// `client` is in a trusted home network and the request did not come through the
+    /// relay (relay traffic is never trusted, whatever address it reports).
+    pub fn is_trusted_network(&self, client: &str, via_relay: bool) -> bool {
+        !via_relay && ip_in_networks(client, &self.trusted_networks())
     }
 
     /// Second login step: a code from the authenticator app or an unused recovery code.
@@ -721,7 +778,7 @@ mod tests {
         assert!(a.mfa_setup(&u.id).is_err(), "already on");
 
         // Password alone no longer signs in.
-        let Login::Mfa(ch) = a.login("me", "password123", "1.1.1.1").unwrap() else { panic!("expected challenge") };
+        let Login::Mfa(ch) = a.login("me", "password123", "1.1.1.1", false).unwrap() else { panic!("expected challenge") };
         assert!(a.login_mfa(&ch, &codes[0], "2.2.2.2").is_err(), "challenge bound to client ip");
         // A step at or before the last accepted one is refused (no replay).
         let mut stored = a.user(&u.id).unwrap();
@@ -733,12 +790,12 @@ mod tests {
         assert!(a.validate(&tok).is_some());
         assert!(a.login_mfa(&ch, &codes[1], "1.1.1.1").is_err(), "challenge single use");
         assert_eq!(a.mfa_recovery_left(&u.id), Some(totp::RECOVERY_CODES - 1));
-        let Login::Mfa(ch) = a.login("me", "password123", "1.1.1.1").unwrap() else { panic!() };
+        let Login::Mfa(ch) = a.login("me", "password123", "1.1.1.1", false).unwrap() else { panic!() };
         assert!(a.login_mfa(&ch, &codes[0], "1.1.1.1").is_err(), "recovery code single use");
 
         // Wrong codes burn the challenge (and throttle the user's second step).
         a.unblock(&format!("mfa|{}", u.id));
-        let Login::Mfa(ch) = a.login("me", "password123", "3.3.3.3").unwrap() else { panic!() };
+        let Login::Mfa(ch) = a.login("me", "password123", "3.3.3.3", false).unwrap() else { panic!() };
         for _ in 0..MFA_CHALLENGE_ATTEMPTS {
             let _ = a.login_mfa(&ch, "aaaa-bbbb", "3.3.3.3");
         }
@@ -748,7 +805,34 @@ mod tests {
         assert!(a.mfa_disable(&u.id, "wrong-pass").is_err());
         a.mfa_disable(&u.id, "password123").unwrap();
         assert!(!a.user(&u.id).unwrap().mfa);
-        assert!(matches!(a.login("me", "password123", "4.4.4.4").unwrap(), Login::Token(..)));
+        assert!(matches!(a.login("me", "password123", "4.4.4.4", false).unwrap(), Login::Token(..)));
+    }
+
+    #[test]
+    fn trusted_networks_match_and_skip_second_factor() {
+        let nets = vec!["192.168.1.0/24".to_owned(), "fd00::/64".to_owned(), "10.0.0.7".to_owned()];
+        assert!(ip_in_networks("192.168.1.42", &nets));
+        assert!(ip_in_networks("::ffff:192.168.1.42", &nets), "v4-mapped");
+        assert!(!ip_in_networks("192.168.2.1", &nets));
+        assert!(ip_in_networks("fd00::1234", &nets));
+        assert!(!ip_in_networks("fd00:0:0:1::1", &nets));
+        assert!(ip_in_networks("10.0.0.7", &nets) && !ip_in_networks("10.0.0.8", &nets));
+        assert!(!ip_in_networks("unknown", &nets));
+
+        let (s, _d) = Storage::temp();
+        let a = Auth::new(s);
+        assert!(a.set_trusted_networks(vec!["0.0.0.0/0".into()]).is_err(), "too wide");
+        assert!(a.set_trusted_networks(vec!["nonsense".into()]).is_err());
+        assert_eq!(a.set_trusted_networks(vec![" 192.168.1.0/24 ".into(), "192.168.1.0/24".into()]).unwrap(), vec!["192.168.1.0/24"]);
+        assert!(a.is_trusted_network("192.168.1.5", false));
+        assert!(!a.is_trusted_network("192.168.1.5", true), "relay never trusted");
+
+        let u = a.create_user("me", "password123", "", true).unwrap();
+        let (secret, _) = a.mfa_setup(&u.id).unwrap();
+        a.mfa_enable(&u.id, &code_now(&secret)).unwrap();
+        assert!(matches!(a.login("me", "password123", "192.168.1.5", true).unwrap(), Login::Token(..)));
+        assert!(matches!(a.login("me", "password123", "192.168.1.5", false).unwrap(), Login::Mfa(_)));
+        assert!(a.login("me", "wrong-pass", "192.168.1.5", true).is_err(), "password still required");
     }
 
     #[test]
@@ -757,14 +841,14 @@ mod tests {
         let a = Auth::new(s);
         a.create_user("x", "password123", "", true).unwrap();
         for _ in 0..FREE_FAILURES_PAIR {
-            let _ = a.login("x", "bad-password", "9.9.9.9");
+            let _ = a.login("x", "bad-password", "9.9.9.9", false);
         }
         let b = a.blocked();
         let pair = b.iter().find(|b| b.key == "9.9.9.9|x").unwrap();
         assert!(pair.retry_in > 0 && pair.failures == FREE_FAILURES_PAIR);
         assert_eq!(a.unblock("9.9.9.9"), 2, "ip clears its pairs too");
         assert!(a.blocked().is_empty());
-        assert!(a.login("x", "password123", "9.9.9.9").is_ok());
+        assert!(a.login("x", "password123", "9.9.9.9", false).is_ok());
     }
 
     #[test]
@@ -775,11 +859,11 @@ mod tests {
         let u = a.create_user("Admin", "correct horse", "Admin", true).unwrap();
         assert!(a.create_user("admin", "whatever12", "x", false).is_err(), "duplicate username");
         assert!(a.create_user("bob", "short", "x", false).is_err(), "short password");
-        let (tok, lu) = signed_in(a.login("admin", "correct horse", "1.2.3.4").unwrap());
+        let (tok, lu) = signed_in(a.login("admin", "correct horse", "1.2.3.4", false).unwrap());
         assert_eq!(lu.id, u.id);
         assert_eq!(a.validate(&tok).unwrap().id, u.id);
         assert!(a.validate("deadbeef").is_none());
-        assert!(a.login("admin", "wrong password", "1.2.3.4").is_err());
+        assert!(a.login("admin", "wrong password", "1.2.3.4", false).is_err());
         let ll = a.issue(&u.id, "phone", TokenKind::LongLived).unwrap();
         let id = a.tokens(&u.id).into_iter().find(|t| t.name == "phone").unwrap().id;
         assert!(a.revoke(&u.id, &id).unwrap());
@@ -792,7 +876,7 @@ mod tests {
         assert!(a.update_user(&u.id, None, Some(false), None).is_err(), "last admin cannot be demoted");
         let e = a.update_user(&u.id, Some("Boss"), None, Some("another pass")).unwrap();
         assert_eq!(e.name, "Boss");
-        assert!(a.login("admin", "another pass", "5.5.5.5").is_ok());
+        assert!(a.login("admin", "another pass", "5.5.5.5", false).is_ok());
     }
 
     #[test]
@@ -801,17 +885,17 @@ mod tests {
         let a = Auth::new(s);
         a.create_user("x", "password123", "", true).unwrap();
         for _ in 0..5 {
-            let _ = a.login("x", "bad-password", "9.9.9.9");
+            let _ = a.login("x", "bad-password", "9.9.9.9", false);
         }
-        let e = a.login("x", "password123", "9.9.9.9").unwrap_err();
+        let e = a.login("x", "password123", "9.9.9.9", false).unwrap_err();
         assert!(e.to_string().contains("too many"));
         // No global lockout of the account: the owner can still log in from elsewhere.
-        assert!(a.login("x", "password123", "1.1.1.1").is_ok());
+        assert!(a.login("x", "password123", "1.1.1.1", false).is_ok());
         // Spraying many usernames from one ip trips the per-ip throttle.
         for i in 0..FREE_FAILURES_IP {
-            let _ = a.login(&format!("nobody{i}"), "whatever", "7.7.7.7");
+            let _ = a.login(&format!("nobody{i}"), "whatever", "7.7.7.7", false);
         }
-        assert!(a.login("x", "password123", "7.7.7.7").unwrap_err().to_string().contains("too many"));
+        assert!(a.login("x", "password123", "7.7.7.7", false).unwrap_err().to_string().contains("too many"));
     }
 
     #[test]
@@ -827,7 +911,7 @@ mod tests {
         let (s, _d) = Storage::temp();
         let a = Auth::new(s);
         let u = a.create_user("me", "password123", "", true).unwrap();
-        let (cur, _) = signed_in(a.login("me", "password123", "1.1.1.1").unwrap());
+        let (cur, _) = signed_in(a.login("me", "password123", "1.1.1.1", false).unwrap());
         let other = a.issue(&u.id, "phone", TokenKind::LongLived).unwrap();
         a.set_password_keep(&u.id, "password456", Some(&cur)).unwrap();
         assert!(a.validate(&cur).is_some());

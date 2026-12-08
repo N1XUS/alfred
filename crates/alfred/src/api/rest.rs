@@ -30,6 +30,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/auth/mfa/enable", post(mfa_enable))
         .route("/api/auth/mfa/recovery_codes", post(mfa_recovery_codes))
         .route("/api/auth/blocked", get(blocked))
+        .route("/api/auth/trusted_networks", get(trusted_networks).put(put_trusted_networks))
         .route("/api/auth/blocked/{key}", delete(unblock))
         .route("/api/auth/password", post(change_password))
         .route("/api/auth/revoke_all", post(revoke_all))
@@ -175,10 +176,11 @@ struct LoginReq {
     password: String,
 }
 
-async fn login(State(s): State<AppState>, ClientIp(ip): ClientIp, Json(r): Json<LoginReq>) -> ApiResult<Json<Value>> {
+async fn login(State(s): State<AppState>, ClientIp(ip): ClientIp, headers: axum::http::HeaderMap, Json(r): Json<LoginReq>) -> ApiResult<Json<Value>> {
     let auth = s.auth.clone();
+    let trusted = auth.is_trusted_network(&ip, super::via_relay(&headers));
     // Argon2 is CPU heavy (esp. on a Pi): keep it off the async workers.
-    let res = tokio::task::spawn_blocking(move || auth.login(&r.username, &r.password, &ip)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.map_err(login_error)?;
+    let res = tokio::task::spawn_blocking(move || auth.login(&r.username, &r.password, &ip, trusted)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.map_err(login_error)?;
     Ok(Json(match res {
         Login::Token(token, user) => json!({ "token": token, "user": user }),
         Login::Mfa(challenge) => json!({ "mfa_required": true, "mfa_token": challenge }),
@@ -237,6 +239,26 @@ async fn mfa_disable(State(s): State<AppState>, u: CurrentUser, Json(r): Json<Pa
 async fn reset_user_mfa(State(s): State<AppState>, _a: Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     s.auth.mfa_reset(&id)?;
     Ok(Json(json!({})))
+}
+
+fn trusted_networks_view(s: &AppState, ip: &str, headers: &axum::http::HeaderMap) -> Value {
+    let relay = super::via_relay(headers);
+    json!({ "networks": s.auth.trusted_networks(), "your_ip": ip, "via_relay": relay, "trusted_here": s.auth.is_trusted_network(ip, relay) })
+}
+
+/// Admin: home networks where two-factor sign-in is skipped, plus where the caller is.
+async fn trusted_networks(State(s): State<AppState>, _a: Admin, ClientIp(ip): ClientIp, headers: axum::http::HeaderMap) -> Json<Value> {
+    Json(trusted_networks_view(&s, &ip, &headers))
+}
+
+#[derive(Deserialize)]
+struct TrustedNetworksReq {
+    networks: Vec<String>,
+}
+
+async fn put_trusted_networks(State(s): State<AppState>, _a: Admin, ClientIp(ip): ClientIp, headers: axum::http::HeaderMap, Json(r): Json<TrustedNetworksReq>) -> ApiResult<Json<Value>> {
+    s.auth.set_trusted_networks(r.networks)?;
+    Ok(Json(trusted_networks_view(&s, &ip, &headers)))
 }
 
 /// Admin: login sources with recent failures and their current backoff.

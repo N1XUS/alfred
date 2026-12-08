@@ -9,10 +9,10 @@ import { Modal } from "@rivetjs/ui/modal";
 import { QRCode } from "@rivetjs/ui/qr-code";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
-import { Copy, Download, KeyRound, RefreshCw, ShieldCheck, ShieldOff, Unlock } from "lucide";
+import { Copy, Download, House, KeyRound, Plus, RefreshCw, ShieldCheck, ShieldOff, Unlock, X } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
 import { attempt, isAdmin, user } from "../api/store.ts";
-import type { BlockedLogin, MfaStatus } from "../api/types.ts";
+import type { BlockedLogin, MfaStatus, TrustedNetworks } from "../api/types.ts";
 import { FIELD, Loading, LoadError, Panel } from "./common.tsx";
 import { relativeTime } from "../lib/format.ts";
 
@@ -20,6 +20,7 @@ export function SecuritySection() {
   return (
     <div class="flex flex-col gap-5">
       <TwoFactorPanel />
+      {untrack(isAdmin) && <TrustedNetworksPanel />}
       {untrack(isAdmin) && <FailedLoginsPanel />}
     </div>
   );
@@ -312,6 +313,119 @@ function TwoFactorPanel() {
           </Button>
         </Modal.Footer>
       </Modal.Content>
+    </Panel>
+  );
+}
+
+/** Private IPv4 address → its /24 (the usual home network); otherwise null. */
+function homeNetworkOf(ip: string): string | null {
+  const m = /^(?:::ffff:)?(\d+)\.(\d+)\.(\d+)\.\d+$/.exec(ip);
+  if (!m) return null;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  const priv = a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  return priv ? `${m[1]}.${m[2]}.${m[3]}.0/24` : null;
+}
+
+function TrustedNetworksPanel() {
+  const data = signal<TrustedNetworks | null>(null);
+  const error = signal("");
+  const draft = signal("");
+  const saving = signal(false);
+  const load = async () => {
+    error.set("");
+    try {
+      data.set(await api.trustedNetworks());
+    } catch (err) {
+      error.set(errorMessage(err));
+    }
+  };
+  clientEffect(() => {
+    void load();
+  });
+
+  const save = async (networks: string[]) => {
+    saving.set(true);
+    const r = await attempt(() => api.setTrustedNetworks(networks), "Could not save networks", "Saved");
+    saving.set(false);
+    if (r) {
+      data.set(r);
+      draft.set("");
+    }
+  };
+  const add = (n: string) => {
+    const v = n.trim();
+    if (v) void save([...(data()?.networks ?? []), v]);
+  };
+  const suggestion = () => {
+    const d = data();
+    if (!d || d.via_relay) return null;
+    const n = homeNetworkOf(d.your_ip);
+    return n && !d.networks.includes(n) ? n : null;
+  };
+
+  return (
+    <Panel>
+      <h2 class="mb-1 font-semibold">Home networks</h2>
+      <p class="mb-3 text-sm text-muted">
+        Signing in from these networks skips the two-factor code; the password is still needed. Connections through remote access never count as home.
+      </p>
+      {() =>
+        error() ? (
+          <LoadError message={error()} onRetry={load} />
+        ) : data() === null ? (
+          <Loading />
+        ) : (
+          <div class="flex flex-col gap-3">
+            {data()!.networks.length ? (
+              <ul class="flex flex-wrap gap-2">
+                <For each={data()!.networks} by={(n) => n}>
+                  {(n) => (
+                    <li class="flex items-center gap-1 rounded-full bg-default py-1 pr-1 pl-3 font-mono text-sm">
+                      {n()}
+                      <Button
+                        isIconOnly
+                        size="sm"
+                        variant="ghost"
+                        class="size-6 min-w-6"
+                        aria-label={`Remove ${n()}`}
+                        isDisabled={saving()}
+                        onPress={() => save(data()!.networks.filter((x) => x !== n()))}
+                      >
+                        <Icon icon={X} size={12} />
+                      </Button>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            ) : (
+              <p class="text-sm text-muted">None: the code is asked everywhere.</p>
+            )}
+            <form
+              class="flex items-end gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                add(draft());
+              }}
+            >
+              <TextField class="flex-1" variant={FIELD} label="Add a network" value={draft} placeholder="192.168.1.0/24" spellCheck={false} autoComplete="off" />
+              <Button type="submit" variant="secondary" isPending={saving()} isDisabled={!draft().trim()}>
+                <Icon icon={Plus} size={14} />
+                Add
+              </Button>
+            </form>
+            <p class="text-xs text-muted">
+              You're connecting from <span class="font-mono">{data()!.your_ip}</span>
+              {data()!.via_relay ? " through remote access." : data()!.trusted_here ? ", a home network." : ", not a home network."}
+            </p>
+            {suggestion() && (
+              <Button variant="tertiary" size="sm" class="self-start" isDisabled={saving()} onPress={() => add(suggestion()!)}>
+                <Icon icon={House} size={14} />
+                Add this network ({suggestion()})
+              </Button>
+            )}
+          </div>
+        )
+      }
     </Panel>
   );
 }

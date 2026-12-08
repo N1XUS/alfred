@@ -30,6 +30,16 @@ export interface MfaStatus {
   recovery_codes_left: number | null;
 }
 
+/** Home networks where two-factor sign-in is skipped (admin). */
+export interface TrustedNetworks {
+  networks: string[];
+  /** The caller's address as the hub sees it. */
+  your_ip: string;
+  /** This request came through the remote-access relay (never trusted). */
+  via_relay: boolean;
+  trusted_here: boolean;
+}
+
 /** A login source with recent failed sign-ins (`ip`, `ip|username` or `mfa|user id`). */
 export interface BlockedLogin {
   key: string;

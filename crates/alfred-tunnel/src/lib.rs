@@ -380,13 +380,14 @@ async fn http_request(
     };
     let mut hm = reqwest::header::HeaderMap::new();
     for (k, v) in &headers {
-        if is_hop_by_hop(k) || k.eq_ignore_ascii_case("content-length") {
+        if is_hop_by_hop(k) || k.eq_ignore_ascii_case("content-length") || k.eq_ignore_ascii_case(proto::VIA_HEADER) {
             continue;
         }
         if let (Ok(k), Ok(v)) = (HeaderName::from_bytes(k.as_bytes()), HeaderValue::from_str(v)) {
             hm.append(k, v);
         }
     }
+    hm.insert(proto::VIA_HEADER, HeaderValue::from_static(proto::VIA_RELAY));
     let url = format!("{}{}", ctx.local_base, path);
     let res = match ctx.client.request(method, url).headers(hm).body(body).send().await {
         Ok(r) => r,
@@ -452,13 +453,14 @@ async fn ws_stream(
     let local = async {
         let mut req = url.as_str().into_client_request()?;
         for (k, v) in &headers {
-            if is_hop_by_hop(k) || is_ws_handshake(k) {
+            if is_hop_by_hop(k) || is_ws_handshake(k) || k.eq_ignore_ascii_case(proto::VIA_HEADER) {
                 continue;
             }
             if let (Ok(k), Ok(v)) = (HeaderName::from_bytes(k.as_bytes()), HeaderValue::from_str(v)) {
                 req.headers_mut().append(k, v);
             }
         }
+        req.headers_mut().insert(proto::VIA_HEADER, HeaderValue::from_static(proto::VIA_RELAY));
         tokio_tungstenite::connect_async(req).await.map(|(ws, _)| ws)
     }
     .await;
