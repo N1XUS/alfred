@@ -759,7 +759,28 @@ impl Brief {
         } else {
             format!("Heating cost {cost:.2} {unit} today.")
         };
-        Some(json!({ "text": text, "cost": cost, "saved": saved, "unit": unit, "adjustments": adjustments, "plan": st.pointer("/plan/headline").cloned().unwrap_or(Value::Null) }))
+        // The plan's moves that already ran today, biggest saving first.
+        let tz = self.hub.core_config().tz();
+        let hm = |s: &str| DateTime::parse_from_rfc3339(s).map(|t| t.with_timezone(&tz).format("%H:%M").to_string()).unwrap_or_default();
+        let mut moves: Vec<Value> = today
+            .get("decisions")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|d| d["saved"].as_f64().unwrap_or(0.0) >= 0.005)
+            .map(|d| {
+                let (subject, saved) = (d["subject"].as_str().unwrap_or_default(), d["saved"].as_f64().unwrap_or(0.0));
+                json!({ "subject": subject, "from": d["from"], "to": d["to"], "saved": saved, "why": d["text"],
+                        "text": format!("{subject} ran {}–{} while energy was cheaper, ≈{saved:.2} {unit} saved", hm(d["from"].as_str().unwrap_or_default()), hm(d["to"].as_str().unwrap_or_default())) })
+            })
+            .collect();
+        moves.sort_by(|a, b| b["saved"].as_f64().unwrap_or(0.0).total_cmp(&a["saved"].as_f64().unwrap_or(0.0)));
+        moves.truncate(3);
+        let text = match moves.first() {
+            Some(m) if m["saved"].as_f64().unwrap_or(0.0) >= 0.01 => format!("{text} Best move: {}.", m["text"].as_str().unwrap_or_default()),
+            _ => text,
+        };
+        Some(json!({ "text": text, "cost": cost, "saved": saved, "unit": unit, "adjustments": adjustments, "moves": moves, "plan": st.pointer("/plan/headline").cloned().unwrap_or(Value::Null) }))
     }
 
     fn register_services(self: &Arc<Self>) {
@@ -770,7 +791,7 @@ impl Brief {
             "brief",
             "get",
             "Get daily brief",
-            "What Alfred did in the last 24 h, on its own (automations) or when asked (chat, MCP): {headline, total, asked, items:[{id, at, by (automation|assistant|mcp), name, text (what changed), why, learned, mine, changes, undone, reverted, can_undo, new}], heating:{text, saved, cost}, attention:[{automation, name, overrides, text}]}. Use it to tell the user what you did for them; brief.undo puts a run back.",
+            "What Alfred did in the last 24 h, on its own (automations) or when asked (chat, MCP): {headline, total, asked, items:[{id, at, by (automation|assistant|mcp), name, text (what changed), why, learned, mine, changes, undone, reverted, can_undo, new}], heating:{text, saved, cost, moves:[{subject, from, to, saved, text, why}] (plan moves that ran today, biggest saving first)}, attention:[{automation, name, overrides, text}]}. Use it to tell the user what you did for them; brief.undo puts a run back.",
             json!({}),
             Arc::new(move |_hub, call| {
                 let m = m.clone();

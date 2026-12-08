@@ -26,7 +26,7 @@
 
 use super::model::{Flow, House, HState, Inputs};
 use chrono::{DateTime, Duration, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default)]
 pub struct ZoneLine {
@@ -271,6 +271,8 @@ pub struct StepRec {
     pub air: Vec<f64>,
     pub floor: Vec<Option<f64>>,
     pub cost: f64,
+    /// Energy bought this step (kWh).
+    pub kwh: f64,
     pub penalty: f64,
     /// Buffer mean temperature at the step end, heat into it (kW, step mean).
     pub buffer_t: f64,
@@ -325,6 +327,7 @@ pub fn run(h: &House, init: &HState, hz: &Horizon, vars: &[Var], slots: &[Vec<bo
             out.cost += c;
             out.energy_kwh += kwh;
             rec.cost += c;
+            rec.kwh += kwh;
             if let Some(b) = &h.buffer {
                 let on = f.source_kw[b.source] > 0.01;
                 if on && !st.buffer_src_on {
@@ -504,12 +507,17 @@ pub struct SeriesBuffer {
     pub charging: Vec<bool>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Decision {
     pub from: String,
     pub to: String,
     pub subject: String,
     pub text: String,
+    /// What this block saved against the thermostat-only baseline (€, ≥ 0): its energy priced at the
+    /// baseline's average price minus what it actually cost. Scaled so the blocks never add up to more
+    /// than the plan's total saving.
+    #[serde(default)]
+    pub saved: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -586,6 +594,33 @@ fn describe(h: &House, hz: &Horizon, vars: Vec<Var>, slots: Vec<Vec<bool>>, r: R
     let step = Duration::seconds((hz.step_h * 3600.0) as i64);
     let mut decisions = vec![];
     let unit = "€/kWh";
+    // Saving attribution: each step's purchase is split over the heat each decision variable
+    // delivered in it, and the block's share is priced against the baseline's average price.
+    let base_price = if b.energy_kwh > 1e-6 { b.cost / b.energy_kwh } else { 0.0 };
+    let var_heat = |k: usize, v: Var| -> f64 {
+        let rec = &r.recs[k];
+        match v {
+            Var::Circuit(c) => h.emitters.iter().enumerate().filter(|(_, e)| e.circuit == Some(c)).map(|(i, _)| rec.emitter_kw[i]).sum(),
+            Var::Emitter(i) => rec.emitter_kw[i],
+            Var::Buffer => rec.buffer_kw,
+        }
+    };
+    let total_heat = |k: usize| -> f64 {
+        let rec = &r.recs[k];
+        h.emitters.iter().enumerate().filter(|(_, e)| !e.circuit.is_some_and(|c| on_buffer_circuit(h, c))).map(|(i, _)| rec.emitter_kw[i]).sum::<f64>() + rec.buffer_kw
+    };
+    let block_saved = |v: Var, s: usize, e: usize| -> f64 {
+        let (mut cost, mut kwh) = (0.0, 0.0);
+        for (k, rec) in r.recs.iter().enumerate().take(e).skip(s) {
+            let (part, all) = (var_heat(k, v), total_heat(k));
+            if all > 1e-6 {
+                let share = (part / all).clamp(0.0, 1.0);
+                cost += rec.cost * share;
+                kwh += rec.kwh * share;
+            }
+        }
+        (kwh * base_price - cost).max(0.0)
+    };
     for (vi, v) in vars.iter().enumerate() {
         let mut k = 0;
         while k < k_n {
@@ -601,6 +636,8 @@ fn describe(h: &House, hz: &Horizon, vars: Vec<Var>, slots: Vec<Vec<bool>>, r: R
             let avg_price = hz.price[s..e].iter().sum::<f64>() / (e - s) as f64;
             let cheap = (s..e).all(|x| hz.cheap(x));
             let (from, to) = (hz.times[s], hz.times[s] + step * (e - s) as i32);
+            let pushed = decisions.len();
+            let saved = block_saved(*v, s, e);
             match v {
                 Var::Circuit(c) => {
                     let zones: Vec<usize> = {
@@ -620,7 +657,7 @@ fn describe(h: &House, hz: &Horizon, vars: Vec<Var>, slots: Vec<Vec<bool>>, r: R
                     } else {
                         format!("{} on {}–{}: {why}, keeping {} in its band", h.circuits[*c].name, hm(from), hm(to), h.zones[z].name)
                     };
-                    decisions.push(Decision { from: iso(from), to: iso(to), subject: h.circuits[*c].name.clone(), text });
+                    decisions.push(Decision { from: iso(from), to: iso(to), subject: h.circuits[*c].name.clone(), text, saved: 0.0 });
                 }
                 Var::Emitter(i) => {
                     let em = &h.emitters[*i];
@@ -635,7 +672,7 @@ fn describe(h: &House, hz: &Horizon, vars: Vec<Var>, slots: Vec<Vec<bool>>, r: R
                         }
                         None => format!("{} {} on {}–{}: {}, keeping {} in its band", h.zones[z].name, em.name.to_lowercase(), hm(from), hm(to), if cheap { format!("cheap tariff ({avg_price:.2} {unit})") } else { format!("{avg_price:.2} {unit}") }, h.zones[z].name),
                     };
-                    decisions.push(Decision { from: iso(from), to: iso(to), subject: format!("{} {}", h.zones[z].name, em.name.to_lowercase()), text });
+                    decisions.push(Decision { from: iso(from), to: iso(to), subject: format!("{} {}", h.zones[z].name, em.name.to_lowercase()), text, saved: 0.0 });
                 }
                 Var::Buffer => {
                     let Some(b) = &h.buffer else { continue };
@@ -644,7 +681,12 @@ fn describe(h: &House, hz: &Horizon, vars: Vec<Var>, slots: Vec<Vec<bool>>, r: R
                     let src = &h.sources[b.source];
                     let why = if cheap { format!("cheap tariff ({avg_price:.2} {unit})") } else if !src.electric { "one long burn instead of short cycles".to_string() } else { format!("{avg_price:.2} {unit}") };
                     let text = format!("Buffer tank charging {}–{}: {why}, storing {kwh:.0} kWh ({end:.0} kWh usable after) for the floors", hm(from), hm(to));
-                    decisions.push(Decision { from: iso(from), to: iso(to), subject: "Buffer tank".into(), text });
+                    decisions.push(Decision { from: iso(from), to: iso(to), subject: "Buffer tank".into(), text, saved: 0.0 });
+                }
+            }
+            if decisions.len() > pushed {
+                if let Some(d) = decisions.last_mut() {
+                    d.saved = saved;
                 }
             }
         }
@@ -664,8 +706,16 @@ fn describe(h: &House, hz: &Horizon, vars: Vec<Var>, slots: Vec<Vec<bool>>, r: R
                 to: iso(hz.times[*trv_steps.last().unwrap_or(&0)] + step),
                 subject: s.name.clone(),
                 text: format!("{} runs ≈{hours:.1} h only when radiators (TRVs) call for heat{}", s.name, if expensive > 0.0 { format!(", {expensive:.1} h of it in expensive hours") } else { String::new() }),
+                saved: 0.0,
             });
         }
+    }
+    // The blocks never claim more than the plan saved in total.
+    let claimed: f64 = decisions.iter().map(|d| d.saved).sum();
+    let total_saved = (b.cost - r.cost).max(0.0);
+    let scale = if claimed > total_saved && claimed > 1e-9 { total_saved / claimed } else { 1.0 };
+    for d in &mut decisions {
+        d.saved = (d.saved * scale * 1000.0).round() / 1000.0;
     }
     decisions.sort_by(|a, b| a.from.cmp(&b.from));
     // Headline: the next heat-ahead decision (slab / mat); the TRV summary only as fallback.

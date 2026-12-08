@@ -319,7 +319,7 @@ pub fn describe(c: &Cyl, p: &DhwPlan, hz: &Horizon, tz: Tz, unit: &str) -> Vec<s
                 JobKind::Peak => format!("ready for the {} peak ({price})", j.ready.map(|r| hm(at(r))).unwrap_or_default()),
                 JobKind::Legionella => format!("weekly legionella cycle to {:.0}° at the cheapest time of the day ({price})", j.target_c),
             };
-            super::planner::Decision { from: from.with_timezone(&tz).to_rfc3339(), to: to.with_timezone(&tz).to_rfc3339(), subject: c.name.clone(), text: format!("{}: charging {}–{}, {why}", c.name, hm(from), hm(to)) }
+            super::planner::Decision { from: from.with_timezone(&tz).to_rfc3339(), to: to.with_timezone(&tz).to_rfc3339(), subject: c.name.clone(), text: format!("{}: charging {}–{}, {why}", c.name, hm(from), hm(to)), saved: 0.0 }
         })
         .collect()
 }

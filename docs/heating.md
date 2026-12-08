@@ -180,6 +180,12 @@ Topology templates for `apply_template`: `electric_boiler_ufh_radiators`, `gas_b
   - With a warm start, local search converges in a few iterations.
 - **Baseline**: the same physics with naive thermostats (every emitter at ideal, slab by its own thermostat). Cost vs baseline is reported everywhere ("saved X").
 - **Explanations**: every contiguous on-run becomes a decision with a why-text. Example: "Underfloor on 23:00–06:00: cheap tariff (0.15 €/kWh), charging the slab so Living Room reaches 22.1° and stays above 19.5° until 18:00".
+- **Saving per decision** (`saved` on each decision, €):
+  - Each step's purchase (cost, kWh) split over decision variables by heat delivered: circuit = its emitters' heat, mat = its heat, buffer = heat into the tank; denominator = all emitter heat not fed by the buffer + buffer charge.
+  - Block saving = its kWh × baseline average price − its cost, ≥ 0.
+  - Blocks scaled down so their sum ≤ plan saving (baseline − plan). TRV run-time summaries and hot-water charges: 0.
+  - Estimate: compares price paid, not the extra heat-loss of heating early (that is in the plan total).
+- **Started-decision log** (`heating/decisions` in storage, last 72 h): a decision is logged when a plan first shows it running (that plan priced the whole block); later plans only extend its end and never lower its saving. Skipped when the house planner is off. Today's entries: `GET /api/heating` → `today.decisions`. Daily brief / evening summary: "Best move: Floor 1 underfloor ran 23:00–07:00 while energy was cheaper, ≈8.71 € saved." (`heating.moves` in `brief.get`, top 3).
 
 ## Live control
 

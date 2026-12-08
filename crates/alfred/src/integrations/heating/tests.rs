@@ -629,3 +629,60 @@ async fn take_control_converts_behaviours_and_disables_builtins() {
     call(&h, "heating", "resume_zone", json!({"zone": living})).await.unwrap();
     assert!(!window_open(&rt));
 }
+
+#[test]
+fn each_decision_says_what_it_saved_and_never_more_than_the_plan() {
+    use super::learn::Learned;
+    use super::model::House;
+    use super::planner;
+    use chrono::TimeZone;
+    let cfg = sim::reference_house();
+    let tz = tz();
+    // Monday evening: the night tariff is ahead, so the slabs heat early.
+    let now = tz.with_ymd_and_hms(2026, 1, 5, 20, 0, 0).single().unwrap().with_timezone(&Utc);
+    let prices: Vec<f64> = (0..24).map(|k| super::tariff::forecast(&cfg.tariff, tz, now + Duration::hours(k), 1.0, 1, None)[0]).collect();
+    let schedules = |zid: &str| -> Option<crate::core::climate_schedule::Schedule> {
+        let z = cfg.zone(zid)?;
+        crate::core::climate_schedule::Schedule::parse(&super::config::schedule_template(z.template.as_deref()?, z.ideal, z.eco)?).ok()
+    };
+    let hz = sim::horizon_for(&cfg, &Learned::default(), tz, now, 1.0, 24.0, &|t| sim::winter_outdoor((t - now).num_seconds() as f64 / 3600.0), &prices, &schedules, &|_, _, _, _| {});
+    let h = House::from_config(&cfg, &Learned::default());
+    let p = planner::plan(&h, &h.initial_state(20.5), &hz, None, tz, now);
+    let claimed: f64 = p.decisions.iter().map(|d| d.saved).sum();
+    eprintln!("plan {:.2} baseline {:.2} kWh {:.0}/{:.0}", p.cost, p.baseline_cost, p.energy_kwh, p.baseline_energy_kwh);
+    for d in &p.decisions {
+        eprintln!("{:>6.3} {}", d.saved, d.text);
+        assert!(d.saved >= 0.0);
+    }
+    assert!(claimed > 0.05, "the plan's heat-ahead blocks claim a saving: {claimed:.3}");
+    assert!(claimed <= (p.baseline_cost - p.cost).max(0.0) + 0.01, "claimed {claimed:.3} vs plan saving {:.3}", p.baseline_cost - p.cost);
+    for s in &cfg.sources {
+        assert!(p.decisions.iter().filter(|d| d.subject == s.name).all(|d| d.saved == 0.0), "run-time summaries claim nothing");
+    }
+}
+
+#[test]
+fn started_decisions_are_logged_once_and_only_grow() {
+    use super::planner::Decision;
+    let t0 = Utc::now();
+    let iso = |m: i64| (t0 + Duration::minutes(m)).to_rfc3339();
+    let d = |from: i64, to: i64, subject: &str, saved: f64| Decision { from: iso(from), to: iso(to), subject: subject.into(), text: format!("{subject} on"), saved };
+    let sources = vec!["Heat pump".to_string()];
+    let mut log = vec![];
+    // Not started yet: nothing logged.
+    assert!(!runtime::log_started(&mut log, &[d(30, 120, "Floor", 0.2)], &sources, t0));
+    // Started: logged with the full block's saving; the source summary is skipped.
+    assert!(runtime::log_started(&mut log, &[d(-10, 120, "Floor", 0.2), d(-10, 600, "Heat pump", 0.0)], &sources, t0));
+    assert_eq!(log.len(), 1);
+    // The next plan sees the block cut at now with a smaller remaining saving: kept, end extended.
+    assert!(runtime::log_started(&mut log, &[d(20, 150, "Floor", 0.05)], &sources, t0 + Duration::minutes(25)));
+    assert_eq!(log.len(), 1);
+    assert_eq!((log[0].from.clone(), log[0].to.clone(), log[0].saved), (iso(-10), iso(150), 0.2));
+    // Same plan again: no change.
+    assert!(!runtime::log_started(&mut log, &[d(20, 150, "Floor", 0.05)], &sources, t0 + Duration::minutes(30)));
+    // A later separate block is its own entry; old entries age out after 72 h.
+    assert!(runtime::log_started(&mut log, &[d(600, 700, "Floor", 0.1)], &sources, t0 + Duration::minutes(610)));
+    assert_eq!(log.len(), 2);
+    assert!(runtime::log_started(&mut log, &[], &sources, t0 + Duration::hours(90)));
+    assert!(log.is_empty());
+}

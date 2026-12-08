@@ -124,6 +124,8 @@ export interface Decision {
   to: string;
   subject: string;
   text: string;
+  /** Estimated saving of this block against plain thermostats (currency units, ≥ 0). */
+  saved: number;
 }
 
 export interface HeatingPlan {
@@ -146,7 +148,7 @@ export interface HeatingStatus {
   tariff: { price: number; level: TariffLevel; unit: string };
   power_w: number;
   power_measured: boolean;
-  today: { kwh: number; cost: number; baseline_cost: number; saved: number };
+  today: { kwh: number; cost: number; baseline_cost: number; saved: number; decisions: Decision[] };
   sources: SourceStatus[];
   zones: ZoneStatus[];
   plan: HeatingPlan | null;

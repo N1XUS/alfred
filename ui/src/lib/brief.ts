@@ -52,7 +52,7 @@ export interface Brief {
   asked: number;
   new: number;
   items: BriefItem[];
-  heating: { text: string; saved: number; cost: number; unit: string; adjustments: number; plan: string | null } | null;
+  heating: { text: string; saved: number; cost: number; unit: string; adjustments: number; moves: { subject: string; from: string; to: string; saved: number; text: string; why: string }[]; plan: string | null } | null;
   attention: BriefAttention[];
   evening: BriefEvening;
 }

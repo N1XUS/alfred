@@ -6,7 +6,7 @@ Goal (pillars 2 + 3): what Alfred does on its own is visible, explained and undo
 - Last 24 h of automation runs that changed something (incl. learned `learned_*` routines), newest first, max 20. Each: what changed ("Turned on Floor lamp and Kitchen spots, closed Blinds"), why (automation description, else trigger in words: "Scheduled for 07:00", "Hall motion changed", "At sunset"), time, Undo.
 - Also what people asked for (trust timeline): actions of Alfred's chat assistant (LLM tools or offline intents) and MCP clients. One entry per chat message ("Turned on Hall light and Porch light"), why = "You asked: “…”" — the words only for the person who asked; others see "Dana asked Alfred" / "Asked through Claude Desktop". Chat icon (assistant) / plug (MCP). Headline counts them ("…, 2 of them on request").
 - Left out: runs that changed nothing, runs started by hand (`automation.trigger`, source `manual`), heating/schedule commands (counted only).
-- Heating line (when heating is set up): today's cost and saving vs keeping every room at target all day, adjustments in 24 h.
+- Heating line (when heating is set up): today's cost and saving vs keeping every room at target all day, adjustments in 24 h, + best plan move that ran today ("Best move: … ≈0.12 € saved"); `heating.moves` = top 3 by saving (`docs/heating.md` → Saving per decision).
 - Attention: an automation overridden ≥2× in 7 days (Undo here, or changed back by hand within 30 min) → "Pause it" / "Tell Alfred what to change" (prefills the composer) / "Keep it" (stops asking 30 days).
 - `new` = items after the user's last look (`brief/seen` per user); opening the card marks seen.
 
@@ -32,6 +32,5 @@ Goal (pillars 2 + 3): what Alfred does on its own is visible, explained and undo
 ## Not yet
 - Undo is admin-only, also for what a non-admin asked for themselves.
 - Config changes by agents (automations, areas, …) keep their own undo (`/api/ai/undo`, chat chip), not listed here.
-- Per-decision € for heating (planner decisions aren't logged; only today's total saving).
 - Tapping the evening message doesn't open the brief (no hub URL known to targets; no web push yet). AI conversation doesn't open with the brief.
 - Learned-routine override detection (`learning`) and this one are separate counters.

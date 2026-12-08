@@ -26,6 +26,9 @@ pub const K_CONFIG: &str = "heating/config";
 pub const K_LEARN: &str = "heating/learn";
 pub const K_STATE: &str = "heating/state";
 pub const K_SCHEDULE: &str = "heating/schedule/";
+/// Plan decisions that started, with their estimated saving (last `DONE_KEEP_H` hours).
+pub const K_DONE: &str = "heating/decisions";
+const DONE_KEEP_H: i64 = 72;
 
 /// Context id prefix of every command the heating controller sends.
 pub const CTX_PREFIX: &str = "heating:";
@@ -176,6 +179,8 @@ pub struct Live {
     feed: HashMap<String, (f64, DateTime<Utc>, f64)>,
     learn: LearnAcc,
     pub today: Today,
+    /// Plan decisions that have started (see `log_started`).
+    pub done: Vec<planner::Decision>,
     /// 30-min history per zone: (time, operative, heating fraction).
     pub history: BTreeMap<String, VecDeque<HistPoint>>,
     hist_acc: BTreeMap<String, (f64, f64)>,
@@ -324,6 +329,50 @@ pub fn compensate(sp: f64, room: f64, trv_local: Option<f64>, integral: &mut f64
     (sp + bias + 0.3 * err + 0.2 * *integral).clamp(sp - 1.0, sp + 4.0)
 }
 
+fn parse_t(s: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(s).ok().map(|t| t.with_timezone(&Utc))
+}
+
+/// Merge the plan's started decisions into `log`. A decision is logged the first time a plan shows it
+/// running (that plan priced the whole block). Later plans see the same block cut at "now": they only
+/// extend its end and never lower its saving. The source run-time summaries are not decisions and are
+/// skipped. Entries older than `DONE_KEEP_H` are dropped. Returns whether the log changed.
+pub fn log_started(log: &mut Vec<planner::Decision>, plan: &[planner::Decision], sources: &[String], now: DateTime<Utc>) -> bool {
+    let before = log.len();
+    log.retain(|d| parse_t(&d.to).is_some_and(|t| t > now - Duration::hours(DONE_KEEP_H)));
+    let mut changed = log.len() != before;
+    for d in plan {
+        if sources.contains(&d.subject) {
+            continue;
+        }
+        let (Some(from), Some(to)) = (parse_t(&d.from), parse_t(&d.to)) else { continue };
+        if from > now {
+            continue;
+        }
+        let same = log.iter_mut().find(|x| x.subject == d.subject && parse_t(&x.from).is_some_and(|f| f < to) && parse_t(&x.to).is_some_and(|t| t >= from));
+        match same {
+            Some(x) => {
+                if parse_t(&x.to).is_some_and(|t| to > t) {
+                    x.to = d.to.clone();
+                    changed = true;
+                }
+                if d.saved > x.saved {
+                    x.saved = d.saved;
+                    changed = true;
+                }
+            }
+            None => {
+                log.push(d.clone());
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        log.sort_by(|a, b| a.from.cmp(&b.from));
+    }
+    changed
+}
+
 /// Weather-curve flow temperature.
 pub fn flow_temp(src: &SourceCfg, outdoor: f64, target: f64) -> f64 {
     let c = src.curve();
@@ -335,7 +384,8 @@ impl Runtime {
         let cfg: HouseConfig = hub.storage.get(K_CONFIG).ok().flatten().unwrap_or_default();
         let learned: Learned = hub.storage.get(K_LEARN).ok().flatten().unwrap_or_default();
         let persist: Persist = hub.storage.get(K_STATE).ok().flatten().unwrap_or_default();
-        let live = Live { persist, need_replan: true, ..Default::default() };
+        let done: Vec<planner::Decision> = hub.storage.get(K_DONE).ok().flatten().unwrap_or_default();
+        let live = Live { persist, done, need_replan: true, ..Default::default() };
         Arc::new(Self { hub, cfg: RwLock::new(cfg), learned: Mutex::new(learned), live: Mutex::new(live), wake: tokio::sync::Notify::new(), tick_lock: tokio::sync::Mutex::new(()) })
     }
 
@@ -361,6 +411,27 @@ impl Runtime {
         drop(l);
         self.wake.notify_one();
         Ok(())
+    }
+
+    /// Log the current plan's decisions that have started (persisted when the log changes).
+    fn record_started(&self, cfg: &HouseConfig, now: DateTime<Utc>) {
+        let mut l = self.live.lock();
+        if l.persist.disabled.iter().any(|d| d == "house_planner") {
+            return;
+        }
+        let Some(plan) = l.plan.as_ref() else { return };
+        let sources: Vec<String> = cfg.sources.iter().map(|s| s.name.clone()).collect();
+        let decisions = plan.decisions.clone();
+        if log_started(&mut l.done, &decisions, &sources, now) {
+            let done = l.done.clone();
+            drop(l);
+            let _ = self.hub.storage.set(K_DONE, &done);
+        }
+    }
+
+    /// Started decisions in `[from, to)`, newest last.
+    pub fn decisions_between(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> Vec<planner::Decision> {
+        self.live.lock().done.iter().filter(|d| parse_t(&d.from).is_some_and(|t| t >= from && t < to)).cloned().collect()
     }
 
     pub fn save_persist(&self) {
@@ -564,6 +635,8 @@ impl Runtime {
                 l.need_replan = false;
             }
         }
+
+        self.record_started(&cfg, now);
 
         // Decide inputs at step 0.
         self.dhw_decide(&cfg, now, mode);
@@ -1558,11 +1631,13 @@ impl Runtime {
             json!({"times": p.times, "price": p.price, "heat_kw": p.heat_kw, "zones": p.zones.iter().map(|z| json!({"id": z.id, "operative": z.operative, "min": z.min, "max": z.max})).collect::<Vec<_>>(), "decisions": p.decisions, "cost": p.cost, "baseline_cost": p.baseline_cost, "buffer": p.buffer, "starts": p.starts})
         });
         let headline = l.plan.as_ref().map(|p| p.headline.clone()).unwrap_or_else(|| "Planning…".into());
+        let midnight = now.with_timezone(&tz).date_naive().and_hms_opt(0, 0, 0).and_then(|t| t.and_local_timezone(tz).earliest()).map_or(now - Duration::hours(24), |t| t.with_timezone(&Utc));
+        let done_today: Vec<&planner::Decision> = l.done.iter().filter(|d| parse_t(&d.from).is_some_and(|t| t >= midnight && t <= now)).collect();
         json!({
             "configured": true, "mode": l.persist.mode.as_str(), "effective_mode": mode.as_str(), "headline": headline,
             "price": {"current": l.price_now, "unit": cfg.tariff.unit}, "tariff": {"price": l.price_now, "level": level, "unit": cfg.tariff.unit},
             "power_w": total_w.round(), "power_measured": measured_all,
-            "today": {"kwh": r2(l.today.kwh), "cost": r2(l.today.cost), "baseline_cost": r2(l.today.baseline_cost), "saved": r2((l.today.baseline_cost - l.today.cost).max(0.0))},
+            "today": {"kwh": r2(l.today.kwh), "cost": r2(l.today.cost), "baseline_cost": r2(l.today.baseline_cost), "saved": r2((l.today.baseline_cost - l.today.cost).max(0.0)), "decisions": done_today},
             "sources": sources, "zones": zones, "plan": plan,
             "outdoor": l.outdoor,
             "dhw": self.dhw_status(&cfg, &l, now), "buffer": self.buffer_status(&cfg, &l), "starts_today": l.today.starts.values().sum::<u32>(),
