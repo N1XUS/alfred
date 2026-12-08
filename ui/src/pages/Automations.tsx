@@ -13,6 +13,7 @@ import { attempt, isAdmin } from "../api/store.ts";
 import type { Automation } from "../api/types.ts";
 import { Empty, LoadError, Loading, PageHeader, FIELD_CLASS } from "../components/common.tsx";
 import { confirm } from "../components/confirm.tsx";
+import { SmartAutomations } from "../components/SmartAutomations.tsx";
 import { Tip } from "../components/Tip.tsx";
 import { relativeTime } from "../lib/format.ts";
 import { href, navigate } from "../router.ts";
@@ -103,6 +104,7 @@ export function Automations(_props: Record<string, never> = {}) {
           </div>
         )
       }
+      <SmartAutomations />
     </div>
   );
 }

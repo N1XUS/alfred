@@ -175,9 +175,19 @@ export interface HeatingLive {
   updated: string;
 }
 
+/** A built-in heating behaviour shown as a "smart automation". */
+export interface SmartAutomation {
+  id: string;
+  name: string;
+  enabled: boolean;
+  /** What it does, in plain words, with the current settings filled in. */
+  plain: string;
+}
+
 export const heatingApi = {
   status: () => request<HeatingStatus>("heating"),
   live: () => request<HeatingLive>("heating/live"),
+  automations: () => request<SmartAutomation[]>("heating/automations"),
 };
 
 // ---------- shared store ----------
