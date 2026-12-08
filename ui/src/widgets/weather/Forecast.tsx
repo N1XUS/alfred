@@ -46,7 +46,7 @@ export function conditionArt(c: string | undefined, night: boolean): string {
   if (base === "sunny" || base === "clear-night") return night || base === "clear-night" ? "/weather/clear-night.jpg" : "/weather/sunny-day.jpg";
   return `/weather/${ART.has(base) ? base : "partlycloudy"}-${night ? "night" : "day"}.jpg`;
 }
-export const conditionLabel = (c: string | undefined) =>
+const conditionLabel = (c: string | undefined) =>
   c === "partlycloudy" ? "Partly cloudy" : c === "clear-night" ? "Clear night" : cap((c ?? "").replace(/-/g, " "));
 
 function parseDays(v: unknown): Day[] {
