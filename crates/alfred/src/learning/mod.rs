@@ -212,7 +212,9 @@ pub fn topology_from_hub(hub: &Hub, settings: &Settings) -> Topology {
         let dc = st.attributes.get("device_class").and_then(Value::as_str);
         let unit = st.attributes.get("unit_of_measurement").and_then(Value::as_str);
         let role = topology::role_of(id, dc, unit, &st.name());
-        if role == Role::Other {
+        // a device's own readings (chip temperature, signal) say nothing about the room
+        let internal = matches!(st.attributes.get("entity_category").and_then(Value::as_str), Some("diagnostic" | "config"));
+        if role == Role::Other || (internal && role.is_numeric()) {
             continue;
         }
         t.ents.insert(id.clone(), topology::EntInfo { entity_id: id.clone(), name: st.name(), area, device: entry.and_then(|e| e.device_id), role });

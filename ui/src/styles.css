@@ -1080,8 +1080,8 @@ html {
 }
 .home-interview__found {
   display: flex;
-  align-items: center;
-  gap: 0.625rem;
+  flex-direction: column;
+  gap: 0.375rem;
   margin-left: 2.5rem;
   padding: 0.625rem 0.75rem;
   border-radius: 1rem;
@@ -1091,4 +1091,9 @@ html {
   .home-interview__found {
     margin-left: 0;
   }
+}
+
+.home-interview__rooms {
+  display: flex;
+  flex-direction: column;
 }

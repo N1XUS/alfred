@@ -9,7 +9,11 @@ import { CheckboxGroup } from "@rivetjs/ui/checkbox-group";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
 import { Check, ChevronLeft, House, Radar, Sparkles } from "lucide";
-import { discovered, discoveredCount, refreshDiscovered } from "../../api/discovery.ts";
+import { api } from "../../api/client.ts";
+import { discovered, discoveryApi, refreshDiscovered, type Discovered } from "../../api/discovery.ts";
+import { createDiscoveryFlow, DiscoveryFlowDialog, needsBindkey } from "../DiscoveryFlow.tsx";
+import { Pick } from "../Pick.tsx";
+import { cleanValues, schemaDefaults, validateSchema } from "../SchemaForm.tsx";
 import { navigate } from "../../router.ts";
 import { errorMessage } from "../../api/client.ts";
 import {
@@ -17,6 +21,7 @@ import {
   interview,
   interviewBack,
   interviewClosed,
+  loadInterview,
   skipInterview,
   type InterviewAnswer,
   type InterviewView,
@@ -101,6 +106,7 @@ function Step(props: { v: InterviewView }) {
     case "multi":
       return <RoomsStep v={v} />;
     case "devices":
+      return <DevicesStep v={v} />;
     case "ideas":
       return <PickStep v={v} />;
     case "done":
@@ -183,17 +189,12 @@ function RoomsStep(props: { v: InterviewView }) {
 }
 
 function PickStep(props: { v: InterviewView }) {
-  clientEffect(() => {
-    if (props.v.kind === "devices") void refreshDiscovered().catch(() => {});
-  });
   const items = props.v.items ?? [];
   const picked = signal(items.filter((i) => i.selected).map((i) => i.id));
-  const ideas = props.v.kind === "ideas";
   const label = computed(() => {
     const n = picked().length;
-    if (!items.length) return ideas ? "Finish" : "Continue";
-    if (ideas) return n ? `Turn on ${n === 1 ? "this" : `these ${n}`}` : "Finish without";
-    return n ? "Put them there" : "Continue";
+    if (!items.length) return "Finish";
+    return n ? `Turn on ${n === 1 ? "this" : `these ${n}`}` : "Finish without";
   });
   return (
     <div class="flex flex-col gap-3">
@@ -202,14 +203,11 @@ function PickStep(props: { v: InterviewView }) {
         <div class="home-interview__list">
           <CheckboxGroup
             variant={FIELD}
-            aria-label={ideas ? "Automations to turn on" : "Devices to place"}
+            aria-label="Automations to turn on"
             value={picked}
-            items={items.map((i) => ({ value: i.id, label: i.label, description: ideas ? i.why : `→ ${i.room}` }))}
+            items={items.map((i) => ({ value: i.id, label: i.label, description: i.why }))}
           />
         </div>
-      </Show>
-      <Show when={!ideas && (!items.length || discoveredCount() > 0)}>
-        <Found />
       </Show>
       <div class="flex justify-end gap-2">
         <Show when={items.length > 0 && picked().length > 0}>
@@ -225,22 +223,153 @@ function PickStep(props: { v: InterviewView }) {
   );
 }
 
-/** Devices step: what discovery sees on the network, and the way to add it (the interview waits here). */
-function Found() {
-  const names = computed(() => {
-    const list = (discovered() ?? []).filter((d) => !d.ignored).map((d) => d.name);
-    const shown = [...new Set(list)].slice(0, 3).join(", ");
-    return list.length > 3 ? `${shown} and ${list.length - 3} more` : shown;
+/** Devices: proposed rooms (tick), a room picker for the rest, and devices found on the network, added in place. */
+function DevicesStep(props: { v: InterviewView }) {
+  clientEffect(() => {
+    void refreshDiscovered().catch(() => {});
   });
+  const items = props.v.items ?? [];
+  const unplaced = props.v.unplaced ?? [];
+  const rooms = props.v.rooms ?? [];
+  const picked = signal(items.filter((i) => i.selected).map((i) => i.id));
+  const byHand = signal<Record<string, string>>({});
+  const count = computed(() => picked().length + Object.values(byHand()).filter(Boolean).length);
+  const roomItems = [{ value: "", label: "No room yet" }, ...rooms.map((r) => ({ value: r, label: r }))];
+  const submit = () => {
+    const assign = Object.entries(byHand())
+      .filter(([, room]) => room)
+      .map(([id, room]) => ({ id, room }));
+    void send({ choices: picked(), assign });
+  };
+  return (
+    <div class="flex flex-col gap-3">
+      <Question v={props.v} />
+      <Show when={items.length > 0}>
+        <div class="home-interview__list">
+          <CheckboxGroup
+            variant={FIELD}
+            aria-label="Devices to place"
+            value={picked}
+            items={items.map((i) => ({ value: i.id, label: i.label, description: `→ ${i.room}` }))}
+          />
+        </div>
+      </Show>
+      <Show when={unplaced.length > 0}>
+        <ul class="home-interview__list home-interview__rooms" aria-label="Devices without a room">
+          {unplaced.map((d) => (
+            <li class="flex items-center gap-3 py-1">
+              <span class="min-w-0 flex-1 truncate text-sm text-foreground">{d.label}</span>
+              <Pick
+                class="w-44 shrink-0"
+                aria-label={`Room for ${d.label}`}
+                items={roomItems}
+                value={byHand()[d.id] ?? ""}
+                onChange={(room) => byHand.update((m) => ({ ...m, [d.id]: room }))}
+              />
+            </li>
+          ))}
+        </ul>
+      </Show>
+      <Found />
+      <div class="flex justify-end gap-2">
+        <Button variant="primary" class="rounded-full" isDisabled={busy() !== ""} isPending={busy() === "answer"} onPress={submit}>
+          {count() ? `Put ${count() === 1 ? "it" : `these ${count()}`} in place` : "Continue"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Reload the devices step a few times after an integration was added: its devices show up within seconds. */
+function refreshAfterAdd() {
+  for (const ms of [1500, 4000, 8000]) {
+    setTimeout(() => {
+      if (interview()?.step === "devices" && !busy()) void loadInterview().catch(() => {});
+    }, ms);
+  }
+}
+
+/** Devices found on the network, each added right here: one tap when the discovery already filled everything in,
+ *  otherwise the integration's setup form (host / password / key …). */
+function Found() {
+  const flow = createDiscoveryFlow();
+  const adding = signal("");
+  const scanning = signal(false);
+  const list = computed(() => (discovered() ?? []).filter((d) => !d.ignored).slice(0, 8));
+  const add = async (d: Discovered) => {
+    adding.set(d.id);
+    try {
+      const [f, integrations] = await Promise.all([discoveryApi.flow(d.id), api.integrations()]);
+      const integration = integrations.find((i) => i.domain === f.domain);
+      const values = integration ? schemaDefaults(integration.config_schema, f.options) : {};
+      const ready = !!integration && integration.kind !== "plugin" && !f.entry_id && !needsBindkey(d.properties) && !Object.keys(validateSchema(integration.config_schema, values)).length;
+      if (!ready) {
+        await flow.start(d.id, d.name);
+        return;
+      }
+      const saved = await api.createEntry(f.domain, { title: f.title || d.name, options: cleanValues(values) });
+      if (saved.state === "failed") toast.warning(`${d.name} did not answer`, { description: saved.error ?? undefined, timeout: 8000 });
+      else toast.success(`Added ${d.name}`);
+      void refreshDiscovered();
+      refreshAfterAdd();
+    } catch (e) {
+      toast.danger(`Could not add ${d.name}`, { description: errorMessage(e) });
+    } finally {
+      adding.set("");
+    }
+  };
+  const scan = async () => {
+    scanning.set(true);
+    try {
+      await discoveryApi.scan();
+      setTimeout(() => void refreshDiscovered(), 3000);
+    } catch (e) {
+      toast.danger("Could not search the network", { description: errorMessage(e) });
+    } finally {
+      setTimeout(() => scanning.set(false), 3000);
+    }
+  };
   return (
     <div class="home-interview__found">
-      <Icon icon={Radar} size={16} class="mt-0.5 shrink-0 text-accent" />
-      <p class="min-w-0 flex-1 text-[13px] leading-snug text-muted">
-        {discoveredCount() > 0 ? `On your network: ${names()}.` : "Nothing new found on your network yet. Zigbee, Matter and cloud devices are added by hand."}
-      </p>
-      <Button size="sm" variant="secondary" class="rounded-full" onPress={() => navigate("/integrations")}>
-        {discoveredCount() > 0 ? "Add them" : "Add devices"}
-      </Button>
+      <div class="flex items-center gap-2.5">
+        <Icon icon={Radar} size={16} class="shrink-0 text-accent" />
+        <p class="min-w-0 flex-1 text-[13px] leading-snug text-muted">
+          {list().length ? "On your network, not added yet:" : "Nothing new on your network. Zigbee, Matter and cloud devices are added by hand."}
+        </p>
+        <Button size="sm" variant="ghost" class="rounded-full" isPending={scanning()} onPress={() => void scan()}>
+          Search again
+        </Button>
+      </div>
+      <Show when={list().length > 0}>
+        <ul class="flex flex-col">
+          <For each={list} by={(d) => d.id}>
+            {(d) => (
+              <li class="flex items-center gap-3 py-1.5 pl-[26px]">
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-sm text-foreground">{d().name}</p>
+                  <p class="truncate text-xs text-muted">{d().integration}</p>
+                </div>
+                <Button size="sm" variant="secondary" class="rounded-full" isDisabled={adding() !== "" && adding() !== d().id} isPending={adding() === d().id} onPress={() => void add(d())}>
+                  Add
+                </Button>
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+      <Show when={!list().length}>
+        <div class="pl-[26px]">
+          <Button size="sm" variant="secondary" class="rounded-full" onPress={() => navigate("/integrations")}>
+            Add a device by hand
+          </Button>
+        </div>
+      </Show>
+      <DiscoveryFlowDialog
+        flow={flow}
+        onSaved={() => {
+          refreshAfterAdd();
+        }}
+      />
     </div>
   );
 }

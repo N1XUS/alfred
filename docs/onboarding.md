@@ -6,7 +6,10 @@ Goal (pillar 1): first boot → first running automation in under 10 minutes, no
 - Owner account (`POST /api/onboarding`) → Home shows the interview in the composer's place; the house builds itself above it.
 - Steps: floors (1–4) → rooms per floor (chips + free text "2 bedrooms, pantry") → heating (boiler / heat pump / electric / district / not sure) → emitters (radiators / underfloor / mixed; water heating only) → devices → ideas → summary.
 - Each house answer rebuilds + saves the plan (`house/layout.rs`), creates areas per room (floor set), deletes areas the interview made whose room went away. Floor being asked about is shown in 3D.
-- Devices: unassigned devices whose name names a room (whole words; "Bedroom 4 …" never lands in "Bedroom") → one tap assigns area + places the primary entity (light/climate before sensors). Hub-internal platforms skipped. Discovered-but-not-added devices listed with "Add them" (Integrations); nothing is configured automatically.
+- Devices step, three parts:
+  - Proposed: unassigned devices whose name names a room (whole words; "Bedroom 4 …" never lands in "Bedroom") → tick → area + placement of the primary entity (light/climate before sensors), next to (not under) the room label. Hub-internal platforms skipped.
+  - By hand: the rest (`unplaced`, first 30) each get a room picker → answer `assign: [{id, room}]`; a bad room/device refuses the whole answer.
+  - Found on the network: discovered, not-added items with **Add** right in the card. One tap when the discovery filled every required field (and no bindkey / plugin / existing entry); otherwise the integration's setup form (same dialog as Integrations). New devices show up in the step within seconds (view re-fetched). "Search again" = `POST /api/discovery/scan`. Nothing is added without a tap.
 - Ideas: `learning.retrain` + device templates (motion → light, window → heating pause, leak → valve …), top 3, accepted ones become automations (`learning.accept_suggestion`). Summary shows minutes to the first automation (the pillar metric).
 - "I have a floor plan instead" → import; once a plan is saved the interview continues at heating. "Skip setup" ends it; the house built so far stays.
 
@@ -15,3 +18,7 @@ Goal (pillar 1): first boot → first running automation in under 10 minutes, no
 - State: kv `onboarding/interview`. Answers serialized (one lock).
 - Same steps for the assistant / MCP: services `onboarding.get`, `.answer {choice|choices|text}`, `.back`, `.skip {all}`, `.restart` (exposed as tools automatically). Ideas only with the user's OK.
 - REST: `docs/api.md` → `/api/onboarding/interview`.
+
+## Testing without real devices
+- `ALFRED_DEV_DISCOVERY=<file.json>`: discovery lists these items as if found (`[{domain, unique_id, name, host, port?, options?, properties?}]`). Pair with local mock devices (e.g. a fake Shelly Gen2 on `127.0.0.1:18081`) and `mdns/ssdp/tuya = false` so nothing real shows up. Never on real installs.
+- `ALFRED_DEMO=0` + empty data dir = a real first boot (the demo integration would otherwise seed a plan and skip the interview).

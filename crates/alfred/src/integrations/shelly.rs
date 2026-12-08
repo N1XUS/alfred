@@ -62,6 +62,13 @@ fn sensor_attrs(kind: Kind) -> Attributes {
     v.as_object().cloned().unwrap_or_default()
 }
 
+/// Internal readings (chip temperature): kept out of room climate.
+fn diagnostic() -> Attributes {
+    let mut a = Attributes::new();
+    a.insert("entity_category".into(), json!("diagnostic"));
+    a
+}
+
 fn num_str(v: f64, digits: i32) -> String {
     let f = 10f64.powi(digits);
     super::demo::fmt_num((v * f).round() / f)
@@ -168,7 +175,8 @@ pub fn parse_gen1(status: &Value, roller_mode: bool) -> Vec<Reading> {
     }
     let temp = status["temperature"].as_f64().or_else(|| status["tmp"]["tC"].as_f64());
     if let Some(t) = temp {
-        push("temperature".into(), Kind::Temperature, 0, "Temperature".into(), num_str(t, 1), Attributes::new());
+        // the relay's own chip temperature, not the room's
+        push("temperature".into(), Kind::Temperature, 0, "Device temperature".into(), num_str(t, 1), diagnostic());
     }
     out
 }
@@ -237,7 +245,8 @@ pub fn parse_gen2(status: &Value) -> Vec<Reading> {
         }
     }
     if let Some(t) = device_temp {
-        push("temperature".into(), Kind::Temperature, 0, "Temperature".into(), num_str(t, 1), Attributes::new());
+        // the relay's own chip temperature, not the room's
+        push("temperature".into(), Kind::Temperature, 0, "Device temperature".into(), num_str(t, 1), diagnostic());
     }
     out
 }
@@ -607,7 +616,7 @@ mod tests {
         assert_eq!((cover.state.as_str(), cover.attributes["current_position"].as_i64()), ("open", Some(40)));
         let sensors = h.states.domain("sensor");
         assert!(sensors.iter().any(|s| s.attributes["device_class"] == "energy" && s.state == "1.5"));
-        assert!(sensors.iter().any(|s| s.attributes["device_class"] == "temperature" && s.state == "50"));
+        assert!(sensors.iter().any(|s| s.attributes["device_class"] == "temperature" && s.state == "50" && s.attributes["entity_category"] == "diagnostic"), "chip temperature is diagnostic");
         assert_eq!(sensors.iter().filter(|s| s.attributes["device_class"] == "power").count(), 2);
 
         h.call_service("switch", "turn_off", crate::core::Target::entities([sw.entity_id.clone()]), Default::default(), Context::new()).await.unwrap();

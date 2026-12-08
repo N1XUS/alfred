@@ -85,6 +85,15 @@ pub struct Answer {
     pub choices: Option<Vec<String>>,
     #[serde(default)]
     pub text: Option<String>,
+    /// Devices step: devices given a room by hand.
+    #[serde(default)]
+    pub assign: Option<Vec<Assign>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Assign {
+    pub id: String,
+    pub room: String,
 }
 
 fn load(hub: &Hub) -> Option<Interview> {
@@ -103,11 +112,7 @@ fn current(hub: &Hub) -> Option<Interview> {
 const FLOOR_NAMES: [&str; 4] = ["Ground floor", "First floor", "Second floor", "Third floor"];
 
 fn floor_label(iv: &Interview, i: usize) -> String {
-    if iv.floors.len() <= 1 {
-        "your home".into()
-    } else {
-        iv.floors.get(i).map(|f| format!("the {}", f.name.to_lowercase())).unwrap_or_default()
-    }
+    iv.floors.get(i).map(|f| format!("the {}", f.name.to_lowercase())).unwrap_or_default()
 }
 
 /// Default room chips for a floor (pre-selected = typical).
@@ -216,20 +221,69 @@ const INTERNAL_PLATFORMS: [&str; 5] = ["system_monitor", "sun", "backup", "updat
 
 /// Devices without an area, matched to a room by name ("Kitchen ceiling" → Kitchen). Unmatched ones are
 /// counted only.
-fn device_proposals(hub: &Hub) -> (Vec<Value>, usize) {
-    let Some(plan) = house::load(hub) else { return (vec![], 0) };
+fn device_proposals(hub: &Hub) -> (Vec<Value>, Vec<Value>) {
+    let Some(plan) = house::load(hub) else { return (vec![], vec![]) };
     let mut rooms: Vec<String> = plan.rooms().filter(|(_, r)| !r.outdoor()).map(|(_, r)| r.name.clone()).collect();
     // longest names first: "Bedroom 2" before "Bedroom"
     rooms.sort_by_key(|r| std::cmp::Reverse(r.len()));
     let mut out = vec![];
-    let mut unmatched = 0;
+    let mut unplaced = vec![];
     for d in hub.registry.devices().into_iter().filter(|d| d.area_id.is_none() && !INTERNAL_PLATFORMS.contains(&d.platform.as_str())) {
         match rooms.iter().find(|r| names_room(&d.name, r)) {
             Some(room) => out.push(json!({ "id": d.id, "label": d.name, "room": room, "selected": true })),
-            None => unmatched += 1,
+            None => unplaced.push(json!({ "id": d.id, "label": d.name })),
         }
     }
-    (out, unmatched)
+    (out, unplaced)
+}
+
+/// A free spot for one more device in a room: around (not on) the room's label, away from devices already
+/// there, inside the outline. (floor index, point)
+fn spot(plan: &house::HousePlan, room: &str) -> Option<(usize, house::geom::Pt)> {
+    let (fi, ri) = house::edit::find_room(plan, room)?;
+    let f = &plan.floors[fi];
+    let poly = &f.rooms[ri].polygon;
+    let c = house::geom::label_point(poly);
+    let b = house::geom::bbox(poly.iter().copied());
+    let (w, d) = (b[2] - b[0], b[3] - b[1]);
+    let taken: Vec<house::geom::Pt> = plan.placements.iter().filter(|p| p.floor_id == f.id).map(|p| [p.x, p.y]).collect();
+    let free = |q: house::geom::Pt| taken.iter().all(|t| house::geom::dist(*t, q) > 0.5);
+    let ring = [[0.3, 0.3], [-0.3, 0.3], [0.3, -0.3], [-0.3, -0.3], [0.0, 0.38], [0.38, 0.0], [-0.38, 0.0], [0.0, -0.38]];
+    for k in [1.0, 0.6] {
+        for o in ring {
+            let q = [c[0] + o[0] * w * k, c[1] + o[1] * d * k];
+            if house::geom::contains(poly, q) && free(q) {
+                return Some((fi, q));
+            }
+        }
+    }
+    Some((fi, c))
+}
+
+/// Room names of the plan (for picking a room by hand).
+fn room_names(hub: &Hub) -> Vec<String> {
+    house::load(hub).map(|p| p.rooms().filter(|(_, r)| !r.outdoor()).map(|(_, r)| r.name.clone()).collect()).unwrap_or_default()
+}
+
+/// Put a device in a room: its area, and its main entity on the plan.
+fn place(hub: &Hub, iv: &mut Interview, id: &str, room: &str, ctx: Context) {
+    let area = house::load(hub).and_then(|p| p.rooms().find(|(_, r)| r.name == room).and_then(|(_, r)| r.area_id.clone()));
+    let Some(area) = area else { return };
+    if hub.registry.update_device(id, |d| d.area_id = Some(area.clone())).is_none() {
+        return;
+    }
+    if let Some(entity) = primary_entity(hub, id) {
+        let at = house::load(hub).and_then(|p| spot(&p, room).map(|(fi, at)| (p.floors[fi].id.clone(), at)));
+        let v = match at {
+            Some((floor, at)) => json!({ "entity_id": entity, "floor_id": floor, "x": at[0], "y": at[1] }),
+            None => json!({ "entity_id": entity, "room": room }),
+        };
+        if let Err(e) = house::edit::place_device(hub, &v, ctx, false) {
+            tracing::warn!("onboarding: placing {entity} failed: {e:#}");
+        }
+    }
+    iv.placed.retain(|(d, _)| d != id);
+    iv.placed.push((id.to_owned(), room.to_owned()));
 }
 
 async fn call(hub: &Arc<Hub>, domain: &str, service: &str, data: Value, ctx: Context) -> Result<Value> {
@@ -291,10 +345,9 @@ fn rebuild(hub: &Hub, iv: &mut Interview, ctx: Context) -> Result<()> {
     let mut plan = layout::build(&iv.floors, iv.emitters, heat_kind(iv.heating.as_deref()))?;
     for (device, room) in &iv.placed {
         if let Some(entity) = primary_entity(hub, device) {
-            if let Some((fi, ri)) = house::edit::find_room(&plan, room) {
-                let f = &plan.floors[fi];
-                let c = house::geom::label_point(&f.rooms[ri].polygon);
-                plan.placements.push(house::Placement { entity_id: entity, floor_id: f.id.clone(), x: c[0], y: c[1], height_m: 1.5 });
+            if let Some((fi, at)) = spot(&plan, room) {
+                let floor_id = plan.floors[fi].id.clone();
+                plan.placements.push(house::Placement { entity_id: entity, floor_id, x: at[0], y: at[1], height_m: 1.5 });
             }
         }
     }
@@ -407,7 +460,7 @@ async fn view(hub: &Arc<Hub>, iv: &Interview, ctx: Context) -> Value {
                 &mut v,
                 json!({
                     "kind": "multi",
-                    "question": format!("Which rooms are on {}?", floor_label(iv, i)),
+                    "question": if iv.floors.len() <= 1 { "Which rooms does your home have?".to_owned() } else { format!("Which rooms are on {}?", floor_label(iv, i)) },
                     "hint": "Tap to add or remove. Missing one? Type it, e.g. \"2 bedrooms, pantry\". Sizes are a first guess; fix them any time.",
                     "choices": choices,
                     "allow_text": true,
@@ -444,21 +497,30 @@ async fn view(hub: &Arc<Hub>, iv: &Interview, ctx: Context) -> Value {
             set(&mut v, json!({ "kind": "choice", "question": "What warms the rooms?", "hint": "Underfloor heats slowly, so Alfred starts it earlier.", "choices": choices, "allow_text": false }));
         }
         "devices" => {
-            let (items, unmatched) = device_proposals(hub);
+            let (items, unplaced) = device_proposals(hub);
+            let unmatched = unplaced.len();
             set(
                 &mut v,
                 json!({
                     "kind": "devices",
-                    "question": if !items.is_empty() {
-                        format!("I found {} {} that fit your rooms. Put them there?", items.len(), if items.len() == 1 { "device" } else { "devices" })
-                    } else if unmatched > 0 {
-                        format!("{unmatched} {} set up, but none named after a room.", if unmatched == 1 { "device is" } else { "devices are" })
-                    } else {
-                        "Now your devices. None are set up yet.".to_owned()
+                    "question": match (items.len(), unmatched) {
+                        (0, 0) => "Now your devices. None are set up yet.".to_owned(),
+                        (0, 1) => "One device is set up. Which room is it in?".to_owned(),
+                        (0, n) => format!("{n} devices are set up. Which rooms are they in?"),
+                        (1, _) => "I found a device that fits your rooms. Put it there?".to_owned(),
+                        (n, _) => format!("I found {n} devices that fit your rooms. Put them there?"),
                     },
-                    "hint": if items.is_empty() && unmatched == 0 { "Lights, sensors, plugs, thermostats: add them now or later, then Alfred puts them in their rooms.".to_owned() } else if items.is_empty() { "Drag them onto the house later, or tell Alfred where they are.".to_owned() } else if unmatched > 0 { format!("{unmatched} more without a room: drag them onto the house later, or ask Alfred.") } else { "Untick anything in the wrong place.".to_owned() },
+                    "hint": match (items.len(), unmatched) {
+                        (0, 0) => "Add lights, sensors, plugs or thermostats below, or later. Alfred then puts them in their rooms.".to_owned(),
+                        (0, _) => "Pick a room for each one, or leave it for later.".to_owned(),
+                        (_, 0) => "Untick anything in the wrong place.".to_owned(),
+                        _ => "Untick anything in the wrong place, and pick rooms for the rest below.".to_owned(),
+                    },
                     "items": items,
                     "unmatched": unmatched,
+                    // the rest, to give a room by hand (first 30)
+                    "unplaced": unplaced.into_iter().take(30).collect::<Vec<_>>(),
+                    "rooms": room_names(hub),
                 }),
             );
         }
@@ -577,24 +639,26 @@ async fn apply_answer(hub: &Arc<Hub>, iv: &mut Interview, a: &Answer, ctx: Conte
             rebuild(hub, iv, ctx)?;
         }
         "devices" => {
+            // check the hand-picked rooms first: a bad answer changes nothing
+            let rooms = room_names(hub);
+            let mut by_hand = vec![];
+            for x in a.assign.clone().unwrap_or_default() {
+                let Some(room) = rooms.iter().find(|r| r.eq_ignore_ascii_case(&x.room)) else { bail!("no room '{}'", x.room) };
+                if hub.registry.device(&x.id).is_none() {
+                    bail!("no device '{}'", x.id);
+                }
+                by_hand.push((x.id, room.clone()));
+            }
             let (items, _) = device_proposals(hub);
             let chosen: BTreeSet<String> = a.choices.clone().unwrap_or_default().into_iter().collect();
             for it in items {
                 let (Some(id), Some(room)) = (it["id"].as_str(), it["room"].as_str()) else { continue };
-                if !chosen.contains(id) {
-                    continue;
+                if chosen.contains(id) {
+                    place(hub, iv, id, room, ctx.clone());
                 }
-                let area = house::load(hub).and_then(|p| p.rooms().find(|(_, r)| r.name == room).and_then(|(_, r)| r.area_id.clone()));
-                if let Some(area) = area {
-                    hub.registry.update_device(id, |d| d.area_id = Some(area.clone()));
-                }
-                if let Some(entity) = primary_entity(hub, id) {
-                    if let Err(e) = house::edit::place_device(hub, &json!({ "entity_id": entity, "room": room }), ctx.clone(), false) {
-                        tracing::warn!("onboarding: placing {entity} failed: {e:#}");
-                    }
-                }
-                iv.placed.retain(|(d, _)| d != id);
-                iv.placed.push((id.to_owned(), room.to_owned()));
+            }
+            for (id, room) in by_hand {
+                place(hub, iv, &id, &room, ctx.clone());
             }
         }
         "ideas" => {
@@ -704,11 +768,12 @@ pub fn register_services(hub: &Arc<Hub>) {
     reg(
         "answer",
         "Answer setup interview",
-        "Answer the current setup question and get the next one. choice = one choice id (floors: \"1\"-\"4\"; heating: boiler | heat_pump | electric | district | unknown; emitters: radiators | underfloor | mixed | unknown). choices = room names for a rooms step (the full list for that floor), device ids to place (devices), suggestion ids to turn on (ideas; only with the user's OK). text = free-text rooms (\"2 bedrooms, office\"). The house plan is rebuilt after each house answer.",
+        "Answer the current setup question and get the next one. choice = one choice id (floors: \"1\"-\"4\"; heating: boiler | heat_pump | electric | district | unknown; emitters: radiators | underfloor | mixed | unknown). choices = room names for a rooms step (the full list for that floor), device ids to place in their proposed rooms (devices), suggestion ids to turn on (ideas; only with the user's OK). text = free-text rooms (\"2 bedrooms, office\"). assign = [{id, room}] devices given a room by hand (devices step; ids from 'unplaced'). The house plan is rebuilt after each house answer.",
         json!({
             "choice": { "description": "one choice id", "selector": { "text": {} } },
             "choices": { "description": "list of choice ids / room names", "selector": { "object": {} } },
-            "text": { "description": "free text (rooms)", "selector": { "text": {} } }
+            "text": { "description": "free text (rooms)", "selector": { "text": {} } },
+            "assign": { "description": "devices step: [{id, room}] for devices without a proposed room", "selector": { "object": {} } }
         }),
         |hub, call| Box::pin(async move { answer(&hub, answer_from(&call), call.context.clone()).await }),
     );

@@ -281,6 +281,7 @@ impl Discovery {
             return;
         }
         let owners = self.owners();
+        self.load_dev_fixtures();
         if self.cfg.mdns {
             t.push(tokio::spawn(mdns::run(self.clone())));
         }
@@ -352,6 +353,40 @@ impl Discovery {
     }
 
     /// Feed one match (from a watcher or a test).
+    /// Development / demo aid: `ALFRED_DEV_DISCOVERY=<file.json>` adds the listed items as if a watcher had found
+    /// them (`[{domain, unique_id, name, host, port?, options?, properties?}]`). Lets the setup flows be tried
+    /// against local mock devices without touching the real network. Never set on real installs.
+    fn load_dev_fixtures(&self) {
+        let Ok(path) = std::env::var("ALFRED_DEV_DISCOVERY") else { return };
+        let items: Vec<Value> = match std::fs::read_to_string(&path).map_err(anyhow::Error::from).and_then(|t| Ok(serde_json::from_str(&t)?)) {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::warn!("discovery: ALFRED_DEV_DISCOVERY {path}: {e:#}");
+                return;
+            }
+        };
+        for it in items {
+            let s = |k: &str| it.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
+            if s("domain").is_empty() || s("unique_id").is_empty() {
+                continue;
+            }
+            let properties = it.get("properties").and_then(Value::as_object).map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string()))).collect()).unwrap_or_default();
+            self.upsert(Found {
+                domain: s("domain"),
+                unique_id: s("unique_id"),
+                name: s("name"),
+                host: s("host"),
+                port: it.get("port").and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok()),
+                source: Source::Mdns,
+                properties,
+                options: it.get("options").and_then(Value::as_object).cloned().unwrap_or_default(),
+                aliases: vec![],
+                ttl: None,
+            });
+        }
+        tracing::warn!("discovery: loaded development fixtures from {path}");
+    }
+
     pub fn upsert(&self, f: Found) {
         if self.store.lock().upsert(f, Instant::now()) {
             self.changed.notify_one();

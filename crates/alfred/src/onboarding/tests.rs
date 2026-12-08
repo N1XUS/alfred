@@ -80,12 +80,22 @@ async fn interview_builds_the_house_live_and_places_devices() {
     assert_eq!(v["items"].as_array().unwrap().len(), 1);
     assert_eq!(v["items"][0]["room"], "Kitchen");
     assert_eq!(v["unmatched"], 1);
-    let v = answer(&h, Answer { choices: Some(vec!["dev_k".into()]), ..Default::default() }, ctx.clone()).await.unwrap();
+    assert_eq!(v["unplaced"], json!([{ "id": "dev_x", "label": "Plug 7" }]));
+    assert!(v["rooms"].as_array().unwrap().iter().any(|r| r == "Office 1"));
+    let bad = Answer { assign: Some(vec![Assign { id: "dev_x".into(), room: "Attic".into() }]), ..Default::default() };
+    assert!(answer(&h, bad, ctx.clone()).await.is_err(), "unknown room refused");
+    let v = answer(&h, Answer { choices: Some(vec!["dev_k".into()]), assign: Some(vec![Assign { id: "dev_x".into(), room: "office 1".into() }]), ..Default::default() }, ctx.clone()).await.unwrap();
+    let office = h.registry.area_by_name("Office 1").unwrap().id;
+    assert_eq!(h.registry.device("dev_x").unwrap().area_id.as_deref(), Some(office.as_str()), "room picked by hand");
     let kitchen = h.registry.area_by_name("Kitchen").unwrap().id;
     assert_eq!(h.registry.device("dev_k").unwrap().area_id.as_deref(), Some(kitchen.as_str()));
     let plan = house::load(&h).unwrap();
     assert_eq!(plan.placements.len(), 1);
     assert_eq!(plan.placements[0].entity_id, "light.kitchen_ceiling", "the light, not the diagnostic sensor");
+    let kitchen_room = plan.rooms().find(|(_, r)| r.name == "Kitchen").unwrap().1.clone();
+    let at = [plan.placements[0].x, plan.placements[0].y];
+    assert!(house::geom::contains(&kitchen_room.polygon, at), "inside its room");
+    assert!(house::geom::dist(at, house::geom::label_point(&kitchen_room.polygon)) > 0.3, "not hidden under the room label");
 
     // No learning engine in this hub: no ideas, finish.
     assert_eq!(v["step"], "ideas");
@@ -94,7 +104,7 @@ async fn interview_builds_the_house_live_and_places_devices() {
     assert_eq!(v["kind"], "done");
     assert_eq!(v["active"], false);
     assert_eq!(v["summary"]["rooms"], 7);
-    assert_eq!(v["summary"]["devices"], 1);
+    assert_eq!(v["summary"]["devices"], 2);
     assert!(answer(&h, pick("1"), ctx.clone()).await.is_err());
 
     // A finished interview stays finished; restart keeps the plan and starts at heating.

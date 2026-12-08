@@ -28,13 +28,17 @@ const num = (v: unknown): number | null => {
 };
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 
+/** Device-internal readings (a relay's chip temperature, a hub's CPU): never a room's climate. */
+const internal = (st: State) => st.attributes.entity_category === "diagnostic" || st.attributes.entity_category === "config";
+
 function isTemp(st: State): boolean {
   const a = st.attributes;
-  return domainOf(st.entity_id) === "sensor" && (a.device_class === "temperature" || a.unit_of_measurement === "°C" || a.unit_of_measurement === "°F");
+  return domainOf(st.entity_id) === "sensor" && !internal(st) && (a.device_class === "temperature" || a.unit_of_measurement === "°C" || a.unit_of_measurement === "°F");
 }
 function isHumidity(st: State): boolean {
   return (
     domainOf(st.entity_id) === "sensor" &&
+    !internal(st) &&
     (st.attributes.device_class === "humidity" || (st.attributes.unit_of_measurement === "%" && /humid/.test(st.entity_id)))
   );
 }

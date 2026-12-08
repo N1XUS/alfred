@@ -45,12 +45,18 @@ export interface InterviewView {
   placeholder?: string;
   items?: InterviewItem[];
   unmatched?: number;
+  /** devices step: devices with no proposed room (pick one by hand) */
+  unplaced?: { id: string; label: string }[];
+  /** devices step: room names to pick from */
+  rooms?: string[];
   summary?: InterviewSummary;
 }
 export interface InterviewAnswer {
   choice?: string;
   choices?: string[];
   text?: string;
+  /** devices step: rooms picked by hand */
+  assign?: { id: string; room: string }[];
 }
 
 const P = "onboarding/interview";
