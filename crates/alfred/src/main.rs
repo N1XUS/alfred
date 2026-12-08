@@ -116,6 +116,8 @@ fn main() -> Result<()> {
         return rt.block_on(alfred::mcp::stdio::run(url, token.as_deref().unwrap_or_default()));
     }
     std::fs::create_dir_all(&cli.config).with_context(|| format!("creating {}", cli.config.display()))?;
+    // Config dir holds the database, TLS keys and backups: owner only.
+    alfred::core::storage::restrict(&cli.config, 0o700);
     let cfg = alfred::config::FileConfig::load(&cli.config)?;
 
     let filter = EnvFilter::try_from_env("ALFRED_LOG").unwrap_or_else(|_| EnvFilter::new(&cfg.log));

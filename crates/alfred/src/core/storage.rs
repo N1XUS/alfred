@@ -52,6 +52,7 @@ pub struct LogbookEntry {
 impl Storage {
     pub fn open(path: &Path) -> Result<Self> {
         let db = Database::create(path).with_context(|| format!("opening database {}", path.display()))?;
+        restrict(path, 0o600);
         let w = db.begin_write()?;
         {
             w.open_table(KV)?;
@@ -396,5 +397,32 @@ mod tests {
         assert_eq!(h[0].last_changed, start);
         let removed = s.purge(t0 + Duration::minutes(1)).unwrap();
         assert_eq!(removed, 1);
+    }
+}
+
+/// Owner-only permissions (Unix): the database holds integration secrets
+/// (tokens, passwords, local keys) in plain text, so other local users must
+/// not read it. Best effort: a failure is logged, not fatal.
+pub fn restrict(path: &Path, mode: u32) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(e) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)) {
+            tracing::warn!("could not restrict permissions of {}: {e}", path.display());
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (path, mode);
+}
+
+#[cfg(all(test, unix))]
+mod perm_tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn database_is_owner_only() {
+        let (s, _d) = super::Storage::temp();
+        let mode = std::fs::metadata(&s.path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
     }
 }
