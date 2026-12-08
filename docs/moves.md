@@ -27,6 +27,7 @@ One log of what Alfred did at a better time on its own, with what each move save
   - Unplugged while held → switch back on, no move. Switched on by hand while held (after 3 min) → hold dropped, no move. Hub restart with car plugged in → no new hold.
   - Prices: `price_entity`, else the only price sensor (Nord Pool, Tibber, Octopus, ENTSO-E), else the heating tariff.
   - Services: `smart_charge.get`; admin-only `smart_charge.set {switch, ready_by?, hours?, power_kw?, enabled?, status?, name?, price_entity?}` (status default `sensor.<name>_status`), `smart_charge.remove {switch}`. Context ids `smart_charge:…`.
+  - UI: Energy page "Smart charging" panel: per charger on/off, ready by, hours, power, remove, plan line; admin picks a `switch.*_charging` with a `sensor.*_status` to add.
   - Defaults: ready by 07:00, 3 h, 11 kW.
 
 - Rain Bird irrigation (`crates/alfred/src/integrations/rainbird.rs`):
@@ -42,5 +43,4 @@ One log of what Alfred did at a better time on its own, with what each move save
 
 - Mower (no integration yet). Irrigation saving uses the configured litres per watering day, not the controller's programs.
 - EV saving uses configured kW × hours, not the metered session energy.
-- No UI to set up smart charging (assistant / MCP / `/api/services`).
 - Weekly/monthly totals view.

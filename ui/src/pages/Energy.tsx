@@ -20,6 +20,7 @@ import { periodLabel, statisticsMeta } from "../components/StatisticsChart.tsx";
 import { formatNumber } from "../lib/format.ts";
 import type { IconData } from "../lib/icons.ts";
 import { Tip } from "../components/Tip.tsx";
+import { SmartCharging } from "../components/energy/SmartCharging.tsx";
 
 type RangeKind = "day" | "week" | "month" | "year";
 const PERIOD_OF: Record<RangeKind, EnergyPeriod> = {
@@ -358,6 +359,9 @@ export function Energy() {
           ))
         )
       }
+      <div class="mt-4">
+        <SmartCharging />
+      </div>
       {() => (configOpen() ? untrack(() => <EnergyConfigModal open={configOpen} config={config()} onSaved={(c) => config.set(c)} />) : null)}
     </div>
   );
