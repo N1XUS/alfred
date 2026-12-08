@@ -27,6 +27,7 @@ pub mod nordpool;
 pub mod oauth2;
 pub mod octopus;
 pub mod prices;
+pub mod rainbird;
 pub mod tibber;
 pub mod helpers_ext;
 pub mod heating; // whole-house heating planner (integrations/heating)
@@ -558,6 +559,7 @@ pub fn builtin() -> Vec<Arc<dyn Integration>> {
     v.push(Arc::new(solar::fronius::Fronius));
     v.push(Arc::new(solar::enphase::Enphase));
     v.push(Arc::new(go_e::GoE));
+    v.push(Arc::new(rainbird::RainBird));
     v.push(Arc::new(easee::Easee));
     v.push(Arc::new(solar::solaredge::SolarEdge));
     v.extend(crate::bluetooth::integrations());

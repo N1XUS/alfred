@@ -6,7 +6,7 @@
 //! ("€", "L", "min"); money is in the currency unit shown by the price source.
 //!
 //! The same move is often reported again as plans refresh: a move with the same `domain` and `subject`
-//! whose time overlaps (or touches) a logged one updates that entry instead of adding one. The end only
+//! whose time overlaps a logged one updates that entry instead of adding one. The end only
 //! moves later and each saving only grows, so a replan that sees a block cut at "now" never shrinks
 //! what the first plan priced for the whole block. Entries are kept for `KEEP_DAYS` days.
 //!
@@ -77,7 +77,7 @@ pub fn merge(log: &mut Vec<Move>, m: &Move, now: DateTime<Utc>) -> bool {
     let before = log.len();
     log.retain(|x| x.to > now - Duration::days(KEEP_DAYS));
     let mut changed = log.len() != before;
-    match log.iter_mut().find(|x| x.domain == m.domain && x.subject == m.subject && x.from < m.to && x.to >= m.from) {
+    match log.iter_mut().find(|x| x.domain == m.domain && x.subject == m.subject && x.from < m.to && x.to > m.from) {
         Some(x) => {
             if m.to > x.to {
                 x.to = m.to;

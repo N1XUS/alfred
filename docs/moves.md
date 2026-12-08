@@ -9,7 +9,7 @@ One log of what Alfred did at a better time on its own, with what each move save
   - `text`: the why, one sentence.
   - `saved`: per unit, own units allowed ("€", "L", "min"); `money: true` for currency.
 - Storage `moves/log`, 8 days.
-- Re-reports merge: same domain + subject, overlapping/touching time → one entry; end only moves later, each saving only grows (a replan that sees the block cut at "now" never shrinks it).
+- Re-reports merge: same domain + subject, overlapping time (touching = separate) → one entry; end only moves later, each saving only grows (a replan that sees the block cut at "now" never shrinks it).
 
 ## Producing a move
 
@@ -29,6 +29,10 @@ One log of what Alfred did at a better time on its own, with what each move save
   - Services: `smart_charge.get`; admin-only `smart_charge.set {switch, ready_by?, hours?, power_kw?, enabled?, status?, name?, price_entity?}` (status default `sensor.<name>_status`), `smart_charge.remove {switch}`. Context ids `smart_charge:…`.
   - Defaults: ready by 07:00, 3 h, 11 kW.
 
+- Rain Bird irrigation (`crates/alfred/src/integrations/rainbird.rs`):
+  - Daily at `skip_check_at` (05:00): hourly forecast (`weather.get_forecasts`, `weather_entity` or first weather entity) ≥ `skip_rain_mm` (5 mm, 0 = off) in next 24 h and no rain delay set → 1-day rain delay, move (domain `irrigation`) with `litres_per_day` L and € (`water_price` per m³), when set.
+  - Once per day; a delay set by someone else is left alone.
+
 ## Reading
 
 - `moves.list {hours?, domain?}` (assistant, MCP; read-only), `GET /api/moves`.
@@ -36,7 +40,7 @@ One log of what Alfred did at a better time on its own, with what each move save
 
 ## Not yet
 
-- Mower, irrigation (no integrations yet). Rain-skip would post `L` (and € with a water price).
+- Mower (no integration yet). Irrigation saving uses the configured litres per watering day, not the controller's programs.
 - EV saving uses configured kW × hours, not the metered session energy.
 - No UI to set up smart charging (assistant / MCP / `/api/services`).
 - Weekly/monthly totals view.
