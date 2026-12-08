@@ -269,3 +269,118 @@ mod engine_tests {
         assert!(eng.traces("heater")[0].error.as_deref().unwrap_or("").contains("gave up after 2 attempts"), "{:?}", eng.traces("heater")[0].error);
     }
 }
+
+#[cfg(test)]
+mod conflict_tests {
+    use crate::automation::Engine;
+    use crate::core::storage::Storage;
+    use crate::core::{Context, EntityOwner, Hub, ServiceCall, Target};
+    use chrono::{Duration, Utc};
+    use serde_json::{json, Value};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
+    use std::sync::Arc;
+
+    async fn until(cond: impl Fn() -> bool) -> bool {
+        for _ in 0..250 {
+            if cond() {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        false
+    }
+
+    /// A switch whose commands fail while `down`.
+    #[derive(Default)]
+    struct Switch {
+        down: AtomicBool,
+        calls: AtomicU32,
+    }
+
+    #[async_trait::async_trait]
+    impl EntityOwner for Switch {
+        fn owner_name(&self) -> String {
+            "switch".into()
+        }
+        async fn handle_service(&self, hub: Arc<Hub>, call: ServiceCall) -> anyhow::Result<Value> {
+            self.calls.fetch_add(1, SeqCst);
+            if self.down.load(SeqCst) {
+                anyhow::bail!("device offline");
+            }
+            for id in &call.entity_ids {
+                hub.set_state(id, if call.service == "turn_on" { "on" } else { "off" }, Default::default(), Context::new());
+            }
+            Ok(Value::Null)
+        }
+    }
+
+    fn rig(s: Storage, d: &tempfile::TempDir) -> (Arc<Hub>, Arc<Switch>) {
+        let h = Hub::new(s, d.path().to_owned()).unwrap();
+        let sw = Arc::new(Switch::default());
+        h.services.set_owner("switch.heater", sw.clone());
+        h.set_state("switch.heater", "off", Default::default(), Context::new());
+        (h, sw)
+    }
+
+    fn auto(id: &str, trigger: Value, service: &str, rec: Value) -> crate::automation::Automation {
+        serde_json::from_value(json!({"id": id, "alias": id, "triggers": [trigger], "actions": [{"action": service, "target": {"entity_id": "switch.heater"}}], "recovery": rec})).unwrap()
+    }
+
+    #[tokio::test]
+    async fn new_trigger_replaces_pending_retry() {
+        let (s, d) = Storage::temp();
+        let (h, sw) = rig(s, &d);
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        // Single mode, long retry interval: without the fix the second trigger is dropped.
+        eng.save(auto("heat", json!({"trigger": "event", "event_type": "go"}), "switch.turn_on", json!({"retry_attempts": 5, "retry_interval_s": 3600}))).unwrap();
+        sw.down.store(true, SeqCst);
+        h.bus.fire(crate::core::Event::new("go", json!({}), Context::new()));
+        assert!(until(|| sw.calls.load(SeqCst) == 1).await);
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        sw.down.store(false, SeqCst);
+        h.bus.fire(crate::core::Event::new("go", json!({}), Context::new()));
+        assert!(until(|| h.states.is_state("switch.heater", "on")).await, "{:?}", eng.traces("heat"));
+        assert!(until(|| eng.traces("heat").iter().any(|t| t.outcome == "superseded")).await, "{:?}", eng.traces("heat"));
+        assert_eq!(sw.calls.load(SeqCst), 2, "old retry never sent");
+    }
+
+    #[tokio::test]
+    async fn retry_yields_to_a_newer_command() {
+        let (s, d) = Storage::temp();
+        let (h, sw) = rig(s, &d);
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        eng.save(auto("heat", json!({"trigger": "event", "event_type": "go"}), "switch.turn_on", json!({"retry_attempts": 3, "retry_interval_s": 1}))).unwrap();
+        sw.down.store(true, SeqCst);
+        h.bus.fire(crate::core::Event::new("go", json!({}), Context::new()));
+        assert!(until(|| sw.calls.load(SeqCst) == 1).await);
+        // Device back; the user turns the heater off before the retry.
+        sw.down.store(false, SeqCst);
+        h.call_service("switch", "turn_off", Target::entities(["switch.heater"]), Default::default(), Context::user("u1")).await.unwrap();
+        assert!(until(|| eng.traces("heat").first().is_some_and(|t| t.outcome == "finished")).await, "{:?}", eng.traces("heat"));
+        assert!(h.states.is_state("switch.heater", "off"), "late retry must not undo the user");
+        let t = eng.traces("heat")[0].clone();
+        let skip = t.steps.iter().find_map(|s| s.result.get("skipped").and_then(Value::as_str)).unwrap_or_default().to_owned();
+        assert!(skip.contains("switch.turn_off") && skip.contains("a user"), "{skip}");
+        assert_eq!(sw.calls.load(SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn caught_up_triggers_keep_the_latest_intent() {
+        let (s, d) = Storage::temp();
+        let now = Utc::now();
+        s.set("core/alive", &(now - Duration::hours(2))).unwrap();
+        let at = |m: i64| (now - Duration::minutes(m)).format("%H:%M:%S").to_string();
+        // Saved in reverse order of their times, so load order does not help.
+        let catch = json!({"catch_up_within_min": 180});
+        s.set("automations/off_later", &auto("off_later", json!({"trigger": "time", "at": at(30)}), "switch.turn_off", catch.clone())).unwrap();
+        s.set("automations/on_earlier", &auto("on_earlier", json!({"trigger": "time", "at": at(90)}), "switch.turn_on", catch)).unwrap();
+        let (h, _sw) = rig(s, &d);
+        h.set_state("switch.heater", "on", Default::default(), Context::new());
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        assert!(until(|| ["on_earlier", "off_later"].iter().all(|id| eng.traces(id).first().is_some_and(|t| t.outcome == "finished"))).await);
+        assert!(h.states.is_state("switch.heater", "off"), "the later missed trigger wins: {:?} {:?}", eng.traces("on_earlier"), eng.traces("off_later"));
+    }
+}

@@ -1,6 +1,6 @@
 //! Automation engine: trigger listeners, run modes, traces, scripts & scenes.
 
-use super::actions::{Flow, Runner, SharedTrace, Trace};
+use super::actions::{Flow, RetryState, Runner, SharedTrace, Superseded, Trace};
 use super::blueprint::BlueprintStore;
 use super::conditions;
 use super::model::*;
@@ -25,8 +25,8 @@ const MAX_TRACES: usize = 10;
 struct AutoRuntime {
     def: Automation,
     listeners: Vec<JoinHandle<()>>,
-    /// Active runs (for single/restart modes).
-    runs: Vec<JoinHandle<()>>,
+    /// Active runs (for single/restart modes) with their retry state.
+    runs: Vec<(JoinHandle<()>, Arc<RetryState>)>,
     queue: Arc<tokio::sync::Mutex<()>>,
 }
 
@@ -146,13 +146,20 @@ impl Engine {
         };
         let autos: Vec<Automation> = self.autos.lock().values().map(|r| r.def.clone()).collect();
         let (mut ran, mut skipped) = (vec![], vec![]);
+        let mut due = vec![];
         for a in autos.iter().filter(|a| a.enabled) {
             if let Some(data) = super::recovery::catch_up(hub, a, from, now) {
-                ran.push(a.alias.clone());
-                self.trigger(&a.id, data, Context::new(), false);
+                due.push((data["scheduled"].as_str().unwrap_or_default().to_owned(), a.id.clone(), a.alias.clone(), data));
             } else if a.triggers.iter().filter_map(|t| parse_trigger(t).ok()).any(|t| super::recovery::missed(hub, &t, &Value::Null, from, now).is_some_and(|(at, _)| a.last_triggered.is_none_or(|l| l < at))) {
                 skipped.push(a.alias.clone());
             }
+        }
+        // Oldest first, so a later missed trigger has the last word; each late
+        // call also yields to newer commands on its target (see Runner).
+        due.sort_by(|a, b| a.0.cmp(&b.0));
+        for (_, id, alias, data) in due {
+            ran.push(alias);
+            self.trigger(&id, data, Context::new(), false);
         }
         let fmt = |t: DateTime<Utc>| t.with_timezone(&tz).format("%a %H:%M").to_string();
         tracing::info!("hub was off {} – {}: caught up {ran:?}, skipped {skipped:?}", fmt(from), fmt(now));
@@ -298,7 +305,7 @@ impl Engine {
 
     fn uninstall(&self, id: &str) {
         if let Some(r) = self.autos.lock().remove(id) {
-            for h in r.listeners.into_iter().chain(r.runs) {
+            for h in r.listeners.into_iter().chain(r.runs.into_iter().map(|(h, _)| h)) {
                 h.abort();
             }
         }
@@ -363,28 +370,35 @@ impl Engine {
         }
         let mut autos = self.autos.lock();
         let Some(rt) = autos.get_mut(id) else { return };
-        rt.runs.retain(|h| !h.is_finished());
+        rt.runs.retain(|(h, _)| !h.is_finished());
+        // A run that is only waiting to retry is stale once a newer trigger
+        // arrives: cancel the retry (it ends as "superseded") in every mode,
+        // so single mode does not drop the new run and queued/parallel do
+        // not send the old command after the new one.
+        rt.runs.retain(|(_, st)| !st.supersede());
         match def.mode {
             Mode::Single if !rt.runs.is_empty() => {
                 tracing::debug!("automation {id} already running (single mode), skipping");
                 return;
             }
             Mode::Restart => {
-                for h in rt.runs.drain(..) {
+                for (h, _) in rt.runs.drain(..) {
                     h.abort();
                 }
             }
             _ => {}
         }
         let id2 = id.to_owned();
+        let st = Arc::new(RetryState::default());
+        let st2 = st.clone();
         let handle = tokio::spawn(async move {
             let _guard = if def.mode == Mode::Queued { Some(queue.lock().await) } else { None };
-            eng.execute(&id2, def, trigger, ctx, skip_conditions).await;
+            eng.execute(&id2, def, trigger, ctx, skip_conditions, st2).await;
         });
-        rt.runs.push(handle);
+        rt.runs.push((handle, st));
     }
 
-    async fn execute(&self, id: &str, def: Automation, trigger: Value, ctx: Context, skip_conditions: bool) {
+    async fn execute(&self, id: &str, def: Automation, trigger: Value, ctx: Context, skip_conditions: bool, retry_state: Arc<RetryState>) {
         let hub = self.hub.clone();
         let trace = Arc::new(Mutex::new(Trace::new(trigger.clone())));
         let mut vars: Map<String, Value> = Map::new();
@@ -422,7 +436,7 @@ impl Engine {
             let mut autos = self.autos.lock();
             autos.get_mut(id).map(|r| {
                 r.def.last_triggered = Some(now);
-                (r.def.clone(), r.runs.iter().filter(|h| !h.is_finished()).count())
+                (r.def.clone(), r.runs.iter().filter(|(h, _)| !h.is_finished()).count())
             })
         };
         if let Some((d, running)) = updated {
@@ -437,7 +451,9 @@ impl Engine {
             run_ctx.clone(),
         ));
         self.store_trace(id, trace.clone(), false);
-        let runner = Runner { hub: hub.clone(), trace: trace.clone(), context: run_ctx, retry: def.recovery.retry() };
+        // A caught-up trigger is late: its calls yield to newer commands.
+        let stale_since = trigger.get("catch_up").and_then(Value::as_bool).filter(|c| *c).and_then(|_| serde_json::from_value::<DateTime<Utc>>(trigger["scheduled"].clone()).ok());
+        let runner = Runner { retry: def.recovery.retry(), retry_state, stale_since, ..Runner::new(hub.clone(), trace.clone(), run_ctx) };
         let result = runner.run(&def.actions, &mut vars, "action").await;
         {
             let mut t = trace.lock();
@@ -445,6 +461,10 @@ impl Engine {
             match result {
                 Ok(Flow::Continue) => t.outcome = "finished".into(),
                 Ok(Flow::Stop) => t.outcome = "stopped".into(),
+                Err(e) if e.downcast_ref::<Superseded>().is_some() => {
+                    t.outcome = "superseded".into();
+                    t.error = Some(format!("{e:#}"));
+                }
                 Err(e) => {
                     tracing::warn!("automation {} failed: {e:#}", def.alias);
                     t.outcome = "error".into();
@@ -453,7 +473,7 @@ impl Engine {
             }
         }
         if let Some(d) = self.get(id) {
-            let running = self.autos.lock().get(id).map(|r| r.runs.iter().filter(|h| !h.is_finished()).count().saturating_sub(1)).unwrap_or(0);
+            let running = self.autos.lock().get(id).map(|r| r.runs.iter().filter(|(h, _)| !h.is_finished()).count().saturating_sub(1)).unwrap_or(0);
             self.publish_entity(&d, running);
         }
     }
@@ -555,7 +575,7 @@ impl Engine {
                 hub.set_state(&entity_id, "on", st.attributes, ctx.clone());
             }
             let mut vars = vars_in;
-            let runner = Runner { hub: hub.clone(), trace: trace.clone(), context: ctx.child(), retry: None };
+            let runner = Runner::new(hub.clone(), trace.clone(), ctx.child());
             let r = runner.run(&s.sequence, &mut vars, "sequence").await;
             {
                 let mut t = trace.lock();

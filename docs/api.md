@@ -160,7 +160,12 @@ Recovery (Alfred extension, all off by default; UI: automation editor → Recove
 - `catch_up_within_min`: time / sun triggers missed during the outage → latest one runs once on start if due ≤ N min ago and not already run (`last_triggered`). Trigger data: `catch_up: true`, `scheduled`. Conditions still checked.
 - Notification after an outage: which automations were caught up, which missed ones were skipped.
 - Clock behind the heartbeat (no time sync yet after a power cut; Pi has no RTC) → no catch-up + "Clock not set" notification.
-- `retry_attempts` / `retry_interval_s`: a failing service / device action is retried up to `retry_attempts` times (max 100), `retry_interval_s` apart (default 60, 1 s – 1 day); each failure is a trace step; out of retries → the run fails as before ("gave up after N attempts"). The run counts as running meanwhile (mode `single` ignores new triggers).
+- `retry_attempts` / `retry_interval_s`: a failing service / device action is retried up to `retry_attempts` times (max 100), `retry_interval_s` apart (default 60, 1 s – 1 day); each failure is a trace step; out of retries → the run fails as before ("gave up after N attempts").
+- Conflicts:
+  - New trigger while a run of the same automation waits to retry → the retry is cancelled (trace outcome `superseded`) in every mode, then the mode applies as usual.
+  - A retry is skipped (trace step `skipped`, run continues) if its target got a successful command from elsewhere (user, other automation, script, schedule, heating) since the first attempt.
+  - Caught-up runs start oldest-due first; each late call is skipped if its target got a newer command; a late run's own command counts at its due time, so a later missed trigger still wins over an earlier one.
+  - Hub keeps the last command per entity in memory (`Hub::last_command`), reads (`get_*`) excluded. The run counts as running meanwhile (mode `single` ignores new triggers).
 - Climate schedules (no settings): failed sends retried with backoff (30 s → 5 min) until the next change point; device back online with a different setpoint → current block re-applied.
 
 | Method | Path | Body | Response |

@@ -56,7 +56,51 @@ pub struct Runner {
     /// Retry failing service calls (retries, interval): the automation's
     /// `recovery` settings. `None` = fail at once.
     pub retry: Option<(u32, Duration)>,
+    /// Shared with the engine: a newer trigger cancels a pending retry.
+    pub retry_state: Arc<RetryState>,
+    /// Late run (caught-up trigger): when it was due. A call is skipped if its
+    /// target got a command from elsewhere after this.
+    pub stale_since: Option<DateTime<Utc>>,
+    /// Context ids of this run's own calls (their commands are not "newer").
+    pub own: Mutex<std::collections::HashSet<String>>,
 }
+
+impl Runner {
+    pub fn new(hub: Arc<Hub>, trace: SharedTrace, context: Context) -> Self {
+        Self { hub, trace, context, retry: None, retry_state: Default::default(), stale_since: None, own: Default::default() }
+    }
+}
+
+/// Retry bookkeeping of one run, shared with the engine.
+#[derive(Default)]
+pub struct RetryState {
+    waiting: std::sync::atomic::AtomicBool,
+    cancel: tokio::sync::Notify,
+}
+
+impl RetryState {
+    /// Cancel a pending retry wait (a newer trigger replaces it). `true` if the
+    /// run was waiting to retry.
+    pub fn supersede(&self) -> bool {
+        let waiting = self.waiting.load(std::sync::atomic::Ordering::SeqCst);
+        if waiting {
+            self.cancel.notify_one();
+        }
+        waiting
+    }
+}
+
+/// A run whose pending retry was cancelled by a newer trigger.
+#[derive(Debug)]
+pub struct Superseded;
+
+impl std::fmt::Display for Superseded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("retry cancelled: a newer trigger started this automation again")
+    }
+}
+
+impl std::error::Error for Superseded {}
 
 const MAX_STEPS: usize = 500;
 
@@ -89,22 +133,66 @@ fn device_action(hub: &Arc<Hub>, o: &Map<String, Value>, kind: &str, dev_id: &st
 impl Runner {
     /// A service call, retried per `self.retry` while it fails (device
     /// offline, network down). Each failed attempt is a trace step.
-    async fn call(&self, p: &str, domain: &str, service: &str, target: Target, data: Map<String, Value>) -> Result<crate::core::CallResult> {
+    /// `Ok(None)`: skipped because someone else has acted on the target since
+    /// (a retry or a late run must not undo a newer command).
+    async fn call(&self, p: &str, domain: &str, service: &str, target: Target, data: Map<String, Value>) -> Result<Option<crate::core::CallResult>> {
         let mut attempt = 1u32;
+        let cutoff = self.stale_since.unwrap_or_else(Utc::now);
+        let ids = {
+            let mut t = target.clone();
+            if let Some(v) = data.get("entity_id") {
+                t.entity_id.extend(crate::core::value_to_list(v));
+            }
+            self.hub.resolve_target(&t)
+        };
         loop {
-            match self.hub.call_service(domain, service, target.clone(), data.clone(), self.context.child()).await {
-                Ok(r) => return Ok(r),
+            if attempt > 1 || self.stale_since.is_some() {
+                if let Some((id, c)) = self.newer_command(&ids, cutoff) {
+                    let who = if c.context.user_id.is_some() { "a user" } else { "another automation, script or schedule" };
+                    let at = c.at.with_timezone(&self.hub.core_config().tz()).format("%H:%M:%S");
+                    let why = format!("skipped: {id} got a newer command ({}) from {who} at {at}", c.service);
+                    self.step(p, json!({ "skipped": why, "service": format!("{domain}.{service}") }), None);
+                    return Ok(None);
+                }
+            }
+            let ctx = self.context.child();
+            self.own.lock().insert(ctx.id.clone());
+            match self.hub.call_service(domain, service, target.clone(), data.clone(), ctx.clone()).await {
+                Ok(r) => {
+                    if let Some(due) = self.stale_since {
+                        for id in &ids {
+                            self.hub.backdate_command(id, &ctx.id, due);
+                        }
+                    }
+                    return Ok(Some(r));
+                }
                 Err(e) => {
                     let Some((retries, every)) = self.retry else { return Err(e) };
                     if attempt > retries {
                         return Err(e.context(format!("gave up after {attempt} attempts")));
                     }
                     self.step(p, json!({ "retry_in_s": every.as_secs(), "attempt": attempt }), Some(format!("{e:#}")));
-                    tokio::time::sleep(every).await;
+                    let st = &self.retry_state;
+                    st.waiting.store(true, std::sync::atomic::Ordering::SeqCst);
+                    let cancelled = tokio::select! {
+                        _ = tokio::time::sleep(every) => false,
+                        _ = st.cancel.notified() => true,
+                    };
+                    st.waiting.store(false, std::sync::atomic::Ordering::SeqCst);
+                    if cancelled {
+                        return Err(Superseded.into());
+                    }
                     attempt += 1;
                 }
             }
         }
+    }
+
+    /// A command on one of `ids` after `cutoff` that this run did not send.
+    fn newer_command(&self, ids: &[String], cutoff: DateTime<Utc>) -> Option<(String, crate::core::Command)> {
+        let own = self.own.lock();
+        let mine = |c: &Context| c.id == self.context.id || own.contains(&c.id) || c.parent_id.as_ref().is_some_and(|p| *p == self.context.id || own.contains(p));
+        ids.iter().find_map(|id| self.hub.last_command(id).filter(|c| c.at > cutoff && !mine(&c.context)).map(|c| (id.clone(), c)))
     }
 
     fn step(&self, path: &str, result: Value, error: Option<String>) {
@@ -156,7 +244,7 @@ impl Runner {
             if let Some(e) = o.get("entity_id") {
                 data.insert("entity_id".into(), template::render_json(hub, e, vars)?);
             }
-            let res = self.call(p, domain, service, target, data).await?;
+            let Some(res) = self.call(p, domain, service, target, data).await? else { return Ok(Flow::Continue) };
             if let Some(var) = o.get("response_variable").and_then(Value::as_str) {
                 vars.insert(var.to_owned(), res.response.clone());
             }
@@ -168,7 +256,7 @@ impl Runner {
             let dev = template::render_json(hub, dev, vars)?;
             let dev_id = dev.as_str().unwrap_or_default().to_owned();
             let (domain, service, target, data) = device_action(hub, o, kind, &dev_id, vars)?;
-            let res = self.call(p, &domain, &service, target, data).await?;
+            let Some(res) = self.call(p, &domain, &service, target, data).await? else { return Ok(Flow::Continue) };
             self.step(p, json!({ "service": format!("{domain}.{service}"), "device_id": dev_id, "changed": res.changed_states.iter().map(|s| format!("{}={}", s.entity_id, s.state)).collect::<Vec<_>>() }), None);
             return Ok(Flow::Continue);
         }

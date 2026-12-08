@@ -641,7 +641,8 @@ function RecoverySettings(props: { catchUpMin: NumSignal; retryCount: NumSignal;
           <div class="flex flex-col gap-2">
             <Switch isSelected={retry} label="Retry actions that fail" />
             <p class="text-xs text-muted">
-              When a device is offline or the network is down, keep trying instead of giving up. Each attempt shows in the trace.
+              When a device is offline or the network is down, keep trying instead of giving up. A retry is skipped if the device got a
+              newer command meanwhile, and a new trigger replaces a pending retry. Each attempt shows in the trace.
             </p>
             {() =>
               retry() && (

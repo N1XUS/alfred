@@ -10,7 +10,7 @@ pub mod states;
 pub mod storage;
 pub mod types;
 
-pub use hub::{CallResult, CoreConfig, Hub};
+pub use hub::{CallResult, Command, CoreConfig, Hub};
 pub use services::{EntityOwner, ServiceFn};
 pub use types::*;
 

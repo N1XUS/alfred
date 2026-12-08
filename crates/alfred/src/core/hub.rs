@@ -88,6 +88,17 @@ pub struct Hub {
     /// Hub-owned attributes merged into an entity's state on every write:
     /// entity id → source (e.g. "climate_schedule") → attributes.
     overlays: RwLock<std::collections::HashMap<String, BTreeMap<String, Attributes>>>,
+    /// Last successful command per entity (not persisted): lets a late retry or
+    /// catch-up see that someone else has acted on the entity since.
+    commands: RwLock<std::collections::HashMap<String, Command>>,
+}
+
+/// A successful service call that targeted an entity.
+#[derive(Debug, Clone)]
+pub struct Command {
+    pub at: DateTime<Utc>,
+    pub service: String,
+    pub context: Context,
 }
 
 const K_CORE_CONFIG: &str = "core/config";
@@ -114,6 +125,7 @@ impl Hub {
             previous_alive,
             shutdown_tx,
             overlays: RwLock::new(Default::default()),
+            commands: RwLock::new(Default::default()),
         });
         Ok(hub)
     }
@@ -359,7 +371,7 @@ impl Hub {
         if let Some(h) = self.services.handler(domain, service) {
             let call = ServiceCall { domain: domain.into(), service: service.into(), entity_ids: entity_ids.clone(), data, context: context.clone() };
             let response = h(self.clone(), call).await?;
-            return Ok(self.result(&entity_ids, &context, response));
+            return Ok(self.result(domain, service, &entity_ids, &context, response));
         }
 
         // homeassistant.turn_on/off/toggle: fan out per domain.
@@ -381,7 +393,7 @@ impl Hub {
                     tracing::warn!("homeassistant.{service} on {d}: {e:#}");
                 }
             }
-            return Ok(self.result(&entity_ids, &context, Value::Null));
+            return Ok(self.result(domain, service, &entity_ids, &context, Value::Null));
         }
 
         if !has_target {
@@ -409,12 +421,12 @@ impl Hub {
                 if !ons.is_empty() {
                     self.route(domain, on, ons, data, context.clone()).await?;
                 }
-                return Ok(self.result(&entity_ids, &context, Value::Null));
+                return Ok(self.result(domain, service, &entity_ids, &context, Value::Null));
             }
         }
 
         let response = self.route(domain, service, entity_ids.clone(), data, context.clone()).await?;
-        Ok(self.result(&entity_ids, &context, response))
+        Ok(self.result(domain, service, &entity_ids, &context, response))
     }
 
     /// Route an entity service to the owners of the entities.
@@ -469,8 +481,29 @@ impl Hub {
         })
     }
 
-    fn result(&self, entity_ids: &[String], _context: &Context, response: Value) -> CallResult {
+    fn result(&self, domain: &str, service: &str, entity_ids: &[String], context: &Context, response: Value) -> CallResult {
+        // Reads (get_forecasts, get_events …) are not commands.
+        if !service.starts_with("get_") && !entity_ids.is_empty() {
+            let now = Utc::now();
+            let mut c = self.commands.write();
+            for id in entity_ids {
+                c.insert(id.clone(), Command { at: now, service: format!("{domain}.{service}"), context: context.clone() });
+            }
+        }
         CallResult { changed_states: entity_ids.iter().filter_map(|id| self.states.get(id)).collect(), response }
+    }
+
+    /// A late run (caught-up trigger) dates its command to when it was due, so
+    /// another late run that was due later still counts as newer.
+    pub fn backdate_command(&self, entity_id: &str, context_id: &str, at: DateTime<Utc>) {
+        if let Some(c) = self.commands.write().get_mut(entity_id).filter(|c| c.context.id == context_id) {
+            c.at = c.at.min(at);
+        }
+    }
+
+    /// Last successful command that targeted `entity_id` (since start).
+    pub fn last_command(&self, entity_id: &str) -> Option<Command> {
+        self.commands.read().get(entity_id).cloned()
     }
 
     /// Persistent notification shown in UI and logbook.
