@@ -20,6 +20,9 @@ import type {
   UpdateStatus,
   Area,
   AuthResponse,
+  BlockedLogin,
+  MfaChallenge,
+  MfaStatus,
   Automation,
   Blueprint,
   BlueprintDomain,
@@ -203,11 +206,21 @@ export const api = {
   onboarding: () => request<OnboardingStatus>("onboarding", { auth: false }),
   onboard: (body: OnboardingRequest) => request<AuthResponse>("onboarding", { method: "POST", body, auth: false }),
   login: (username: string, password: string) =>
-    request<AuthResponse>("auth/login", {
+    request<AuthResponse | MfaChallenge>("auth/login", {
       method: "POST",
       body: { username, password },
       auth: false,
     }),
+  /** Second sign-in step: authenticator code or a recovery code. */
+  loginMfa: (mfa_token: string, code: string) => request<AuthResponse>("auth/login/mfa", { method: "POST", body: { mfa_token, code }, auth: false }),
+  mfaStatus: () => request<MfaStatus>("auth/mfa"),
+  mfaSetup: () => request<{ secret: string; uri: string }>("auth/mfa/setup", { method: "POST" }),
+  mfaEnable: (code: string) => request<{ recovery_codes: string[] }>("auth/mfa/enable", { method: "POST", body: { code } }),
+  mfaRecoveryCodes: (code: string) => request<{ recovery_codes: string[] }>("auth/mfa/recovery_codes", { method: "POST", body: { code } }),
+  mfaDisable: (password: string) => request<Dict>("auth/mfa", { method: "DELETE", body: { password } }),
+  resetUserMfa: (id: string) => request<Dict>(`users/${enc(id)}/mfa`, { method: "DELETE" }),
+  blockedLogins: () => request<BlockedLogin[]>("auth/blocked"),
+  unblockLogin: (key: string) => request<{ cleared: number }>(`auth/blocked/${enc(key)}`, { method: "DELETE" }),
   logout: () => request<Dict>("auth/logout", { method: "POST" }),
   me: () => request<User>("auth/me"),
   tokens: () => request<TokenInfo[]>("auth/tokens"),

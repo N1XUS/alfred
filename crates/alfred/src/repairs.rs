@@ -3,6 +3,7 @@
 //! demand from live state (nothing to keep in sync); the user can ignore an
 //! issue until it changes.
 
+use crate::auth::Auth;
 use crate::automation::Engine;
 use crate::core::backups;
 use crate::core::Hub;
@@ -225,10 +226,28 @@ fn automation_issues(engine: &Engine, now: DateTime<Utc>, out: &mut Vec<Issue>) 
     }
 }
 
+/// Login sources currently backed off after repeated failed sign-ins.
+fn login_issues(auth: &Auth, out: &mut Vec<Issue>) {
+    let mut sources: Vec<String> = auth.blocked().into_iter().filter(|b| b.retry_in > 0).map(|b| if b.key.starts_with("mfa|") { "two-factor codes".to_owned() } else { b.key.split('|').next().unwrap_or_default().to_owned() }).collect();
+    sources.sort();
+    sources.dedup();
+    if sources.is_empty() {
+        return;
+    }
+    let desc = format!(
+        "Repeated failed sign-ins from {}. Alfred is slowing these attempts down. If it wasn't you, check that your passwords are strong and turn on two-factor sign-in. You can clear the block in Settings → Security.",
+        sources.join(", ")
+    );
+    out.push(Issue::new(format!("security:logins:{}", sources.join(",")), Severity::Warning, "Failed sign-in attempts", desc).fix(link("#/settings/security", "Review")));
+}
+
 /// Every current issue (most severe first), minus the ignored ones.
-pub fn collect(hub: &Hub, engine: Option<&Engine>, im: Option<&IntegrationManager>) -> Report {
+pub fn collect(hub: &Hub, engine: Option<&Engine>, im: Option<&IntegrationManager>, auth: Option<&Auth>) -> Report {
     let now = Utc::now();
     let mut v = Vec::new();
+    if let Some(a) = auth {
+        login_issues(a, &mut v);
+    }
     if let Some(im) = im {
         integrations_issues(im, &mut v);
     }
@@ -257,8 +276,8 @@ pub fn collect(hub: &Hub, engine: Option<&Engine>, im: Option<&IntegrationManage
     Report { issues: v, ignored: n }
 }
 
-pub fn ignore(hub: &Hub, engine: Option<&Engine>, im: Option<&IntegrationManager>, id: &str) -> Result<()> {
-    let r = collect(hub, engine, im);
+pub fn ignore(hub: &Hub, engine: Option<&Engine>, im: Option<&IntegrationManager>, auth: Option<&Auth>, id: &str) -> Result<()> {
+    let r = collect(hub, engine, im, auth);
     let Some(i) = r.issues.iter().find(|i| i.id == id) else { anyhow::bail!("issue not found") };
     ensure!(i.severity != Severity::Error || !id.starts_with("system:clock"), "this issue cannot be ignored");
     let mut ignored: HashMap<String, String> = hub.storage.get(K_IGNORED)?.unwrap_or_default();
@@ -274,7 +293,7 @@ pub fn unignore_all(hub: &Hub) -> Result<()> {
 
 /// Run an issue's automatic fix (today: retry a failed integration). Returns whether it is resolved.
 pub async fn fix(hub: &Hub, engine: Option<&Engine>, im: &Arc<IntegrationManager>, id: &str) -> Result<bool> {
-    let r = collect(hub, engine, Some(im));
+    let r = collect(hub, engine, Some(im), None);
     let Some(i) = r.issues.into_iter().find(|i| i.id == id) else { anyhow::bail!("issue not found") };
     match i.fix.as_ref().and_then(|f| f.get("kind")).and_then(Value::as_str) {
         Some("retry") => {

@@ -2,7 +2,7 @@
 
 use super::{not_found, Admin, ApiError, ApiResult, AppState, ClientIp, CurrentUser};
 use crate::ai::{AiConfig, AiEvent, Caller};
-use crate::auth::TokenKind;
+use crate::auth::{Login, TokenKind};
 use crate::automation::{Automation, Scene, Script};
 use crate::core::{Context, Event, Target, EVENT_WEBHOOK};
 use axum::body::{Body, Bytes};
@@ -23,13 +23,21 @@ pub fn routes() -> Router<AppState> {
         .route("/api/onboarding", get(onboarding_status).post(onboard))
         .route("/api/auth/login", post(login))
         .route("/api/auth/logout", post(logout))
+        .route("/api/auth/login/mfa", post(login_mfa))
         .route("/api/auth/me", get(me))
+        .route("/api/auth/mfa", get(mfa_status).delete(mfa_disable))
+        .route("/api/auth/mfa/setup", post(mfa_setup))
+        .route("/api/auth/mfa/enable", post(mfa_enable))
+        .route("/api/auth/mfa/recovery_codes", post(mfa_recovery_codes))
+        .route("/api/auth/blocked", get(blocked))
+        .route("/api/auth/blocked/{key}", delete(unblock))
         .route("/api/auth/password", post(change_password))
         .route("/api/auth/revoke_all", post(revoke_all))
         .route("/api/auth/tokens", get(list_tokens).post(create_token))
         .route("/api/auth/tokens/{id}", delete(delete_token))
         .route("/api/users", get(list_users).post(create_user))
         .route("/api/users/{id}", put(update_user).delete(delete_user))
+        .route("/api/users/{id}/mfa", delete(reset_user_mfa))
         .route("/api/config", get(get_config).patch(patch_config))
         .route("/api/states", get(states))
         .route("/api/states/{entity_id}", get(get_state).post(set_state).delete(delete_state))
@@ -170,11 +178,74 @@ struct LoginReq {
 async fn login(State(s): State<AppState>, ClientIp(ip): ClientIp, Json(r): Json<LoginReq>) -> ApiResult<Json<Value>> {
     let auth = s.auth.clone();
     // Argon2 is CPU heavy (esp. on a Pi): keep it off the async workers.
-    let (token, user) = tokio::task::spawn_blocking(move || auth.login(&r.username, &r.password, &ip)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.map_err(|e| {
-        let m = e.to_string();
-        ApiError(if m.contains("too many") { StatusCode::TOO_MANY_REQUESTS } else { StatusCode::UNAUTHORIZED }, m)
-    })?;
+    let res = tokio::task::spawn_blocking(move || auth.login(&r.username, &r.password, &ip)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.map_err(login_error)?;
+    Ok(Json(match res {
+        Login::Token(token, user) => json!({ "token": token, "user": user }),
+        Login::Mfa(challenge) => json!({ "mfa_required": true, "mfa_token": challenge }),
+    }))
+}
+
+fn login_error(e: anyhow::Error) -> ApiError {
+    let m = e.to_string();
+    ApiError(if m.contains("too many") { StatusCode::TOO_MANY_REQUESTS } else { StatusCode::UNAUTHORIZED }, m)
+}
+
+#[derive(Deserialize)]
+struct MfaLoginReq {
+    mfa_token: String,
+    code: String,
+}
+
+/// Second login step: authenticator code or recovery code.
+async fn login_mfa(State(s): State<AppState>, ClientIp(ip): ClientIp, Json(r): Json<MfaLoginReq>) -> ApiResult<Json<Value>> {
+    let (token, user) = s.auth.login_mfa(&r.mfa_token, &r.code, &ip).map_err(login_error)?;
     Ok(Json(json!({ "token": token, "user": user })))
+}
+
+async fn mfa_status(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
+    let left = s.auth.mfa_recovery_left(&u.0.id);
+    Json(json!({ "enabled": left.is_some(), "recovery_codes_left": left }))
+}
+
+async fn mfa_setup(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Json<Value>> {
+    let (secret, uri) = s.auth.mfa_setup(&u.0.id)?;
+    Ok(Json(json!({ "secret": secret, "uri": uri })))
+}
+
+#[derive(Deserialize)]
+struct MfaCodeReq {
+    code: String,
+}
+
+async fn mfa_enable(State(s): State<AppState>, u: CurrentUser, Json(r): Json<MfaCodeReq>) -> ApiResult<Json<Value>> {
+    let codes = s.auth.mfa_enable(&u.0.id, &r.code)?;
+    Ok(Json(json!({ "recovery_codes": codes })))
+}
+
+async fn mfa_recovery_codes(State(s): State<AppState>, u: CurrentUser, Json(r): Json<MfaCodeReq>) -> ApiResult<Json<Value>> {
+    let codes = s.auth.mfa_recovery_codes(&u.0.id, &r.code)?;
+    Ok(Json(json!({ "recovery_codes": codes })))
+}
+
+async fn mfa_disable(State(s): State<AppState>, u: CurrentUser, Json(r): Json<PasswordReq>) -> ApiResult<Json<Value>> {
+    let auth = s.auth.clone();
+    tokio::task::spawn_blocking(move || auth.mfa_disable(&u.0.id, &r.password)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    Ok(Json(json!({})))
+}
+
+/// Admin: turn off a user's two-factor sign-in (lost phone and recovery codes).
+async fn reset_user_mfa(State(s): State<AppState>, _a: Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    s.auth.mfa_reset(&id)?;
+    Ok(Json(json!({})))
+}
+
+/// Admin: login sources with recent failures and their current backoff.
+async fn blocked(State(s): State<AppState>, _a: Admin) -> Json<Value> {
+    Json(json!(s.auth.blocked()))
+}
+
+async fn unblock(State(s): State<AppState>, _a: Admin, Path(key): Path<String>) -> Json<Value> {
+    Json(json!({ "cleared": s.auth.unblock(&key) }))
 }
 
 async fn logout(State(s): State<AppState>, req: axum::http::Request<Body>) -> Json<Value> {

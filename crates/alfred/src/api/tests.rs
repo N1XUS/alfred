@@ -438,3 +438,45 @@ async fn repairs_api() {
     let (_, v) = call(&t, "DELETE", "/api/repairs/ignored", Some(&t.admin), None, None).await;
     assert_eq!(v["ignored"], 0);
 }
+
+#[tokio::test]
+async fn two_factor_login_over_http() {
+    let t = setup();
+    let (st, v) = call(&t, "POST", "/api/auth/mfa/setup", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    let secret = v["secret"].as_str().unwrap().to_owned();
+    let step = crate::auth::totp::step_of(chrono::Utc::now().timestamp() as u64);
+    let code = format!("{:06}", crate::auth::totp::code_at(&crate::auth::totp::base32_decode(&secret).unwrap(), step));
+    let (st, v) = call(&t, "POST", "/api/auth/mfa/enable", Some(&t.user), Some(json!({ "code": code })), None).await;
+    assert_eq!(st, StatusCode::OK);
+    let recovery = v["recovery_codes"][0].as_str().unwrap().to_owned();
+    let (_, v) = call(&t, "GET", "/api/auth/me", Some(&t.user), None, None).await;
+    assert_eq!(v["mfa"], true);
+    assert!(v.get("totp").is_none());
+
+    let login = json!({ "username": "bob", "password": "password123" });
+    let (st, v) = call(&t, "POST", "/api/auth/login", None, Some(login), Some("192.168.1.9:4000")).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v["mfa_required"], true);
+    assert!(v.get("token").is_none(), "no session before the second factor");
+    let ch = v["mfa_token"].as_str().unwrap().to_owned();
+    let (st, _) = call(&t, "POST", "/api/auth/login/mfa", None, Some(json!({ "mfa_token": ch, "code": "zzzz-zzzz" })), Some("192.168.1.9:4000")).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, v) = call(&t, "POST", "/api/auth/login/mfa", None, Some(json!({ "mfa_token": ch, "code": recovery })), Some("192.168.1.9:4000")).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(t.state.auth.validate(v["token"].as_str().unwrap()).is_some());
+
+    // Failures are visible to admins only, and an admin can reset a user's 2FA.
+    let (st, _) = call(&t, "GET", "/api/auth/blocked", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, v) = call(&t, "GET", "/api/auth/blocked", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(v.as_array().unwrap().iter().any(|b| b["key"] == "192.168.1.9"));
+    let bob = t.state.auth.users().into_iter().find(|u| u.username == "bob").unwrap();
+    let (st, _) = call(&t, "DELETE", &format!("/api/users/{}/mfa", bob.id), Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = call(&t, "DELETE", &format!("/api/users/{}/mfa", bob.id), Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, v) = call(&t, "GET", "/api/auth/mfa", Some(&t.user), None, None).await;
+    assert_eq!(v["enabled"], false);
+}

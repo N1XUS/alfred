@@ -11,6 +11,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
+pub mod totp;
+pub use totp::Totp;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct User {
     pub id: String,
@@ -20,6 +23,12 @@ pub struct User {
     /// Never serialized to API clients; persisted via [`Stored`].
     #[serde(default, skip_serializing)]
     pub password_hash: String,
+    /// Enrolled authenticator (secret + recovery hashes); never serialized to clients.
+    #[serde(default, skip_serializing)]
+    pub totp: Option<Totp>,
+    /// Two-factor sign-in is on (derived from `totp`; what clients see).
+    #[serde(default)]
+    pub mfa: bool,
 }
 
 /// On-disk user record (includes the hash, which `User` never serializes).
@@ -30,17 +39,19 @@ struct Stored {
     name: String,
     is_admin: bool,
     password_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    totp: Option<Totp>,
 }
 
 impl From<Stored> for User {
     fn from(s: Stored) -> Self {
-        User { id: s.id, username: s.username, name: s.name, is_admin: s.is_admin, password_hash: s.password_hash }
+        User { id: s.id, username: s.username, name: s.name, is_admin: s.is_admin, password_hash: s.password_hash, mfa: s.totp.is_some(), totp: s.totp }
     }
 }
 
 impl From<&User> for Stored {
     fn from(u: &User) -> Self {
-        Stored { id: u.id.clone(), username: u.username.clone(), name: u.name.clone(), is_admin: u.is_admin, password_hash: u.password_hash.clone() }
+        Stored { id: u.id.clone(), username: u.username.clone(), name: u.name.clone(), is_admin: u.is_admin, password_hash: u.password_hash.clone(), totp: u.totp.clone() }
     }
 }
 
@@ -109,6 +120,39 @@ const BACKOFF_BASE_SECS: i64 = 30;
 const BACKOFF_MAX_SECS: i64 = 3600;
 /// Bound on the throttle map (entries are pruned once their backoff has expired).
 const MAX_FAILURE_KEYS: usize = 10_000;
+/// A password-verified login waits this long for its second factor.
+const MFA_CHALLENGE_SECS: i64 = 300;
+/// Wrong codes allowed per challenge (the per-user throttle also applies).
+const MFA_CHALLENGE_ATTEMPTS: u32 = 5;
+/// An authenticator secret offered by setup must be confirmed within this time.
+const MFA_SETUP_SECS: i64 = 600;
+
+/// Outcome of a password check.
+#[derive(Debug)]
+pub enum Login {
+    /// Signed in: session token.
+    Token(String, User),
+    /// Password ok, second factor required: answer with [`Auth::login_mfa`].
+    Mfa(String),
+}
+
+struct Challenge {
+    user_id: String,
+    client: String,
+    expires: DateTime<Utc>,
+    attempts: u32,
+}
+
+/// One throttled login source, for the admin view.
+#[derive(Debug, Clone, Serialize)]
+pub struct Blocked {
+    /// Throttle key: `ip`, `ip|username` or `mfa|user id`.
+    pub key: String,
+    pub failures: u32,
+    pub last_failure: DateTime<Utc>,
+    /// Seconds until the next attempt is accepted (0 = not blocked now).
+    pub retry_in: i64,
+}
 
 pub struct Auth {
     storage: Storage,
@@ -120,6 +164,10 @@ pub struct Auth {
     create_lock: Mutex<()>,
     /// One-time onboarding setup code (generated while no user exists).
     setup_code: Mutex<Option<String>>,
+    /// Pending second-factor logins by sha256(challenge token).
+    challenges: Mutex<HashMap<String, Challenge>>,
+    /// Authenticator secrets offered by setup and not yet confirmed, per user.
+    pending_totp: Mutex<HashMap<String, (String, DateTime<Utc>)>>,
 }
 
 /// Backoff for `n` failures with `free` free attempts: none, then 30 s doubling up to 1 h.
@@ -158,7 +206,7 @@ fn argon() -> Argon2<'static> {
 
 impl Auth {
     pub fn new(storage: Storage) -> Self {
-        Self { storage, failures: Mutex::new(HashMap::new()), last_touch: Mutex::new(HashMap::new()), create_lock: Mutex::new(()), setup_code: Mutex::new(None) }
+        Self { storage, failures: Mutex::new(HashMap::new()), last_touch: Mutex::new(HashMap::new()), create_lock: Mutex::new(()), setup_code: Mutex::new(None), challenges: Mutex::new(HashMap::new()), pending_totp: Mutex::new(HashMap::new()) }
     }
 
     /// One-time setup code required by `POST /api/onboarding` from non-loopback clients.
@@ -240,7 +288,7 @@ impl Auth {
         }
         let salt = SaltString::generate(&mut OsRng);
         let password_hash = argon().hash_password(password.as_bytes(), &salt).map_err(|e| anyhow!("hashing: {e}"))?.to_string();
-        let u = User { id: ulid::Ulid::new().to_string().to_lowercase(), username, name: if name.is_empty() { "User".into() } else { name.into() }, is_admin, password_hash };
+        let u = User { id: ulid::Ulid::new().to_string().to_lowercase(), username, name: if name.is_empty() { "User".into() } else { name.into() }, is_admin, password_hash, totp: None, mfa: false };
         self.save_user(&u)?;
         Ok(u)
     }
@@ -323,15 +371,39 @@ impl Auth {
         }
     }
 
+    fn free_for(key: &str) -> u32 {
+        if key.contains('|') { FREE_FAILURES_PAIR } else { FREE_FAILURES_IP }
+    }
+
+    /// Login sources with failures (most recent first), for the admin view.
+    pub fn blocked(&self) -> Vec<Blocked> {
+        let now = Utc::now();
+        let mut v: Vec<Blocked> = self
+            .failures
+            .lock()
+            .iter()
+            .map(|(k, (n, last))| Blocked { key: k.clone(), failures: *n, last_failure: *last, retry_in: (*last + backoff(*n, Self::free_for(k)) - now).num_seconds().max(0) })
+            .filter(|b| b.retry_in > 0 || now - b.last_failure < Duration::hours(24))
+            .collect();
+        v.sort_by_key(|b| std::cmp::Reverse(b.last_failure));
+        v
+    }
+
+    /// Clear failures for a key (`ip` clears the ip and every `ip|user` pair). Returns count.
+    pub fn unblock(&self, key: &str) -> usize {
+        let mut f = self.failures.lock();
+        let before = f.len();
+        let pair = format!("{key}|");
+        f.retain(|k, _| k != key && !(k.starts_with(&pair) && !key.contains('|')));
+        before - f.len()
+    }
+
     fn fail(&self, key: &str) {
         let now = Utc::now();
         let mut f = self.failures.lock();
         // Prune entries whose backoff has expired and that are idle for an hour.
         if f.len() >= MAX_FAILURE_KEYS / 2 {
-            f.retain(|k, (n, last)| {
-                let free = if k.contains('|') { FREE_FAILURES_PAIR } else { FREE_FAILURES_IP };
-                now - *last < Duration::hours(1) || *last + backoff(*n, free) > now
-            });
+            f.retain(|k, (n, last)| now - *last < Duration::hours(1) || *last + backoff(*n, Self::free_for(k)) > now);
             if f.len() >= MAX_FAILURE_KEYS {
                 // Still full (distributed attack): keep the throttle bounded.
                 f.clear();
@@ -344,7 +416,7 @@ impl Auth {
 
     /// Login. Throttled per (client ip, username) and per client ip with exponential
     /// backoff, so a remote attacker cannot lock a user out from everywhere.
-    pub fn login(&self, username: &str, password: &str, client: &str) -> Result<(String, User)> {
+    pub fn login(&self, username: &str, password: &str, client: &str) -> Result<Login> {
         let username = username.trim().to_lowercase();
         let pair = format!("{client}|{username}");
         let wait = self.wait_secs(&pair, FREE_FAILURES_PAIR).max(self.wait_secs(client, FREE_FAILURES_IP));
@@ -363,8 +435,144 @@ impl Auth {
             bail!("invalid username or password");
         };
         self.failures.lock().remove(&pair);
+        if user.totp.is_some() {
+            let challenge = random_token();
+            let mut c = self.challenges.lock();
+            let now = Utc::now();
+            c.retain(|_, ch| ch.expires > now);
+            c.insert(hash_token(&challenge), Challenge { user_id: user.id.clone(), client: client.to_owned(), expires: now + Duration::seconds(MFA_CHALLENGE_SECS), attempts: 0 });
+            return Ok(Login::Mfa(challenge));
+        }
+        let token = self.issue(&user.id, "Login", TokenKind::Session)?;
+        Ok(Login::Token(token, user))
+    }
+
+    /// Second login step: a code from the authenticator app or an unused recovery code.
+    /// The challenge is bound to the client ip that passed the password step.
+    pub fn login_mfa(&self, challenge: &str, code: &str, client: &str) -> Result<(String, User)> {
+        let key = hash_token(challenge);
+        let user_id = {
+            let c = self.challenges.lock();
+            match c.get(&key) {
+                Some(ch) if ch.expires > Utc::now() && ch.client == client => ch.user_id.clone(),
+                _ => bail!("sign-in expired, enter your password again"),
+            }
+        };
+        let throttle = format!("mfa|{user_id}");
+        let wait = self.wait_secs(&throttle, FREE_FAILURES_PAIR);
+        if wait > 0 {
+            bail!("too many failed attempts, try again in {wait} s");
+        }
+        if !self.check_second_factor(&user_id, code)? {
+            self.fail(&throttle);
+            self.fail(client);
+            let mut c = self.challenges.lock();
+            if let Some(ch) = c.get_mut(&key) {
+                ch.attempts += 1;
+                if ch.attempts >= MFA_CHALLENGE_ATTEMPTS {
+                    c.remove(&key);
+                }
+            }
+            tracing::warn!("failed two-factor code for user {user_id} from {client}");
+            bail!("invalid code");
+        }
+        self.challenges.lock().remove(&key);
+        self.failures.lock().remove(&throttle);
+        let user = self.user(&user_id).ok_or_else(|| anyhow!("user not found"))?;
         let token = self.issue(&user.id, "Login", TokenKind::Session)?;
         Ok((token, user))
+    }
+
+    /// Verify a TOTP code (each time step accepted once) or consume a recovery code.
+    fn check_second_factor(&self, user_id: &str, code: &str) -> Result<bool> {
+        let _g = self.create_lock.lock();
+        let mut u = self.user(user_id).ok_or_else(|| anyhow!("user not found"))?;
+        let Some(t) = u.totp.as_mut() else { bail!("two-factor sign-in is not enabled") };
+        let digits: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+        if digits.len() == 6 && digits.chars().all(|c| c.is_ascii_digit()) {
+            let now = totp::step_of(Utc::now().timestamp().max(0) as u64);
+            match totp::verify(&t.secret, &digits, now) {
+                Some(step) if step > t.last_step => t.last_step = step,
+                _ => return Ok(false),
+            }
+        } else {
+            let h = totp::hash_recovery(code);
+            let Some(i) = t.recovery.iter().position(|r| ct_eq(r.as_bytes(), h.as_bytes())) else { return Ok(false) };
+            t.recovery.remove(i);
+            tracing::info!("recovery code used for user {user_id} ({} left)", t.recovery.len());
+        }
+        self.save_user(&u)?;
+        Ok(true)
+    }
+
+    /// Start enrolment: a fresh secret (and `otpauth://` URI for the QR code), pending
+    /// until confirmed with [`Auth::mfa_enable`].
+    pub fn mfa_setup(&self, user_id: &str) -> Result<(String, String)> {
+        let u = self.user(user_id).ok_or_else(|| anyhow!("user not found"))?;
+        if u.totp.is_some() {
+            bail!("two-factor sign-in is already on; turn it off first");
+        }
+        let secret = totp::new_secret();
+        let uri = totp::uri(&secret, &u.username, "Alfred");
+        self.pending_totp.lock().insert(user_id.to_owned(), (secret.clone(), Utc::now() + Duration::seconds(MFA_SETUP_SECS)));
+        Ok((secret, uri))
+    }
+
+    /// Finish enrolment with a code from the app. Returns recovery codes (shown once).
+    pub fn mfa_enable(&self, user_id: &str, code: &str) -> Result<Vec<String>> {
+        let secret = match self.pending_totp.lock().get(user_id) {
+            Some((s, exp)) if *exp > Utc::now() => s.clone(),
+            _ => bail!("setup expired, start again"),
+        };
+        let now = totp::step_of(Utc::now().timestamp().max(0) as u64);
+        let Some(step) = totp::verify(&secret, code, now) else { bail!("invalid code, check the time on your phone") };
+        let _g = self.create_lock.lock();
+        let mut u = self.user(user_id).ok_or_else(|| anyhow!("user not found"))?;
+        let (codes, hashes) = totp::new_recovery_codes();
+        u.totp = Some(Totp { secret, recovery: hashes, last_step: step });
+        self.save_user(&u)?;
+        self.pending_totp.lock().remove(user_id);
+        Ok(codes)
+    }
+
+    /// New recovery codes (old ones stop working); needs a current authenticator code.
+    pub fn mfa_recovery_codes(&self, user_id: &str, code: &str) -> Result<Vec<String>> {
+        let digits = code.trim();
+        if digits.len() != 6 || !self.check_second_factor(user_id, digits)? {
+            bail!("invalid code");
+        }
+        let _g = self.create_lock.lock();
+        let mut u = self.user(user_id).ok_or_else(|| anyhow!("user not found"))?;
+        let (codes, hashes) = totp::new_recovery_codes();
+        if let Some(t) = u.totp.as_mut() {
+            t.recovery = hashes;
+        }
+        self.save_user(&u)?;
+        Ok(codes)
+    }
+
+    /// Turn two-factor off for yourself (needs the password).
+    pub fn mfa_disable(&self, user_id: &str, password: &str) -> Result<()> {
+        let u = self.user(user_id).ok_or_else(|| anyhow!("user not found"))?;
+        let ok = PasswordHash::new(&u.password_hash).map(|h| argon().verify_password(password.as_bytes(), &h).is_ok()).unwrap_or(false);
+        if !ok {
+            bail!("wrong password");
+        }
+        self.mfa_reset(user_id)
+    }
+
+    /// Remove a user's authenticator (admin reset, or after [`Auth::mfa_disable`]).
+    pub fn mfa_reset(&self, user_id: &str) -> Result<()> {
+        let _g = self.create_lock.lock();
+        let mut u = self.user(user_id).ok_or_else(|| anyhow!("user not found"))?;
+        u.totp = None;
+        u.mfa = false;
+        self.save_user(&u)
+    }
+
+    /// Unused recovery codes left (None = two-factor off).
+    pub fn mfa_recovery_left(&self, user_id: &str) -> Option<usize> {
+        self.user(user_id).and_then(|u| u.totp).map(|t| t.recovery.len())
     }
 
     pub fn issue(&self, user_id: &str, name: &str, kind: TokenKind) -> Result<String> {
@@ -482,6 +690,83 @@ impl Auth {
 mod tests {
     use super::*;
 
+    fn signed_in(l: Login) -> (String, User) {
+        match l {
+            Login::Token(t, u) => (t, u),
+            Login::Mfa(_) => panic!("expected a token"),
+        }
+    }
+
+    fn code_now(secret: &str) -> String {
+        let step = totp::step_of(Utc::now().timestamp() as u64);
+        format!("{:06}", totp::code_at(&totp::base32_decode(secret).unwrap(), step))
+    }
+
+    #[test]
+    fn two_factor_login_enrol_recovery_and_reset() {
+        let (s, _d) = Storage::temp();
+        let a = Auth::new(s);
+        let u = a.create_user("me", "password123", "", true).unwrap();
+        assert!(a.mfa_enable(&u.id, "123456").is_err(), "no pending setup");
+        let (secret, uri) = a.mfa_setup(&u.id).unwrap();
+        assert!(uri.contains(&secret));
+        let wrong = format!("{:06}", (code_now(&secret).parse::<u32>().unwrap() + 1) % 1_000_000);
+        assert!(a.mfa_enable(&u.id, &wrong).is_err());
+        let codes = a.mfa_enable(&u.id, &code_now(&secret)).unwrap();
+        assert_eq!(codes.len(), totp::RECOVERY_CODES);
+        let me = a.user(&u.id).unwrap();
+        assert!(me.mfa);
+        let json = serde_json::to_value(&me).unwrap();
+        assert!(json.get("totp").is_none() && json["mfa"] == true, "secret never serialized");
+        assert!(a.mfa_setup(&u.id).is_err(), "already on");
+
+        // Password alone no longer signs in.
+        let Login::Mfa(ch) = a.login("me", "password123", "1.1.1.1").unwrap() else { panic!("expected challenge") };
+        assert!(a.login_mfa(&ch, &codes[0], "2.2.2.2").is_err(), "challenge bound to client ip");
+        // A step at or before the last accepted one is refused (no replay).
+        let mut stored = a.user(&u.id).unwrap();
+        stored.totp.as_mut().unwrap().last_step = totp::step_of(Utc::now().timestamp() as u64) + 1;
+        a.save_user(&stored).unwrap();
+        assert!(a.login_mfa(&ch, &code_now(&secret), "1.1.1.1").is_err());
+        let (tok, lu) = a.login_mfa(&ch, &codes[0].to_uppercase(), "1.1.1.1").unwrap();
+        assert_eq!(lu.id, u.id);
+        assert!(a.validate(&tok).is_some());
+        assert!(a.login_mfa(&ch, &codes[1], "1.1.1.1").is_err(), "challenge single use");
+        assert_eq!(a.mfa_recovery_left(&u.id), Some(totp::RECOVERY_CODES - 1));
+        let Login::Mfa(ch) = a.login("me", "password123", "1.1.1.1").unwrap() else { panic!() };
+        assert!(a.login_mfa(&ch, &codes[0], "1.1.1.1").is_err(), "recovery code single use");
+
+        // Wrong codes burn the challenge (and throttle the user's second step).
+        a.unblock(&format!("mfa|{}", u.id));
+        let Login::Mfa(ch) = a.login("me", "password123", "3.3.3.3").unwrap() else { panic!() };
+        for _ in 0..MFA_CHALLENGE_ATTEMPTS {
+            let _ = a.login_mfa(&ch, "aaaa-bbbb", "3.3.3.3");
+        }
+        assert!(a.login_mfa(&ch, &codes[2], "3.3.3.3").unwrap_err().to_string().contains("expired"));
+        assert!(a.blocked().iter().any(|b| b.key == format!("mfa|{}", u.id) && b.retry_in > 0));
+
+        assert!(a.mfa_disable(&u.id, "wrong-pass").is_err());
+        a.mfa_disable(&u.id, "password123").unwrap();
+        assert!(!a.user(&u.id).unwrap().mfa);
+        assert!(matches!(a.login("me", "password123", "4.4.4.4").unwrap(), Login::Token(..)));
+    }
+
+    #[test]
+    fn blocked_lists_and_unblocks() {
+        let (s, _d) = Storage::temp();
+        let a = Auth::new(s);
+        a.create_user("x", "password123", "", true).unwrap();
+        for _ in 0..FREE_FAILURES_PAIR {
+            let _ = a.login("x", "bad-password", "9.9.9.9");
+        }
+        let b = a.blocked();
+        let pair = b.iter().find(|b| b.key == "9.9.9.9|x").unwrap();
+        assert!(pair.retry_in > 0 && pair.failures == FREE_FAILURES_PAIR);
+        assert_eq!(a.unblock("9.9.9.9"), 2, "ip clears its pairs too");
+        assert!(a.blocked().is_empty());
+        assert!(a.login("x", "password123", "9.9.9.9").is_ok());
+    }
+
     #[test]
     fn login_and_token_lifecycle() {
         let (s, _d) = Storage::temp();
@@ -490,7 +775,7 @@ mod tests {
         let u = a.create_user("Admin", "correct horse", "Admin", true).unwrap();
         assert!(a.create_user("admin", "whatever12", "x", false).is_err(), "duplicate username");
         assert!(a.create_user("bob", "short", "x", false).is_err(), "short password");
-        let (tok, lu) = a.login("admin", "correct horse", "1.2.3.4").unwrap();
+        let (tok, lu) = signed_in(a.login("admin", "correct horse", "1.2.3.4").unwrap());
         assert_eq!(lu.id, u.id);
         assert_eq!(a.validate(&tok).unwrap().id, u.id);
         assert!(a.validate("deadbeef").is_none());
@@ -542,7 +827,7 @@ mod tests {
         let (s, _d) = Storage::temp();
         let a = Auth::new(s);
         let u = a.create_user("me", "password123", "", true).unwrap();
-        let (cur, _) = a.login("me", "password123", "1.1.1.1").unwrap();
+        let (cur, _) = signed_in(a.login("me", "password123", "1.1.1.1").unwrap());
         let other = a.issue(&u.id, "phone", TokenKind::LongLived).unwrap();
         a.set_password_keep(&u.id, "password456", Some(&cur)).unwrap();
         assert!(a.validate(&cur).is_some());

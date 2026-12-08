@@ -17,7 +17,15 @@ All paths relative to hub base. UI must call them **relative** (`api/...`, never
 | GET | `/api/health` | – | `{ "status":"ok", "version":"x.y.z" }` |
 | GET | `/api/onboarding` | – | `{ "needs_onboarding": bool, "setup_code_required": bool }` |
 | POST | `/api/onboarding` | `{ "username","password","name","setup_code"?, "location_name"?, "latitude"?, "longitude"?, "time_zone"? }` | `{ "token": "...", "user": User }`; 403 if already onboarded or `setup_code` wrong/missing. `setup_code` = one-time code printed to the hub's console/log at boot while no user exists; not needed when the request comes from loopback **without** a proxy hop (proxied / relay requests carry `X-Forwarded-For` and need the code). Atomic: exactly one first admin. |
-| POST | `/api/auth/login` | `{ "username","password" }` | `{ "token","user": User }` |
+| POST | `/api/auth/login` | `{ "username","password" }` | `{ "token","user": User }`, or `{ "mfa_required": true, "mfa_token" }` when the user has two-factor on (no session yet). 401 wrong credentials; 429 backoff (5 failures per ip+username or 20 per ip → 30 s doubling to 1 h) |
+| POST | `/api/auth/login/mfa` | `{ "mfa_token","code" }` | `{ "token","user": User }`; `code` = 6-digit TOTP (each 30 s step accepted once, ±1 step drift) or an unused recovery code (consumed). Challenge: 5 min, 5 wrong codes, bound to the client ip; per-user code throttle. 401 `invalid code` / `sign-in expired…` |
+| GET | `/api/auth/mfa` | – | `{ "enabled": bool, "recovery_codes_left": n\|null }` |
+| POST | `/api/auth/mfa/setup` | – | `{ "secret","uri" }` (base32 secret, `otpauth://` URI for the QR); pending 10 min |
+| POST | `/api/auth/mfa/enable` | `{ "code" }` | `{ "recovery_codes": [10] }` (shown once; stored as sha256) |
+| POST | `/api/auth/mfa/recovery_codes` | `{ "code" }` (current TOTP) | `{ "recovery_codes": [10] }`; old codes stop working |
+| DELETE | `/api/auth/mfa` | `{ "password" }` | `{}`; turns two-factor off |
+| GET | `/api/auth/blocked` (admin) | – | `[{ "key","failures","last_failure","retry_in" }]`; `key` = `ip`, `ip\|username` or `mfa\|user_id`; last 24 h, in memory. Active backoffs also raise a `security:logins:*` repair |
+| DELETE | `/api/auth/blocked/:key` (admin) | – | `{ "cleared": n }`; an ip key also clears its `ip\|username` pairs |
 | POST | `/api/auth/logout` | – | `{}` |
 | GET | `/api/auth/me` | – | `User` |
 | GET | `/api/auth/tokens` | – | `[{ "id","name","created_at","last_used_at","kind":"session"\|"long_lived" }]` |
@@ -29,8 +37,9 @@ All paths relative to hub base. UI must call them **relative** (`api/...`, never
 | POST | `/api/users` (admin) | `{ "username","password","name","is_admin" }` | `User` |
 | PUT | `/api/users/:id` (admin) | `{ "name"?, "is_admin"?, "password"? }` | `User`; 400 `cannot demote the last admin`; password change revokes all that user's tokens (sessions + long-lived) |
 | DELETE | `/api/users/:id` (admin) | – | `{}` |
+| DELETE | `/api/users/:id/mfa` (admin) | – | `{}`; turns off that user's two-factor (lost phone + codes) |
 
-`User = { "id","username","name","is_admin" }`
+`User = { "id","username","name","is_admin","mfa" }` (the TOTP secret is never serialized)
 
 ## Core model
 

@@ -21,7 +21,7 @@ fn offline_devices_are_grouped_and_debounced() {
     }
     put(&h, "light.fresh", "unavailable", json!({}), 2);
     put(&h, "light.ok", "on", json!({}), 300);
-    let r = collect(&h, None, None);
+    let r = collect(&h, None, None, None);
     let off: Vec<&Issue> = r.issues.iter().filter(|i| i.id.starts_with("offline:")).collect();
     assert_eq!(off.len(), 1, "{:?}", ids(&r));
     assert_eq!(off[0].title, "Hall sensor is offline");
@@ -36,7 +36,7 @@ fn low_batteries_and_backups() {
     put(&h, "sensor.door_battery", "9", json!({"device_class": "battery", "friendly_name": "Door battery", "unit_of_measurement": "%"}), 5);
     put(&h, "sensor.ok_battery", "80", json!({"device_class": "battery"}), 5);
     put(&h, "binary_sensor.remote_battery_low", "on", json!({"device_class": "battery", "friendly_name": "Remote"}), 5);
-    let r = collect(&h, None, None);
+    let r = collect(&h, None, None, None);
     let titles: Vec<&str> = r.issues.iter().map(|i| i.title.as_str()).collect();
     assert!(titles.contains(&"Door battery: battery at 9 %"), "{titles:?}");
     assert!(titles.contains(&"Remote: battery low"), "{titles:?}");
@@ -45,7 +45,7 @@ fn low_batteries_and_backups() {
     assert!(ids(&r).contains(&"backup:none".to_owned()));
     assert_eq!(r.issues.last().unwrap().severity, Severity::Info);
     backups::update_config(&h, &json!({"enabled": true})).unwrap();
-    let r = collect(&h, None, None);
+    let r = collect(&h, None, None, None);
     assert!(!ids(&r).iter().any(|i| i.starts_with("backup:")), "{:?}", ids(&r));
 }
 
@@ -53,19 +53,19 @@ fn low_batteries_and_backups() {
 fn ignored_issues_return_when_they_change() {
     let (h, _d) = hub();
     put(&h, "sensor.a_battery", "10", json!({"device_class": "battery", "friendly_name": "A"}), 5);
-    assert!(ignore(&h, None, None, "battery:sensor.a_battery").is_ok());
-    let r = collect(&h, None, None);
+    assert!(ignore(&h, None, None, None, "battery:sensor.a_battery").is_ok());
+    let r = collect(&h, None, None, None);
     assert!(!ids(&r).contains(&"battery:sensor.a_battery".to_owned()));
     assert_eq!(r.ignored, 1);
     // The level drops further → new title → shown again.
     put(&h, "sensor.a_battery", "4", json!({"device_class": "battery", "friendly_name": "A"}), 1);
-    let r = collect(&h, None, None);
+    let r = collect(&h, None, None, None);
     assert!(ids(&r).contains(&"battery:sensor.a_battery".to_owned()));
     assert_eq!(r.ignored, 0);
-    assert!(ignore(&h, None, None, "nope").is_err());
-    ignore(&h, None, None, "battery:sensor.a_battery").unwrap();
+    assert!(ignore(&h, None, None, None, "nope").is_err());
+    ignore(&h, None, None, None, "battery:sensor.a_battery").unwrap();
     unignore_all(&h).unwrap();
-    assert!(ids(&collect(&h, None, None)).contains(&"battery:sensor.a_battery".to_owned()));
+    assert!(ids(&collect(&h, None, None, None)).contains(&"battery:sensor.a_battery".to_owned()));
 }
 
 #[test]

@@ -36,6 +36,8 @@ import {
   RefreshCw,
   Save,
   Server,
+  ShieldCheck,
+  ShieldOff,
   Smartphone,
   Sparkles,
   Trash2,
@@ -53,6 +55,7 @@ import { Pick } from "../components/Pick.tsx";
 import { UpdatePanel } from "../components/UpdatePanel.tsx";
 import { BackupsPanel } from "../components/BackupsPanel.tsx";
 import { RepairsPanel } from "../components/RepairsPanel.tsx";
+import { SecuritySection } from "../components/SecuritySection.tsx";
 import { LocateButton } from "../components/LocateButton.tsx";
 import { TimeZonePicker } from "../components/TimeZonePicker.tsx";
 import { areaIcon } from "../lib/icons.ts";
@@ -60,7 +63,7 @@ import { bytes, dateTime, duration, relativeTime, timeOnly } from "../lib/format
 import { setTheme, theme } from "../lib/theme.ts";
 import { navigate } from "../router.ts";
 
-type SectionId = "general" | "areas" | "users" | "tokens" | "ai" | "voice" | "remote" | "import" | "system";
+type SectionId = "general" | "areas" | "users" | "tokens" | "security" | "ai" | "voice" | "remote" | "import" | "system";
 const GROUPS: { label: string; items: { id: SectionId; label: string; hint: string; icon: IconData }[] }[] = [
   {
     label: "Home",
@@ -74,6 +77,7 @@ const GROUPS: { label: string; items: { id: SectionId; label: string; hint: stri
     items: [
       { id: "users", label: "Users", hint: "Who can sign in", icon: Users },
       { id: "tokens", label: "Account & tokens", hint: "Password, access tokens", icon: KeyRound },
+      { id: "security", label: "Security", hint: "Two-factor, failed sign-ins", icon: ShieldCheck },
     ],
   },
   {
@@ -178,6 +182,8 @@ export function Settings(props: { tab?: string }) {
                   return <UsersSection />;
                 case "tokens":
                   return <TokensSection />;
+                case "security":
+                  return <SecuritySection />;
                 case "ai":
                   return <AiSection />;
                 case "remote":
@@ -543,6 +549,23 @@ function UsersSection() {
     editOpen.set(false);
   };
 
+  const resetMfa = async () => {
+    const u = editing();
+    if (!u) return;
+    const yes = await confirm({
+      title: `Turn off two-factor for ${u.name || u.username}?`,
+      body: "For a lost phone with no recovery codes left. They can sign in with only their password until they turn it on again.",
+      confirmLabel: "Turn off",
+      danger: true,
+    });
+    if (!yes) return;
+    const ok = await attempt(() => api.resetUserMfa(u.id), "Could not turn off two-factor", "Two-factor sign-in turned off");
+    if (!ok) return;
+    const updated = { ...u, mfa: false };
+    editing.set(updated);
+    list.update((l) => (l ?? []).map((x) => (x.id === u.id ? updated : x)));
+  };
+
   const remove = async (u: User) => {
     const yes = await confirm({
       title: `Delete ${u.name || u.username}?`,
@@ -586,6 +609,11 @@ function UsersSection() {
                     </p>
                     <p class="truncate text-xs text-muted">@{u().username}</p>
                   </div>
+                  {u().mfa && (
+                    <Tip label="Two-factor sign-in on">
+                      <Icon icon={ShieldCheck} size={16} class="text-success" title="Two-factor sign-in on" />
+                    </Tip>
+                  )}
                   {u().is_admin && (
                     <Chip size="sm" variant="soft" color="accent">
                       Admin
@@ -640,6 +668,15 @@ function UsersSection() {
               placeholder="Leave empty to keep the current one"
               description="At least 8 characters. Changing it signs this user out on every other device and revokes their long-lived tokens."
             />
+            {editing()?.mfa && (
+              <div class="flex items-center justify-between gap-3 rounded-xl bg-default px-3 py-2">
+                <p class="text-sm">Two-factor sign-in is on</p>
+                <Button size="sm" variant="danger-soft" onPress={resetMfa}>
+                  <Icon icon={ShieldOff} size={14} />
+                  Turn off
+                </Button>
+              </div>
+            )}
             <button type="submit" class="hidden" />
           </form>
         </Modal.Body>

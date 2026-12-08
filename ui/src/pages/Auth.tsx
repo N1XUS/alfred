@@ -6,7 +6,7 @@ import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Card } from "@rivetjs/ui/card";
 import { TextField } from "@rivetjs/ui/textfield";
-import { CloudOff, LogIn, MapPin, RefreshCw, Sparkles } from "lucide";
+import { ArrowLeft, CloudOff, LogIn, MapPin, RefreshCw, ShieldCheck, Sparkles } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
 import { bootError, completeAuth, setupCodeRequired, startApp } from "../api/store.ts";
 import { FIELD } from "../components/common.tsx";
@@ -38,6 +38,9 @@ export function Login() {
   const password = signal("");
   const error = signal("");
   const busy = signal(false);
+  // Second step: set once the password is accepted and the account has two-factor on.
+  const challenge = signal("");
+  const code = signal("");
 
   const submit = async (e?: Event) => {
     e?.preventDefault();
@@ -45,17 +48,37 @@ export function Login() {
     error.set("");
     busy.set(true);
     try {
+      if (challenge()) {
+        const res = await api.loginMfa(challenge(), code().trim());
+        await completeAuth(res.token, res.user);
+        return;
+      }
       const res = await api.login(username().trim(), password());
+      if ("mfa_required" in res) {
+        password.set("");
+        challenge.set(res.mfa_token);
+        return;
+      }
       await completeAuth(res.token, res.user);
     } catch (err) {
-      error.set(errorMessage(err));
+      const m = errorMessage(err);
+      // An expired or burnt challenge sends the user back to the password step.
+      if (challenge() && /expired/i.test(m)) challenge.set("");
+      code.set("");
+      error.set(m);
     } finally {
       busy.set(false);
     }
   };
 
+  const back = () => {
+    challenge.set("");
+    code.set("");
+    error.set("");
+  };
+
   return (
-    <AuthFrame title="Welcome back" subtitle="Sign in to your Alfred hub">
+    <AuthFrame title={challenge() ? "Two-factor sign-in" : "Welcome back"} subtitle={challenge() ? "Enter the code from your authenticator app" : "Sign in to your Alfred hub"}>
       <form class="flex flex-col gap-4" aria-busy={busy()} onSubmit={submit}>
         {error() && (
           <Alert status="danger">
@@ -65,12 +88,40 @@ export function Login() {
             </Alert.Content>
           </Alert>
         )}
-        <TextField isReadOnly={busy()} variant={FIELD} label="Username" value={username} autoComplete="username" autoFocus isRequired name="username" />
-        <TextField isReadOnly={busy()} variant={FIELD} label="Password" type="password" value={password} autoComplete="current-password" isRequired name="password" />
-        <Button type="submit" variant="primary" class="w-full" isPending={busy()}>
-          <Icon icon={LogIn} size={16} />
-          Sign in
-        </Button>
+        {challenge() ? (
+          <>
+            <TextField
+              isReadOnly={busy()}
+              variant={FIELD}
+              label="Code"
+              value={code}
+              autoComplete="one-time-code"
+              inputMode="numeric"
+              spellCheck={false}
+              autoFocus
+              isRequired
+              name="code"
+              description="6 digits from the app, or one of your recovery codes."
+            />
+            <Button type="submit" variant="primary" class="w-full" isPending={busy()}>
+              <Icon icon={ShieldCheck} size={16} />
+              Verify
+            </Button>
+            <Button variant="ghost" size="sm" class="self-center" isDisabled={busy()} onPress={back}>
+              <Icon icon={ArrowLeft} size={14} />
+              Use a different account
+            </Button>
+          </>
+        ) : (
+          <>
+            <TextField isReadOnly={busy()} variant={FIELD} label="Username" value={username} autoComplete="username" autoFocus isRequired name="username" />
+            <TextField isReadOnly={busy()} variant={FIELD} label="Password" type="password" value={password} autoComplete="current-password" isRequired name="password" />
+            <Button type="submit" variant="primary" class="w-full" isPending={busy()}>
+              <Icon icon={LogIn} size={16} />
+              Sign in
+            </Button>
+          </>
+        )}
       </form>
     </AuthFrame>
   );

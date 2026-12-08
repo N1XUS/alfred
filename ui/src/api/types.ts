@@ -10,11 +10,33 @@ export interface User {
   username: string;
   name: string;
   is_admin: boolean;
+  /** Two-factor sign-in is on. */
+  mfa?: boolean;
 }
 
 export interface AuthResponse {
   token: string;
   user: User;
+}
+
+/** Password ok, a second factor is needed: answer with `api.loginMfa`. */
+export interface MfaChallenge {
+  mfa_required: true;
+  mfa_token: string;
+}
+
+export interface MfaStatus {
+  enabled: boolean;
+  recovery_codes_left: number | null;
+}
+
+/** A login source with recent failed sign-ins (`ip`, `ip|username` or `mfa|user id`). */
+export interface BlockedLogin {
+  key: string;
+  failures: number;
+  last_failure: string;
+  /** Seconds until the next attempt is accepted (0 = not blocked now). */
+  retry_in: number;
 }
 
 export interface OnboardingStatus {

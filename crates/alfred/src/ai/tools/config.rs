@@ -682,7 +682,7 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             let states = hub.states.all();
             let unavailable: Vec<&str> = states.iter().filter(|s| s.state == "unavailable").map(|s| s.entity_id.as_str()).take(50).collect();
             let rss = std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find(|l| l.starts_with("VmRSS:")).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()));
-            let repairs = crate::repairs::collect(hub, Some(engine), ext.map(|e| e.integrations.as_ref()));
+            let repairs = crate::repairs::collect(hub, Some(engine), ext.map(|e| e.integrations.as_ref()), ext.map(|e| e.auth.as_ref()));
             let disk = crate::repairs::disk_space(&hub.config_dir).map(|(free, total)| json!({ "free_bytes": free, "total_bytes": total }));
             Ok(json!({
                 "version": hub.version, "uptime_s": hub.started_at.elapsed().as_secs(), "memory_rss_kb": rss, "db_size_bytes": hub.storage.size_bytes(), "disk": disk,
@@ -692,7 +692,10 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
                 "remote": ext.map(|e| e.remote.info()),
             }))
         }
-        "list_repairs" => Ok(crate::repairs::to_json(&crate::repairs::collect(hub, Some(engine), t.ext().ok().map(|e| e.integrations.as_ref())))),
+        "list_repairs" => Ok({
+            let ext = t.ext().ok();
+            crate::repairs::to_json(&crate::repairs::collect(hub, Some(engine), ext.map(|e| e.integrations.as_ref()), ext.map(|e| e.auth.as_ref())))
+        }),
         "retry_integration" => {
             let id = s("entry_id").ok_or_else(|| anyhow::anyhow!("entry_id is required"))?.to_owned();
             let im = &t.ext()?.integrations;

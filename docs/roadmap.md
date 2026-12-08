@@ -48,7 +48,8 @@ Tier 3 — appliance
 - ☐ P5 Flashable Alfred Pi image with Mosquitto + Zigbee2MQTT bundled; OTA OS updates
 - ◐ Repairs / issue registry ✅ + system health ✅ (Settings → System, home glance); ☐ diagnostics download
 - ☐ Firmware update entities (ESPHome, Shelly, Tuya OTA, Z2M)
-- ☐ Security: TOTP MFA, trusted networks, IP ban, per-area/entity permissions
+- ☑ Security: TOTP two-factor (QR enrol, recovery codes, admin reset), failed-login backoff visible + clearable (Settings → Security, Repairs warning)
+- ☐ Security: trusted networks, per-area/entity permissions
 - ☐ Data export: Prometheus `/metrics`, InfluxDB, MQTT statestream
 
 Tier 4 — ecosystem

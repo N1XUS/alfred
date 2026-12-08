@@ -17,7 +17,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 fn report(s: &AppState) -> Value {
-    repairs::to_json(&repairs::collect(&s.hub, Some(&s.engine), Some(&s.integrations)))
+    repairs::to_json(&repairs::collect(&s.hub, Some(&s.engine), Some(&s.integrations), Some(&s.auth)))
 }
 
 async fn list(State(s): State<AppState>, _a: Admin) -> Json<Value> {
@@ -25,7 +25,7 @@ async fn list(State(s): State<AppState>, _a: Admin) -> Json<Value> {
 }
 
 async fn ignore(State(s): State<AppState>, _a: Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    repairs::ignore(&s.hub, Some(&s.engine), Some(&s.integrations), &id)?;
+    repairs::ignore(&s.hub, Some(&s.engine), Some(&s.integrations), Some(&s.auth), &id)?;
     Ok(Json(report(&s)))
 }
 
