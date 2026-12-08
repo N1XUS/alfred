@@ -5,13 +5,7 @@ import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { toast } from "@rivetjs/ui/toast";
-import {
-  CircleAlert,
-  CircleCheck,
-  Info,
-  RefreshCw,
-  TriangleAlert,
-} from "lucide";
+import { CircleAlert, CircleCheck, Info, RefreshCw, TriangleAlert } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
 import type { RepairIssue } from "../api/types.ts";
 import { refreshRepairs, repairs } from "../lib/repairs.ts";
@@ -63,24 +57,14 @@ function IssueRow(props: { issue: RepairIssue }) {
   };
   return (
     <li class="flex gap-3 py-3">
-      <Icon
-        icon={ICON[i.severity]}
-        size={18}
-        class={["mt-0.5 shrink-0", TONE[i.severity]]}
-      />
+      <Icon icon={ICON[i.severity]} size={18} class={["mt-0.5 shrink-0", TONE[i.severity]]} />
       <div class="min-w-0 flex-1">
         <p class="text-sm font-medium">{i.title}</p>
         <p class="text-xs text-muted">{i.description}</p>
         <div class="mt-2 flex flex-wrap gap-2">
           {i.fix && (
-            <Button
-              size="sm"
-              variant="secondary"
-              isPending={busy()}
-              onPress={fix}
-            >
-              {i.fix.label ??
-                (i.fix.kind === "retry" ? "Try again now" : "Open")}
+            <Button size="sm" variant="secondary" isPending={busy()} onPress={fix}>
+              {i.fix.label ?? (i.fix.kind === "retry" ? "Try again now" : "Open")}
             </Button>
           )}
           <Button size="sm" variant="ghost" onPress={ignore}>
@@ -113,27 +97,13 @@ export function RepairsPanel() {
           {() => {
             const n = repairs()?.issues.length ?? 0;
             return n ? (
-              <Chip
-                size="sm"
-                variant="soft"
-                color={
-                  repairs()!.issues.some((i) => i.severity === "error")
-                    ? "danger"
-                    : "warning"
-                }
-              >
+              <Chip size="sm" variant="soft" color={repairs()!.issues.some((i) => i.severity === "error") ? "danger" : "warning"}>
                 {String(n)}
               </Chip>
             ) : null;
           }}
           <Tip label="Check again">
-            <Button
-              isIconOnly
-              size="sm"
-              variant="ghost"
-              aria-label="Check again"
-              onPress={() => void refreshRepairs()}
-            >
+            <Button isIconOnly size="sm" variant="ghost" aria-label="Check again" onPress={() => void refreshRepairs()}>
               <Icon icon={RefreshCw} size={14} />
             </Button>
           </Tip>
@@ -146,10 +116,7 @@ export function RepairsPanel() {
           <>
             {r.issues.length ? (
               <ul class="flex flex-col divide-y divide-separator/70">
-                <For
-                  each={r.issues}
-                  by={(i) => `${i.id}|${i.title}|${i.description}`}
-                >
+                <For each={r.issues} by={(i) => `${i.id}|${i.title}|${i.description}`}>
                   {(i) => <IssueRow issue={i()} />}
                 </For>
               </ul>
@@ -160,12 +127,7 @@ export function RepairsPanel() {
               </p>
             )}
             {r.ignored > 0 && (
-              <Button
-                size="sm"
-                variant="ghost"
-                class="mt-1"
-                onPress={showIgnored}
-              >
+              <Button size="sm" variant="ghost" class="mt-1" onPress={showIgnored}>
                 {`Show ${r.ignored} ignored`}
               </Button>
             )}
