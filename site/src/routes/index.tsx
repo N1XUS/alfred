@@ -4,6 +4,7 @@ import { Ask } from "../components/Ask.tsx";
 import { House } from "../components/House.tsx";
 import { Heating } from "../components/Heating.tsx";
 import { Presence } from "../components/Presence.tsx";
+import { Brief } from "../components/Brief.tsx";
 import { Privacy } from "../components/Privacy.tsx";
 import { Integrations } from "../components/Integrations.tsx";
 import { Specs } from "../components/Specs.tsx";
@@ -23,6 +24,7 @@ export default function Home() {
         <House />
         <Heating />
         <Presence />
+        <Brief />
         <Privacy />
         <Integrations />
         <Specs />

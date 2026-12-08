@@ -976,3 +976,110 @@ body::after {
     opacity: 0;
   }
 }
+
+
+/* ---------- "Every move, explained" ---------- */
+.brief-ask {
+  background: color-mix(in oklab, var(--accent) 8%, var(--surface));
+}
+.brief-text::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 55%;
+  height: 1.5px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+/* Static (no scroll timelines / reduced motion): the undone item is simply shown undone. */
+.brief-undo .brief-text {
+  color: var(--muted);
+}
+.brief-undo .brief-text::after {
+  transform: scaleX(1);
+}
+.brief-undo .brief-undo-btn {
+  opacity: 0;
+}
+/* Evening summary: a phone notification, frosted, on a warm stage. */
+.notif {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-radius: 1.4rem;
+  background: color-mix(in oklab, var(--surface) 78%, transparent);
+  backdrop-filter: blur(20px) saturate(1.6);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  border: 1px solid color-mix(in oklab, var(--foreground) 7%, transparent);
+  box-shadow: 0 24px 50px -24px oklch(0.3 0.02 60 / 0.35);
+  max-width: 26rem;
+}
+.brief-evening {
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border-radius: 2rem;
+  background:
+    radial-gradient(90% 80% at 80% 0%, color-mix(in oklab, var(--heat) 28%, transparent), transparent 70%),
+    linear-gradient(160deg, oklch(0.35 0.06 40), oklch(0.22 0.03 30));
+}
+.brief-evening .t-body {
+  color: oklch(0.92 0.02 60);
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .brief-stage {
+      view-timeline: --brief block;
+    }
+    .brief-line {
+      animation: say linear both;
+      animation-timeline: --brief;
+      animation-range: entry calc(25% + var(--i) * 6%) entry calc(50% + var(--i) * 6%);
+    }
+    /* The learned hall-light routine gets undone while you watch: the line is struck, the button goes. */
+    .brief-undo .brief-text {
+      animation: undo-dim linear both;
+      animation-timeline: --brief;
+      animation-range: cover 38% cover 48%;
+    }
+    .brief-undo .brief-text::after {
+      animation: lay linear both;
+      animation-timeline: --brief;
+      animation-range: cover 38% cover 48%;
+      transform: scaleX(1);
+    }
+    .brief-undo .brief-undo-btn {
+      animation: undo-go linear both;
+      animation-timeline: --brief;
+      animation-range: cover 34% cover 40%;
+    }
+    .notif {
+      animation: notif-in linear both;
+      animation-timeline: --brief;
+      animation-range: entry 55% cover 40%;
+    }
+  }
+}
+@keyframes undo-dim {
+  from {
+    color: var(--foreground);
+  }
+}
+@keyframes undo-go {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+@keyframes notif-in {
+  from {
+    opacity: 0;
+    transform: translateY(-28px) scale(0.96);
+    filter: blur(6px);
+  }
+}
