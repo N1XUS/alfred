@@ -1,4 +1,5 @@
 pub mod bus;
+pub mod backups;
 pub mod climate_schedule;
 pub mod features;
 pub mod hub;

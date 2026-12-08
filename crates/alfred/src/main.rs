@@ -42,7 +42,8 @@ enum Cmd {
     Check,
     /// Restore a backup archive (from Settings → System → Backup) into the
     /// config dir. Stop the hub first; the current database is kept as
-    /// `alfred.redb.pre-restore`.
+    /// `alfred.redb.pre-restore`. Encrypted archives (`.tar.gz.enc`) need
+    /// `ALFRED_BACKUP_PASSWORD`.
     Restore { archive: PathBuf },
     /// MCP stdio bridge for AI clients (Claude Desktop, IDEs): stdin/stdout JSON-RPC
     /// ↔ the hub's `/api/mcp`. Logs go to stderr only.
@@ -173,9 +174,20 @@ fn restore(dir: &std::path::Path, archive: &std::path::Path) -> Result<()> {
     let staging = dir.join(".restore");
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(&staging)?;
-    let f = std::fs::File::open(archive).with_context(|| format!("opening {}", archive.display()))?;
+    // Encrypted archives (.tar.gz.enc) are decrypted first; password from ALFRED_BACKUP_PASSWORD.
+    let plain = dir.join(".restore-plain.tar.gz");
+    let archive_plain = if alfred::core::backups::is_encrypted(archive) {
+        let pw = std::env::var("ALFRED_BACKUP_PASSWORD").ok();
+        alfred::core::backups::prepare_restore(archive, pw.as_deref(), &plain).context("set ALFRED_BACKUP_PASSWORD to the backup's encryption password")?;
+        plain.as_path()
+    } else {
+        archive
+    };
+    let f = std::fs::File::open(archive_plain).with_context(|| format!("opening {}", archive.display()))?;
     // tar::Archive::unpack refuses absolute paths and `..` entries.
-    tar::Archive::new(flate2::read::GzDecoder::new(f)).unpack(&staging).context("unpacking backup")?;
+    let unpacked = tar::Archive::new(flate2::read::GzDecoder::new(f)).unpack(&staging).context("unpacking backup");
+    let _ = std::fs::remove_file(&plain);
+    unpacked?;
     let new_db = staging.join("alfred.redb");
     anyhow::ensure!(new_db.exists(), "archive has no alfred.redb; not an Alfred backup");
     drop(Storage::open(&new_db).context("backup database is corrupt")?);
@@ -212,6 +224,15 @@ fn restart() -> ! {
 
 async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     tracing::info!("Alfred {} starting, config dir {}", env!("CARGO_PKG_VERSION"), dir.display());
+    // A restore staged from Settings → System → Backups (already decrypted and checked).
+    let pending = dir.join(alfred::core::backups::PENDING);
+    if pending.exists() {
+        match restore(&dir, &pending) {
+            Ok(()) => tracing::warn!("restored backup staged before the restart"),
+            Err(e) => tracing::error!("staged restore failed, starting with the current database: {e:#}"),
+        }
+        let _ = std::fs::remove_file(&pending);
+    }
     let storage = Storage::open(&dir.join("alfred.redb")).context("opening database")?;
     let first_boot = storage.get::<bool>("core/initialized")?.is_none();
     let hub = Hub::new(storage.clone(), dir.clone())?;
@@ -223,6 +244,7 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     );
 
     alfred::core::statistics::spawn(hub.clone());
+    alfred::core::backups::spawn(hub.clone());
 
     let integrations = alfred::integrations::IntegrationManager::new(hub.clone());
     integrations.start(first_boot).await;

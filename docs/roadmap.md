@@ -11,7 +11,7 @@ North star: **a home that runs itself, privately.** Plug in a Pi, describe the h
 7. **Product & distribution** — landing (`site/`), installer (`scripts/get.sh` + `scripts/release.sh`), docs, changelog; "Alfred Kit" reference hardware list; public mock-data demo.
 
 Horizons:
-- Now (weeks): installer + release hosting; deploy 2026-12-07 UI work; real heating with ordered hardware (SLZB-06, SNZB-02P, Shelly boiler relay, plugs on DHW heaters); nightly backups.
+- Now (weeks): installer + release hosting; deploy 2026-12-07 UI work; real heating with ordered hardware (SLZB-06, SNZB-02P, Shelly boiler relay, plugs on DHW heaters); ✅ nightly backups (turn on + point at NAS after deploy).
 - Next (quarter): Pi image; onboarding interview; one-tap signed updates; heating/DHW savings report.
 - Later (year): encrypted relay; solar/battery/EV planner; local AI; plugin SDK; Kit; public demo.
 
@@ -41,7 +41,7 @@ Tier 2 — daily polish
 - ☐ Dashboards: more card types, conditional cards, badges, custom cards API
 - ☐ Panels: map + zone editor, calendar, developer tools, global search, notifications inbox
 - ☐ i18n
-- ☐ Backups: scheduled, encrypted, retention, remote targets (S3/WebDAV/SMB)
+- ✅ Backups: scheduled (daily/weekly, catch-up after outage), encrypted, retention, folder (NAS/USB mount) + WebDAV copy, upload + one-tap restore; ☐ S3, partial restore
 
 Tier 3 — appliance
 - ☐ P5 Flashable Alfred Pi image with Mosquitto + Zigbee2MQTT bundled; OTA OS updates
@@ -155,7 +155,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 - ◐ Config flows: ✅ OAuth2 application credentials + reauth, ✅ reconfigure with write-only secrets; ☐ multi-step
 - ☐ Areas: floors, labels, categories, area pictures
 - ☐ Update entities: plugins, ESPHome/Shelly/Tuya firmware; install where supported; hub self-update
-- ☐ Backups: scheduled, retention, encrypted, remote targets (S3/WebDAV/SMB), partial restore
+- ◐ Backups: ✅ scheduled, retention, encrypted, folder/WebDAV targets, upload + restore from UI; ☐ S3, partial restore
 - ☐ Repairs/issue registry, diagnostics download, system health panel
 - ☐ Data export: Prometheus `/metrics`, InfluxDB, MQTT statestream; recorder include/exclude UI
 

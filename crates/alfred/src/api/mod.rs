@@ -1,5 +1,6 @@
 //! HTTP API (REST + WebSocket + SSE) and UI static files. Contract: docs/api.md.
 
+mod backups;
 mod blueprints;
 mod bluetooth;
 mod camera;
@@ -80,6 +81,7 @@ pub fn router(state: AppState) -> axum::Router {
     let mcp = crate::mcp::routes(&state);
     rest::routes()
         .merge(mcp)
+        .merge(backups::routes())
         .merge(blueprints::routes())
         .merge(bluetooth::routes())
         .merge(camera::routes())

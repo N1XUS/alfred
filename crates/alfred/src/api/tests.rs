@@ -385,3 +385,38 @@ async fn image_proxy_token_or_bearer() {
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
     crate::integrations::image::remove("image.api_test");
 }
+
+#[tokio::test]
+async fn backups_api() {
+    let t = setup();
+    let (st, _) = call(&t, "GET", "/api/backups", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, v) = call(&t, "PUT", "/api/backups/config", Some(&t.admin), Some(json!({ "enabled": true, "at": "02:15", "keep": 3, "password": "verysecret1" })), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["config"]["encrypted"], true);
+    assert!(v["config"]["next"].is_string());
+    assert!(!v.to_string().contains("verysecret1"));
+    let (st, v) = call(&t, "PUT", "/api/backups/config", Some(&t.admin), Some(json!({ "keep": 0 })), None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
+    let (st, v) = call(&t, "POST", "/api/backups", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let name = v["backups"][0]["name"].as_str().unwrap().to_owned();
+    assert!(name.ends_with(".tar.gz.enc"), "{name}");
+    assert_eq!(v["status"]["last_name"], json!(name));
+    // Wrong / missing password is rejected before anything restarts.
+    let (st, v) = call(&t, "POST", &format!("/api/backups/{name}/restore"), Some(&t.admin), Some(json!({ "password": "nope-nope" })), None).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    let (st, _) = call(&t, "POST", &format!("/api/backups/{name}/restore"), Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(!t.state.hub.is_shutting_down());
+    // Download streams the file; bad names never touch the filesystem.
+    let req = Request::builder().uri(format!("/api/backups/{name}")).header("authorization", format!("Bearer {}", t.admin)).body(Body::empty()).unwrap();
+    let res = t.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(res.into_body().collect().await.unwrap().to_bytes().starts_with(b"ALFREDENC1"));
+    let (st, _) = call(&t, "GET", "/api/backups/alfred.redb", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, v) = call(&t, "DELETE", &format!("/api/backups/{name}"), Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v["backups"], json!([]));
+}

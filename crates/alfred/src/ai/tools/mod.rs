@@ -378,8 +378,11 @@ fn specs() -> Vec<Spec> {
         spec!("create_user", "Create user", Admin, false, false, "Create a user (sensitive: needs confirmation).",
             obj(json!({"username": str_(), "password": str_(), "name": str_(), "is_admin": {"type": "boolean"}}), &["username", "password"])),
         // -------------------------------------------------------------------- system
-        spec!("create_backup", "Create backup", Admin, false, false, "Write a full backup archive into the config dir (.backups/) and return its name.", obj(json!({}), &[])),
-        spec!("list_backups", "List backups", Admin, true, false, "Backup archives stored on the hub.", obj(json!({}), &[])),
+        spec!("create_backup", "Create backup", Admin, false, false, "Make a full backup now (database + config files) into .backups/, encrypted and copied off-device per the backup settings. Returns its name.", obj(json!({}), &[])),
+        spec!("list_backups", "List backups", Admin, true, false, "Backup archives on the hub (newest first), backup settings (schedule, retention, encryption on/off, copy targets, next run) and the last result.", obj(json!({}), &[])),
+        spec!("configure_backups", "Configure backups", Admin, false, false,
+            "Change scheduled backups. every daily|weekly, at local HH:MM, weekday 0=Mon…6=Sun (weekly), keep 1-100 archives (also on copy targets), copy_to absolute folder (e.g. a mounted NAS) or null, webdav {url, username} or null. Encryption and WebDAV passwords are set by the user in Settings → System → Backups, not here.",
+            obj(json!({"enabled": {"type": "boolean"}, "every": {"type": "string", "enum": ["daily", "weekly"]}, "at": str_(), "weekday": {"type": "integer", "minimum": 0, "maximum": 6}, "keep": {"type": "integer", "minimum": 1, "maximum": 100}, "copy_to": {"type": ["string", "null"]}, "webdav": {"type": ["object", "null"], "properties": {"url": str_(), "username": str_()}}}), &[])),
         spec!("system_health", "System health", Admin, true, false, "Version, uptime, memory, database size, failed integrations and unavailable entities.", obj(json!({}), &[])),
         spec!("system_logs", "System logs", Admin, true, false, "Recent hub log lines (secrets redacted). level filters (error|warn|info).",
             obj(json!({"limit": {"type": "integer", "maximum": 500}, "level": str_(), "query": str_()}), &[])),

@@ -112,6 +112,7 @@ dependencies = [
  "tokio",
  "tokio-rustls 0.26.6",
  "tokio-tungstenite 0.26.2",
+ "tokio-util",
  "toml",
  "tower",
  "tower-http",

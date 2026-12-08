@@ -143,8 +143,9 @@ Generated from the registry (`alfred mcp --list-tools`); a test keeps this list 
 | `create_token` | admin | Create a long-lived MCP token for the current user (sensitive: needs confirmation). scope read\|control\|admin; optional entity/area allowlist. The secret is returned once. |
 | `revoke_token` | admin | Revoke a token by id. |
 | `create_user` | admin | Create a user (sensitive: needs confirmation). |
-| `create_backup` | admin | Write a full backup archive into the config dir (.backups/) and return its name. |
-| `list_backups` | admin | Backup archives stored on the hub. |
+| `create_backup` | admin | Make a full backup now (database + config files) into .backups/, encrypted and copied off-device per the backup settings. Returns its name. |
+| `list_backups` | admin | Backup archives on the hub (newest first), backup settings (schedule, retention, encryption on/off, copy targets, next run) and the last result. |
+| `configure_backups` | admin | Change scheduled backups (every daily\|weekly, at HH:MM, weekday, keep, copy_to folder, webdav {url, username}). Passwords are set by the user in Settings, not by agents. |
 | `system_health` | admin | Version, uptime, memory, database size, failed integrations and unavailable entities. |
 | `system_logs` | admin | Recent hub log lines (secrets redacted). level filters (error\|warn\|info). |
 | `restart_hub` | admin | Restart the hub process (sensitive: needs confirmation). |

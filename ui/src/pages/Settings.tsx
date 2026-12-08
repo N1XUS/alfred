@@ -51,6 +51,7 @@ import { confirm } from "../components/confirm.tsx";
 import { HttpsPanel } from "../components/HttpsPanel.tsx";
 import { Pick } from "../components/Pick.tsx";
 import { UpdatePanel } from "../components/UpdatePanel.tsx";
+import { BackupsPanel } from "../components/BackupsPanel.tsx";
 import { LocateButton } from "../components/LocateButton.tsx";
 import { TimeZonePicker } from "../components/TimeZonePicker.tsx";
 import { areaIcon } from "../lib/icons.ts";
@@ -1464,7 +1465,7 @@ function SystemSection() {
         </Panel>
         <Panel>
           <h2 class="mb-1 font-semibold">Maintenance</h2>
-          <p class="mb-3 text-sm text-muted">The backup is an archive of the configuration directory.</p>
+          <p class="mb-3 text-sm text-muted">Download a fresh backup archive, or restart the hub process.</p>
           <div class="flex flex-wrap gap-2">
             <Button variant="secondary" isPending={downloading()} onPress={backup}>
               <Icon icon={Download} size={16} />
@@ -1478,6 +1479,7 @@ function SystemSection() {
             )}
           </div>
         </Panel>
+        {isAdmin() && <BackupsPanel />}
         <HttpsPanel />
         {isAdmin() && <UpdatePanel />}
       </div>

@@ -7,7 +7,7 @@ use super::{obj_arg, str_arg, CallOpts, Grant, Level, Toolbox};
 use crate::api::REDACTED;
 use crate::automation::blueprint::{self, UseBlueprint};
 use crate::automation::{Automation, Scene, Script};
-use crate::core::{Context, Hub};
+use crate::core::Context;
 use anyhow::{anyhow, bail, Result};
 use chrono::Utc;
 use serde_json::{json, Map, Value};
@@ -105,53 +105,6 @@ fn redact_log(s: &str) -> String {
         _ => REDACTED.to_owned(),
     })
     .into_owned()
-}
-
-fn backups_dir(hub: &Hub) -> std::path::PathBuf {
-    hub.config_dir.join(".backups")
-}
-
-fn write_backup(hub: &Arc<Hub>) -> Result<(String, u64)> {
-    let dir = hub.config_dir.clone();
-    let out_dir = backups_dir(hub);
-    std::fs::create_dir_all(&out_dir)?;
-    let snap = dir.join(format!(".backup-{}.redb", ulid::Ulid::new()));
-    hub.storage.export_to(&snap)?;
-    let name = format!("alfred-backup-{}.tar.gz", Utc::now().format("%Y%m%d-%H%M%S"));
-    let path = out_dir.join(&name);
-    let f = std::fs::File::create(&path)?;
-    let gz = flate2::write::GzEncoder::new(f, flate2::Compression::default());
-    let mut tar = tar::Builder::new(gz);
-    let res = (|| -> Result<()> {
-        tar.append_path_with_name(&snap, "alfred.redb")?;
-        for entry in std::fs::read_dir(&dir)? {
-            let e = entry?;
-            let n = e.file_name().to_string_lossy().to_string();
-            if n.starts_with('.') || n == "logs" || n.ends_with(".redb") || n.ends_with(".pre-restore") {
-                continue;
-            }
-            if e.file_type()?.is_dir() {
-                tar.append_dir_all(&n, e.path())?;
-            } else {
-                tar.append_path_with_name(e.path(), &n)?;
-            }
-        }
-        tar.into_inner()?.finish()?;
-        Ok(())
-    })();
-    let _ = std::fs::remove_file(&snap);
-    if let Err(e) = res {
-        let _ = std::fs::remove_file(&path);
-        return Err(e);
-    }
-    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-    // Keep the newest 10.
-    let mut all: Vec<_> = std::fs::read_dir(&out_dir)?.filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().ends_with(".tar.gz")).collect();
-    all.sort_by_key(|e| e.file_name());
-    while all.len() > 10 {
-        let _ = std::fs::remove_file(all.remove(0).path());
-    }
-    Ok((name, size))
 }
 
 pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx: &Context, opts: &CallOpts) -> Result<Value> {
@@ -700,18 +653,28 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             if let Some(p) = &opts.progress {
                 p(0.0, None, "Writing backup…".into());
             }
-            hub.snapshot_states();
-            let h = hub.clone();
-            let (name, size) = tokio::task::spawn_blocking(move || write_backup(&h)).await??;
-            Ok(config_hint(json!({ "backup": name, "size_bytes": size, "location": ".backups/ in the config dir" }), &format!("Created backup {name}"), None))
+            let i = crate::core::backups::run(hub, false).await?;
+            let st = crate::core::backups::status(hub);
+            Ok(config_hint(json!({ "backup": i.name, "size_bytes": i.size_bytes, "encrypted": i.encrypted, "location": ".backups/ in the config dir", "copy_warnings": st.warnings }), &format!("Created backup {}", i.name), None))
         }
-        "list_backups" => {
-            let dir = backups_dir(hub);
-            let mut v: Vec<Value> = std::fs::read_dir(&dir)
-                .map(|rd| rd.filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().ends_with(".tar.gz")).map(|e| json!({ "name": e.file_name().to_string_lossy(), "size_bytes": e.metadata().map(|m| m.len()).unwrap_or(0) })).collect())
-                .unwrap_or_default();
-            v.sort_by(|a, b| b["name"].as_str().cmp(&a["name"].as_str()));
-            Ok(json!(v))
+        "list_backups" => Ok(json!({
+            "backups": crate::core::backups::list(hub),
+            "settings": crate::core::backups::public_config(hub),
+            "status": crate::core::backups::status(hub),
+        })),
+        "configure_backups" => {
+            let mut patch = args.clone();
+            if let Some(o) = patch.as_object_mut() {
+                // Secrets are set by the user in Settings, never through an agent.
+                o.remove("password");
+                if let Some(w) = o.get_mut("webdav").and_then(Value::as_object_mut) {
+                    w.remove("password");
+                }
+            }
+            crate::core::backups::update_config(hub, &patch)?;
+            let pc = crate::core::backups::public_config(hub);
+            let summary = if pc["enabled"] == true { format!("Backups scheduled {} at {}, keeping {}", pc["every"].as_str().unwrap_or("daily"), pc["at"].as_str().unwrap_or(""), pc["keep"]) } else { "Scheduled backups off".to_owned() };
+            Ok(config_hint(pc, &summary, None))
         }
         "system_health" => {
             let ext = t.ext().ok();

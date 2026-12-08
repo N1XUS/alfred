@@ -1,6 +1,8 @@
 // Typed REST client. Every path is relative (`api/...`), so the UI works at `/` and behind the relay at `/h/<hub_id>/`.
 import { signal } from "@rivetjs/reactivity";
 import type {
+  BackupConfigPatch,
+  BackupsOverview,
   EnergyConfig,
   EnergyPeriod,
   EnergySummary,
@@ -376,13 +378,32 @@ export const api = {
       body: { name, ...(baseUrl ? { base_url: baseUrl } : {}) },
     }),
   system: () => request<SystemInfo>("system"),
+  backups: () => request<BackupsOverview>("backups"),
+  createBackup: () => request<BackupsOverview>("backups", { method: "POST" }),
+  saveBackupConfig: (body: BackupConfigPatch) => request<BackupsOverview>("backups/config", { method: "PUT", body }),
+  deleteBackup: (name: string) => request<BackupsOverview>(`backups/${enc(name)}`, { method: "DELETE" }),
+  restoreBackup: (name: string, password?: string) => request<Dict>(`backups/${enc(name)}/restore`, { method: "POST", body: password ? { password } : {} }),
+  uploadBackup: async (file: Blob): Promise<BackupsOverview> => {
+    let res: Response;
+    try {
+      res = await fetch(apiUrl("backups/upload"), {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/octet-stream", ...authHeaders() },
+        body: file,
+      });
+    } catch {
+      throw new ApiError("Cannot reach the hub. Check your connection.", 0, "network");
+    }
+    if (!res.ok) throw await errorFromResponse(res);
+    return (await res.json()) as BackupsOverview;
+  },
   restart: () => request<Dict>("system/restart", { method: "POST" }),
   systemLogs: (limit = 200) => request<unknown>("system/logs", { query: { limit: String(limit) } }),
 };
 
-/** Download `api/backup` (auth header needed, so not a plain link) and save it as a file. */
-export async function downloadBackup(): Promise<void> {
-  const res = await rawRequest("backup", { method: "GET" });
+/** Download a stored backup (or, without a name, a fresh one from `api/backup`); auth header needed, so not a plain link. */
+export async function downloadBackup(stored?: string): Promise<void> {
+  const res = await rawRequest(stored ? `backups/${encodeURIComponent(stored)}` : "backup", { method: "GET" });
   const blob = await res.blob();
   const cd = res.headers.get("Content-Disposition") ?? "";
   const match = /filename="?([^";]+)"?/i.exec(cd);

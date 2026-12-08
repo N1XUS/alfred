@@ -725,3 +725,54 @@ export interface TlsStatus {
   addresses?: string[];
   urls?: string[];
 }
+
+export interface BackupConfig {
+  enabled: boolean;
+  every: "daily" | "weekly";
+  /** Local "HH:MM". */
+  at: string;
+  /** 0 = Monday … 6 = Sunday. */
+  weekday: number;
+  keep: number;
+  encrypted: boolean;
+  copy_to?: string | null;
+  webdav?: { url: string; username: string; has_password: boolean } | null;
+  next?: string | null;
+}
+
+export interface BackupStatus {
+  last_attempt?: string | null;
+  last_ok?: string | null;
+  last_name?: string | null;
+  last_size?: number | null;
+  last_error?: string | null;
+  warnings: string[];
+  failures: number;
+  retry_at?: string | null;
+}
+
+export interface BackupInfo {
+  name: string;
+  size_bytes: number;
+  encrypted: boolean;
+  created?: string | null;
+}
+
+export interface BackupsOverview {
+  config: BackupConfig;
+  status: BackupStatus;
+  backups: BackupInfo[];
+  uploaded?: string;
+}
+
+/** `password` / `webdav.password`: string sets, null clears, omitted keeps. */
+export interface BackupConfigPatch {
+  enabled?: boolean;
+  every?: "daily" | "weekly";
+  at?: string;
+  weekday?: number;
+  keep?: number;
+  password?: string | null;
+  copy_to?: string | null;
+  webdav?: { url: string; username: string; password?: string | null } | null;
+}
