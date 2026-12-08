@@ -5,6 +5,7 @@ import {
   Bell,
   Bluetooth,
   CalendarDays,
+  Car,
   Camera,
   Cast,
   Clock,
@@ -100,6 +101,8 @@ const ICONS: Record<string, IconData> = {
   octopus_energy: Gauge,
   netatmo: Flame,
   fronius: Sun,
+  enphase_envoy: Sun,
+  go_e: Car,
   solaredge: Sun,
 };
 

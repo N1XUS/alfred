@@ -1,10 +1,12 @@
-//! Solar inverters / energy producers: `fronius` (local Solar API, no cloud)
-//! and `solaredge` (monitoring API key). Both publish the same sensor set, so
+//! Solar inverters / energy producers: `fronius` (local Solar API, no cloud),
+//! `enphase_envoy` (local gateway API, owner token) and `solaredge`
+//! (monitoring API key). All publish the same sensor set, so
 //! the Energy page, the heating planner and automations treat them alike:
 //! solar / grid / load / battery power (W, grid positive = import), battery
 //! charge (%), and solar production / grid import / grid export totals (kWh,
 //! `total_increasing`, the Energy page's sources).
 
+pub mod enphase;
 pub mod fronius;
 pub mod solaredge;
 

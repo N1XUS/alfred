@@ -373,7 +373,8 @@ fn target(h: &crate::core::Hub, id: &str) -> f64 {
 async fn runtime_window_door_frost_and_boiler() {
     let Rig { h, rt, _ctx, _d } = rig();
     simple_house(&h, &rt).await;
-    let t0 = Utc::now();
+    // Midday: the room schedules are at comfort (early morning they are still at eco).
+    let t0 = Utc::now().with_timezone(&tz()).date_naive().and_hms_opt(12, 0, 0).unwrap().and_local_timezone(tz()).unwrap().with_timezone(&Utc);
     rt.tick(t0).await;
     // Living room is cold (20 < 21): TRV gets a comfort setpoint, the boiler follows TRV demand.
     assert!(target(&h, "climate.lr_trv") >= 20.0, "{}", target(&h, "climate.lr_trv"));

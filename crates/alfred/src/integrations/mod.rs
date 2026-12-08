@@ -51,6 +51,7 @@ pub mod ping;
 pub mod rest;
 pub mod samsungtv;
 pub mod shelly;
+pub mod go_e;
 pub mod solar;
 pub mod sun;
 pub mod system_monitor;
@@ -478,6 +479,8 @@ pub fn builtin() -> Vec<Arc<dyn Integration>> {
     v.push(Arc::new(octopus::OctopusEnergy));
     v.push(Arc::new(netatmo::Netatmo));
     v.push(Arc::new(solar::fronius::Fronius));
+    v.push(Arc::new(solar::enphase::Enphase));
+    v.push(Arc::new(go_e::GoE));
     v.push(Arc::new(solar::solaredge::SolarEdge));
     v.extend(crate::bluetooth::integrations());
     v
