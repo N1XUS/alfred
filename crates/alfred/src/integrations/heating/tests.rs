@@ -372,9 +372,15 @@ fn target(h: &crate::core::Hub, id: &str) -> f64 {
 #[tokio::test]
 async fn runtime_window_door_frost_and_boiler() {
     let Rig { h, rt, _ctx, _d } = rig();
+    // Room schedules are at eco early in the morning: put the hub in a zone where
+    // it is about midday now (state timestamps stay real, so the clock can't move).
+    let mut cfg = h.core_config();
+    let offset = (12 - chrono::Timelike::hour(&Utc::now()) as i32 + 36) % 24 - 12;
+    cfg.time_zone = if offset == 0 { "Etc/UTC".into() } else if offset > 0 { format!("Etc/GMT-{offset}") } else { format!("Etc/GMT+{}", -offset) };
+    assert!(cfg.time_zone.parse::<chrono_tz::Tz>().is_ok(), "{}", cfg.time_zone);
+    h.set_core_config(cfg).unwrap();
     simple_house(&h, &rt).await;
-    // Midday: the room schedules are at comfort (early morning they are still at eco).
-    let t0 = Utc::now().with_timezone(&tz()).date_naive().and_hms_opt(12, 0, 0).unwrap().and_local_timezone(tz()).unwrap().with_timezone(&Utc);
+    let t0 = Utc::now();
     rt.tick(t0).await;
     // Living room is cold (20 < 21): TRV gets a comfort setpoint, the boiler follows TRV demand.
     assert!(target(&h, "climate.lr_trv") >= 20.0, "{}", target(&h, "climate.lr_trv"));

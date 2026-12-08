@@ -311,6 +311,18 @@ export interface Automation {
   last_triggered?: string | null;
   /** Blueprint instance: triggers / conditions / actions / mode are derived from the blueprint. */
   use_blueprint?: UseBlueprint;
+  /** Outage handling; all off when absent. */
+  recovery?: Recovery;
+}
+
+/** What an automation does about outages (hub off, devices offline). */
+export interface Recovery {
+  /** Run a time / sun trigger missed while the hub was off if it was due at most this many minutes ago (0 = skip). */
+  catch_up_within_min?: number;
+  /** Retry failing actions for this many minutes (0 = no retries). */
+  retry_for_min?: number;
+  /** Seconds between retries (default 60). */
+  retry_interval_s?: number;
 }
 
 export interface TraceStep {

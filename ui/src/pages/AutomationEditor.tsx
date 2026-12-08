@@ -5,6 +5,7 @@ import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
+import { Disclosure } from "@rivetjs/ui/disclosure";
 import { Pick } from "../components/Pick.tsx";
 import { Switch } from "@rivetjs/ui/switch";
 import { Tabs } from "@rivetjs/ui/tabs";
@@ -14,11 +15,12 @@ import { toast } from "@rivetjs/ui/toast";
 import { ArrowLeft, LayoutTemplate, Play, Save, Sparkles, Trash2, Unplug, X } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
 import { attempt, isAdmin } from "../api/store.ts";
-import type { Action, Automation, AutomationMode, Blueprint, Condition, Dict, Trace, Trigger } from "../api/types.ts";
+import type { Action, Automation, AutomationMode, Blueprint, Condition, Dict, Recovery, Trace, Trigger } from "../api/types.ts";
 import { BlueprintForm, cleanInputs, validateInputs } from "../components/BlueprintForm.tsx";
 import { LoadError, Loading, Panel, SectionTitle, FIELD } from "../components/common.tsx";
 import { confirm } from "../components/confirm.tsx";
 import { cleanStep, StepDatalists, StepList } from "../components/StepEditor.tsx";
+import { NumInput } from "../components/DateTimeInputs.tsx";
 import { dateTime, duration, relativeTime } from "../lib/format.ts";
 import { navigate, route } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
@@ -46,6 +48,10 @@ export function AutomationEditor(props: { id: string | null }) {
   const description = signal("");
   const mode = signal<string>("single");
   const enabled = signal(true);
+  // Recovery (outages): 0 = off.
+  const catchUpMin = signal(0);
+  const retryForMin = signal(0);
+  const retryEveryS = signal(60);
   const lastTriggered = signal<string | null>(null);
   const triggers = signal<Dict[]>([]);
   const conditions = signal<Dict[]>([]);
@@ -95,6 +101,7 @@ export function AutomationEditor(props: { id: string | null }) {
       actions: _x,
       last_triggered: _l,
       use_blueprint: ub,
+      recovery: rec,
       ...rest
     } = a;
     // Derived from the blueprint: not kept for blueprint instances.
@@ -111,11 +118,24 @@ export function AutomationEditor(props: { id: string | null }) {
     description.set(a.description ?? "");
     mode.set(a.mode ?? "single");
     enabled.set(a.enabled ?? true);
+    catchUpMin.set(rec?.catch_up_within_min ?? 0);
+    retryForMin.set(rec?.retry_for_min ?? 0);
+    retryEveryS.set(rec?.retry_interval_s ?? 60);
     lastTriggered.set(a.last_triggered ?? null);
     triggers.set((a.triggers ?? []) as Dict[]);
     conditions.set((a.conditions ?? []) as Dict[]);
     actions.set((a.actions ?? []) as Dict[]);
     version.update((n) => n + 1);
+  };
+
+  const recovery = (): Recovery | undefined => {
+    const r: Recovery = {};
+    if (catchUpMin() > 0) r.catch_up_within_min = Math.round(catchUpMin());
+    if (retryForMin() > 0) {
+      r.retry_for_min = Math.round(retryForMin());
+      if (retryEveryS() !== 60) r.retry_interval_s = Math.round(retryEveryS());
+    }
+    return Object.keys(r).length ? r : undefined;
   };
 
   const build = (): Automation =>
@@ -131,6 +151,7 @@ export function AutomationEditor(props: { id: string | null }) {
           conditions: [],
           actions: [],
           use_blueprint: { path: bpPath()!, input: cleanInputs(bpInputs()) },
+          recovery: recovery(),
         }
       : buildPlain();
 
@@ -144,6 +165,7 @@ export function AutomationEditor(props: { id: string | null }) {
     triggers: cleanStep(triggers()) as Trigger[],
     conditions: cleanStep(conditions()) as Condition[],
     actions: cleanStep(actions()) as Action[],
+    recovery: recovery(),
   });
 
   const fetchAutomation = async () => {
@@ -513,6 +535,12 @@ export function AutomationEditor(props: { id: string | null }) {
                         </>
                       ));
                     }}
+                    {() => {
+                      version();
+                      return untrack(() => (
+                        <RecoverySettings catchUpMin={catchUpMin} retryForMin={retryForMin} retryEveryS={retryEveryS} />
+                      ));
+                    }}
                   </div>
                 )}
               </Tabs.Panel>
@@ -548,6 +576,98 @@ export function AutomationEditor(props: { id: string | null }) {
         )
       }
     </div>
+  );
+}
+
+type NumSignal = { (): number; set(v: number): void };
+
+/** Advanced: what to do when the hub was off or a device did not answer. */
+function RecoverySettings(props: { catchUpMin: NumSignal; retryForMin: NumSignal; retryEveryS: NumSignal }) {
+  const { catchUpMin, retryForMin, retryEveryS } = props;
+  const catchUp = signal(catchUpMin() > 0);
+  const retry = signal(retryForMin() > 0);
+  const open = signal(catchUp() || retry());
+  clientEffect(() => {
+    if (catchUp() && catchUpMin() <= 0) catchUpMin.set(60);
+    if (!catchUp() && catchUpMin() > 0) catchUpMin.set(0);
+  });
+  clientEffect(() => {
+    if (retry() && retryForMin() <= 0) retryForMin.set(10);
+    if (!retry() && retryForMin() > 0) retryForMin.set(0);
+  });
+  const summary = () =>
+    [catchUp() && `catch up ≤ ${catchUpMin()} min`, retry() && `retry ${retryForMin()} min`].filter(Boolean).join(" · ") || "off";
+  return (
+    <Disclosure isExpanded={open} class="rounded-xl border border-separator/70 bg-surface px-4">
+      <Disclosure.Heading>
+        <Button slot="trigger" variant="ghost" class="-mx-2 w-[calc(100%+1rem)] justify-between font-normal">
+          <span class="flex flex-col items-start text-left">
+            <span class="font-medium">Recovery</span>
+            <span class="text-xs text-muted">Power cuts and devices that don't answer · {summary()}</span>
+          </span>
+          <Disclosure.Indicator />
+        </Button>
+      </Disclosure.Heading>
+      <Disclosure.Content>
+        <Disclosure.Body class="flex flex-col gap-5 pb-4 pt-1">
+          <div class="flex flex-col gap-2">
+            <Switch isSelected={catchUp} label="Run triggers missed while the hub was off" />
+            <p class="text-xs text-muted">
+              After a power cut or restart, a time or sun trigger that was due during the outage runs once, if it is not too late.
+              Conditions are still checked.
+            </p>
+            {() =>
+              catchUp() && (
+                <label class="flex items-center gap-2 text-sm">
+                  <span>If missed less than</span>
+                  <NumInput
+                    aria-label="Catch-up window in minutes"
+                    class="w-24"
+                    min={1}
+                    max={1440}
+                    value={() => catchUpMin()}
+                    onChange={(v) => catchUpMin.set(Math.max(1, v ?? 1))}
+                  />
+                  <span>minutes ago</span>
+                </label>
+              )
+            }
+          </div>
+          <div class="flex flex-col gap-2">
+            <Switch isSelected={retry} label="Retry actions that fail" />
+            <p class="text-xs text-muted">
+              When a device is offline or the network is down, keep trying instead of giving up. Each attempt shows in the trace.
+            </p>
+            {() =>
+              retry() && (
+                <div class="flex flex-wrap items-center gap-2 text-sm">
+                  <span>Keep trying for</span>
+                  <NumInput
+                    aria-label="Retry for minutes"
+                    class="w-24"
+                    min={1}
+                    max={1440}
+                    value={() => retryForMin()}
+                    onChange={(v) => retryForMin.set(Math.max(1, v ?? 1))}
+                  />
+                  <span>minutes, every</span>
+                  <NumInput
+                    aria-label="Retry interval in seconds"
+                    class="w-24"
+                    min={1}
+                    max={3600}
+                    value={() => retryEveryS()}
+                    onChange={(v) => retryEveryS.set(Math.max(1, v ?? 60))}
+                  />
+                  <span>seconds</span>
+                </div>
+              )
+            }
+          </div>
+          <p class="text-xs text-muted">Heating and climate schedules always recover on their own.</p>
+        </Disclosure.Body>
+      </Disclosure.Content>
+    </Disclosure>
   );
 }
 

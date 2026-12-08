@@ -122,7 +122,51 @@ impl Engine {
         for id in starts {
             self.trigger(&id, json!({ "platform": "homeassistant", "event": "start" }), Context::new(), false);
         }
+        self.recover(Utc::now());
         Ok(())
+    }
+
+    /// After an outage: run missed time / sun triggers of automations that
+    /// opted in (`recovery.catch_up_within_min`) and tell the user what was
+    /// run and what was skipped.
+    pub fn recover(&self, now: DateTime<Utc>) {
+        let hub = &self.hub;
+        let tz = hub.core_config().tz();
+        let (from, now) = match super::recovery::outage(hub.previous_alive, now) {
+            Ok(Some(w)) => w,
+            Ok(None) => return,
+            Err(gap) => {
+                tracing::warn!("clock is {} min behind the last heartbeat: not catching up missed triggers", gap.num_minutes());
+                hub.notify(
+                    "Clock not set",
+                    &format!("The hub's clock is {} minutes behind the time it was last running, so it has probably not synced yet after a power cut. Missed automations were not caught up; time triggers may fire at the wrong time until the clock syncs.", gap.num_minutes()),
+                );
+                return;
+            }
+        };
+        let autos: Vec<Automation> = self.autos.lock().values().map(|r| r.def.clone()).collect();
+        let (mut ran, mut skipped) = (vec![], vec![]);
+        for a in autos.iter().filter(|a| a.enabled) {
+            if let Some(data) = super::recovery::catch_up(hub, a, from, now) {
+                ran.push(a.alias.clone());
+                self.trigger(&a.id, data, Context::new(), false);
+            } else if a.triggers.iter().filter_map(|t| parse_trigger(t).ok()).any(|t| super::recovery::missed(hub, &t, &Value::Null, from, now).is_some_and(|(at, _)| a.last_triggered.is_none_or(|l| l < at))) {
+                skipped.push(a.alias.clone());
+            }
+        }
+        let fmt = |t: DateTime<Utc>| t.with_timezone(&tz).format("%a %H:%M").to_string();
+        tracing::info!("hub was off {} – {}: caught up {ran:?}, skipped {skipped:?}", fmt(from), fmt(now));
+        if ran.is_empty() && skipped.is_empty() {
+            return;
+        }
+        let mut msg = format!("The hub was off from about {} to {}.", fmt(from), fmt(now));
+        if !ran.is_empty() {
+            msg.push_str(&format!(" Ran missed automations: {}.", ran.join(", ")));
+        }
+        if !skipped.is_empty() {
+            msg.push_str(&format!(" Missed and not run (catch-up off or too late): {}. Turn on \"Run missed triggers\" in an automation's Recovery settings to change that.", skipped.join(", ")));
+        }
+        hub.notify("Missed automations after an outage", &msg);
     }
 
     // ------------------------------------------------------------------ CRUD
@@ -393,7 +437,7 @@ impl Engine {
             run_ctx.clone(),
         ));
         self.store_trace(id, trace.clone(), false);
-        let runner = Runner { hub: hub.clone(), trace: trace.clone(), context: run_ctx };
+        let runner = Runner { hub: hub.clone(), trace: trace.clone(), context: run_ctx, retry: def.recovery.retry() };
         let result = runner.run(&def.actions, &mut vars, "action").await;
         {
             let mut t = trace.lock();
@@ -511,7 +555,7 @@ impl Engine {
                 hub.set_state(&entity_id, "on", st.attributes, ctx.clone());
             }
             let mut vars = vars_in;
-            let runner = Runner { hub: hub.clone(), trace: trace.clone(), context: ctx.child() };
+            let runner = Runner { hub: hub.clone(), trace: trace.clone(), context: ctx.child(), retry: None };
             let r = runner.run(&s.sequence, &mut vars, "sequence").await;
             {
                 let mut t = trace.lock();

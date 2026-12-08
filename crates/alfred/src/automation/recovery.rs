@@ -1,0 +1,259 @@
+//! Outage recovery: time and sun triggers that fell while the hub was off
+//! (power cut, crash, restart) are found from the heartbeat
+//! (`Hub::previous_alive`) and, for automations whose `recovery.
+//! catch_up_within_min` allows it, the latest one is run once on start.
+//! Failed-action retries live in the action runner (`Runner::retry`).
+
+use super::model::{parse_time, Automation, TimeAt, Trigger};
+use crate::core::Hub;
+use chrono::{DateTime, Duration, TimeZone, Utc};
+use serde_json::{json, Value};
+
+/// The latest occurrence of `trigger` in `(from, to]`, with its trigger data
+/// (as the live listener would send it, plus `catch_up` / `scheduled`).
+pub fn missed(hub: &Hub, trigger: &Trigger, tid: &Value, from: DateTime<Utc>, to: DateTime<Utc>) -> Option<(DateTime<Utc>, Value)> {
+    let tz = hub.core_config().tz();
+    let mut best: Option<(DateTime<Utc>, Value)> = None;
+    let mut keep = |at: DateTime<Utc>, data: Value| {
+        if at > from && at <= to && best.as_ref().is_none_or(|(b, _)| at > *b) {
+            best = Some((at, data));
+        }
+    };
+    match trigger {
+        Trigger::Time { at } => {
+            for a in at {
+                let t = match a {
+                    TimeAt::Fixed(t) => Some(*t),
+                    // Restored state = the value the entity had before the outage.
+                    TimeAt::Entity(e) => hub.states.get(e).and_then(|s| parse_time(&s.state).ok().or_else(|| DateTime::parse_from_rfc3339(&s.state).ok().map(|d| d.with_timezone(&tz).time()))),
+                };
+                let Some(t) = t else { continue };
+                let label = t.format("%H:%M:%S").to_string();
+                let mut date = from.with_timezone(&tz).date_naive();
+                let last = to.with_timezone(&tz).date_naive();
+                while date <= last {
+                    if let Some(c) = tz.from_local_datetime(&date.and_time(t)).earliest() {
+                        let c = c.with_timezone(&Utc);
+                        keep(c, json!({ "platform": "time", "at": label, "id": tid, "description": format!("time {label} (missed while the hub was off)") }));
+                    }
+                    date = date.succ_opt()?;
+                }
+            }
+        }
+        Trigger::Sun { event, offset } => {
+            let cfg = hub.core_config();
+            let ev = if event == "sunrise" { crate::integrations::sun::SunEvent::Sunrise } else { crate::integrations::sun::SunEvent::Sunset };
+            let mut base = from - *offset;
+            for _ in 0..400 {
+                let Some(next) = crate::integrations::sun::next_sun_event(cfg.latitude, cfg.longitude, ev, base) else { break };
+                let at = next + *offset;
+                if at > to {
+                    break;
+                }
+                keep(at, json!({ "platform": "sun", "event": event, "offset": offset.num_seconds(), "id": tid, "description": format!("{event} (missed while the hub was off)") }));
+                base = next + Duration::minutes(1);
+            }
+        }
+        _ => {}
+    }
+    best.map(|(at, mut d)| {
+        d["catch_up"] = json!(true);
+        d["scheduled"] = json!(at);
+        d["now"] = json!(to);
+        (at, d)
+    })
+}
+
+/// What to run for `a` after an outage `(down_from, now]`: the latest missed
+/// occurrence within its catch-up window that it has not already run for.
+pub fn catch_up(hub: &Hub, a: &Automation, down_from: DateTime<Utc>, now: DateTime<Utc>) -> Option<Value> {
+    let window = a.recovery.catch_up_within_min;
+    if window == 0 || !a.enabled {
+        return None;
+    }
+    let (at, data) = a
+        .triggers
+        .iter()
+        .enumerate()
+        .filter_map(|(i, raw)| {
+            let t = super::model::parse_trigger(raw).ok()?;
+            let tid = raw.get("id").cloned().unwrap_or_else(|| json!(i.to_string()));
+            missed(hub, &t, &tid, down_from, now)
+        })
+        .max_by_key(|(at, _)| *at)?;
+    // The heartbeat lags up to a minute: a run just before the cut counts.
+    if a.last_triggered.is_some_and(|l| l >= at) || now - at > Duration::minutes(window as i64) {
+        return None;
+    }
+    Some(data)
+}
+
+/// `(from, to)` of an outage.
+pub type Window = (DateTime<Utc>, DateTime<Utc>);
+
+/// Outage to recover from: `(from, now)` when the previous run's heartbeat is
+/// more than two minutes old. A clock behind the heartbeat (no time sync yet
+/// after a power cut, no RTC on a Raspberry Pi) yields `Err` with the gap.
+pub fn outage(previous_alive: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Result<Option<Window>, Duration> {
+    let Some(p) = previous_alive else { return Ok(None) };
+    if now < p {
+        return Err(p - now);
+    }
+    Ok((now - p > Duration::minutes(2)).then_some((p, now)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::integrations::helpers_ext::testutil::*;
+
+    fn auto(v: Value) -> Automation {
+        serde_json::from_value(v).unwrap()
+    }
+
+    #[tokio::test]
+    async fn finds_missed_time_triggers() {
+        let (h, _d) = hub();
+        let tz = h.core_config().tz();
+        let local = |s: &str| tz.from_local_datetime(&chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap()).unwrap().with_timezone(&Utc);
+        let (cut, back) = (local("2026-12-08 11:55"), local("2026-12-08 13:00"));
+        let a = auto(json!({"id": "noon", "alias": "Noon", "triggers": [{"trigger": "time", "at": "12:00"}, {"trigger": "time", "at": "18:00", "id": "evening"}], "actions": [], "recovery": {"catch_up_within_min": 90}}));
+        let d = catch_up(&h, &a, cut, back).expect("12:00 missed");
+        assert_eq!(d["at"], "12:00:00");
+        assert_eq!(d["catch_up"], true);
+        assert_eq!(d["scheduled"], json!(local("2026-12-08 12:00")));
+        assert_eq!(d["id"], "0");
+
+        // Back too late for the window.
+        assert!(catch_up(&h, &a, cut, local("2026-12-08 13:31")).is_none());
+        // Off by default.
+        let off = auto(json!({"id": "x", "triggers": [{"trigger": "time", "at": "12:00"}], "actions": []}));
+        assert!(off.recovery.is_off());
+        assert!(catch_up(&h, &off, cut, back).is_none());
+        // Already ran (cut just after the trigger, heartbeat older).
+        let mut ran = a.clone();
+        ran.last_triggered = Some(local("2026-12-08 12:00") + Duration::seconds(1));
+        assert!(catch_up(&h, &ran, cut, back).is_none());
+        // Overnight outage: only the latest occurrence runs.
+        let d = catch_up(&h, &auto(json!({"id": "y", "triggers": [{"trigger": "time", "at": "12:00"}], "actions": [], "recovery": {"catch_up_within_min": 1440}})), local("2026-12-06 08:00"), back).unwrap();
+        assert_eq!(d["scheduled"], json!(local("2026-12-08 12:00")));
+        // Nothing due inside the outage.
+        assert!(catch_up(&h, &a, local("2026-12-08 12:30"), back).is_none());
+    }
+
+    #[test]
+    fn outage_window_and_clock() {
+        let t = Utc::now();
+        assert_eq!(outage(None, t), Ok(None), "first boot");
+        assert_eq!(outage(Some(t - Duration::seconds(70)), t), Ok(None), "plain restart");
+        assert_eq!(outage(Some(t - Duration::hours(1)), t), Ok(Some((t - Duration::hours(1), t))));
+        assert_eq!(outage(Some(t + Duration::hours(3)), t), Err(Duration::hours(3)), "clock behind");
+    }
+
+    #[test]
+    fn retry_settings() {
+        let r: super::super::model::Recovery = serde_json::from_value(json!({"retry_for_min": 10, "retry_interval_s": 1})).unwrap();
+        assert_eq!(r.retry(), Some((std::time::Duration::from_secs(600), std::time::Duration::from_secs(1))));
+        assert_eq!(super::super::model::Recovery::default().retry(), None);
+    }
+}
+
+#[cfg(test)]
+mod engine_tests {
+    use crate::automation::Engine;
+    use crate::core::storage::Storage;
+    use crate::core::{Context, EntityOwner, Hub, ServiceCall};
+    use crate::integrations::demo::virtual_owner;
+    use chrono::{Duration, Utc};
+    use serde_json::{json, Value};
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::Arc;
+
+    async fn until(cond: impl Fn() -> bool) -> bool {
+        for _ in 0..250 {
+            if cond() {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        false
+    }
+
+    #[tokio::test]
+    async fn catches_up_after_outage_and_reports() {
+        let (s, d) = Storage::temp();
+        let now = Utc::now();
+        s.set("core/alive", &(now - Duration::hours(2))).unwrap();
+        let at = (now - Duration::hours(1)).with_timezone(&chrono_tz::UTC).format("%H:%M:%S").to_string();
+        // Hub time zone defaults to UTC in tests unless configured.
+        for (id, rec) in [("on_time", json!({"catch_up_within_min": 120})), ("strict", json!({}))] {
+            let a = json!({"id": id, "alias": id, "triggers": [{"trigger": "time", "at": at}], "actions": [{"action": "light.turn_on", "target": {"entity_id": format!("light.{id}")}}], "recovery": rec});
+            s.set(&format!("automations/{id}"), &a).unwrap();
+        }
+        let h = Hub::new(s, d.path().to_owned()).unwrap();
+        assert!(h.previous_alive.is_some());
+        for id in ["light.on_time", "light.strict"] {
+            h.services.set_owner(id, virtual_owner("t"));
+            h.set_state(id, "off", Default::default(), Context::new());
+        }
+        let mut rx = h.bus.subscribe();
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        assert!(until(|| h.states.is_state("light.on_time", "on")).await, "{:?}", eng.traces("on_time"));
+        assert_eq!(eng.traces("on_time")[0].trigger["catch_up"], true);
+        assert!(h.states.is_state("light.strict", "off"), "catch-up off by default");
+        let mut note = None;
+        while let Ok(ev) = rx.try_recv() {
+            if ev.event_type == crate::core::EVENT_NOTIFICATION {
+                note = Some(ev.data.clone());
+            }
+        }
+        let msg = note.expect("outage notification")["message"].as_str().unwrap().to_owned();
+        assert!(msg.contains("Ran missed automations: on_time") && msg.contains("not run") && msg.contains("strict"), "{msg}");
+        // The heartbeat never moves backwards past a later previous run.
+        h.snapshot_states();
+        assert!(h.storage.get::<chrono::DateTime<Utc>>("core/alive").unwrap().unwrap() >= now);
+    }
+
+    /// Fails the first `n` calls, like a device that is still reconnecting.
+    struct Flaky(AtomicU32, u32);
+
+    #[async_trait::async_trait]
+    impl EntityOwner for Flaky {
+        fn owner_name(&self) -> String {
+            "flaky".into()
+        }
+        async fn handle_service(&self, hub: Arc<Hub>, call: ServiceCall) -> anyhow::Result<Value> {
+            if self.0.fetch_add(1, Ordering::SeqCst) < self.1 {
+                anyhow::bail!("device offline");
+            }
+            for id in &call.entity_ids {
+                hub.set_state(id, "on", Default::default(), Context::new());
+            }
+            Ok(Value::Null)
+        }
+    }
+
+    #[tokio::test]
+    async fn retries_failed_actions() {
+        let (s, d) = Storage::temp();
+        let h = Hub::new(s, d.path().to_owned()).unwrap();
+        let flaky = Arc::new(Flaky(AtomicU32::new(0), 2));
+        h.services.set_owner("switch.pump", flaky.clone());
+        h.set_state("switch.pump", "off", Default::default(), Context::new());
+        h.services.set_owner("switch.fan", Arc::new(Flaky(AtomicU32::new(0), 1)));
+        h.set_state("switch.fan", "off", Default::default(), Context::new());
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        let mk = |id: &str, ent: &str, rec: Value| serde_json::from_value(json!({"id": id, "alias": id, "triggers": [{"trigger": "event", "event_type": "go"}], "actions": [{"action": "switch.turn_on", "target": {"entity_id": ent}}], "recovery": rec})).unwrap();
+        eng.save(mk("pump", "switch.pump", json!({"retry_for_min": 1, "retry_interval_s": 1}))).unwrap();
+        eng.save(mk("fan", "switch.fan", json!({}))).unwrap();
+        h.bus.fire(crate::core::Event::new("go", json!({}), Context::new()));
+        assert!(until(|| h.states.is_state("switch.pump", "on")).await, "{:?}", eng.traces("pump"));
+        assert_eq!(flaky.0.load(Ordering::SeqCst), 3, "two failures, then success");
+        let t = eng.traces("pump")[0].clone();
+        assert_eq!(t.steps.iter().filter(|s| s.error.as_deref() == Some("device offline")).count(), 2, "{:?}", t.steps);
+        assert!(until(|| eng.traces("fan").first().is_some_and(|t| t.outcome == "error")).await);
+        assert!(h.states.is_state("switch.fan", "off"), "no retry without recovery settings");
+    }
+}

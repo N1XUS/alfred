@@ -388,9 +388,15 @@ pub fn seed_schedule(hub: &Hub, entity_id: &str, schedule: &Schedule) -> Result<
     Ok(true)
 }
 
+/// Failed send of one change point: (attempts, next try, change point).
+type Failure = (u32, DateTime<Utc>, Option<DateTime<Utc>>);
+
 pub struct ClimateScheduler {
     hub: Arc<Hub>,
     records: Mutex<HashMap<String, Record>>,
+    /// Failed sends per entity: (attempts, next try, change point). Retried with backoff
+    /// until they succeed or the next change point replaces the target.
+    failures: Mutex<HashMap<String, Failure>>,
     wake: tokio::sync::Notify,
     #[cfg(test)]
     fixed_now: Mutex<Option<DateTime<Utc>>>,
@@ -410,6 +416,7 @@ impl ClimateScheduler {
         Arc::new(Self {
             hub,
             records: Mutex::new(records),
+            failures: Mutex::new(HashMap::new()),
             wake: tokio::sync::Notify::new(),
             #[cfg(test)]
             fixed_now: Mutex::new(None),
@@ -518,13 +525,28 @@ impl ClimateScheduler {
         if rec.override_until.is_some_and(|u| now >= u) {
             rec.override_until = None;
         }
-        if rec.schedule.enabled && rec.override_until.is_none() && ev.since.is_some() && rec.applied_since != ev.since {
+        let backing_off = self.failures.lock().get(id).is_some_and(|(_, next, since)| *since == ev.since && now < *next);
+        if rec.schedule.enabled && rec.override_until.is_none() && ev.since.is_some() && rec.applied_since != ev.since && !backing_off {
             let done = match &ev.target {
                 Some(t) => match self.apply(id, t).await {
-                    Ok(applied) => applied,
-                    Err(e) => {
-                        tracing::warn!("climate schedule {id}: {e:#}");
+                    Ok(true) => {
+                        if let Some((n, ..)) = self.failures.lock().remove(id) {
+                            tracing::info!("climate schedule {id}: applied after {n} failed attempts");
+                        }
                         true
+                    }
+                    Ok(false) => false,
+                    Err(e) => {
+                        // Device offline, network down, cloud timeout: keep trying
+                        // (30 s, 1, 2, 4, then every 5 min) until the next change point.
+                        let mut f = self.failures.lock();
+                        let n = f.get(id).filter(|(.., s)| *s == ev.since).map(|(n, ..)| n + 1).unwrap_or(1);
+                        let wait = Duration::seconds((30 * 2i64.pow(n.min(4) - 1)).min(300));
+                        f.insert(id.to_owned(), (n, now + wait, ev.since));
+                        if n == 1 {
+                            tracing::warn!("climate schedule {id}: {e:#} (retrying)");
+                        }
+                        false
                     }
                 },
                 None => true,
@@ -635,7 +657,23 @@ impl ClimateScheduler {
             EVENT_STATE_CHANGED => {
                 let Some(ch) = ev.state_change() else { return };
                 let (Some(old), Some(new)) = (ch.old_state, ch.new_state) else { return };
-                if new.is_unavailable() || new.state == STATE_UNKNOWN || old.is_unavailable() || relevant(&old) == relevant(&new) {
+                if new.is_unavailable() || new.state == STATE_UNKNOWN {
+                    return;
+                }
+                if old.is_unavailable() || old.state == STATE_UNKNOWN {
+                    // Back online (Wi-Fi, power cut): a device that reset or
+                    // missed a change point gets the current block again.
+                    let mut recs = self.records.lock();
+                    if let Some(r) = recs.get_mut(&ch.entity_id) {
+                        if r.schedule.enabled && r.override_until.is_none() && r.applied.as_ref().is_some_and(|t| deviates(t, &new)) {
+                            r.applied_since = None;
+                            self.failures.lock().remove(&ch.entity_id);
+                            self.wake.notify_one();
+                        }
+                    }
+                    return;
+                }
+                if relevant(&old) == relevant(&new) {
                     return;
                 }
                 let deviation = {
@@ -956,6 +994,81 @@ mod tests {
         assert!(s.schedule("climate.trv").is_none());
         s.tick(utc("2026-01-06T07:00:00Z")).await;
         assert_eq!(temp(&h), 19.5);
+    }
+
+    /// Thermostat whose commands fail while `down` (Wi-Fi gone, cloud timeout).
+    struct Flaky {
+        down: std::sync::atomic::AtomicBool,
+        calls: std::sync::atomic::AtomicU32,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::core::EntityOwner for Flaky {
+        fn owner_name(&self) -> String {
+            "flaky".into()
+        }
+        async fn handle_service(&self, hub: Arc<Hub>, call: crate::core::ServiceCall) -> Result<Value> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if self.down.load(std::sync::atomic::Ordering::SeqCst) {
+                bail!("timed out talking to the device");
+            }
+            for id in &call.entity_ids {
+                let st = hub.states.get(id).unwrap();
+                let mut a = st.attributes.clone();
+                if let Some(t) = call.data.get("temperature") {
+                    a.insert("temperature".into(), t.clone());
+                }
+                hub.set_state(id, &st.state, a, Context::new());
+            }
+            Ok(Value::Null)
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_sends_retry_and_reconnects_reapply() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let (st, d) = Storage::temp();
+        let h = Hub::new(st, d.path().to_owned()).unwrap();
+        let dev = Arc::new(Flaky { down: Default::default(), calls: Default::default() });
+        h.register_entity("demo", Some("trv"), "climate", "TRV", None, None, Some(dev.clone()));
+        h.set_state("climate.trv", "heat", serde_json::from_value(json!({"temperature": 20.0, "min_temp": 5, "max_temp": 30, "hvac_modes": ["off", "heat"]})).unwrap(), Context::new());
+        let s = ClimateScheduler::new(h.clone());
+        s.register_services();
+        let mut rx = h.bus.subscribe();
+        s.set_now(utc("2026-01-05T06:00:00Z"));
+        // 21° until 07:00, then 19°.
+        let schedule = all_days(json!([{"from": "00:00", "to": "07:00", "temperature": 21}]), json!({"temperature": 19}));
+        h.call_service("climate", "set_schedule", Target::default(), data(json!({"entity_id": "climate.trv", "schedule": schedule})), Context::user("u1")).await.unwrap();
+        assert_eq!(temp(&h), 21.0);
+        drain(&s, &mut rx, utc("2026-01-05T06:00:00Z"));
+
+        // Network trouble across the 07:00 change point.
+        dev.down.store(true, SeqCst);
+        let before = dev.calls.load(SeqCst);
+        s.tick(utc("2026-01-05T07:00:01Z")).await;
+        assert_eq!(temp(&h), 21.0);
+        s.tick(utc("2026-01-05T07:00:20Z")).await;
+        assert_eq!(dev.calls.load(SeqCst), before + 1, "backing off: no retry before 30 s");
+        s.tick(utc("2026-01-05T07:00:40Z")).await;
+        assert_eq!(dev.calls.load(SeqCst), before + 2, "retried after 30 s");
+        dev.down.store(false, SeqCst);
+        s.tick(utc("2026-01-05T07:01:00Z")).await;
+        assert_eq!(temp(&h), 21.0, "next try waits 1 min");
+        s.tick(utc("2026-01-05T07:01:41Z")).await;
+        assert_eq!(temp(&h), 19.0, "applied once the device answers");
+        drain(&s, &mut rx, utc("2026-01-05T07:01:41Z"));
+        assert!(h.states.get("climate.trv").unwrap().attributes["schedule_override_until"].is_null(), "not an override");
+
+        // Power cut at the device: offline, then back with its own default.
+        let a = h.states.get("climate.trv").unwrap().attributes;
+        h.set_state("climate.trv", "unavailable", a.clone(), Context::new());
+        let mut reset = a;
+        reset.insert("temperature".into(), json!(22.0));
+        h.set_state("climate.trv", "heat", reset, Context::new());
+        drain(&s, &mut rx, utc("2026-01-05T08:00:00Z"));
+        s.tick(utc("2026-01-05T08:00:00Z")).await;
+        assert_eq!(temp(&h), 19.0, "current block re-applied after reconnect");
+        assert!(h.states.get("climate.trv").unwrap().attributes["schedule_override_until"].is_null());
     }
 
     #[tokio::test]

@@ -666,7 +666,7 @@ pub fn instantiate_automation(hub: Option<&Hub>, bp: &Blueprint, a: &Automation)
     }
     let use_bp = a.use_blueprint.clone().ok_or_else(|| anyhow!("not a blueprint automation"))?;
     let mut body = render_body(hub, bp, &use_bp.input)?;
-    for k in ["id", "alias", "enabled", "last_triggered", "use_blueprint"] {
+    for k in ["id", "alias", "enabled", "last_triggered", "use_blueprint", "recovery"] {
         body.remove(k);
     }
     if body.get("description").is_some_and(|d| !d.is_string()) {
@@ -680,6 +680,7 @@ pub fn instantiate_automation(hub: Option<&Hub>, bp: &Blueprint, a: &Automation)
     }
     out.enabled = a.enabled;
     out.last_triggered = a.last_triggered;
+    out.recovery = a.recovery;
     out.use_blueprint = Some(use_bp);
     Ok(out)
 }

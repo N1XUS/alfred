@@ -138,6 +138,8 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 - ☐ Script `fields:` with selector UI + run dialog
 - ☐ `response_variable` everywhere, `continue_on_error`, `stop` with response
 - ☐ Trace timeline graph with changed variables
+- ✅ Outage recovery: heartbeat + per-automation `recovery` (catch up missed time/sun triggers within N min, retry failed actions for N min every N s; editor → Recovery), outage / clock-not-set notifications; climate schedules retry failed sends + re-apply on reconnect
+- ☐ Resume in-flight runs (long `delay` / `wait`) after a restart
 - ☐ Scene editor live capture
 
 ## Stage 5 — frontend

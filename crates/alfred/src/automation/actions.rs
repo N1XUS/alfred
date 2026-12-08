@@ -53,6 +53,9 @@ pub struct Runner {
     pub hub: Arc<Hub>,
     pub trace: SharedTrace,
     pub context: Context,
+    /// Retry failing service calls for (total, interval): the automation's
+    /// `recovery` settings. `None` = fail at once.
+    pub retry: Option<(Duration, Duration)>,
 }
 
 const MAX_STEPS: usize = 500;
@@ -84,6 +87,27 @@ fn device_action(hub: &Arc<Hub>, o: &Map<String, Value>, kind: &str, dev_id: &st
 }
 
 impl Runner {
+    /// A service call, retried per `self.retry` while it fails (device
+    /// offline, network down). Each failed attempt is a trace step.
+    async fn call(&self, p: &str, domain: &str, service: &str, target: Target, data: Map<String, Value>) -> Result<crate::core::CallResult> {
+        let started = std::time::Instant::now();
+        let mut attempt = 1u32;
+        loop {
+            match self.hub.call_service(domain, service, target.clone(), data.clone(), self.context.child()).await {
+                Ok(r) => return Ok(r),
+                Err(e) => {
+                    let Some((total, every)) = self.retry else { return Err(e) };
+                    if started.elapsed() + every > total {
+                        return Err(e.context(format!("gave up after {attempt} attempts")));
+                    }
+                    self.step(p, json!({ "retry_in_s": every.as_secs(), "attempt": attempt }), Some(format!("{e:#}")));
+                    tokio::time::sleep(every).await;
+                    attempt += 1;
+                }
+            }
+        }
+    }
+
     fn step(&self, path: &str, result: Value, error: Option<String>) {
         let mut t = self.trace.lock();
         if t.steps.len() < MAX_STEPS {
@@ -133,7 +157,7 @@ impl Runner {
             if let Some(e) = o.get("entity_id") {
                 data.insert("entity_id".into(), template::render_json(hub, e, vars)?);
             }
-            let res = hub.call_service(domain, service, target, data, self.context.child()).await?;
+            let res = self.call(p, domain, service, target, data).await?;
             if let Some(var) = o.get("response_variable").and_then(Value::as_str) {
                 vars.insert(var.to_owned(), res.response.clone());
             }
@@ -145,7 +169,7 @@ impl Runner {
             let dev = template::render_json(hub, dev, vars)?;
             let dev_id = dev.as_str().unwrap_or_default().to_owned();
             let (domain, service, target, data) = device_action(hub, o, kind, &dev_id, vars)?;
-            let res = hub.call_service(&domain, &service, target, data, self.context.child()).await?;
+            let res = self.call(p, &domain, &service, target, data).await?;
             self.step(p, json!({ "service": format!("{domain}.{service}"), "device_id": dev_id, "changed": res.changed_states.iter().map(|s| format!("{}={}", s.entity_id, s.state)).collect::<Vec<_>>() }), None);
             return Ok(Flow::Continue);
         }

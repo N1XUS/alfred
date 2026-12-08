@@ -44,6 +44,37 @@ pub struct Automation {
     /// Blueprint instance: triggers/conditions/actions/variables/mode come from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub use_blueprint: Option<super::blueprint::UseBlueprint>,
+    /// What to do about outages: missed triggers and failed actions.
+    #[serde(default, skip_serializing_if = "Recovery::is_off")]
+    pub recovery: Recovery,
+}
+
+/// Outage handling of one automation (Alfred extension, off by default).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct Recovery {
+    /// Time / sun triggers that fell while the hub was off (power cut,
+    /// restart): run the latest one on start if it was due at most this many
+    /// minutes ago. 0 = skip missed triggers.
+    #[serde(default)]
+    pub catch_up_within_min: u32,
+    /// A failing action (device offline, network down) is retried for up to
+    /// this many minutes. 0 = no retries.
+    #[serde(default)]
+    pub retry_for_min: u32,
+    /// Seconds between retries (default 60).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_interval_s: Option<u32>,
+}
+
+impl Recovery {
+    pub fn is_off(&self) -> bool {
+        self.catch_up_within_min == 0 && self.retry_for_min == 0 && self.retry_interval_s.is_none()
+    }
+
+    /// (retry for, interval) when retries are on.
+    pub fn retry(&self) -> Option<(Duration, Duration)> {
+        (self.retry_for_min > 0).then(|| (Duration::from_secs(self.retry_for_min.min(24 * 60) as u64 * 60), Duration::from_secs(self.retry_interval_s.unwrap_or(60).clamp(1, 3600) as u64)))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

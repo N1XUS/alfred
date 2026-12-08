@@ -150,9 +150,18 @@ Automation = {
     { "ai": "Prompt for the assistant; it may call tools" },
     { "variables": { "x": "{{ ... }}" } }
   ],
+  "recovery"?: { "catch_up_within_min": 0, "retry_for_min": 0, "retry_interval_s": 60 },
   "last_triggered": "ISO" | null
 }
 ```
+
+Recovery (Alfred extension, all off by default; UI: automation editor → Recovery):
+- Heartbeat `core/alive`: written with the state snapshot every minute + on shutdown; never moved backwards. Gap > 2 min at start = outage.
+- `catch_up_within_min`: time / sun triggers missed during the outage → latest one runs once on start if due ≤ N min ago and not already run (`last_triggered`). Trigger data: `catch_up: true`, `scheduled`. Conditions still checked.
+- Notification after an outage: which automations were caught up, which missed ones were skipped.
+- Clock behind the heartbeat (no time sync yet after a power cut; Pi has no RTC) → no catch-up + "Clock not set" notification.
+- `retry_for_min` / `retry_interval_s`: failing service / device actions retried (each failure a trace step) until success or the time is up; then the run fails as before. The run counts as running meanwhile (mode `single` ignores new triggers).
+- Climate schedules (no settings): failed sends retried with backoff (30 s → 5 min) until the next change point; device back online with a different setpoint → current block re-applied.
 
 | Method | Path | Body | Response |
 |---|---|---|---|
@@ -166,7 +175,7 @@ Automation = {
 
 ### Blueprints (HA-compatible)
 
-- Instance: automation / script with `"use_blueprint": { "path": "homeassistant/motion_light.yaml", "input": { … } }`; body (triggers, conditions, actions, variables, trigger_variables, mode / sequence, fields) derived at load. Storage keeps only id/alias/description/enabled + `use_blueprint`; GET returns the instantiated form plus `use_blueprint`. Save fails on missing required input / selector mismatch.
+- Instance: automation / script with `"use_blueprint": { "path": "homeassistant/motion_light.yaml", "input": { … } }`; body (triggers, conditions, actions, variables, trigger_variables, mode / sequence, fields) derived at load. Storage keeps only id/alias/description/enabled/recovery + `use_blueprint`; GET returns the instantiated form plus `use_blueprint`. Save fails on missing required input / selector mismatch.
 - Built-ins: `automation/homeassistant/motion_light.yaml`, `automation/homeassistant/notify_leaving_zone.yaml` (HA paths, so imported HA automations resolve), `automation/alfred/low_battery_notify.yaml`, `script/alfred/announce.yaml`.
 
 ```jsonc

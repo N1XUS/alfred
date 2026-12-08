@@ -7,6 +7,7 @@ use super::states::StateMachine;
 use super::storage::Storage;
 use super::types::*;
 use anyhow::{anyhow, bail, Result};
+use chrono::{DateTime, Utc};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -79,6 +80,10 @@ pub struct Hub {
     pub config_dir: PathBuf,
     pub started_at: Instant,
     pub version: &'static str,
+    /// When the previous run was last known alive (heartbeat written with the
+    /// state snapshot every minute and on shutdown). `None` on first boot.
+    /// The gap to now is the outage that automations may catch up on.
+    pub previous_alive: Option<DateTime<Utc>>,
     shutdown_tx: watch::Sender<bool>,
     /// Hub-owned attributes merged into an entity's state on every write:
     /// entity id → source (e.g. "climate_schedule") → attributes.
@@ -87,6 +92,7 @@ pub struct Hub {
 
 const K_CORE_CONFIG: &str = "core/config";
 const K_STATES: &str = "core/states";
+const K_ALIVE: &str = "core/alive";
 
 impl Hub {
     pub fn new(storage: Storage, config_dir: PathBuf) -> Result<Arc<Self>> {
@@ -94,6 +100,7 @@ impl Hub {
         let config = storage.get::<CoreConfig>(K_CORE_CONFIG)?.unwrap_or_default();
         let registry = Registry::load(storage.clone())?;
         let (shutdown_tx, _) = watch::channel(false);
+        let previous_alive = storage.get::<DateTime<Utc>>(K_ALIVE).ok().flatten();
         let hub = Arc::new(Self {
             states: StateMachine::new(bus.clone()),
             bus,
@@ -104,6 +111,7 @@ impl Hub {
             config_dir,
             started_at: Instant::now(),
             version: env!("CARGO_PKG_VERSION"),
+            previous_alive,
             shutdown_tx,
             overlays: RwLock::new(Default::default()),
         });
@@ -239,6 +247,11 @@ impl Hub {
     pub fn snapshot_states(&self) {
         if let Err(e) = self.storage.set(K_STATES, &self.states.all()) {
             tracing::error!("saving state snapshot: {e:#}");
+        }
+        // Never move the heartbeat backwards (clock not synced yet after a power cut).
+        let now = Utc::now();
+        if self.previous_alive.is_none_or(|p| now >= p) {
+            let _ = self.storage.set(K_ALIVE, &now);
         }
     }
 
