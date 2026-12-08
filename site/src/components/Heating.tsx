@@ -64,7 +64,7 @@ export function Heating() {
         <Picture
           name="heat"
           sizes="100vw"
-          class="parallax block"
+          class="parallax dawn block"
           imgClass="photo aspect-[4/3] sm:aspect-[21/9] max-h-[88svh]"
           alt="A calm living room at sunrise, with a faint warm glow rising from the floor."
         />

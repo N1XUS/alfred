@@ -6,7 +6,7 @@ import { Picture } from "./Picture.tsx";
 /** Chapter "Your house, in 3D": the one dark band, in the hub's neon-night theme, with a night / day switch. */
 export function House() {
   return (
-    <section id="house" class="dark chapter bg-background text-foreground">
+    <section id="house" class="dark chapter expand bg-background text-foreground" style={{ "--seam": "var(--seam-tint)", "--band": "var(--background)" }}>
       <div class="wrap">
         <div class="flex flex-col gap-8 md:flex-row md:items-end md:justify-between">
           <h2 class="t-h2 ink max-w-[9ch]">Your house, in 3D.</h2>
@@ -37,7 +37,7 @@ export function House() {
           </Tabs.Panel>
           <Tabs.Panel id="day" class="mt-6">
             {() => (
-              <div class="frame">
+              <div class="frame swap-in">
                 <Picture
                   name="room-light"
                   sizes="(min-width: 1200px) 1152px, 92vw"

@@ -21,7 +21,7 @@ export function TopBar() {
         <ul class="ms-auto hidden items-center gap-6 text-sm md:flex">
           {links.map((link) => (
             <li>
-              <a class="topbar__link" href={link.href}>
+              <a class="topbar__link underline-grow" href={link.href}>
                 {link.label}
               </a>
             </li>

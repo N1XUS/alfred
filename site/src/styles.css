@@ -189,6 +189,7 @@
   background-color: color-mix(in oklab, var(--accent) 9%, var(--background));
 }
 .bg-clay {
+  --band: oklch(0.5 0.12 40);
   background-color: oklch(0.5 0.12 40);
   color: oklch(0.985 0.006 80);
   --muted: oklch(0.9 0.03 60);
@@ -803,5 +804,178 @@
     flex-wrap: wrap;
     width: auto;
     justify-content: center;
+  }
+}
+
+
+/* ==========================================================================================
+   Finishing: paper grain, cinematic bands, dawn, wordmark.
+   ========================================================================================== */
+
+/* Paper grain: a fixed, barely-there noise so flat fills read as material, not pixels. */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  opacity: 0.045;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+/* Bands that open up: the band's colour is a clipped layer; the section itself keeps the colour of the one above
+   (--seam), so the corners show no seam. */
+:root {
+  --seam-tint: color-mix(in oklab, var(--accent) 9%, var(--background));
+  --seam-plain: var(--background);
+}
+.expand {
+  position: relative;
+  isolation: isolate;
+  background: var(--seam) !important;
+}
+.expand::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--band);
+}
+
+/* Nav: the underline grows from the left on hover. */
+.underline-grow {
+  background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat;
+  padding-bottom: 2px;
+  transition:
+    background-size 280ms var(--ease-out),
+    color 160ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .underline-grow:hover {
+    background-size: 100% 1px;
+  }
+}
+
+/* Spec rows: hairline drawn left to right. */
+.rule {
+  position: relative;
+}
+.rule::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  background: var(--separator);
+  transform-origin: 0 50%;
+}
+
+/* Night / day switch: the new picture develops out of a soft blur. */
+@media (prefers-reduced-motion: no-preference) {
+  .swap-in {
+    animation: swap-in 520ms var(--ease-out) both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .swap-in {
+    animation: fade 200ms ease both;
+  }
+}
+@keyframes swap-in {
+  from {
+    opacity: 0;
+    filter: blur(12px);
+    transform: scale(1.015);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Footer wordmark: the name at poster size, cropped by the page's bottom edge. */
+.wordmark {
+  font-family: var(--font-display);
+  font-weight: 650;
+  font-variation-settings: "opsz" 96;
+  font-size: clamp(6rem, 27vw, 24rem);
+  letter-spacing: -0.03em;
+  line-height: 0.74;
+  text-align: center;
+  margin: 0 0 -0.12em;
+  user-select: none;
+  background: linear-gradient(180deg, var(--accent) 10%, color-mix(in oklab, var(--accent) 25%, var(--background)) 95%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    /* Dark and clay bands open from a rounded card to the full width as they arrive. */
+    .expand::before {
+      animation: expand linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 85%;
+    }
+    /* Dawn: the room warms and brightens as you scroll down through it. */
+    .dawn {
+      position: relative;
+    }
+    .dawn::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(80% 70% at 75% 85%, oklch(0.82 0.13 60 / 0.55), transparent 70%),
+        linear-gradient(180deg, oklch(0.3 0.05 260 / 0.35), transparent 60%);
+      mix-blend-mode: soft-light;
+      animation: dawn-glow linear both;
+      animation-timeline: view();
+      animation-range: entry 30% exit 40%;
+    }
+    .dawn img {
+      animation:
+        parallax linear both,
+        dawn-light linear both;
+      animation-timeline: view(), view();
+      animation-range:
+        cover 0% cover 100%,
+        entry 30% exit 40%;
+    }
+    .rule::before {
+      animation: lay linear both;
+      animation-timeline: view();
+      animation-range: entry 70% cover 35%;
+    }
+    .wordmark {
+      animation: rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 100%;
+    }
+  }
+}
+@keyframes expand {
+  from {
+    clip-path: inset(0 clamp(0.75rem, 4vw, 3.5rem) round clamp(1.5rem, 3vw, 2.75rem));
+  }
+  to {
+    clip-path: inset(0 0 round 0);
+  }
+}
+@keyframes dawn-glow {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes dawn-light {
+  from {
+    filter: brightness(0.72) saturate(0.7) hue-rotate(-8deg);
+  }
+}
+@keyframes rise {
+  from {
+    transform: translateY(45%);
+    opacity: 0;
   }
 }

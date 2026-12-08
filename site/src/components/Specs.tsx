@@ -21,7 +21,7 @@ export function Specs() {
         <div class="mt-12 grid items-start gap-14 lg:grid-cols-[1fr_0.8fr] lg:gap-20">
           <dl class="grid gap-x-10 sm:grid-cols-2">
             {specs.map((s) => (
-              <div class="border-t border-separator py-5">
+              <div class="rule py-5">
                 <dt class="text-sm text-muted">{s.term}</dt>
                 <dd class="mt-1.5 text-[1.0625rem] leading-snug font-medium">{s.detail}</dd>
               </div>

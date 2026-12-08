@@ -17,7 +17,7 @@ const steps = [
 /** Closing chapter on the clay surface: a real sequence, so the steps are numbered. */
 export function Install() {
   return (
-    <section id="install" class="chapter bg-clay">
+    <section id="install" class="chapter expand bg-clay" style={{ "--seam": "var(--seam-plain)" }}>
       <div class="wrap grid gap-14 lg:grid-cols-[1fr_1.15fr] lg:gap-20">
         <div>
           <h2 class="t-h2 ink max-w-[8ch]">Get started.</h2>
