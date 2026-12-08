@@ -274,6 +274,9 @@ export type Trigger =
   | { platform: "homeassistant" | "start" }
   | { platform: "template"; value_template: string }
   | { platform: "mqtt"; topic: string; payload?: string }
+  | { platform: "zone"; entity_id: string | string[]; zone: string; event?: "enter" | "leave" }
+  | { platform: "tag"; tag_id: string | string[]; device_id?: string | string[] }
+  | { platform: "conversation"; command: string | string[] }
   | ({ platform: string } & Dict)
   | ({ trigger: string; platform?: undefined } & Dict);
 

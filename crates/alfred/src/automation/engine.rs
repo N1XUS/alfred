@@ -23,6 +23,10 @@ const K_RUNS: &str = "automation_runs/";
 const K_SCRIPT: &str = "scripts/";
 const K_SCENE: &str = "scenes/";
 const MAX_TRACES: usize = 10;
+/// HA's tag scanner event (`POST /api/events/tag_scanned`, mobile apps).
+pub const EVENT_TAG_SCANNED: &str = "tag_scanned";
+/// How long a conversation turn waits for matched automations to finish.
+const SENTENCE_WAIT: Duration = Duration::from_secs(30);
 
 struct AutoRuntime {
     def: Automation,
@@ -341,7 +345,7 @@ impl Engine {
         let triggers: Vec<(usize, Trigger, Value)> = a.triggers.iter().enumerate().filter_map(|(i, t)| parse_trigger(t).ok().map(|p| (i, p, t.clone()))).collect();
         let mut handles = vec![];
         let id = a.id.clone();
-        let has_bus = triggers.iter().any(|(_, t, _)| matches!(t, Trigger::State { .. } | Trigger::NumericState { .. } | Trigger::Event { .. } | Trigger::Webhook { .. } | Trigger::Template { .. } | Trigger::Mqtt { .. }));
+        let has_bus = triggers.iter().any(|(_, t, _)| matches!(t, Trigger::State { .. } | Trigger::NumericState { .. } | Trigger::Event { .. } | Trigger::Webhook { .. } | Trigger::Template { .. } | Trigger::Mqtt { .. } | Trigger::Zone { .. } | Trigger::Tag { .. }));
         if has_bus {
             let eng = self.me.clone();
             let hub = self.hub.clone();
@@ -372,6 +376,12 @@ impl Engine {
 
     /// Run an automation. `skip_conditions` for manual triggers.
     pub fn trigger(&self, id: &str, trigger: Value, ctx: Context, skip_conditions: bool) {
+        self.trigger_with(id, trigger, ctx, skip_conditions, None);
+    }
+
+    /// [`Self::trigger`]; `done` gets the run's trace when it ends (dropped
+    /// unsent when the run is skipped, e.g. single mode already running).
+    fn trigger_with(&self, id: &str, trigger: Value, ctx: Context, skip_conditions: bool, done: Option<tokio::sync::oneshot::Sender<SharedTrace>>) {
         let eng = self.arc();
         let (def, queue) = {
             let autos = self.autos.lock();
@@ -406,9 +416,65 @@ impl Engine {
         let st2 = st.clone();
         let handle = tokio::spawn(async move {
             let _guard = if def.mode == Mode::Queued { Some(queue.lock().await) } else { None };
-            eng.execute(&id2, def, trigger, ctx, skip_conditions, st2, None).await;
+            let trace = eng.execute(&id2, def, trigger, ctx, skip_conditions, st2, None).await;
+            if let Some(tx) = done {
+                let _ = tx.send(trace);
+            }
         });
         rt.runs.push((handle, st));
+    }
+
+    /// Conversation triggers: run every enabled automation with a sentence
+    /// matching `text` and return the reply (the first
+    /// `set_conversation_response`, else "Done"). `None` when nothing
+    /// matches, so the caller goes on to the intent engine / AI agent.
+    /// Also returns the entity ids of the automations run.
+    pub async fn handle_sentence(&self, text: &str, ctx: Context, device_id: Option<&str>) -> Option<(String, Vec<String>)> {
+        let matched: Vec<(String, Value)> = {
+            let autos = self.autos.lock();
+            let mut ids: Vec<&String> = autos.keys().collect();
+            ids.sort();
+            ids.into_iter()
+                .filter_map(|id| {
+                    let def = &autos[id].def;
+                    if !def.enabled {
+                        return None;
+                    }
+                    def.triggers.iter().enumerate().find_map(|(idx, raw)| {
+                        let Ok(Trigger::Conversation { sentences }) = parse_trigger(raw) else { return None };
+                        sentences.iter().find_map(|s| s.matches(text).map(|slots| (s, slots))).map(|(s, slots)| {
+                            let details: Map<String, Value> = slots.iter().map(|(k, v)| (k.clone(), json!({ "name": k, "text": v, "value": v }))).collect();
+                            let v = json!({
+                                "platform": "conversation", "id": raw.get("id").cloned().unwrap_or_else(|| json!(idx.to_string())), "idx": idx.to_string(),
+                                "sentence": text, "slots": slots, "details": details, "device_id": device_id, "matched": s.template,
+                                "description": format!("sentence \"{}\"", s.template),
+                            });
+                            (id.clone(), v)
+                        })
+                    })
+                })
+                .collect()
+        };
+        if matched.is_empty() {
+            return None;
+        }
+        let ran: Vec<String> = matched.iter().map(|(id, _)| format!("automation.{}", slugify(id))).collect();
+        let waits: Vec<_> = matched
+            .into_iter()
+            .map(|(id, v)| {
+                let (tx, rx) = tokio::sync::oneshot::channel();
+                self.trigger_with(&id, v, ctx.child(), false, Some(tx));
+                rx
+            })
+            .collect();
+        let runs = tokio::time::timeout(SENTENCE_WAIT, futures::future::join_all(waits)).await.unwrap_or_default();
+        let reply = runs.into_iter().filter_map(Result::ok).find_map(|t| t.lock().conversation_response.clone()).filter(|r| !r.is_null());
+        let reply = match reply {
+            Some(Value::String(s)) => s,
+            Some(other) => other.to_string(),
+            None => "Done".into(),
+        };
+        Some((reply, ran))
     }
 
     /// Continue a run saved before a restart, at its due time.
@@ -453,12 +519,13 @@ impl Engine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn execute(&self, id: &str, def: Automation, trigger: Value, ctx: Context, skip_conditions: bool, retry_state: Arc<RetryState>, resume: Option<SavedRun>) {
+    async fn execute(&self, id: &str, def: Automation, trigger: Value, ctx: Context, skip_conditions: bool, retry_state: Arc<RetryState>, resume: Option<SavedRun>) -> SharedTrace {
         let hub = self.hub.clone();
         let trace = Arc::new(Mutex::new(Trace::new(trigger.clone())));
         if let Some(r) = resume {
             trace.lock().steps.push(super::actions::TraceStep { path: "resume".into(), at: Utc::now(), result: json!({ "resumed_at_action": r.index, "was_due": r.resume_at }), error: None });
-            return self.run_actions(id, def, trigger, ctx, retry_state, trace, r.vars, r.index).await;
+            self.run_actions(id, def, trigger, ctx, retry_state, trace.clone(), r.vars, r.index).await;
+            return trace;
         }
         let mut vars: Map<String, Value> = Map::new();
         vars.insert("trigger".into(), trigger.clone());
@@ -476,20 +543,21 @@ impl Engine {
                 Ok(true) => {}
                 Ok(false) => {
                     trace.lock().outcome = "conditions_failed".into();
-                    self.store_trace(id, trace, true);
-                    return;
+                    self.store_trace(id, trace.clone(), true);
+                    return trace;
                 }
                 Err(e) => {
                     let mut t = trace.lock();
                     t.outcome = "error".into();
                     t.error = Some(format!("condition: {e:#}"));
                     drop(t);
-                    self.store_trace(id, trace, true);
-                    return;
+                    self.store_trace(id, trace.clone(), true);
+                    return trace;
                 }
             }
         }
-        self.run_actions(id, def, trigger, ctx, retry_state, trace, vars, 0).await;
+        self.run_actions(id, def, trigger, ctx, retry_state, trace.clone(), vars, 0).await;
+        trace
     }
 
     /// Run the actions from `start` (0, or after a resumed delay) and record the outcome.
@@ -979,6 +1047,8 @@ pub(crate) fn match_wait_trigger(hub: &Arc<Hub>, t: &Trigger, ev: &crate::core::
                 v
             })
         }
+        Trigger::Zone { entity_ids, zone, event } if ev.event_type == EVENT_STATE_CHANGED => zone_match(hub, entity_ids, zone, event, ev),
+        Trigger::Tag { tag_ids, device_ids } if ev.event_type == EVENT_TAG_SCANNED => tag_match(tag_ids, device_ids, ev),
         Trigger::Template { value_template, .. } if ev.event_type == EVENT_STATE_CHANGED => {
             let now = template::render_bool(hub, value_template, &Map::new()).unwrap_or(false);
             let fire = now && !*tmpl_last;
@@ -987,6 +1057,33 @@ pub(crate) fn match_wait_trigger(hub: &Arc<Hub>, t: &Trigger, ev: &crate::core::
         }
         _ => None,
     }
+}
+
+/// Zone trigger: `entity_ids` crossing into (`enter`) or out of (`leave`) `zone`.
+fn zone_match(hub: &Arc<Hub>, entity_ids: &[String], zone: &str, event: &str, ev: &Event) -> Option<Value> {
+    let ch = ev.state_change()?;
+    if !entity_ids.contains(&ch.entity_id) {
+        return None;
+    }
+    let (old, new) = (ch.old_state.as_ref()?, ch.new_state.as_ref()?);
+    let z = hub.states.get(zone)?;
+    let (was, is) = (crate::integrations::zone::in_zone(old, &z), crate::integrations::zone::in_zone(new, &z));
+    let fire = if event == "leave" { was && !is } else { !was && is };
+    fire.then(|| {
+        json!({
+            "platform": "zone", "entity_id": ch.entity_id, "from_state": state_json(&ch.old_state), "to_state": state_json(&ch.new_state),
+            "zone": serde_json::to_value(&z).unwrap_or(Value::Null), "event": event,
+            "description": format!("{} {} {}", ch.entity_id, if event == "leave" { "leaving" } else { "entering" }, z.name()),
+        })
+    })
+}
+
+/// Tag trigger: a `tag_scanned` event for one of `tag_ids` (from one of `device_ids`).
+fn tag_match(tag_ids: &[String], device_ids: &Option<Vec<String>>, ev: &Event) -> Option<Value> {
+    let tag = ev.data.get("tag_id").and_then(Value::as_str)?;
+    let dev = ev.data.get("device_id").and_then(Value::as_str);
+    (tag_ids.iter().any(|t| t == tag) && device_ids.as_ref().is_none_or(|d| dev.is_some_and(|dev| d.iter().any(|x| x == dev))))
+        .then(|| json!({ "platform": "tag", "tag_id": tag, "device_id": dev, "event": { "event_type": ev.event_type, "data": ev.data }, "description": format!("tag {tag} scanned") }))
 }
 
 fn state_json(s: &Option<State>) -> Value {
@@ -1162,6 +1259,16 @@ async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Ve
                     }
                     let payload_json: Value = serde_json::from_str(p).unwrap_or(Value::Null);
                     fire(json!({ "platform": "mqtt", "topic": t, "payload": p, "payload_json": payload_json, "description": format!("mqtt {t}") }), &ev.context);
+                }
+                Trigger::Zone { entity_ids, zone, event } if ev.event_type == EVENT_STATE_CHANGED => {
+                    if let Some(v) = zone_match(&hub, entity_ids, zone, event, &ev) {
+                        fire(v, &ev.context);
+                    }
+                }
+                Trigger::Tag { tag_ids, device_ids } if ev.event_type == EVENT_TAG_SCANNED => {
+                    if let Some(v) = tag_match(tag_ids, device_ids, &ev) {
+                        fire(v, &ev.context);
+                    }
                 }
                 Trigger::Template { value_template, r#for } if ev.event_type == EVENT_STATE_CHANGED => {
                     let refs = template::referenced_entities(value_template);
@@ -1647,5 +1754,105 @@ mod tests {
         .unwrap();
         eng.trigger("w2", json!({}), Context::new(), false);
         assert!(wait_for(|| eng.traces("w2").first().is_some_and(|t| t.outcome == "stopped")).await);
+    }
+
+    async fn next_event(rx: &mut tokio::sync::broadcast::Receiver<Arc<Event>>, kind: &str) -> Option<Value> {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let ev = rx.recv().await.ok()?;
+                if ev.event_type == kind {
+                    return Some(ev.data.clone());
+                }
+            }
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
+    fn attrs(v: Value) -> crate::core::Attributes {
+        v.as_object().cloned().unwrap_or_default()
+    }
+
+    #[tokio::test]
+    async fn zone_trigger_enter_leave_by_state_and_gps() {
+        let (h, _d) = hub();
+        h.set_state("zone.home", "0", attrs(json!({"friendly_name": "Home", "latitude": 52.0, "longitude": 4.0, "radius": 100})), Context::new());
+        h.set_state("zone.work", "0", attrs(json!({"friendly_name": "Work", "latitude": 52.1, "longitude": 4.1, "radius": 200})), Context::new());
+        h.set_state("person.anna", "not_home", Default::default(), Context::new());
+        h.set_state("device_tracker.phone", "not_home", attrs(json!({"latitude": 52.2, "longitude": 4.2, "gps_accuracy": 10})), Context::new());
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        let hit = json!({"event": "hit", "event_data": {"who": "{{ trigger.entity_id }}", "ev": "{{ trigger.event }}", "zone": "{{ trigger.zone.entity_id }}"}});
+        eng.save(serde_json::from_value(json!({"id": "home_enter", "mode": "parallel", "trigger": {"trigger": "zone", "entity_id": ["person.anna"], "zone": "zone.home", "event": "enter"}, "action": [hit]})).unwrap()).unwrap();
+        eng.save(serde_json::from_value(json!({"id": "home_leave", "mode": "parallel", "trigger": {"trigger": "zone", "entity_id": "person.anna", "zone": "zone.home", "event": "leave"}, "action": [hit]})).unwrap()).unwrap();
+        eng.save(serde_json::from_value(json!({"id": "work_enter", "mode": "parallel", "trigger": {"platform": "zone", "entity_id": "device_tracker.phone", "zone": "zone.work"}, "action": [hit]})).unwrap()).unwrap();
+        let mut rx = h.bus.subscribe();
+        // No GPS: the state names the zone.
+        h.set_state("person.anna", "home", Default::default(), Context::new());
+        assert_eq!(next_event(&mut rx, "hit").await, Some(json!({"who": "person.anna", "ev": "enter", "zone": "zone.home"})));
+        h.set_state("person.anna", "Work", Default::default(), Context::new());
+        assert_eq!(next_event(&mut rx, "hit").await, Some(json!({"who": "person.anna", "ev": "leave", "zone": "zone.home"})));
+        // GPS: ~50 m from the work zone centre, state not updated yet.
+        h.set_state("device_tracker.phone", "not_home", attrs(json!({"latitude": 52.1004, "longitude": 4.1, "gps_accuracy": 10})), Context::new());
+        assert_eq!(next_event(&mut rx, "hit").await, Some(json!({"who": "device_tracker.phone", "ev": "enter", "zone": "zone.work"})));
+        // Moving inside the zone does not fire again.
+        h.set_state("device_tracker.phone", "Work", attrs(json!({"latitude": 52.1001, "longitude": 4.1, "gps_accuracy": 10})), Context::new());
+        assert_eq!(next_event(&mut rx, "hit").await, None);
+        assert!(parse_trigger(&json!({"trigger": "zone", "entity_id": "person.a", "zone": "home"})).is_err());
+        assert!(parse_trigger(&json!({"trigger": "zone", "entity_id": "person.a", "zone": "zone.home", "event": "arrive"})).is_err());
+    }
+
+    #[tokio::test]
+    async fn tag_trigger_matches_tag_and_device() {
+        let (h, _d) = hub();
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        eng.save(serde_json::from_value(json!({"id": "tag_any", "mode": "parallel", "trigger": {"trigger": "tag", "tag_id": ["abc", "def"]}, "action": {"event": "hit", "event_data": {"t": "{{ trigger.tag_id }}", "d": "{{ trigger.device_id }}"}}})).unwrap()).unwrap();
+        eng.save(serde_json::from_value(json!({"id": "tag_dev", "mode": "parallel", "trigger": {"trigger": "tag", "tag_id": "xyz", "device_id": "phone1"}, "action": {"event": "hit_dev"}})).unwrap()).unwrap();
+        let mut rx = h.bus.subscribe();
+        let scan = |tag: &str, dev: &str| h.bus.fire(Event::new(EVENT_TAG_SCANNED, json!({"tag_id": tag, "device_id": dev}), Context::new()));
+        scan("nope", "phone1");
+        scan("def", "phone2");
+        assert_eq!(next_event(&mut rx, "hit").await, Some(json!({"t": "def", "d": "phone2"})));
+        let mut rx = h.bus.subscribe();
+        scan("xyz", "phone2");
+        assert_eq!(next_event(&mut rx, "hit_dev").await, None, "other device");
+        scan("xyz", "phone1");
+        assert!(next_event(&mut rx, "hit_dev").await.is_some());
+        assert!(parse_trigger(&json!({"trigger": "tag"})).is_err());
+    }
+
+    #[tokio::test]
+    async fn conversation_trigger_runs_and_answers() {
+        let (h, _d) = hub();
+        h.services.set_owner("light.party", virtual_owner("t"));
+        h.set_state("light.party", "off", Default::default(), Context::new());
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        eng.save(serde_json::from_value(json!({
+            "id": "party", "trigger": {"trigger": "conversation", "command": ["turn on the party", "[it's ]party time"]},
+            "action": [{"action": "light.turn_on", "target": {"entity_id": "light.party"}}, {"set_conversation_response": "Let's party, {{ trigger.sentence | lower }}"}]
+        })).unwrap()).unwrap();
+        eng.save(serde_json::from_value(json!({
+            "id": "music", "trigger": {"trigger": "conversation", "command": "play {album} by {artist}"},
+            "action": [{"set_conversation_response": "Playing {{ trigger.slots.album }} by {{ trigger.slots.artist }}"}]
+        })).unwrap()).unwrap();
+        eng.save(serde_json::from_value(json!({"id": "quiet", "trigger": {"trigger": "conversation", "command": "(be|stay) quiet"}, "action": [{"event": "shh"}]})).unwrap()).unwrap();
+        eng.save(serde_json::from_value(json!({"id": "off", "enabled": false, "trigger": {"trigger": "conversation", "command": "disabled one"}, "action": [{"set_conversation_response": "no"}]})).unwrap()).unwrap();
+
+        let (reply, ran) = eng.handle_sentence("It's party time!", Context::new(), None).await.unwrap();
+        assert_eq!(reply, "Let's party, it's party time!");
+        assert_eq!(ran, vec!["automation.party"]);
+        assert!(h.states.is_state("light.party", "on"));
+        assert_eq!(eng.traces("party")[0].conversation_response, Some(json!("Let's party, it's party time!")));
+        let (reply, _) = eng.handle_sentence("play Abbey Road by The Beatles", Context::new(), None).await.unwrap();
+        assert_eq!(reply, "Playing Abbey Road by The Beatles");
+        // No set_conversation_response → "Done".
+        assert_eq!(eng.handle_sentence("stay quiet", Context::new(), None).await.unwrap().0, "Done");
+        assert!(eng.handle_sentence("disabled one", Context::new(), None).await.is_none(), "disabled automations do not answer");
+        assert!(eng.handle_sentence("what's the weather", Context::new(), None).await.is_none());
+        let bad: Automation = serde_json::from_value(json!({"alias": "bad", "trigger": {"trigger": "conversation", "command": "(a|b"}, "action": {"event": "x"}})).unwrap();
+        assert!(eng.save(bad).unwrap_err().to_string().contains("sentence"));
     }
 }

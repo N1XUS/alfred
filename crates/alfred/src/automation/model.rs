@@ -144,6 +144,13 @@ pub enum Trigger {
     Start,
     Template { value_template: String, r#for: Option<Duration> },
     Mqtt { topic: String, payload: Option<String> },
+    /// HA `zone`: a person / device_tracker enters or leaves a zone.
+    Zone { entity_ids: Vec<String>, zone: String, event: String },
+    /// HA `tag`: a `tag_scanned` event for one of `tag_ids` (from `device_ids`).
+    Tag { tag_ids: Vec<String>, device_ids: Option<Vec<String>> },
+    /// HA `conversation`: a typed / spoken sentence matches one of `command`.
+    /// Handled by [`super::Engine::handle_sentence`], not the event bus.
+    Conversation { sentences: Vec<super::sentence::Sentence> },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -306,6 +313,30 @@ pub fn parse_trigger(v: &Value) -> Result<Trigger> {
             topic: o.get("topic").and_then(Value::as_str).ok_or_else(|| anyhow!("topic required"))?.to_owned(),
             payload: o.get("payload").and_then(|p| p.as_str().map(str::to_owned).or_else(|| Some(p.to_string()))),
         },
+        "zone" => {
+            let entity_ids = ids();
+            if entity_ids.is_empty() {
+                bail!("zone trigger needs entity_id");
+            }
+            let zone = o.get("zone").and_then(Value::as_str).filter(|z| z.starts_with("zone.")).ok_or_else(|| anyhow!("zone trigger needs a zone entity (zone.home)"))?.to_owned();
+            let event = o.get("event").and_then(Value::as_str).unwrap_or("enter").to_owned();
+            if !matches!(event.as_str(), "enter" | "leave") {
+                bail!("zone event must be enter or leave");
+            }
+            Trigger::Zone { entity_ids, zone, event }
+        }
+        "tag" => Trigger::Tag {
+            tag_ids: str_list(o.get("tag_id")).filter(|t| !t.is_empty()).ok_or_else(|| anyhow!("tag trigger needs tag_id"))?,
+            device_ids: str_list(o.get("device_id")).filter(|d| !d.is_empty()),
+        },
+        "conversation" => {
+            let commands = str_list(o.get("command")).unwrap_or_default();
+            if commands.is_empty() {
+                bail!("conversation trigger needs command (one or more sentences)");
+            }
+            let sentences = commands.iter().map(|c| super::sentence::Sentence::parse(c).map_err(|e| anyhow!("sentence '{c}': {e}"))).collect::<Result<_>>()?;
+            Trigger::Conversation { sentences }
+        }
         // HA device triggers. MQTT ones (`device_automation` discovery, e.g.
         // Zigbee2MQTT remotes) fire `mqtt_device_trigger` events.
         "device" if o.get("domain").and_then(Value::as_str) == Some("mqtt") => {
@@ -439,7 +470,7 @@ pub fn validate_actions(actions: &[Value], path: &str) -> Result<()> {
     for (i, a) in actions.iter().enumerate() {
         let p = format!("{path} {}", i + 1);
         let o = a.as_object().ok_or_else(|| anyhow!("{p}: must be an object"))?;
-        let known = ["service", "action", "device_id", "delay", "wait_template", "condition", "event", "choose", "repeat", "scene", "notify", "ai", "variables", "if", "stop", "parallel", "sequence", "wait_for_trigger"];
+        let known = ["service", "action", "device_id", "delay", "wait_template", "condition", "event", "choose", "repeat", "scene", "notify", "ai", "variables", "if", "stop", "parallel", "sequence", "wait_for_trigger", "set_conversation_response"];
         if !known.iter().any(|k| o.contains_key(*k)) {
             bail!("{p}: unknown action (expected one of {})", known.join(", "));
         }

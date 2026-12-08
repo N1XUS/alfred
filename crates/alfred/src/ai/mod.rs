@@ -379,6 +379,11 @@ impl Assistant {
     ) -> Result<Reply> {
         // Ownership is checked before anything runs.
         self.load_for(conversation_id.as_deref(), &caller)?;
+        if files.is_empty() {
+            if let Some(r) = self.automation_reply(text, &caller).await {
+                return self.converse_local(text, conversation_id, &caller, events, Some(r)).await;
+            }
+        }
         if !files.is_empty() && !self.enabled() {
             bail!("Attachments need an AI provider. Set one in Settings → AI.");
         }
@@ -410,8 +415,20 @@ impl Assistant {
     /// and conversation history as [`Self::converse`].
     pub async fn converse_offline(self: &Arc<Self>, text: &str, conversation_id: Option<String>, caller: Caller) -> Result<Reply> {
         self.load_for(conversation_id.as_deref(), &caller)?;
+        let handled = self.automation_reply(text, &caller).await;
         let gate = crate::voice::gate_for(&self.hub, &self.config(), &caller);
-        crate::intents::GATE.scope(gate, self.converse_local(text, conversation_id, &caller, None, None)).await
+        crate::intents::GATE.scope(gate, self.converse_local(text, conversation_id, &caller, None, handled)).await
+    }
+
+    /// Automations with a matching `conversation` trigger answer the sentence
+    /// before the intent engine and the AI agent, so it never reaches the
+    /// provider. Not for unattended (`read_only`) callers such as `ai.ask`.
+    async fn automation_reply(&self, text: &str, caller: &Caller) -> Option<crate::intents::IntentResult> {
+        if caller.read_only {
+            return None;
+        }
+        let (reply, ran) = self.engine.handle_sentence(text, caller.ctx(), None).await?;
+        Some(crate::intents::IntentResult { reply, intent: "automation".into(), entities: ran.clone(), changed: ran })
     }
 
     async fn converse_local(
@@ -716,7 +733,7 @@ impl Assistant {
             "{}\nYou write home automations. Reply with ONLY a JSON object: {{\"automation\": <Automation>, \"explanation\": \"one or two sentences\"}}.\n\
              Automation format: {{\"alias\", \"description\", \"mode\": \"single|restart|queued|parallel\", \"triggers\": [...], \"conditions\": [...], \"actions\": [...], \"recovery\"?: {{\"catch_up_within_min\": N, \"retry_attempts\": N, \"retry_interval_s\": N, \"resume_within_min\": N}}}}.\n\
              recovery handles outages: catch_up_within_min runs a time/sun trigger missed while the hub was off (power cut) if due at most N minutes ago; retry_attempts retries failing actions (device offline) that many times, retry_interval_s apart (default 60); resume_within_min continues a run cut off by a restart during a top-level delay (e.g. \"light off after 30 min\") if that point is at most N minutes past. Add it when a missed or failed run would leave the house in the wrong state (heating, pumps, covers at a fixed time); leave it out for one-off notifications.\n\
-             Triggers: {{platform: state, entity_id, from?, to?, for?}}, {{platform: numeric_state, entity_id, above?, below?}}, {{platform: time, at: \"HH:MM:SS\"}}, {{platform: time_pattern, minutes: \"/5\"}}, {{platform: sun, event: sunset|sunrise, offset?: \"-00:30:00\"}}, {{platform: event, event_type}}, {{platform: template, value_template}}, {{platform: mqtt, topic, payload?}}.\n\
+             Triggers: {{platform: state, entity_id, from?, to?, for?}}, {{platform: numeric_state, entity_id, above?, below?}}, {{platform: time, at: \"HH:MM:SS\"}}, {{platform: time_pattern, minutes: \"/5\"}}, {{platform: sun, event: sunset|sunrise, offset?: \"-00:30:00\"}}, {{platform: event, event_type}}, {{platform: template, value_template}}, {{platform: mqtt, topic, payload?}}, {{platform: zone, entity_id: person.x, zone: zone.home, event: enter|leave}}, {{platform: tag, tag_id, device_id?}}, {{platform: conversation, command: [\"[it's ]party time\", \"play {{album}} by {{artist}}\"]}} (sentence typed/spoken to Alfred; [optional], (a|b), {{slot}} → trigger.slots; reply with action {{set_conversation_response: \"text\"}}).\n\
              Conditions: {{condition: state, entity_id, state}}, {{condition: numeric_state, entity_id, above?, below?}}, {{condition: time, after?, before?, weekday?}}, {{condition: sun, after?, before?}}, {{condition: template, value_template}}, {{condition: and|or|not, conditions}}.\n\
              Actions: {{service: \"domain.service\", target: {{entity_id}}, data: {{}}}}, {{delay: \"HH:MM:SS\"}}, {{notify: \"text\", title?}}, {{choose: [{{conditions, sequence}}], default}}, {{if, then, else}}, {{repeat: {{count|while|until, sequence}}}}, {{wait_template, timeout}}, {{scene: scene.x}}.\n\
              Use only entity ids from the home data.",
@@ -988,6 +1005,42 @@ mod tests {
         let r = a.converse_offline("unlock the front door", None, admin()).await.unwrap();
         assert!(r.reply.contains("sensitive"), "{}", r.reply);
         assert_eq!(a.hub.states.get("lock.front_door").unwrap().state, "locked");
+    }
+
+    #[tokio::test]
+    async fn conversation_trigger_answers_instead_of_the_ai() {
+        let (a, _d) = assistant();
+        // A provider that would fail if called (nothing listens on port 9): a
+        // matched sentence must never get there.
+        {
+            let mut c = a.cfg.write();
+            c.provider = "ollama".into();
+            c.base_url = "http://127.0.0.1:9".into();
+        }
+        assert!(a.enabled());
+        a.engine.start().await.unwrap();
+        a.engine
+            .save(serde_json::from_value(json!({
+                "id": "movie", "trigger": {"trigger": "conversation", "command": "(start|begin) movie night"},
+                "action": [{"event": "movie"}, {"set_conversation_response": "Enjoy the {{ trigger.slots | length }} film"}]
+            }))
+            .unwrap())
+            .unwrap();
+        for c in [admin(), user()] {
+            let r = a.converse("Start movie night.", None, c, None).await.unwrap();
+            assert_eq!(r.reply, "Enjoy the 0 film");
+            assert!(r.local);
+            assert_eq!(r.tool_calls[0].name, "intent:automation");
+            let conv = a.conversation(&r.conversation_id).unwrap();
+            assert_eq!(conv.messages.len(), 2);
+            assert!(conv.raw.is_empty(), "nothing sent to the provider");
+        }
+        // Voice / offline path too.
+        assert_eq!(a.converse_offline("begin movie night", None, admin()).await.unwrap().reply, "Enjoy the 0 film");
+        // Unattended `ai.ask` callers skip conversation triggers.
+        assert!(a.converse("start movie night", None, Caller::read_only(None), None).await.is_err());
+        // Unmatched text goes on to the provider (which fails here).
+        assert!(a.converse("what's on tonight", None, admin(), None).await.is_err());
     }
 
     #[test]

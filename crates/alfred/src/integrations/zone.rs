@@ -41,6 +41,21 @@ pub fn zone_for(zones: &[State], lat: f64, lon: f64, accuracy: f64) -> String {
     best.map(|(_, n)| n).unwrap_or_else(|| "not_home".into())
 }
 
+/// Is a person / device_tracker state inside `zone`? GPS attributes
+/// (latitude/longitude, minus gps_accuracy) are checked against the zone's
+/// radius; without GPS the state names the zone (`home` for `zone.home`).
+pub fn in_zone(s: &State, zone: &State) -> bool {
+    if let (Some(lat), Some(lon), Some(zl), Some(zo)) = (s.attr_f64("latitude"), s.attr_f64("longitude"), zone.attr_f64("latitude"), zone.attr_f64("longitude")) {
+        let radius = zone.attr_f64("radius").unwrap_or(HOME_RADIUS);
+        return distance_m(lat, lon, zl, zo) - s.attr_f64("gps_accuracy").unwrap_or(0.0).max(0.0) <= radius;
+    }
+    let st = s.state.as_str();
+    if zone.entity_id == "zone.home" {
+        return st == "home";
+    }
+    st.eq_ignore_ascii_case(&zone.name()) || slugify(st) == zone.object_id()
+}
+
 fn home_zone_attrs(hub: &Arc<Hub>) -> Attributes {
     let c = hub.core_config();
     let mut a = Attributes::new();

@@ -33,11 +33,14 @@ pub struct Trace {
     pub error: Option<String>,
     /// "finished" | "conditions_failed" | "stopped" | "error" | "aborted" | "running"
     pub outcome: String,
+    /// Reply set by `set_conversation_response` (conversation triggers).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversation_response: Option<Value>,
 }
 
 impl Trace {
     pub fn new(trigger: Value) -> Self {
-        Self { run_id: ulid::Ulid::new().to_string(), started: Utc::now(), finished: None, trigger, steps: vec![], error: None, outcome: "running".into() }
+        Self { run_id: ulid::Ulid::new().to_string(), started: Utc::now(), finished: None, trigger, steps: vec![], error: None, outcome: "running".into(), conversation_response: None }
     }
 }
 
@@ -465,6 +468,13 @@ impl Runner {
                 vars.insert(k.clone(), r);
             }
             self.step(p, json!({ "variables": v.keys().collect::<Vec<_>>() }), None);
+            return Ok(Flow::Continue);
+        }
+
+        if let Some(v) = o.get("set_conversation_response") {
+            let r = template::render_json(hub, v, vars)?;
+            self.step(p, json!({ "conversation_response": r }), None);
+            self.trace.lock().conversation_response = Some(r);
             return Ok(Flow::Continue);
         }
 

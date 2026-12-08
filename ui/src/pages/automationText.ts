@@ -33,6 +33,14 @@ export function describeTrigger(t: Trigger): string {
       return "Template";
     case "mqtt":
       return `MQTT ${x.topic ?? "?"}`;
+    case "zone":
+      return `${list(x.entity_id)} ${x.event === "leave" ? "leaves" : "enters"} ${x.zone ?? "?"}`;
+    case "tag":
+      return `Tag ${list(x.tag_id)} scanned`;
+    case "conversation": {
+      const c = Array.isArray(x.command) ? x.command : [x.command ?? "?"];
+      return `Sentence “${c[0]}”${c.length > 1 ? ` (+${c.length - 1})` : ""}`;
+    }
     default:
       return platform;
   }
@@ -68,6 +76,7 @@ export function actionType(a: Action): string {
     "wait_template",
     "variables",
     "stop",
+    "set_conversation_response",
     "service",
     "delay",
     "notify",
@@ -126,6 +135,8 @@ export function describeAction(a: Action): string {
       return `Set ${Object.keys((x.variables as object) ?? {}).join(", ") || "variables"}`;
     case "stop":
       return `Stop${x.stop ? `: ${x.stop}` : ""}`;
+    case "set_conversation_response":
+      return `Answer “${x.set_conversation_response}”`;
     default:
       return Object.keys(a)[0] ?? "Action";
   }

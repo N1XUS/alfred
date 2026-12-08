@@ -57,7 +57,13 @@ pub fn check(hub: &Arc<Hub>, c: &Value, vars: &Map<String, Value>) -> Result<boo
             let zone = o.get("zone").and_then(Value::as_str).unwrap_or("zone.home");
             let zone_name = zone.strip_prefix("zone.").unwrap_or(zone);
             let ids = value_to_list(o.get("entity_id").unwrap_or(&Value::Null));
-            Ok(ids.iter().all(|id| hub.states.get(id).is_some_and(|s| s.state == zone_name || (zone_name == "home" && s.state == "home"))))
+            let zs = hub.states.get(zone);
+            Ok(ids.iter().all(|id| {
+                hub.states.get(id).is_some_and(|s| match &zs {
+                    Some(z) => crate::integrations::zone::in_zone(&s, z),
+                    None => s.state == zone_name,
+                })
+            }))
         }
         other => bail!("unknown condition '{other}'"),
     }
