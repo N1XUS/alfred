@@ -1,8 +1,9 @@
 /* Tailwind first, then the @rivetjs/ui styles (Rivet theme). */
 @import "tailwindcss";
 @import "@rivetjs/ui/styles";
-/* Bricolage Grotesque (variable: weight 200–800, optical size 12–96), self-hosted: no font CDN, like the hub. */
-@import "@fontsource-variable/bricolage-grotesque/opsz.css";
+/* Geist + Geist Mono (variable weight), self-hosted: no font CDN, like the hub. */
+@import "@fontsource-variable/geist/wght.css";
+@import "@fontsource-variable/geist-mono/wght.css";
 /* Component sheets the build would otherwise drop: buttonVariants() is evaluated at build time (comptime), so its CSS
    side-effect import is gone; the Tabs and Accordion sheets only travel with their browser chunks. */
 @import "@rivetjs/ui/styles/out/button.css";
@@ -70,10 +71,10 @@
 }
 
 @theme {
-  /* One family for everything; the optical-size axis does the work: tight, ink-trapped cuts for posters, open ones
-     for text. The fallback is metric-close so the swap barely shifts. */
-  --font-display: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
+  /* One neutral grotesk for everything (weight and tracking make the hierarchy); Geist Mono for commands. */
+  --font-display: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 @layer base {
@@ -82,7 +83,6 @@
     scroll-behavior: smooth;
     scroll-padding-top: 4.5rem;
     text-rendering: optimizeLegibility;
-    font-optical-sizing: auto;
     font-kerning: normal;
   }
   @media (prefers-reduced-motion: reduce) {
@@ -92,8 +92,9 @@
   }
   body {
     @apply m-0 bg-background font-sans text-foreground antialiased;
-    font-size: 1.0625rem;
-    line-height: 1.55;
+    font-size: 1rem;
+    line-height: 1.6;
+    letter-spacing: -0.006em;
   }
   :focus-visible {
     outline-offset: 3px;
@@ -108,27 +109,24 @@
 .t-hero {
   font-family: var(--font-display);
   font-weight: 600;
-  font-variation-settings: "opsz" 96;
-  letter-spacing: -0.038em;
+  letter-spacing: -0.055em;
   line-height: 0.92;
-  font-size: clamp(3.6rem, 11.5vw, 8.5rem);
+  font-size: clamp(3.4rem, 10.5vw, 8rem);
   text-wrap: balance;
 }
 /* Chapter statement: one per screen. */
 .t-h2 {
   font-family: var(--font-display);
   font-weight: 600;
-  font-variation-settings: "opsz" 96;
-  letter-spacing: -0.036em;
-  line-height: 0.95;
-  font-size: clamp(3rem, 8.5vw, 6.75rem);
+  letter-spacing: -0.05em;
+  line-height: 0.96;
+  font-size: clamp(2.75rem, 7.8vw, 6.25rem);
   text-wrap: balance;
 }
 /* Signature number: a reading, at poster size. */
 .t-number {
   font-family: var(--font-display);
-  font-weight: 220;
-  font-variation-settings: "opsz" 96;
+  font-weight: 200;
   letter-spacing: -0.04em;
   line-height: 0.8;
   font-size: clamp(7rem, 30vw, 19rem);
@@ -142,9 +140,9 @@
   font-size: 1.25rem;
 }
 .t-lead {
-  font-size: clamp(1.1875rem, 2.2vw, 1.4375rem);
-  line-height: 1.45;
-  letter-spacing: -0.012em;
+  font-size: clamp(1.125rem, 2vw, 1.3125rem);
+  line-height: 1.5;
+  letter-spacing: -0.011em;
   color: var(--muted);
   text-wrap: pretty;
   max-width: 38rem;
@@ -335,7 +333,7 @@
 }
 .room__temp {
   font-family: var(--font-display);
-  font-weight: 260;
+  font-weight: 300;
   letter-spacing: -0.04em;
   font-size: clamp(1.25rem, 2.6vw, 1.75rem);
   font-variant-numeric: tabular-nums;
@@ -464,8 +462,8 @@
 
 /* Install code */
 .code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.9375rem;
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
   background: oklch(0.22 0.012 60);
   color: oklch(0.95 0.006 80);
   border-radius: 1rem;
@@ -895,10 +893,9 @@ body::after {
 /* Footer wordmark: the name at poster size, cropped by the page's bottom edge. */
 .wordmark {
   font-family: var(--font-display);
-  font-weight: 650;
-  font-variation-settings: "opsz" 96;
-  font-size: clamp(6rem, 27vw, 24rem);
-  letter-spacing: -0.03em;
+  font-weight: 700;
+  font-size: clamp(6rem, 28vw, 25rem);
+  letter-spacing: -0.065em;
   line-height: 0.74;
   text-align: center;
   margin: 0 0 -0.12em;
