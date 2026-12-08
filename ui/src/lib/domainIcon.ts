@@ -104,6 +104,7 @@ const ICONS: Record<string, IconData> = {
   fronius: Sun,
   enphase_envoy: Sun,
   go_e: Car,
+  easee: Car,
   solaredge: Sun,
 };
 
