@@ -304,6 +304,13 @@ export const api = {
   oauthAuthorize: (domain: string, body: { redirect_uri: string; entry_id?: string; title?: string; options?: Dict }) =>
     request<{ url: string }>(`oauth2/${enc(domain)}/authorize`, { method: "POST", body }),
   oauthComplete: (url: string) => request<ConfigEntry>("oauth2/complete", { method: "POST", body: { url } }),
+  oauthDeviceStart: (domain: string, body: { entry_id?: string; title?: string; options?: Dict }) =>
+    request<{ flow_id: string; user_code: string; verification_uri: string; verification_uri_complete?: string | null; interval: number; expires_in: number }>(
+      `oauth2/${enc(domain)}/device`,
+      { method: "POST", body },
+    ),
+  oauthDevicePoll: (flowId: string) =>
+    request<{ status: "pending"; interval: number } | { status: "done"; entry: ConfigEntry }>(`oauth2/device/${enc(flowId)}`, { method: "POST" }),
   plugins: () => request<Plugin[]>("plugins"),
   installPlugin: (source: string) => request<Plugin>("plugins/install", { method: "POST", body: { source } }),
   pluginAction: (id: string, action: "start" | "stop" | "restart" | "enable" | "disable") =>

@@ -21,6 +21,7 @@ pub mod calendar;
 pub mod image;
 pub mod met;
 pub mod netatmo;
+pub mod tado;
 pub mod nordpool;
 pub mod oauth2;
 pub mod octopus;
@@ -550,6 +551,7 @@ pub fn builtin() -> Vec<Arc<dyn Integration>> {
     v.push(Arc::new(tibber::Tibber));
     v.push(Arc::new(octopus::OctopusEnergy));
     v.push(Arc::new(netatmo::Netatmo));
+    v.push(Arc::new(tado::Tado));
     v.push(Arc::new(solar::fronius::Fronius));
     v.push(Arc::new(solar::enphase::Enphase));
     v.push(Arc::new(go_e::GoE));

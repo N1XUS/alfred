@@ -64,6 +64,7 @@ impl Integration for Cloud {
             extra: vec![("access_type".into(), "offline".into())],
             pkce: true,
             console_url: "https://console.example",
+            ..Default::default()
         })
     }
     async fn setup(&self, ctx: &mut SetupCtx) -> anyhow::Result<()> {

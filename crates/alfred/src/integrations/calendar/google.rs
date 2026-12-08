@@ -46,6 +46,7 @@ pub fn spec() -> Spec {
         extra: vec![("access_type".into(), "offline".into()), ("prompt".into(), "consent".into())],
         pkce: true,
         console_url: "https://console.cloud.google.com/apis/credentials",
+        ..Default::default()
     };
     #[cfg(test)]
     if let Ok(u) = TOKEN_URL.try_with(Clone::clone) {

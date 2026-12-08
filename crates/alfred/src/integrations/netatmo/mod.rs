@@ -37,6 +37,7 @@ pub fn spec() -> Spec {
         extra: vec![],
         pkce: false,
         console_url: "https://dev.netatmo.com/apps/",
+        ..Default::default()
     }
 }
 

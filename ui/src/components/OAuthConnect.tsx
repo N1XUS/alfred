@@ -1,12 +1,14 @@
 // OAuth2 account linking for cloud integrations: application credentials (the user's own OAuth client),
 // the redirect URI to register, "Sign in" (provider consent in a new tab) and the paste-URL fallback for hubs
 // the provider can't redirect to (Google allows only https or loopback redirect URIs).
+// Device-code integrations (tado°) instead show the provider's link + code while the hub polls for approval.
 import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Input } from "@rivetjs/ui/input";
 import { Label } from "@rivetjs/ui/label";
+import { Spinner } from "@rivetjs/ui/spinner";
 import { toast } from "@rivetjs/ui/toast";
 import { Copy, ExternalLink, KeyRound, LogIn } from "lucide";
 import { api } from "../api/client.ts";
@@ -14,7 +16,7 @@ import { attempt } from "../api/store.ts";
 import type { ConfigEntry, Dict, Integration } from "../api/types.ts";
 import { FIELD } from "./common.tsx";
 
-export function OAuthConnect(props: {
+type ConnectProps = {
   integration: Integration;
   /** Re-link this entry; null creates a new one from `title` + `options()`. */
   entry: ConfigEntry | null;
@@ -22,7 +24,10 @@ export function OAuthConnect(props: {
   /** Validates the form and returns the options, or null when invalid. */
   options: () => Dict | null;
   onDone: () => void;
-}) {
+};
+
+export function OAuthConnect(props: ConnectProps) {
+  if (props.integration.oauth2?.device) return <DeviceConnect {...props} />;
   const domain = props.integration.domain;
   const hasCreds = signal(!!props.integration.oauth2?.credentials);
   const editCreds = signal(!props.integration.oauth2?.credentials);
@@ -185,6 +190,112 @@ export function OAuthConnect(props: {
           </div>
         )
       }
+    </section>
+  );
+}
+
+type DeviceFlow = { flow_id: string; user_code: string; verification_uri: string; verification_uri_complete?: string | null; interval: number };
+
+/** Device-code sign-in: the user approves on the provider's page; the hub polls (at the provider's interval) until then. */
+function DeviceConnect(props: ConnectProps) {
+  const flow = signal<DeviceFlow | null>(null);
+  const busy = signal(false);
+  // Bumped to stop a running poll loop (cancel, done, unmount).
+  let run = 0;
+  clientEffect(() => () => void run++);
+
+  const poll = async (id: number, flowId: string, wait: number) => {
+    while (id === run) {
+      await new Promise((r) => setTimeout(r, wait * 1000));
+      if (id !== run) return;
+      const r = await attempt(() => api.oauthDevicePoll(flowId), "Sign-in failed");
+      if (id !== run) return;
+      if (!r) {
+        flow.set(null);
+        return;
+      }
+      if (r.status === "done") {
+        run++;
+        const e = r.entry;
+        if (e.state === "failed") toast.warning(`${e.title} is connected but failed to load`, { description: e.error ?? undefined, timeout: 8000 });
+        else toast.success(`${e.title} connected`);
+        props.onDone();
+        return;
+      }
+      wait = Math.max(1, r.interval);
+    }
+  };
+
+  const start = async () => {
+    const options = props.entry ? undefined : props.options();
+    if (!props.entry && !options) return;
+    busy.set(true);
+    // Open the tab inside the click (popup blockers), navigate it once the link is known.
+    const tab = window.open("about:blank", "_blank");
+    const r = await attempt(
+      () => api.oauthDeviceStart(props.integration.domain, { entry_id: props.entry?.entry_id, title: props.title(), options: options ?? undefined }),
+      "Could not start the sign-in",
+    );
+    busy.set(false);
+    if (!r) return tab?.close();
+    if (tab) {
+      tab.opener = null;
+      tab.location.href = r.verification_uri_complete || r.verification_uri;
+    }
+    flow.set(r);
+    void poll(++run, r.flow_id, r.interval);
+  };
+
+  return (
+    <section aria-label="Account" class="flex flex-col gap-3 rounded-xl border border-separator p-3">
+      <div class="flex items-center gap-2">
+        <Icon icon={KeyRound} size={16} class="text-muted" />
+        <p class="text-sm font-medium text-foreground">{props.entry ? "Sign in again" : "Sign in"}</p>
+      </div>
+      {() => {
+        const f = flow();
+        return !f ? (
+          <Button variant="primary" class="self-start" isPending={busy()} onPress={start}>
+            <Icon icon={LogIn} size={16} />
+            Sign in with {props.integration.name}
+          </Button>
+        ) : (
+          <div class="flex flex-col gap-2">
+            <p class="text-xs text-muted">
+              In the new tab (
+              <a class="text-accent underline" href={f.verification_uri_complete || f.verification_uri} target="_blank" rel="noopener noreferrer">
+                open it again
+              </a>
+              ), check that it shows this code, then log in and approve:
+            </p>
+            <div class="flex items-center gap-2">
+              <span class="font-mono text-lg font-semibold tracking-widest text-foreground">{f.user_code}</span>
+              <Button
+                isIconOnly
+                variant="tertiary"
+                aria-label="Copy code"
+                onPress={() => void navigator.clipboard.writeText(f.user_code).then(() => toast.success("Code copied"))}
+              >
+                <Icon icon={Copy} size={16} />
+              </Button>
+            </div>
+            <p class="flex items-center gap-2 text-xs text-muted" role="status">
+              <Spinner size="sm" />
+              Waiting for approval…
+            </p>
+            <Button
+              variant="ghost"
+              class="self-start"
+              onPress={() => {
+                run++;
+                flow.set(null);
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+        );
+      }}
     </section>
   );
 }
