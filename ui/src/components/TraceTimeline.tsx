@@ -1,6 +1,10 @@
 // Trace timeline: inputs, then each step with its time offset from the start, waits between steps
 // (delays, wait_for_trigger) made visible, what it did in plain words and the variables it changed.
+import { signal } from "@rivetjs/reactivity";
+import { clientEffect } from "@rivetjs/runtime/dom";
+import { api } from "../api/client.ts";
 import type { Dict, Trace, TraceStep } from "../api/types.ts";
+import { dateTime } from "../lib/format.ts";
 
 const fmtMs = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : ms < 3_600_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1)} h`);
 
@@ -97,5 +101,45 @@ export function TraceTimeline(props: { trace: Trace }) {
         })}
       </ol>
     </div>
+  );
+}
+
+/** Last runs of a script (`script.<id>` traces), newest first; each expands into its timeline. */
+export function RecentRuns(props: { traceKey: string }) {
+  const traces = signal<Trace[] | null>(null);
+  clientEffect(() => {
+    const key = props.traceKey;
+    api
+      .traces(key)
+      .then((t) => traces.set(t.slice(0, 5)))
+      .catch(() => traces.set([]));
+  });
+  return (
+    <>
+      {() =>
+        traces() === null ? (
+          <p class="text-xs text-muted">Loading…</p>
+        ) : !traces()!.length ? (
+          <p class="text-xs text-muted">No runs yet.</p>
+        ) : (
+          <ul class="flex flex-col gap-2">
+            {traces()!.map((t) => (
+              <li class="rounded-xl border border-separator px-3 py-2">
+                <details>
+                  <summary class="flex cursor-pointer items-center gap-2 text-xs">
+                    <span class={["size-2 shrink-0 rounded-full", t.error ? "bg-danger" : t.finished ? "bg-success" : "bg-warning"]} aria-hidden="true" />
+                    <span class="font-medium">{dateTime(t.started)}</span>
+                    <span class="truncate text-muted">{t.error ? `Failed: ${t.error}` : (t.outcome ?? "")}</span>
+                  </summary>
+                  <div class="mt-2">
+                    <TraceTimeline trace={t} />
+                  </div>
+                </details>
+              </li>
+            ))}
+          </ul>
+        )
+      }
+    </>
   );
 }

@@ -71,6 +71,16 @@ const KINDS: Record<StepKind, Item[]> = {
   action: ACTION_KINDS,
 };
 
+/** `{hours, minutes, seconds, milliseconds}` (HA object form of a duration) → `HH:MM:SS`; other objects as JSON. */
+function durationText(o: Dict): string {
+  const keys = ["days", "hours", "minutes", "seconds", "milliseconds"];
+  if (!Object.keys(o).every((k) => keys.includes(k))) return JSON.stringify(o);
+  const n = (k: string) => Number(o[k] ?? 0) || 0;
+  const total = n("days") * 86400 + n("hours") * 3600 + n("minutes") * 60 + n("seconds") + n("milliseconds") / 1000;
+  const p = (x: number) => String(Math.floor(x)).padStart(2, "0");
+  return `${p(total / 3600)}:${p((total % 3600) / 60)}:${p(total % 60)}`;
+}
+
 export function stepType(kind: StepKind, v: Dict): string {
   if (kind === "trigger") return triggerPlatform(v);
   if (kind === "condition") return String(v.condition ?? "state");
@@ -389,6 +399,7 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
   const fieldId = (k: string) => `f${newUid()}-${k}`;
   const str = (k: string) => () => {
     const x = v()[k];
+    if (x && typeof x === "object" && !Array.isArray(x)) return durationText(x as Dict);
     return Array.isArray(x) ? x.join(", ") : x === undefined || x === null ? "" : String(x);
   };
   // The time field yields HH:MM; the contract's trigger time is HH:MM:SS.

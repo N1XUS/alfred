@@ -22,6 +22,7 @@ import { namedIcon } from "../lib/icons.ts";
 import { describeAction } from "./automationText.ts";
 import { Tip } from "../components/Tip.tsx";
 import { hasFields, ScriptRunDialog } from "../components/ScriptRunDialog.tsx";
+import { RecentRuns } from "../components/TraceTimeline.tsx";
 
 type Kind = "scripts" | "scenes";
 type Item = Script | Scene;
@@ -553,6 +554,12 @@ function ScriptForm() {
                   <SectionTitle title="Sequence" count={((editorDraft().sequence as Dict[]) ?? []).length} />
                   <StepList kind="action" value={() => (editorDraft().sequence as Dict[]) ?? []} onChange={(l) => patchDraft({ sequence: l })} />
                 </section>
+                {editorId() && (
+                  <section>
+                    <SectionTitle title="Recent runs" />
+                    <RecentRuns traceKey={`script.${editorId()}`} />
+                  </section>
+                )}
               </>
             ))
       }
