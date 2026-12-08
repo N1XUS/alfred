@@ -42,6 +42,8 @@ import {
   WandSparkles,
   Wind,
   Snowflake,
+  SlidersHorizontal,
+  Dot,
   Flame,
   X,
 } from "lucide";
@@ -57,6 +59,10 @@ import { FIELD } from "../../components/common.tsx";
 import { Tip } from "../../components/Tip.tsx";
 
 const CMD_ICONS: [RegExp, IconData][] = [
+  [/temp(erature)?_?(up|\+)/, Plus],
+  [/temp(erature)?_?(down|-)/, Minus],
+  [/ch(annel)?_?(up|\+)/, ChevronUp],
+  [/ch(annel)?_?(down|-)/, ChevronDown],
   [/^(power|on_off|power_toggle|toggle)$/, Power],
   [/^power_?on$|^on$/, Power],
   [/^power_?off$|^off$/, Power],
@@ -78,8 +84,9 @@ const CMD_ICONS: [RegExp, IconData][] = [
   [/forward|ffwd/, FastForward],
   [/info/, Info],
   [/input|source|hdmi/, Tv],
-  [/ch(annel)?_?(up|down)|^\d$/, Hash],
+  [/^\d$/, Hash],
   [/fan|swing/, Wind],
+  [/mode/, SlidersHorizontal],
   [/cool/, Snowflake],
   [/heat/, Flame],
   [/radio|tuner/, Radio],
@@ -284,12 +291,12 @@ export function CommandGrid(props: { entityId: string; device?: string; columns?
                 <Button
                   size={props.compact ? "sm" : "md"}
                   variant={props.editing ? "danger-soft" : flash() === `${g().device}/${cmd}` ? "primary" : "secondary"}
-                  class="h-auto min-h-10 flex-col gap-0.5 px-1 py-1.5 text-[11px] leading-tight"
+                  class="h-14 w-full min-w-0 flex-col gap-1 px-1 text-[11px] leading-tight"
                   aria-label={props.editing ? `Remove ${prettify(cmd)}` : `Send ${prettify(cmd)}${g().device ? ` to ${prettify(g().device)}` : ""}`}
                   isDisabled={isUnavailable(st())}
                   onPress={() => (props.editing ? void remove(g().device, cmd) : void send(g().device, cmd))}
                 >
-                  {props.editing ? <Icon icon={X} size={14} /> : commandIcon(cmd) ? <Icon icon={commandIcon(cmd)!} size={16} /> : null}
+                  <Icon icon={props.editing ? X : (commandIcon(cmd) ?? Dot)} size={16} />
                   <span class="max-w-full truncate">{prettify(cmd)}</span>
                 </Button>
               ))}
