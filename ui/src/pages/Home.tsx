@@ -15,6 +15,7 @@ import { callService, entityName, isAdmin } from "../api/store.ts";
 import { ideas, refreshIdeas } from "../lib/ideas.ts";
 import { refreshRepairs, repairs } from "../lib/repairs.ts";
 import { IdeasCard } from "../components/home/IdeasCard.tsx";
+import { WeatherBackdrop } from "../components/home/WeatherBackdrop.tsx";
 import { connection, subscribeEvents } from "../api/ws.ts";
 import { DeviceCard, DeviceRow, GlassCard, RoomCard } from "../components/home/Cards.tsx";
 import { Composer } from "../components/home/Composer.tsx";
@@ -124,6 +125,7 @@ export function Home() {
         else if (sheetOpen()) sheetOpen.set(false);
       }}
     >
+      <WeatherBackdrop />
       <div class="home-house">
         {() => {
           const s = view();
