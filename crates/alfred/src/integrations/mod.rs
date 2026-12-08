@@ -223,13 +223,25 @@ pub struct IntegrationManager {
     integrations: HashMap<&'static str, Arc<dyn Integration>>,
     loaded: Mutex<HashMap<String, Loaded>>,
     errors: Mutex<HashMap<String, String>>,
+    /// Failed entries waiting for an automatic retry: (attempts so far, next try).
+    retries: Mutex<HashMap<String, (u32, std::time::Instant)>>,
 }
 
 const K_ENTRY: &str = "config_entries/";
+/// Back-off between automatic retries of an entry that failed to set up
+/// (device or router still booting after a power cut, cloud briefly down…).
+const RETRY_SECS: [u64; 7] = [30, 60, 120, 300, 600, 900, 1800];
+
+/// Setup errors a retry cannot fix: the user must change credentials. Not retried
+/// automatically (repeated bad logins can lock cloud accounts).
+pub fn needs_user(error: &str) -> bool {
+    let e = error.to_lowercase();
+    ["401", "403", "unauthorized", "forbidden", "invalid_grant", "reauth", "password", "credentials", "token rejected", "invalid api key", "invalid key"].iter().any(|k| e.contains(k))
+}
 
 impl IntegrationManager {
     pub fn new(hub: Arc<Hub>) -> Arc<Self> {
-        let mut m = Self { hub, integrations: HashMap::new(), loaded: Mutex::new(HashMap::new()), errors: Mutex::new(HashMap::new()) };
+        let mut m = Self { hub, integrations: HashMap::new(), loaded: Mutex::new(HashMap::new()), errors: Mutex::new(HashMap::new()), retries: Mutex::new(HashMap::new()) };
         for i in builtin() {
             m.integrations.insert(i.domain(), i);
         }
@@ -291,6 +303,53 @@ impl IntegrationManager {
                 self.load(&e).await;
             }
         }
+        self.spawn_retries();
+    }
+
+    /// Retry failed entries with back-off until they load (or are fixed/removed).
+    fn spawn_retries(self: &Arc<Self>) {
+        let me = Arc::downgrade(self);
+        let mut shutdown = self.hub.shutdown_signal();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(10)) => {}
+                    _ = shutdown.changed() => break,
+                }
+                let Some(m) = me.upgrade() else { break };
+                let now = std::time::Instant::now();
+                let due: Vec<String> = m.retries.lock().iter().filter(|(_, (_, at))| *at <= now).map(|(id, _)| id.clone()).collect();
+                for id in due {
+                    m.retry_entry(&id).await;
+                }
+            }
+        });
+    }
+
+    /// Try to set up a failed (or not loaded) enabled entry again now. True if it is loaded afterwards.
+    pub async fn retry_entry(self: &Arc<Self>, entry_id: &str) -> bool {
+        let Ok(Some(e)) = self.hub.storage.get::<ConfigEntry>(&format!("{K_ENTRY}{entry_id}")) else {
+            self.retries.lock().remove(entry_id);
+            return false;
+        };
+        if !e.enabled {
+            self.retries.lock().remove(entry_id);
+            return false;
+        }
+        if !self.loaded.lock().contains_key(entry_id) {
+            self.load(&e).await;
+        }
+        self.loaded.lock().contains_key(entry_id)
+    }
+
+    /// The loaded entry that created `entity_id`.
+    pub fn entry_of_entity(&self, entity_id: &str) -> Option<String> {
+        self.loaded.lock().iter().find(|(_, l)| l.entities.iter().any(|e| e == entity_id)).map(|(id, _)| id.clone())
+    }
+
+    /// Attempts and seconds until the next automatic retry of a failed entry.
+    pub fn retry_info(&self, entry_id: &str) -> Option<(u32, u64)> {
+        self.retries.lock().get(entry_id).map(|(n, at)| (*n, at.saturating_duration_since(std::time::Instant::now()).as_secs()))
     }
 
     /// `<domain>.scan_network` for integrations with an explicit LAN scan
@@ -342,6 +401,7 @@ impl IntegrationManager {
         }
         self.hub.storage.set(&format!("{K_ENTRY}{entry_id}"), &e)?;
         self.unload(entry_id, false);
+        self.retries.lock().remove(entry_id);
         if e.enabled {
             self.load(&e).await;
         }
@@ -352,6 +412,7 @@ impl IntegrationManager {
         self.unload(entry_id, true);
         self.hub.storage.delete(&format!("{K_ENTRY}{entry_id}"))?;
         self.errors.lock().remove(entry_id);
+        self.retries.lock().remove(entry_id);
         oauth2::remove_entry(&self.hub, entry_id);
         Ok(())
     }
@@ -366,6 +427,7 @@ impl IntegrationManager {
             Ok(()) => {
                 tracing::info!("loaded {} ({})", entry.title, entry.domain);
                 self.errors.lock().remove(&entry.entry_id);
+                self.retries.lock().remove(&entry.entry_id);
                 self.loaded.lock().insert(entry.entry_id.clone(), Loaded { tasks: ctx.tasks, entities: ctx.entities, services: ctx.services });
             }
             Err(e) => {
@@ -373,7 +435,17 @@ impl IntegrationManager {
                 for t in ctx.tasks {
                     t.abort();
                 }
-                self.errors.lock().insert(entry.entry_id.clone(), format!("{e:#}"));
+                let msg = format!("{e:#}");
+                let mut r = self.retries.lock();
+                if needs_user(&msg) {
+                    r.remove(&entry.entry_id);
+                } else {
+                    let n = r.get(&entry.entry_id).map_or(0, |x| x.0) + 1;
+                    let wait = RETRY_SECS[(n as usize - 1).min(RETRY_SECS.len() - 1)];
+                    r.insert(entry.entry_id.clone(), (n, std::time::Instant::now() + std::time::Duration::from_secs(wait)));
+                }
+                drop(r);
+                self.errors.lock().insert(entry.entry_id.clone(), msg);
             }
         }
     }
@@ -566,4 +638,68 @@ mod tests {
         let bad_enum: Map<String, Value> = serde_json::from_value(json!({"host":"x","mode":"z"})).unwrap();
         assert!(validate_options(&schema, &bad_enum).is_err());
     }
+
+    struct Flaky(std::sync::atomic::AtomicU32, &'static str);
+
+    #[async_trait]
+    impl Integration for Flaky {
+        fn domain(&self) -> &'static str {
+            "flaky"
+        }
+        fn name(&self) -> &'static str {
+            "Flaky"
+        }
+        fn description(&self) -> &'static str {
+            "fails a few times"
+        }
+        async fn setup(&self, _ctx: &mut SetupCtx) -> Result<()> {
+            if self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) > 0 {
+                bail!("{}", self.1);
+            }
+            Ok(())
+        }
+    }
+
+    fn manager(fails: u32, error: &'static str) -> (Arc<IntegrationManager>, tempfile::TempDir) {
+        let (h, d) = crate::integrations::helpers_ext::testutil::hub();
+        let mut integrations: HashMap<&'static str, Arc<dyn Integration>> = HashMap::new();
+        integrations.insert("flaky", Arc::new(Flaky(std::sync::atomic::AtomicU32::new(fails), error)));
+        (Arc::new(IntegrationManager { hub: h, integrations, loaded: Mutex::new(HashMap::new()), errors: Mutex::new(HashMap::new()), retries: Mutex::new(HashMap::new()) }), d)
+    }
+
+    #[tokio::test]
+    async fn failed_entries_retry_with_backoff() {
+        let (m, _d) = manager(2, "connection refused (router still booting)");
+        assert!(m.create_entry_with_id("e1", "flaky", "Flaky", Map::new()).await.is_err());
+        let e = m.entries().remove(0);
+        assert_eq!(m.entry_status(&e).state, "failed");
+        let (n, wait) = m.retry_info("e1").unwrap();
+        assert_eq!(n, 1);
+        assert!((25..=30).contains(&wait), "{wait}");
+        assert!(!m.retry_entry("e1").await);
+        assert_eq!(m.retry_info("e1").unwrap().0, 2);
+        assert!(m.retry_info("e1").unwrap().1 >= 55);
+        assert!(m.retry_entry("e1").await);
+        assert_eq!(m.entry_status(&e).state, "loaded");
+        assert!(m.retry_info("e1").is_none());
+    }
+
+    #[tokio::test]
+    async fn auth_failures_wait_for_the_user() {
+        let (m, _d) = manager(5, "HTTP 401 Unauthorized: token rejected");
+        assert!(m.create_entry_with_id("e1", "flaky", "Flaky", Map::new()).await.is_err());
+        let e = m.entries().remove(0);
+        assert_eq!(m.entry_status(&e).state, "failed");
+        assert!(m.retry_info("e1").is_none());
+        assert!(needs_user("Invalid API key"));
+        assert!(!needs_user("timed out connecting to 192.168.1.20:80"));
+        // Disabling or deleting stops retries.
+        let (m, _d) = manager(5, "timeout");
+        assert!(m.create_entry_with_id("e2", "flaky", "Flaky", Map::new()).await.is_err());
+        assert!(m.retry_info("e2").is_some());
+        m.update_entry("e2", None, None, Some(false)).await.unwrap();
+        assert!(m.retry_info("e2").is_none());
+        assert!(!m.retry_entry("e2").await);
+    }
 }
+

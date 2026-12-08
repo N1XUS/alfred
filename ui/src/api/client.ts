@@ -3,6 +3,7 @@ import { signal } from "@rivetjs/reactivity";
 import type {
   BackupConfigPatch,
   BackupsOverview,
+  RepairsReport,
   EnergyConfig,
   EnergyPeriod,
   EnergySummary,
@@ -378,6 +379,10 @@ export const api = {
       body: { name, ...(baseUrl ? { base_url: baseUrl } : {}) },
     }),
   system: () => request<SystemInfo>("system"),
+  repairs: () => request<RepairsReport>("repairs"),
+  ignoreRepair: (id: string) => request<RepairsReport>(`repairs/${enc(id)}/ignore`, { method: "POST" }),
+  fixRepair: (id: string) => request<RepairsReport>(`repairs/${enc(id)}/fix`, { method: "POST" }),
+  unignoreRepairs: () => request<RepairsReport>("repairs/ignored", { method: "DELETE" }),
   backups: () => request<BackupsOverview>("backups"),
   createBackup: () => request<BackupsOverview>("backups", { method: "POST" }),
   saveBackupConfig: (body: BackupConfigPatch) => request<BackupsOverview>("backups/config", { method: "PUT", body }),

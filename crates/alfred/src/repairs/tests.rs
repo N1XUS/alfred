@@ -1,0 +1,76 @@
+use super::*;
+use crate::core::{Context, State};
+use crate::integrations::helpers_ext::testutil::hub;
+
+fn put(h: &Hub, id: &str, state: &str, attrs: Value, mins_ago: i64) {
+    let t = Utc::now() - Duration::minutes(mins_ago);
+    h.states.restore(vec![State { entity_id: id.into(), state: state.into(), attributes: attrs.as_object().cloned().unwrap_or_default(), last_changed: t, last_updated: t, context: Context::new() }]);
+}
+
+fn ids(r: &Report) -> Vec<String> {
+    r.issues.iter().map(|i| i.id.clone()).collect()
+}
+
+#[test]
+fn offline_devices_are_grouped_and_debounced() {
+    let (h, _d) = hub();
+    let dev = h.registry.upsert_device(crate::core::registry::Device { id: "dev1".into(), name: "Hall sensor".into(), platform: "test".into(), ..Default::default() });
+    for e in ["sensor.hall_temp", "sensor.hall_hum"] {
+        h.registry.get_or_create_entity("test", Some(e), e, Some(dev.id.clone()), None);
+        put(&h, e, "unavailable", json!({}), 40);
+    }
+    put(&h, "light.fresh", "unavailable", json!({}), 2);
+    put(&h, "light.ok", "on", json!({}), 300);
+    let r = collect(&h, None, None);
+    let off: Vec<&Issue> = r.issues.iter().filter(|i| i.id.starts_with("offline:")).collect();
+    assert_eq!(off.len(), 1, "{:?}", ids(&r));
+    assert_eq!(off[0].title, "Hall sensor is offline");
+    assert_eq!(off[0].entities.len(), 2);
+    assert_eq!(off[0].fix.as_ref().unwrap()["device_id"], "dev1");
+    assert!(off[0].description.contains("40 minutes ago"), "{}", off[0].description);
+}
+
+#[test]
+fn low_batteries_and_backups() {
+    let (h, _d) = hub();
+    put(&h, "sensor.door_battery", "9", json!({"device_class": "battery", "friendly_name": "Door battery", "unit_of_measurement": "%"}), 5);
+    put(&h, "sensor.ok_battery", "80", json!({"device_class": "battery"}), 5);
+    put(&h, "binary_sensor.remote_battery_low", "on", json!({"device_class": "battery", "friendly_name": "Remote"}), 5);
+    let r = collect(&h, None, None);
+    let titles: Vec<&str> = r.issues.iter().map(|i| i.title.as_str()).collect();
+    assert!(titles.contains(&"Door battery: battery at 9 %"), "{titles:?}");
+    assert!(titles.contains(&"Remote: battery low"), "{titles:?}");
+    assert!(!titles.iter().any(|t| t.contains("ok_battery")));
+    // No backup configured → info nudge; most severe first.
+    assert!(ids(&r).contains(&"backup:none".to_owned()));
+    assert_eq!(r.issues.last().unwrap().severity, Severity::Info);
+    backups::update_config(&h, &json!({"enabled": true})).unwrap();
+    let r = collect(&h, None, None);
+    assert!(!ids(&r).iter().any(|i| i.starts_with("backup:")), "{:?}", ids(&r));
+}
+
+#[test]
+fn ignored_issues_return_when_they_change() {
+    let (h, _d) = hub();
+    put(&h, "sensor.a_battery", "10", json!({"device_class": "battery", "friendly_name": "A"}), 5);
+    assert!(ignore(&h, None, None, "battery:sensor.a_battery").is_ok());
+    let r = collect(&h, None, None);
+    assert!(!ids(&r).contains(&"battery:sensor.a_battery".to_owned()));
+    assert_eq!(r.ignored, 1);
+    // The level drops further → new title → shown again.
+    put(&h, "sensor.a_battery", "4", json!({"device_class": "battery", "friendly_name": "A"}), 1);
+    let r = collect(&h, None, None);
+    assert!(ids(&r).contains(&"battery:sensor.a_battery".to_owned()));
+    assert_eq!(r.ignored, 0);
+    assert!(ignore(&h, None, None, "nope").is_err());
+    ignore(&h, None, None, "battery:sensor.a_battery").unwrap();
+    unignore_all(&h).unwrap();
+    assert!(ids(&collect(&h, None, None)).contains(&"battery:sensor.a_battery".to_owned()));
+}
+
+#[test]
+fn disk_space_reads_the_config_volume() {
+    let (h, _d) = hub();
+    let (free, total) = disk_space(&h.config_dir).unwrap();
+    assert!(total > 0 && free <= total);
+}

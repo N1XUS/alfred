@@ -420,3 +420,21 @@ async fn backups_api() {
     assert_eq!(st, StatusCode::OK);
     assert_eq!(v["backups"], json!([]));
 }
+
+#[tokio::test]
+async fn repairs_api() {
+    let t = setup();
+    let (st, _) = call(&t, "GET", "/api/repairs", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    t.state.hub.set_state("sensor.door_battery", "5", json!({"device_class": "battery", "friendly_name": "Door"}).as_object().cloned().unwrap(), crate::core::Context::new());
+    let (st, v) = call(&t, "GET", "/api/repairs", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert!(v["issues"].as_array().unwrap().iter().any(|i| i["id"] == "battery:sensor.door_battery"), "{v}");
+    let (st, _) = call(&t, "POST", "/api/repairs/battery:sensor.door_battery/fix", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, v) = call(&t, "POST", "/api/repairs/battery:sensor.door_battery/ignore", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v["ignored"], 1);
+    let (_, v) = call(&t, "DELETE", "/api/repairs/ignored", Some(&t.admin), None, None).await;
+    assert_eq!(v["ignored"], 0);
+}

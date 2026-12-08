@@ -17,6 +17,7 @@ pub mod logbuf;
 pub mod mcp;
 pub mod plugins;
 pub mod remote;
+pub mod repairs;
 pub mod template;
 pub mod tls;
 pub mod update;

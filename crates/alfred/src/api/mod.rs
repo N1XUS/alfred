@@ -10,6 +10,7 @@ mod homekit;
 mod house;
 mod media;
 mod oauth2;
+mod repairs;
 mod rest;
 #[cfg(test)]
 mod tests;
@@ -83,6 +84,7 @@ pub fn router(state: AppState) -> axum::Router {
         .merge(mcp)
         .merge(backups::routes())
         .merge(blueprints::routes())
+        .merge(repairs::routes())
         .merge(bluetooth::routes())
         .merge(camera::routes())
         .merge(discovery::routes())

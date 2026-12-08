@@ -45,7 +45,7 @@ Tier 2 — daily polish
 
 Tier 3 — appliance
 - ☐ P5 Flashable Alfred Pi image with Mosquitto + Zigbee2MQTT bundled; OTA OS updates
-- ☐ Repairs / issue registry, diagnostics download, system health
+- ◐ Repairs / issue registry ✅ + system health ✅ (Settings → System, home glance); ☐ diagnostics download
 - ☐ Firmware update entities (ESPHome, Shelly, Tuya OTA, Z2M)
 - ☐ Security: TOTP MFA, trusted networks, IP ban, per-area/entity permissions
 - ☐ Data export: Prometheus `/metrics`, InfluxDB, MQTT statestream
@@ -156,7 +156,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 - ☐ Areas: floors, labels, categories, area pictures
 - ☐ Update entities: plugins, ESPHome/Shelly/Tuya firmware; install where supported; hub self-update
 - ◐ Backups: ✅ scheduled, retention, encrypted, folder/WebDAV targets, upload + restore from UI; ☐ S3, partial restore
-- ☐ Repairs/issue registry, diagnostics download, system health panel
+- ◐ ✅ Repairs (failed/needs-login integrations, offline devices, batteries, backups, disk, clock, failing automations; ignore-until-changed, one-tap retry) + Settings panel + home glance row; ✅ failed integrations auto-retry with back-off; ☐ diagnostics download
 - ☐ Data export: Prometheus `/metrics`, InfluxDB, MQTT statestream; recorder include/exclude UI
 
 ## Stage 7 — security + cloud

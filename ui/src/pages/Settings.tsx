@@ -52,6 +52,7 @@ import { HttpsPanel } from "../components/HttpsPanel.tsx";
 import { Pick } from "../components/Pick.tsx";
 import { UpdatePanel } from "../components/UpdatePanel.tsx";
 import { BackupsPanel } from "../components/BackupsPanel.tsx";
+import { RepairsPanel } from "../components/RepairsPanel.tsx";
 import { LocateButton } from "../components/LocateButton.tsx";
 import { TimeZonePicker } from "../components/TimeZonePicker.tsx";
 import { areaIcon } from "../lib/icons.ts";
@@ -1435,8 +1436,9 @@ function SystemSection() {
   });
 
   return (
-    <div class="grid gap-5 lg:grid-cols-[1fr_1.4fr]">
+    <div class="grid gap-5 lg:grid-cols-[1fr_1.4fr] [&>*]:min-w-0">
       <div class="flex flex-col gap-5">
+        {isAdmin() && <RepairsPanel />}
         <Panel>
           <div class="mb-3 flex items-center justify-between">
             <h2 class="font-semibold">System</h2>

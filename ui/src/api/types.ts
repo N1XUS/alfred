@@ -776,3 +776,22 @@ export interface BackupConfigPatch {
   copy_to?: string | null;
   webdav?: { url: string; username: string; password?: string | null } | null;
 }
+
+export interface RepairIssue {
+  id: string;
+  severity: "error" | "warning" | "info";
+  title: string;
+  description: string;
+  entities?: string[];
+  fix?:
+    | { kind: "retry"; entry_id: string; label?: string }
+    | { kind: "link"; href: string; label: string }
+    | { kind: "device"; device_id: string; label?: string }
+    | { kind: "entity"; entity_id: string; label?: string };
+}
+
+export interface RepairsReport {
+  issues: RepairIssue[];
+  ignored: number;
+  resolved?: boolean;
+}

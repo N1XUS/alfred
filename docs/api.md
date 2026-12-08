@@ -327,6 +327,16 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
   - CLI: `alfred restore <archive>`; encrypted archives need `ALFRED_BACKUP_PASSWORD`
   - AI tools: `create_backup`, `list_backups`, `configure_backups` (no passwords via agents)
 
+### Repairs (admin)
+
+- `GET /api/repairs` → `{ issues: [{ id, severity: "error"|"warning"|"info", title, description, entities?, fix? }], ignored: n }`, most severe first; computed live
+  - Checks: integration can't connect (error + auto-retry countdown) or needs a new login; device offline > 15 min (grouped per device; entities of failed integrations excluded); battery ≤ 15 % / battery-low binary sensor; backup failed / not copied / overdue / none; disk < 1 GB or < 10 % (error < 200 MB / 3 %); clock before 2025; automation whose last run in 24 h errored
+  - `fix`: `{kind:"retry", entry_id}` → `POST /api/repairs/{id}/fix`; `{kind:"link", href, label}`; `{kind:"device", device_id}`; `{kind:"entity", entity_id}`
+- `POST /api/repairs/{id}/ignore` → hidden until its title/entities change; `DELETE /api/repairs/ignored` un-ignores all
+- `POST /api/repairs/{id}/fix` → `{…report, resolved: bool}` (400 when the issue has no automatic fix)
+- Integration entries that fail setup retry automatically: 30 s, 1, 2, 5, 10, 15, then every 30 min; login/credential errors (401/403/unauthorized/password/API key…) are not retried (account lockouts)
+- AI tools: `list_repairs`, `retry_integration`; `system_health` includes disk + open repairs
+
 ### Heating (see docs/heating.md)
 
 - `GET /api/heating` → full glance status:
