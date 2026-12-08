@@ -438,6 +438,16 @@ html {
 .home-row__icon[data-tone="danger"] {
   color: var(--danger);
 }
+/* Daily brief */
+.home-brief__icon[data-tone="heat"] {
+  color: var(--home-heat);
+}
+.home-brief__icon[data-tone="warn"] {
+  color: var(--home-warn);
+}
+.home-brief__attention {
+  background: color-mix(in oklab, var(--home-warn) 10%, transparent);
+}
 /* Overlay column: card / answer sheet stacked above the composer, bottom centre. */
 .home-overlay {
   position: absolute;

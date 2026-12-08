@@ -257,6 +257,7 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     let engine = alfred::automation::Engine::new(hub.clone());
     engine.start().await?;
     let _learning = alfred::learning::Learning::start(hub.clone(), engine.clone()).await;
+    let _brief = alfred::brief::Brief::start(hub.clone(), engine.clone());
     let plugins = alfred::plugins::PluginManager::new(hub.clone());
     plugins.start().await;
     let ai = alfred::ai::Assistant::new(hub.clone(), engine.clone());

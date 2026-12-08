@@ -1,0 +1,76 @@
+// Daily brief (crates/alfred/src/brief.rs): what Alfred did on its own in the last 24 h, why, and one-tap undo.
+import { signal } from "@rivetjs/reactivity";
+import { request } from "../api/client.ts";
+
+export interface BriefChange {
+  entity_id: string;
+  name: string;
+  from: string;
+  to: string;
+  text: string;
+}
+export interface BriefItem {
+  id: string;
+  at: string;
+  automation: string;
+  name: string;
+  /** what changed, in words */
+  text: string;
+  why: string;
+  learned: boolean;
+  changes: BriefChange[];
+  undone: string | null;
+  /** changed back by hand soon after */
+  reverted: string | null;
+  can_undo: boolean;
+  /** after the user's last look */
+  new: boolean;
+}
+export interface BriefAttention {
+  automation: string;
+  name: string;
+  overrides: number;
+  runs: number;
+  text: string;
+}
+export interface Brief {
+  headline: string;
+  total: number;
+  new: number;
+  items: BriefItem[];
+  heating: { text: string; saved: number; cost: number; unit: string; adjustments: number; plan: string | null } | null;
+  attention: BriefAttention[];
+}
+
+export const brief = signal<Brief | null>(null);
+
+export async function refreshBrief(): Promise<void> {
+  try {
+    brief.set(await request<Brief>("brief"));
+  } catch {
+    // older hub or not signed in: no brief
+  }
+}
+
+/** The user opened the brief: nothing in it is new any more. */
+export async function markBriefSeen(): Promise<void> {
+  const b = brief();
+  if (!b?.new) return;
+  brief.set({ ...b, new: 0, items: b.items.map((i) => ({ ...i, new: false })) });
+  await request("brief/seen", { method: "POST" }).catch(() => {});
+}
+
+export async function undoBrief(id: string): Promise<void> {
+  await request("brief/undo", { method: "POST", body: { id } });
+  await refreshBrief();
+}
+
+export async function pauseFromBrief(automation: string): Promise<void> {
+  await request("brief/pause", { method: "POST", body: { automation } });
+  await refreshBrief();
+}
+
+export async function keepFromBrief(automation: string): Promise<void> {
+  await request("brief/keep", { method: "POST", body: { automation } });
+  await refreshBrief();
+}

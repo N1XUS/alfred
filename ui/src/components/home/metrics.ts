@@ -3,6 +3,7 @@ import { computed, signal } from "@rivetjs/reactivity";
 import { heating } from "../../api/heating.ts";
 import { domainOf, entityName } from "../../api/store.ts";
 import { entity, entityIds } from "../../api/ws.ts";
+import { brief } from "../../lib/brief.ts";
 import { ideas } from "../../lib/ideas.ts";
 import { repairs } from "../../lib/repairs.ts";
 
@@ -52,7 +53,7 @@ export type SummaryPart = { key: string; text: string; tone?: "danger" | "warn" 
 
 /**
  * The home in one calm line, most important first (narrow screens truncate the tail): alerts, open doors / windows,
- * heating, occupancy, lights, today's heating cost. Every part comes from live data; nothing is shown when unknown.
+ * heating, occupancy, lights, what Alfred did on its own since you last looked, today's heating cost. Every part comes from live data; nothing is shown when unknown.
  */
 export function summaryParts(occupiedRooms: number | null): SummaryPart[] {
   const out: SummaryPart[] = [];
@@ -66,6 +67,8 @@ export function summaryParts(occupiedRooms: number | null): SummaryPart[] {
   const op = openings();
   if (op.length === 1) out.push({ key: "openings", text: `${entityName(op[0]!)} open`, tone: "warn" });
   else if (op.length > 1) out.push({ key: "openings", text: `${op.length} doors & windows open`, tone: "warn" });
+  const b = brief();
+  if (b?.attention.length) out.push({ key: "brief-ask", text: "Alfred has a question", tone: "warn" });
   const h = heating();
   if (h?.configured) {
     const zs = heatingZones();
@@ -80,6 +83,7 @@ export function summaryParts(occupiedRooms: number | null): SummaryPart[] {
   if (occupiedRooms !== null && occupiedRooms > 0) out.push({ key: "occupancy", text: `${occupiedRooms} room${occupiedRooms === 1 ? "" : "s"} occupied` });
   const lo = lightsOn().length;
   if (lo > 0) out.push({ key: "lights", text: `${lo} light${lo === 1 ? "" : "s"} on` });
+  if (b?.new) out.push({ key: "brief", text: b.new === 1 ? "Alfred did 1 thing" : `Alfred did ${b.new} things` });
   const n = ideas().length;
   if (n > 0) out.push({ key: "ideas", text: n === 1 ? "1 idea" : `${n} ideas` });
   if (h?.configured && h.today.kwh > 0) out.push({ key: "cost", text: `${h.today.cost.toLocaleString(undefined, { style: "currency", currency: currencyOf(h.price.unit) })} today` });

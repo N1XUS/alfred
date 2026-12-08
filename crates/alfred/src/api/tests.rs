@@ -92,6 +92,11 @@ async fn sensitive_services_are_admin_only() {
     assert_eq!(st, StatusCode::FORBIDDEN, "{v}");
     let (st, _) = call(&t, "POST", "/api/services/mqtt/publish", Some(&t.user), Some(json!({ "topic": "x" })), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
+    // setup interview answers and brief actions change the house / automations
+    for path in ["/api/services/onboarding/answer", "/api/services/onboarding/describe", "/api/services/brief/undo", "/api/services/brief/pause"] {
+        let (st, v) = call(&t, "POST", path, Some(&t.user), Some(json!({})), None).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{path}: {v}");
+    }
     // Ordinary services are fine (homeassistant.turn_on on nothing).
     let (st, v) = call(&t, "POST", "/api/services/homeassistant/turn_on", Some(&t.user), Some(json!({})), None).await;
     assert_eq!(st, StatusCode::OK, "{v}");

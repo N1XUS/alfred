@@ -8,13 +8,15 @@ import { clientEffect, For, lazyComponent, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Segment } from "@rivetjs/ui/segment";
 import { Skeleton } from "@rivetjs/ui/skeleton";
-import { BellRing, Box, ChevronDown, ChevronRight, DoorOpen, FileUp, Flame, House, Lightbulb, Map as MapIcon, ShieldCheck, Sparkles, User } from "lucide";
+import { BellRing, Box, ChevronDown, ChevronRight, DoorOpen, FileUp, Flame, House, Lightbulb, Map as MapIcon, ShieldCheck, Sparkles, User, Workflow } from "lucide";
 import { fmtMoney, fmtPower, heating, watchHeating } from "../api/heating.ts";
 import { house, houseError, loadHouse, type HouseResponse } from "../api/house.ts";
 import { callService, entityName, isAdmin } from "../api/store.ts";
 import { ideas, refreshIdeas } from "../lib/ideas.ts";
 import { refreshRepairs, repairs } from "../lib/repairs.ts";
 import { IdeasCard } from "../components/home/IdeasCard.tsx";
+import { BriefCard } from "../components/home/BriefCard.tsx";
+import { brief, refreshBrief } from "../lib/brief.ts";
 import { InterviewCard } from "../components/home/Interview.tsx";
 import { interview, interviewClosed, interviewFloor, loadInterview, restartInterview } from "../api/interview.ts";
 import { connection, subscribeEvents } from "../api/ws.ts";
@@ -53,7 +55,7 @@ const AnswerSheet = lazyComponent(
   lazyOptions(() => null, "the answer"),
 );
 
-type MetricId = "summary" | "heating" | "lights" | "openings" | "alerts" | "ideas";
+type MetricId = "summary" | "heating" | "lights" | "openings" | "alerts" | "ideas" | "brief";
 type CardState = { kind: "room"; id: string } | { kind: "device"; id: string } | { kind: "metric"; id: MetricId } | null;
 type CardSignal = ReturnType<typeof signal<CardState>>;
 
@@ -64,6 +66,12 @@ export function Home() {
     void loadConversations();
   });
   clientEffect(() => watchHeating());
+  // What Alfred did on its own (everyone sees it; undo is for admins)
+  clientEffect(() => {
+    void refreshBrief();
+    const t = setInterval(() => void refreshBrief(), 2 * 60_000);
+    return () => clearInterval(t);
+  });
   clientEffect(() => {
     if (!isAdmin()) return;
     const refresh = () => {
@@ -417,6 +425,7 @@ function CardFor(props: { c: NonNullable<CardState>; card: CardSignal; live: () 
   if (c.id === "summary") return <SummaryCard card={props.card} live={props.live} onClose={close} />;
   if (c.id === "heating") return <HeatingCard onClose={close} />;
   if (c.id === "ideas") return <IdeasCard onClose={close} />;
+  if (c.id === "brief") return <BriefCard onClose={close} />;
   if (c.id === "lights")
     return (
       <ListCard
@@ -513,6 +522,18 @@ function SummaryCard(props: { card: CardSignal; live: () => Map<string, RoomLive
         {row(Lightbulb, "Lights", () => (lightsOn().length ? `${lightsOn().length} on` : "All off"), "lights", () => (lightsOn().length ? "warn" : undefined))}
         {row(DoorOpen, "Doors & windows", () => (openings().length ? `${openings().length} open` : "All closed"), "openings", () => (openings().length ? "warn" : undefined))}
         <Show when={alerts().length > 0}>{row(BellRing, "Alerts", () => `${alerts().length}`, "alerts", () => "danger")}</Show>
+        <Show when={(brief()?.total ?? 0) > 0 || (brief()?.attention.length ?? 0) > 0}>
+          {row(
+            Workflow,
+            "What Alfred did",
+            () => {
+              const b = brief()!;
+              return b.attention.length ? (b.attention.length === 1 ? "1 question" : `${b.attention.length} questions`) : b.new ? `${b.new} new` : `${b.total} today`;
+            },
+            "brief",
+            () => (brief()?.attention.length ? "warn" : undefined),
+          )}
+        </Show>
         <Show when={ideas().length > 0}>{row(Sparkles, "Ideas from Alfred", () => `${ideas().length} new`, "ideas")}</Show>
         <Show when={isAdmin() && repairs() !== null}>
           <li>

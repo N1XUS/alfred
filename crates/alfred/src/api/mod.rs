@@ -8,6 +8,7 @@ mod discovery;
 mod heating;
 mod homekit;
 mod house;
+mod brief;
 mod interview;
 mod media;
 mod oauth2;
@@ -93,6 +94,7 @@ pub fn router(state: AppState) -> axum::Router {
         .merge(homekit::routes())
         .merge(house::routes())
         .merge(interview::routes())
+        .merge(brief::routes())
         .merge(media::routes())
         .merge(oauth2::routes())
         .merge(voice::routes())
@@ -209,6 +211,9 @@ pub fn is_sensitive_service(domain: &str, service: &str) -> bool {
 pub fn is_admin_only_service(domain: &str, service: &str) -> bool {
     (domain == crate::integrations::heating::DOMAIN && crate::integrations::heating::is_admin_only(service)) || (domain == crate::integrations::wifi_sensing::DOMAIN && crate::integrations::wifi_sensing::is_admin_only(service))
         || (domain == crate::integrations::xiaomi_miwifi::DOMAIN && crate::integrations::xiaomi_miwifi::is_admin_only(service))
+        // setup interview rebuilds the house plan; brief undo/pause/keep act on automations' work
+        || (domain == "onboarding" && service != "get")
+        || (domain == "brief" && matches!(service, "undo" | "pause" | "keep"))
 }
 
 /// Non-admins may not call sensitive or admin-only services.

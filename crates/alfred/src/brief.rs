@@ -1,0 +1,584 @@
+//! Daily brief: what Alfred did on its own, why, and a one-tap undo.
+//!
+//! Listens to the bus. An automation run (`automation_triggered`, context = run) owns every service call made
+//! in that context or its children, and every state change those calls cause (same context, or on a targeted
+//! entity within [`LINK_S`] seconds). Each run that changed something becomes an [`Entry`] with the states
+//! before, so it can be undone. Heating / schedule adjustments are only counted; the heating line in the brief
+//! comes from the heating runtime's status (today's cost and saving).
+//!
+//! Feedback: undoing an entry, or changing an entity back by hand within [`REVERT_MIN`] minutes, counts
+//! against that automation. Two or more in a week puts it under `attention` ("Pause it" / "Keep it").
+//!
+//! kv: `brief/log` (7 days, at most [`MAX_ENTRIES`]), `brief/seen` (user → last look), `brief/keep`
+//! (automation → attention dismissed until).
+
+use crate::automation::engine::apply_scene_states;
+use crate::automation::Engine;
+use crate::core::{bus, slugify, Context, Event, Hub, State, Target, EVENT_AUTOMATION_TRIGGERED, EVENT_CALL_SERVICE, EVENT_STATE_CHANGED};
+use anyhow::{anyhow, bail, Result};
+use chrono::{DateTime, Duration, Utc};
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::{Arc, Weak};
+
+const K_LOG: &str = "brief/log";
+const K_SEEN: &str = "brief/seen";
+const K_KEEP: &str = "brief/keep";
+const KEEP_DAYS: i64 = 7;
+const MAX_ENTRIES: usize = 300;
+/// A state change this soon after an automation's call on that entity belongs to the run.
+const LINK_S: i64 = 20;
+/// Changing an entity back by hand this soon counts as overriding the automation.
+const REVERT_MIN: i64 = 30;
+/// Overrides in a week that make an automation worth asking about.
+const ATTENTION_AT: usize = 2;
+/// Attributes kept for undo (same as scene snapshots).
+const UNDO_ATTRS: [&str; 8] = ["brightness", "color_temp_kelvin", "rgb_color", "percentage", "current_position", "temperature", "hvac_mode", "volume_level"];
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Change {
+    pub entity_id: String,
+    pub name: String,
+    /// State before the run (scene format: `{state, brightness?, …}`), for undo.
+    pub before: Value,
+    pub from: String,
+    pub to: String,
+    /// Display value after ("21°" for a thermostat), empty = `to`.
+    #[serde(default)]
+    pub to_label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Entry {
+    /// Run context id.
+    pub id: String,
+    pub at: DateTime<Utc>,
+    /// `automation.x`
+    pub automation: String,
+    pub name: String,
+    pub why: String,
+    /// A rule Alfred learned (automation `learned_*`).
+    #[serde(default)]
+    pub learned: bool,
+    pub changes: Vec<Change>,
+    #[serde(default)]
+    pub undone: Option<DateTime<Utc>>,
+    /// Changed back by hand soon after.
+    #[serde(default)]
+    pub reverted: Option<DateTime<Utc>>,
+}
+
+impl Entry {
+    fn overridden(&self) -> bool {
+        self.undone.is_some() || self.reverted.is_some()
+    }
+}
+
+#[derive(Default)]
+struct Live {
+    /// context id → run (entry) id; runs not yet in the log wait in `pending`.
+    runs: HashMap<String, String>,
+    order: VecDeque<String>,
+    pending: HashMap<String, Entry>,
+    /// entity → (run id, when the run called a service on it)
+    targets: HashMap<String, (String, DateTime<Utc>)>,
+    /// heating / schedule commands (last 24 h)
+    heating: VecDeque<DateTime<Utc>>,
+}
+
+impl Live {
+    fn link(&mut self, ctx_id: &str, run: &str) {
+        if self.runs.insert(ctx_id.to_owned(), run.to_owned()).is_none() {
+            self.order.push_back(ctx_id.to_owned());
+            while self.order.len() > 4000 {
+                if let Some(o) = self.order.pop_front() {
+                    self.runs.remove(&o);
+                    self.pending.remove(&o);
+                }
+            }
+        }
+    }
+    fn run_of(&self, c: &Context) -> Option<String> {
+        self.runs.get(&c.id).or_else(|| c.parent_id.as_ref().and_then(|p| self.runs.get(p))).cloned()
+    }
+}
+
+pub struct Brief {
+    hub: Arc<Hub>,
+    engine: Arc<Engine>,
+    log: Mutex<Vec<Entry>>,
+    live: Mutex<Live>,
+}
+
+fn is_heating(c: &Context) -> bool {
+    c.id.starts_with(crate::integrations::heating::runtime::CTX_PREFIX) || c.id.starts_with(crate::core::climate_schedule::CONTEXT_PREFIX)
+}
+
+/// Scene-format snapshot of a state (what undo puts back).
+fn snapshot(s: &State) -> Value {
+    let mut v = Map::new();
+    v.insert("state".into(), json!(s.state));
+    for k in UNDO_ATTRS {
+        if let Some(a) = s.attributes.get(k).filter(|a| !a.is_null()) {
+            v.insert(k.into(), a.clone());
+        }
+    }
+    Value::Object(v)
+}
+
+fn to_label(s: &State) -> String {
+    match s.domain() {
+        "climate" => s.attributes.get("temperature").and_then(Value::as_f64).map(|t| format!("{t}°")).unwrap_or_default(),
+        "cover" => s.attributes.get("current_position").and_then(Value::as_i64).filter(|p| *p > 0 && *p < 100).map(|p| format!("{p}%")).unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
+/// "Turned off Hall light", "Set Living room to 21°".
+pub fn change_text(c: &Change) -> String {
+    let domain = c.entity_id.split('.').next().unwrap_or("");
+    let n = &c.name;
+    match (domain, c.to.as_str()) {
+        ("cover" | "valve", _) if !c.to_label.is_empty() => format!("Set {n} to {}", c.to_label),
+        ("cover" | "valve", "open") => format!("Opened {n}"),
+        ("cover" | "valve", "closed") => format!("Closed {n}"),
+        ("lock", "locked") => format!("Locked {n}"),
+        ("lock", "unlocked") => format!("Unlocked {n}"),
+        ("climate", "off") => format!("Turned off {n}"),
+        ("climate", _) if !c.to_label.is_empty() => format!("Set {n} to {}", c.to_label),
+        (_, "on") if c.from == "on" => format!("Adjusted {n}"),
+        (_, "on") => format!("Turned on {n}"),
+        (_, "off") => format!("Turned off {n}"),
+        (_, "playing") => format!("Started {n}"),
+        (_, "paused") => format!("Paused {n}"),
+        (_, to) => format!("Set {n} to {to}"),
+    }
+}
+
+/// "Turned on Floor lamp and Kitchen spots, closed Blinds": changes with the same verb share it.
+fn entry_text(e: &Entry) -> String {
+    // (verb, names) in order of first appearance
+    let mut groups: Vec<(String, Vec<String>)> = vec![];
+    for c in &e.changes {
+        let text = change_text(c);
+        let (verb, rest) = match text.strip_suffix(c.name.as_str()) {
+            Some(v) if text.starts_with(v) && !v.is_empty() => (v.trim_end().to_owned(), c.name.clone()),
+            _ => (text.clone(), String::new()),
+        };
+        match groups.iter_mut().find(|(v, _)| *v == verb && !rest.is_empty()) {
+            Some((_, names)) => names.push(rest),
+            None => groups.push((verb, if rest.is_empty() { vec![] } else { vec![rest] })),
+        }
+    }
+    let list = |names: &[String]| match names.len() {
+        0 => String::new(),
+        1 => names[0].clone(),
+        2 => format!("{} and {}", names[0], names[1]),
+        3 => format!("{}, {} and {}", names[0], names[1], names[2]),
+        n => format!("{}, {} and {} more", names[0], names[1], n - 2),
+    };
+    let parts: Vec<String> = groups.iter().map(|(v, names)| if names.is_empty() { v.clone() } else { format!("{v} {}", list(names)) }).collect();
+    if parts.is_empty() {
+        return e.name.clone();
+    }
+    let mut out = parts.join(", ");
+    // later verbs lower-case: "Turned on X, closed Y"
+    if parts.len() > 1 {
+        out = parts.iter().enumerate().map(|(i, p)| if i == 0 { p.clone() } else { lower_first(p) }).collect::<Vec<_>>().join(", ");
+    }
+    out
+}
+
+fn lower_first(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_lowercase().chain(c).collect()).unwrap_or_default()
+}
+
+/// Plain-language reason from the automation's description or its trigger.
+fn why(hub: &Hub, description: &str, source: &str) -> String {
+    if !description.trim().is_empty() {
+        return description.trim().to_owned();
+    }
+    let name = |id: &str| hub.states.get(id).map(|s| s.name()).unwrap_or_else(|| id.to_owned());
+    if let Some(t) = source.strip_prefix("time ") {
+        return format!("Scheduled for {}", t.get(..5).unwrap_or(t));
+    }
+    if let Some(id) = source.strip_prefix("numeric state of ") {
+        return format!("{} crossed its limit", name(id));
+    }
+    if let Some(id) = source.strip_prefix("state of ") {
+        return format!("{} changed", name(id));
+    }
+    match source {
+        "sunset" => "At sunset".into(),
+        "sunrise" => "At sunrise".into(),
+        "time pattern" => "On its repeating schedule".into(),
+        "template" => "Its condition became true".into(),
+        "" => "It was triggered".into(),
+        s => format!("Triggered by {s}"),
+    }
+}
+
+impl Brief {
+    pub fn start(hub: Arc<Hub>, engine: Arc<Engine>) -> Arc<Self> {
+        let log = hub.storage.get::<Vec<Entry>>(K_LOG).ok().flatten().unwrap_or_default();
+        let me = Arc::new(Self { hub: hub.clone(), engine, log: Mutex::new(log), live: Mutex::new(Live::default()) });
+        let mut rx = hub.bus.subscribe();
+        let weak: Weak<Self> = Arc::downgrade(&me);
+        tokio::spawn(async move {
+            while let Some(ev) = bus::recv(&mut rx).await {
+                let Some(b) = weak.upgrade() else { break };
+                b.on_event(&ev);
+            }
+        });
+        me.register_services();
+        me
+    }
+
+    fn save(&self, log: &mut Vec<Entry>) {
+        let cutoff = Utc::now() - Duration::days(KEEP_DAYS);
+        log.retain(|e| e.at >= cutoff);
+        if log.len() > MAX_ENTRIES {
+            let extra = log.len() - MAX_ENTRIES;
+            log.drain(..extra);
+        }
+        if let Err(e) = self.hub.storage.set(K_LOG, &*log) {
+            tracing::warn!("brief: saving log: {e:#}");
+        }
+    }
+
+    fn on_event(&self, ev: &Event) {
+        match ev.event_type.as_str() {
+            EVENT_AUTOMATION_TRIGGERED => {
+                let source = ev.data.get("source").and_then(Value::as_str).unwrap_or_default();
+                if source == "manual" {
+                    return; // run by hand: the user did it
+                }
+                let automation = ev.data.get("entity_id").and_then(Value::as_str).unwrap_or_default().to_owned();
+                let def = self.engine.list().into_iter().find(|a| format!("automation.{}", slugify(&a.id)) == automation);
+                let name = ev.data.get("name").and_then(Value::as_str).map(str::to_owned).or_else(|| def.as_ref().map(|d| d.alias.clone())).unwrap_or_else(|| automation.clone());
+                let e = Entry {
+                    id: ev.context.id.clone(),
+                    at: ev.time_fired,
+                    learned: def.as_ref().is_some_and(|d| d.id.starts_with("learned_")),
+                    why: why(&self.hub, def.as_ref().map(|d| d.description.as_str()).unwrap_or(""), source),
+                    automation,
+                    name,
+                    changes: vec![],
+                    undone: None,
+                    reverted: None,
+                };
+                let mut l = self.live.lock();
+                l.link(&ev.context.id, &ev.context.id);
+                l.pending.insert(ev.context.id.clone(), e);
+            }
+            EVENT_CALL_SERVICE => {
+                let mut l = self.live.lock();
+                if is_heating(&ev.context) {
+                    let now = ev.time_fired;
+                    l.heating.push_back(now);
+                    while l.heating.front().is_some_and(|t| now - *t > Duration::hours(24)) {
+                        l.heating.pop_front();
+                    }
+                    return;
+                }
+                let Some(run) = l.run_of(&ev.context) else { return };
+                l.link(&ev.context.id, &run);
+                let target: Target = serde_json::from_value(ev.data.get("target").cloned().unwrap_or(Value::Null)).unwrap_or_default();
+                let mut ids = self.hub.resolve_target(&target);
+                if let Some(d) = ev.data.get("service_data").and_then(|d| d.get("entity_id")) {
+                    ids.extend(crate::core::value_to_list(d));
+                }
+                for id in ids {
+                    l.targets.insert(id, (run.clone(), ev.time_fired));
+                }
+                let now = ev.time_fired;
+                l.targets.retain(|_, (_, t)| now - *t <= Duration::seconds(LINK_S));
+            }
+            EVENT_STATE_CHANGED => {
+                let Some(ch) = ev.state_change() else { return };
+                let (Some(old), Some(new)) = (ch.old_state, ch.new_state) else { return };
+                let (a, b) = (snapshot(&old), snapshot(&new));
+                if a == b {
+                    return; // only unrelated attributes changed
+                }
+                if is_heating(&ev.context) {
+                    return;
+                }
+                let run = {
+                    let l = self.live.lock();
+                    // a device reporting back in a context of its own counts for the run that just commanded it;
+                    // a person's change never does
+                    l.run_of(&ev.context).or_else(|| {
+                        ev.context.user_id.is_none().then(|| l.targets.get(&new.entity_id).filter(|(_, t)| ev.time_fired - *t <= Duration::seconds(LINK_S)).map(|(r, _)| r.clone())).flatten()
+                    })
+                };
+                match run {
+                    Some(run) => self.record(&run, &old, &new),
+                    None => self.check_revert(&new, ev.time_fired),
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn record(&self, run: &str, old: &State, new: &State) {
+        let change = Change { entity_id: new.entity_id.clone(), name: new.name(), before: snapshot(old), from: old.state.clone(), to: new.state.clone(), to_label: to_label(new) };
+        let mut log = self.log.lock();
+        if let Some(e) = log.iter_mut().rev().find(|e| e.id == run) {
+            match e.changes.iter_mut().find(|c| c.entity_id == change.entity_id) {
+                // first "before" wins; the last "after" counts
+                Some(c) => {
+                    c.to = change.to;
+                    c.to_label = change.to_label;
+                }
+                None => e.changes.push(change),
+            }
+        } else {
+            let Some(mut e) = self.live.lock().pending.remove(run) else { return };
+            e.changes.push(change);
+            log.push(e);
+        }
+        self.save(&mut log);
+    }
+
+    /// Someone (not an automation) put an entity back the way it was before a recent run.
+    fn check_revert(&self, new: &State, at: DateTime<Utc>) {
+        let mut log = self.log.lock();
+        let hit = log.iter_mut().rev().take_while(|e| at - e.at <= Duration::minutes(REVERT_MIN)).find(|e| {
+            !e.overridden() && e.changes.iter().any(|c| c.entity_id == new.entity_id && c.from == new.state && c.to != new.state)
+        });
+        if let Some(e) = hit {
+            e.reverted = Some(at);
+            self.save(&mut log);
+        }
+    }
+
+    // ------------------------------------------------------------ actions
+
+    /// Put back what a run changed. Each entity returns to its state before the run.
+    pub async fn undo(&self, id: &str, ctx: Context) -> Result<Value> {
+        let states = {
+            let mut log = self.log.lock();
+            let e = log.iter_mut().find(|e| e.id == id).ok_or_else(|| anyhow!("nothing to undo with id {id}"))?;
+            if e.undone.is_some() {
+                bail!("already undone");
+            }
+            if Utc::now() - e.at > Duration::hours(24) {
+                bail!("too long ago to undo safely; change it by hand");
+            }
+            e.undone = Some(Utc::now());
+            let states: Map<String, Value> = e.changes.iter().map(|c| (c.entity_id.clone(), c.before.clone())).collect();
+            self.save(&mut log);
+            states
+        };
+        let n = states.len();
+        apply_scene_states(&self.hub, &states, ctx).await;
+        Ok(json!({ "undone": id, "entities": n }))
+    }
+
+    /// Turn the automation off (attention: "Pause it").
+    pub fn pause(&self, automation: &str) -> Result<Value> {
+        let id = self.automation_id(automation)?;
+        self.engine.set_enabled(&id, false)?;
+        Ok(json!({ "paused": automation }))
+    }
+
+    /// Stop asking about this automation for 30 days (attention: "Keep it").
+    pub fn keep(&self, automation: &str) -> Result<Value> {
+        self.automation_id(automation)?;
+        let mut keep: BTreeMap<String, DateTime<Utc>> = self.hub.storage.get(K_KEEP).ok().flatten().unwrap_or_default();
+        keep.insert(automation.to_owned(), Utc::now() + Duration::days(30));
+        keep.retain(|_, t| *t > Utc::now());
+        self.hub.storage.set(K_KEEP, &keep)?;
+        Ok(json!({ "kept": automation }))
+    }
+
+    fn automation_id(&self, entity: &str) -> Result<String> {
+        self.engine.list().into_iter().find(|a| format!("automation.{}", slugify(&a.id)) == entity).map(|a| a.id).ok_or_else(|| anyhow!("no automation {entity}"))
+    }
+
+    pub fn seen(&self, user: &str) -> Result<()> {
+        let mut seen: BTreeMap<String, DateTime<Utc>> = self.hub.storage.get(K_SEEN).ok().flatten().unwrap_or_default();
+        seen.insert(user.to_owned(), Utc::now());
+        self.hub.storage.set(K_SEEN, &seen)
+    }
+
+    // ------------------------------------------------------------ view
+
+    /// Automations overridden [`ATTENTION_AT`]+ times this week (enabled, not kept).
+    fn attention(&self, log: &[Entry]) -> Vec<Value> {
+        let week = Utc::now() - Duration::days(7);
+        let keep: BTreeMap<String, DateTime<Utc>> = self.hub.storage.get(K_KEEP).ok().flatten().unwrap_or_default();
+        let mut by: BTreeMap<&str, (usize, usize, &str)> = BTreeMap::new(); // automation → (overrides, runs, name)
+        for e in log.iter().filter(|e| e.at >= week) {
+            let x = by.entry(e.automation.as_str()).or_insert((0, 0, e.name.as_str()));
+            x.1 += 1;
+            if e.overridden() {
+                x.0 += 1;
+            }
+        }
+        let enabled: Vec<String> = self.engine.list().into_iter().filter(|a| a.enabled).map(|a| format!("automation.{}", slugify(&a.id))).collect();
+        by.into_iter()
+            .filter(|(a, (o, _, _))| *o >= ATTENTION_AT && enabled.iter().any(|x| x == a) && keep.get(*a).is_none_or(|t| *t <= Utc::now()))
+            .map(|(a, (o, runs, name))| {
+                json!({
+                    "automation": a,
+                    "name": name,
+                    "overrides": o,
+                    "runs": runs,
+                    "text": format!("You undid \u{201c}{name}\u{201d} {} this week. Pause it, or tell Alfred what to change?", if o == 2 { "twice".to_owned() } else { format!("{o} times") }),
+                })
+            })
+            .collect()
+    }
+
+    /// The brief for `user`: the last 24 h of what Alfred did, newest first.
+    pub async fn view(&self, user: Option<&str>) -> Value {
+        let now = Utc::now();
+        let seen: Option<DateTime<Utc>> = user.and_then(|u| self.hub.storage.get::<BTreeMap<String, DateTime<Utc>>>(K_SEEN).ok().flatten().and_then(|m| m.get(u).copied()));
+        let day = now - Duration::hours(24);
+        let (items, total, new, attention) = {
+            let log = self.log.lock();
+            let recent: Vec<&Entry> = log.iter().rev().filter(|e| e.at >= day && !e.changes.is_empty()).collect();
+            let new = recent.iter().filter(|e| seen.is_none_or(|s| e.at > s)).count();
+            let items: Vec<Value> = recent
+                .iter()
+                .take(20)
+                .map(|e| {
+                    json!({
+                        "id": e.id,
+                        "at": e.at,
+                        "automation": e.automation,
+                        "name": e.name,
+                        "text": entry_text(e),
+                        "why": e.why,
+                        "learned": e.learned,
+                        "changes": e.changes.iter().map(|c| json!({ "entity_id": c.entity_id, "name": c.name, "from": c.from, "to": c.to, "text": change_text(c) })).collect::<Vec<_>>(),
+                        "undone": e.undone,
+                        "reverted": e.reverted,
+                        "can_undo": e.undone.is_none(),
+                        "new": seen.is_none_or(|s| e.at > s),
+                    })
+                })
+                .collect();
+            (items, recent.len(), new, self.attention(&log))
+        };
+        let adjustments = self.live.lock().heating.iter().filter(|t| **t >= day).count();
+        let heating = self.heating_line(adjustments);
+        let headline = match (total, &heating) {
+            (0, None) => "Nothing to report yet. Alfred lists here what it does on its own.".to_owned(),
+            (0, Some(_)) => "Alfred looked after the heating.".to_owned(),
+            (1, _) => "Alfred did 1 thing for you since yesterday.".to_owned(),
+            (n, _) => format!("Alfred did {n} things for you since yesterday."),
+        };
+        json!({
+            "headline": headline,
+            "since": day,
+            "seen": seen,
+            "total": total,
+            "new": new,
+            "items": items,
+            "heating": heating,
+            "attention": attention,
+        })
+    }
+
+    /// Today's heating in one line (only when heating is set up).
+    fn heating_line(&self, adjustments: usize) -> Option<Value> {
+        let st = crate::integrations::heating::runtime()?.status();
+        if st.get("configured").and_then(Value::as_bool) != Some(true) {
+            return None;
+        }
+        let today = st.get("today").cloned().unwrap_or_default();
+        let unit = st.pointer("/price/unit").and_then(Value::as_str).unwrap_or("€/kWh").replace("/kWh", "");
+        let cost = today.get("cost").and_then(Value::as_f64).unwrap_or(0.0);
+        let saved = today.get("saved").and_then(Value::as_f64).unwrap_or(0.0);
+        let text = if cost < 0.005 && saved < 0.005 {
+            "Heating followed its plan; nothing used yet today.".to_owned()
+        } else if saved >= 0.01 {
+            format!("Heating cost {cost:.2} {unit} today, {saved:.2} {unit} less than keeping every room at its target all day.")
+        } else {
+            format!("Heating cost {cost:.2} {unit} today.")
+        };
+        Some(json!({ "text": text, "cost": cost, "saved": saved, "unit": unit, "adjustments": adjustments, "plan": st.pointer("/plan/headline").cloned().unwrap_or(Value::Null) }))
+    }
+
+    fn register_services(self: &Arc<Self>) {
+        let w = Arc::downgrade(self);
+        let me = move || w.upgrade().ok_or_else(|| anyhow!("brief gone"));
+        let m = me.clone();
+        self.hub.register_service(
+            "brief",
+            "get",
+            "Get daily brief",
+            "What Alfred did on its own in the last 24 h: {headline, items:[{id, at, name (automation), text (what changed), why, learned, changes, undone, reverted, can_undo, new}], heating:{text, saved, cost}, attention:[{automation, name, overrides, text}]}. Use it to tell the user what you did for them; brief.undo puts a run back.",
+            json!({}),
+            Arc::new(move |_hub, call| {
+                let m = m.clone();
+                Box::pin(async move { Ok(m()?.view(call.context.user_id.as_deref()).await) })
+            }),
+        );
+        let m = me.clone();
+        self.hub.register_service(
+            "brief",
+            "undo",
+            "Undo what Alfred did",
+            "Put back every entity an automation run changed (id from brief.get items). Only within 24 h. Counts as feedback against that automation.",
+            json!({ "id": { "description": "item id from brief.get", "required": true, "selector": { "text": {} } } }),
+            Arc::new(move |_hub, call| {
+                let m = m.clone();
+                Box::pin(async move {
+                    let id = call.get_str("id").ok_or_else(|| anyhow!("id required"))?.to_owned();
+                    m()?.undo(&id, call.context.clone()).await
+                })
+            }),
+        );
+        let m = me.clone();
+        self.hub.register_service(
+            "brief",
+            "seen",
+            "Mark brief seen",
+            "The user has seen the brief (items before now stop counting as new).",
+            json!({}),
+            Arc::new(move |_hub, call| {
+                let m = m.clone();
+                Box::pin(async move {
+                    let user = call.context.user_id.clone().ok_or_else(|| anyhow!("only for a signed-in user"))?;
+                    m()?.seen(&user)?;
+                    Ok(Value::Null)
+                })
+            }),
+        );
+        for (svc, name, desc) in [
+            ("pause", "Pause automation from brief", "Turn off an automation the user keeps undoing (attention item). Only with the user's OK."),
+            ("keep", "Keep automation", "The user wants to keep an automation they overrode; stop asking about it for 30 days."),
+        ] {
+            let m = me.clone();
+            self.hub.register_service(
+                "brief",
+                svc,
+                name,
+                desc,
+                json!({ "automation": { "description": "automation entity id, e.g. automation.hall_motion_light", "required": true, "selector": { "entity": { "domain": "automation" } } } }),
+                Arc::new(move |_hub, call| {
+                    let m = m.clone();
+                    Box::pin(async move {
+                        let a = call.get_str("automation").ok_or_else(|| anyhow!("automation required"))?.to_owned();
+                        let b = m()?;
+                        if svc == "pause" {
+                            b.pause(&a)
+                        } else {
+                            b.keep(&a)
+                        }
+                    })
+                }),
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

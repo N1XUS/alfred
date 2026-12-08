@@ -3,6 +3,7 @@
 pub mod ai;
 pub mod api;
 pub mod auth;
+pub mod brief;
 pub mod automation;
 pub mod bluetooth;
 pub mod config;
