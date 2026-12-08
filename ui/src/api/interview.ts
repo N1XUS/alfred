@@ -50,6 +50,18 @@ export interface InterviewView {
   /** devices step: room names to pick from */
   rooms?: string[];
   summary?: InterviewSummary;
+  /** a free-form description can answer this step (describeHome) */
+  can_describe?: boolean;
+  /** describeHome reply: what was taken from the text */
+  understood?: InterviewUnderstood;
+}
+export interface InterviewUnderstood {
+  /** read by the configured AI provider, or on the hub itself */
+  by: "ai" | "local";
+  floors?: number;
+  rooms?: number;
+  heating?: string;
+  emitters?: string;
 }
 export interface InterviewAnswer {
   choice?: string;
@@ -81,13 +93,18 @@ function track(v: InterviewView): InterviewView {
   return v;
 }
 
+/** What the last description filled in (shown once, above the next question). */
+export const interviewUnderstood = signal<InterviewUnderstood | null>(null);
+
 export async function loadInterview(): Promise<InterviewView> {
   return track(await request<InterviewView>(P));
 }
 export async function answerInterview(a: InterviewAnswer): Promise<InterviewView> {
+  interviewUnderstood.set(null);
   return track(await request<InterviewView>(P, { method: "POST", body: a }));
 }
 export async function interviewBack(): Promise<InterviewView> {
+  interviewUnderstood.set(null);
   return track(await request<InterviewView>(`${P}/back`, { method: "POST" }));
 }
 export async function skipInterview(all: boolean): Promise<InterviewView> {
@@ -96,4 +113,10 @@ export async function skipInterview(all: boolean): Promise<InterviewView> {
 export async function restartInterview(): Promise<InterviewView> {
   interviewClosed.set(false);
   return track(await request<InterviewView>(`${P}/restart`, { method: "POST" }));
+}
+/** Answer in the user's own words: fills every question the text covers and moves to the first open one. */
+export async function describeHome(text: string): Promise<InterviewView> {
+  const v = await request<InterviewView>(`${P}/describe`, { method: "POST", body: { text } });
+  interviewUnderstood.set(v.understood ?? null);
+  return track(v);
 }

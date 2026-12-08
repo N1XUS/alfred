@@ -6,6 +6,7 @@ import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { CheckboxGroup } from "@rivetjs/ui/checkbox-group";
+import { TextArea } from "@rivetjs/ui/textarea";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
 import { Check, ChevronLeft, House, Radar, Sparkles } from "lucide";
@@ -18,9 +19,11 @@ import { navigate } from "../../router.ts";
 import { errorMessage } from "../../api/client.ts";
 import {
   answerInterview,
+  describeHome,
   interview,
   interviewBack,
   interviewClosed,
+  interviewUnderstood,
   loadInterview,
   skipInterview,
   type InterviewAnswer,
@@ -28,9 +31,9 @@ import {
 } from "../../api/interview.ts";
 import { FIELD } from "../common.tsx";
 
-const busy = signal<"" | "answer" | "back" | "skip">("");
+const busy = signal<"" | "answer" | "back" | "skip" | "describe">("");
 
-async function run(what: "answer" | "back" | "skip", fn: () => Promise<unknown>) {
+async function run(what: "answer" | "back" | "skip" | "describe", fn: () => Promise<unknown>) {
   if (busy()) return;
   busy.set(what);
   try {
@@ -73,6 +76,9 @@ export function InterviewCard() {
           </Button>
         </div>
       </Show>
+      <Show when={interviewUnderstood() != null && v().kind !== "done"}>
+        <Understood />
+      </Show>
       {() => {
         // one component per step: its local picks reset when the question changes
         const x = v();
@@ -95,6 +101,90 @@ function Question(props: { v: InterviewView }) {
         {props.v.hint ? <p class="mt-0.5 text-[13px] leading-snug text-muted">{props.v.hint}</p> : null}
       </div>
     </div>
+  );
+}
+
+const HEATING: Record<string, string> = {
+  boiler: "a boiler",
+  heat_pump: "a heat pump",
+  electric: "electric heaters",
+  district: "district heating",
+};
+const EMITTERS: Record<string, string> = {
+  radiators: "radiators",
+  underfloor: "underfloor heating",
+  mixed: "underfloor downstairs, radiators upstairs",
+};
+
+/** What the last description filled in, so the user can check it before going on. */
+function Understood() {
+  const parts = computed(() => {
+    const u = interviewUnderstood();
+    if (!u) return "";
+    const out: string[] = [];
+    if (u.floors) out.push(u.floors === 1 ? "1 floor" : `${u.floors} floors`);
+    if (u.rooms) out.push(u.rooms === 1 ? "1 room" : `${u.rooms} rooms`);
+    if (u.heating) out.push(`heated by ${HEATING[u.heating] ?? u.heating}`);
+    if (u.emitters) out.push(EMITTERS[u.emitters] ?? u.emitters);
+    return out.join(" · ");
+  });
+  return (
+    <p class="home-interview__understood" role="status">
+      <Icon icon={Check} size={14} />
+      <span>
+        Got it: {parts()}. {interview()?.can_back ? "Back shows each answer if something's off." : ""}
+      </span>
+    </p>
+  );
+}
+
+/** Answer in your own words: one text can cover floors, rooms and heating at once. */
+function Describe(props: { v: InterviewView }) {
+  const text = signal("");
+  const big = props.v.step === "floors";
+  const submit = () => {
+    const t = text().trim();
+    if (!t || busy()) return;
+    void run("describe", () => describeHome(t));
+  };
+  const button = (
+    <Button type="submit" variant="secondary" class="rounded-full" isDisabled={!text().trim() || busy() !== ""} isPending={busy() === "describe"}>
+      Tell Alfred
+    </Button>
+  );
+  return (
+    <form
+      class={big ? "flex flex-col gap-2" : "flex items-end gap-2"}
+      onSubmit={(e: Event) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
+      {big ? (
+        <>
+          <TextArea
+            variant={FIELD}
+            aria-label="Describe your home"
+            class="min-h-[4.5rem] w-full text-[14px]"
+            value={text}
+            onInput={(e) => text.set(e.currentTarget.value)}
+            onKeyDown={(e: KeyboardEvent) => {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                submit();
+              }
+            }}
+            placeholder={"Or just tell me, e.g. \u201cTwo floors. Kitchen, living room and WC downstairs, 3 bedrooms and a bathroom upstairs. Gas boiler with radiators.\u201d"}
+          />
+          <div class="flex justify-end">{button}</div>
+        </>
+      ) : (
+        <>
+          <TextField class="flex-1" variant={FIELD} aria-label="Answer in your own words" value={text} placeholder="Or type it…" autoComplete="off" />
+          {button}
+        </>
+      )}
+    </form>
   );
 }
 
@@ -138,6 +228,7 @@ function ChoiceStep(props: { v: InterviewView }) {
           </Button>
         ))}
       </div>
+      {props.v.can_describe ? <Describe v={props.v} /> : null}
     </div>
   );
 }

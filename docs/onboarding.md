@@ -11,14 +11,19 @@ Goal (pillar 1): first boot → first running automation in under 10 minutes, no
   - By hand: the rest (`unplaced`, first 30) each get a room picker → answer `assign: [{id, room}]`; a bad room/device refuses the whole answer.
   - Found on the network: discovered, not-added items with **Add** right in the card. One tap when the discovery filled every required field (and no bindkey / plugin / existing entry); otherwise the integration's setup form (same dialog as Integrations). New devices show up in the step within seconds (view re-fetched). "Search again" = `POST /api/discovery/scan`. Nothing is added without a tap.
 - Ideas: `learning.retrain` + device templates (motion → light, window → heating pause, leak → valve …), top 3, accepted ones become automations (`learning.accept_suggestion`). Summary shows minutes to the first automation (the pillar metric).
+- Free-form answers (`onboarding/describe.rs`): floors question has "Or just tell me…" box; heating/emitters have "Or type it…" (view flag `can_describe`). One description fills every answer it covers (floors, rooms per floor, heating, emitters), rebuilds the house, jumps to the first open question; skipped questions go into history, so Back shows each. Card shows "Got it: 3 floors · 7 rooms · heated by a boiler · radiators".
+  - Reader: AI provider first when one is set up (only the fenced description is sent, no home data; JSON checked by `Described::from_ai`, 3 tries, 45 s cap) → else / on failure the local reader (room vocabulary + counts, floor words "downstairs / first floor / upstairs / top floor" per clause, "two-storey", "flat", heating keywords). `understood.by` = `ai` | `local`.
+  - A brought plan (interview started at heating): only heating/emitters taken; rooms refused with a hint.
+  - Typed answers on heating/emitters via `answer {text}` map keywords too ("gas combi" → boiler).
 - "I have a floor plan instead" → import; once a plan is saved the interview continues at heating. "Skip setup" ends it; the house built so far stays.
 
 ## Rules
 - Starts on its own only when there is no house plan (`ALFRED_DEMO=0` installs). Existing hubs: `onboarding.restart` (keeps the plan, starts at heating). A restarted interview never rebuilds a plan it did not make.
 - State: kv `onboarding/interview`. Answers serialized (one lock).
-- Same steps for the assistant / MCP: services `onboarding.get`, `.answer {choice|choices|text}`, `.back`, `.skip {all}`, `.restart` (exposed as tools automatically). Ideas only with the user's OK.
+- Same steps for the assistant / MCP: services `onboarding.get`, `.answer {choice|choices|text}`, `.describe {text}`, `.back`, `.skip {all}`, `.restart` (exposed as tools automatically). Ideas only with the user's OK.
 - REST: `docs/api.md` → `/api/onboarding/interview`.
 
 ## Testing without real devices
 - `ALFRED_DEV_DISCOVERY=<file.json>`: discovery lists these items as if found (`[{domain, unique_id, name, host, port?, options?, properties?}]`). Pair with local mock devices (e.g. a fake Shelly Gen2 on `127.0.0.1:18081`) and `mdns/ssdp/tuya = false` so nothing real shows up. Never on real installs.
+- AI reader: point Settings → AI at a local OpenAI-compatible mock (`provider openai`, `base_url http://127.0.0.1:<port>/v1`) returning canned JSON; never a real key in tests.
 - `ALFRED_DEMO=0` + empty data dir = a real first boot (the demo integration would otherwise seed a plan and skip the interview).

@@ -260,6 +260,20 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     let plugins = alfred::plugins::PluginManager::new(hub.clone());
     plugins.start().await;
     let ai = alfred::ai::Assistant::new(hub.clone(), engine.clone());
+    {
+        // Setup interview: free-form descriptions go to the AI provider when one is set up.
+        let ai = Arc::downgrade(&ai);
+        alfred::onboarding::set_reader(Arc::new(move |text: String| {
+            let ai = ai.clone();
+            Box::pin(async move {
+                let ai = ai.upgrade().ok_or_else(|| anyhow::anyhow!("assistant gone"))?;
+                if !ai.enabled() {
+                    anyhow::bail!("no AI provider");
+                }
+                ai.read_home_description(&text).await
+            })
+        }));
+    }
     alfred::voice::Voice::init(&hub, ai.clone(), cfg.http.port, &cfg.voice);
     // After integrations + plugins: their matchers feed the shared watchers.
     let discovery = alfred::discovery::Discovery::new(hub.clone(), integrations.clone(), plugins.clone(), cfg.discovery.clone());

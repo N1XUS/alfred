@@ -138,3 +138,61 @@ async fn existing_plan_means_no_interview_and_skip_ends_it() {
     assert_eq!(v["step"], "devices", "electric heating has no emitters question");
     assert_eq!(v["items"].as_array().unwrap().len(), 0);
 }
+
+#[tokio::test]
+async fn a_description_answers_several_questions_at_once() {
+    let (h, _d) = hub();
+    let ctx = Context::new();
+    let v = get(&h, ctx.clone()).await;
+    assert_eq!(v["can_describe"], true);
+
+    // heating only: the house questions stay open, heating is remembered
+    let v = describe(&h, "We have a gas combi boiler", ctx.clone()).await.unwrap();
+    assert_eq!(v["step"], "floors");
+    assert_eq!(v["understood"]["heating"], "boiler");
+    assert!(describe(&h, "hello there", ctx.clone()).await.is_err(), "nothing understood = an error, nothing changes");
+
+    let v = describe(&h, "Two floors. Kitchen, living room and a WC downstairs; 3 bedrooms and a bathroom upstairs. Radiators.", ctx.clone()).await.unwrap();
+    assert_eq!(v["understood"]["by"], "local");
+    assert_eq!(v["understood"]["rooms"], 7);
+    assert_eq!(v["step"], "devices", "every house + heating question was covered");
+    assert_eq!(room_names(&h, 0), ["Kitchen", "Living room", "WC"]);
+    assert_eq!(room_names(&h, 1), ["Bedroom 1", "Bedroom 2", "Bedroom 3", "Bathroom"]);
+    let plan = house::load(&h).unwrap();
+    assert!(plan.heat_source.is_some(), "boiler from the first description");
+    assert!(h.registry.area_by_name("Bedroom 3").is_some());
+
+    // back walks through the covered questions, showing the answers
+    let v = back(&h, ctx.clone()).await.unwrap();
+    assert_eq!(v["step"], "emitters");
+    assert!(v["choices"].as_array().unwrap().iter().any(|c| c["id"] == "radiators" && c["selected"] == true));
+    let v = back(&h, ctx.clone()).await.unwrap();
+    assert_eq!(v["step"], "heating");
+
+    // typed answers on a choice question
+    let v = answer(&h, Answer { text: Some("air source heat pump".into()), ..Default::default() }, ctx.clone()).await.unwrap();
+    assert_eq!(v["step"], "emitters");
+    let v = answer(&h, Answer { text: Some("underfloor everywhere".into()), ..Default::default() }, ctx.clone()).await.unwrap();
+    assert_eq!(v["step"], "devices");
+    assert_eq!(v["can_describe"], false);
+
+    // only part of the rooms: the open floor is asked next
+    let v = describe(&h, "Three floors. Downstairs kitchen and lounge, upstairs 2 bedrooms", ctx.clone()).await.unwrap();
+    assert_eq!(v["step"], "rooms:2");
+    assert_eq!(room_names(&h, 0), ["Kitchen", "Lounge"]);
+}
+
+#[tokio::test]
+async fn a_description_leaves_a_brought_plan_alone() {
+    let (h, _d) = hub();
+    let ctx = Context::new();
+    let plan = layout::build(&[FloorSpec { name: "Ground floor".into(), level: 0, rooms: layout::parse_rooms("kitchen, hall") }], None, None).unwrap();
+    house::save(&h, plan, true, ctx.clone()).unwrap();
+    restart(&h, ctx.clone()).await.unwrap();
+    let e = describe(&h, "a flat with 2 bedrooms", ctx.clone()).await.unwrap_err();
+    assert!(e.to_string().contains("layout is already set"), "{e}");
+    let v = describe(&h, "flat with 2 bedrooms and a heat pump", ctx.clone()).await.unwrap();
+    assert_eq!(v["step"], "emitters");
+    assert!(v["understood"].get("rooms").is_none());
+    assert_eq!(room_names(&h, 0), ["Kitchen", "Hall"]);
+}

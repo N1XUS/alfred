@@ -1,5 +1,5 @@
 //! First-run setup interview (`crate::onboarding`): `GET /api/onboarding/interview` (current question),
-//! `POST …` (answer), `POST …/back`, `POST …/skip {all}`, `POST …/restart`. Admin only.
+//! `POST …` (answer), `POST …/back`, `POST …/skip {all}`, `POST …/restart`, `POST …/describe {text}` (free-form answer). Admin only.
 
 use super::{Admin, ApiError, ApiResult, AppState};
 use crate::core::Context;
@@ -17,6 +17,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/onboarding/interview/back", post(back))
         .route("/api/onboarding/interview/skip", post(skip))
         .route("/api/onboarding/interview/restart", post(restart))
+        .route("/api/onboarding/interview/describe", post(describe))
 }
 
 fn bad(e: anyhow::Error) -> ApiError {
@@ -48,4 +49,13 @@ async fn skip(State(s): State<AppState>, Admin(u): Admin, body: Option<Json<Skip
 
 async fn restart(State(s): State<AppState>, Admin(u): Admin) -> ApiResult<Json<Value>> {
     onboarding::restart(&s.hub, Context::user(u.id)).await.map(Json).map_err(bad)
+}
+
+#[derive(Deserialize)]
+struct DescribeBody {
+    text: String,
+}
+
+async fn describe(State(s): State<AppState>, Admin(u): Admin, Json(b): Json<DescribeBody>) -> ApiResult<Json<Value>> {
+    onboarding::describe(&s.hub, &b.text, Context::user(u.id)).await.map(Json).map_err(bad)
 }

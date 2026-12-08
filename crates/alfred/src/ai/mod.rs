@@ -728,6 +728,13 @@ impl Assistant {
         bail!("the model could not produce a valid answer")
     }
 
+    /// Setup interview: read a home description into `{floors, rooms, heating, emitters}` (checked by
+    /// [`crate::onboarding::Described::from_ai`]). Only the description is sent, no home data.
+    pub async fn read_home_description(&self, text: &str) -> Result<Value> {
+        use crate::onboarding::describe_ai as d;
+        self.json_answer(d::AI_SYSTEM, &d::ai_prompt(text), |v| crate::onboarding::Described::from_ai(v).map(|_| ())).await
+    }
+
     pub async fn draft_automation(&self, prompt: &str) -> Result<Value> {
         let system = format!(
             "{}\nYou write home automations. Reply with ONLY a JSON object: {{\"automation\": <Automation>, \"explanation\": \"one or two sentences\"}}.\n\

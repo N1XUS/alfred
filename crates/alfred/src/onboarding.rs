@@ -15,7 +15,14 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+
+mod describe;
+pub use describe::Described;
+/// Prompt pieces for the AI reader (used by [`crate::ai::Assistant::read_home_description`]).
+pub mod describe_ai {
+    pub use super::describe::{ai_prompt, AI_SYSTEM};
+}
 
 const K_STATE: &str = "onboarding/interview";
 /// Serializes read-modify-write of the interview (UI + assistant may answer at once).
@@ -417,6 +424,8 @@ async fn view(hub: &Arc<Hub>, iv: &Interview, ctx: Context) -> Value {
         "can_back": !iv.history.is_empty() && iv.status == "active",
         "house_from_interview": iv.owns_plan,
         "elapsed_s": (iv.finished.unwrap_or_else(Utc::now) - iv.started).num_seconds(),
+        // a free-form description can answer this step (onboarding.describe)
+        "can_describe": iv.status == "active" && (["floors", "heating", "emitters"].contains(&iv.step.as_str()) || iv.step.starts_with("rooms:")),
     });
     let mut v = base;
     let set = |v: &mut Value, extra: Value| {
@@ -577,6 +586,23 @@ fn rooms_from(a: &Answer) -> Vec<RoomSpec> {
     out
 }
 
+fn set_floors(iv: &mut Interview, n: usize) {
+    iv.floors.truncate(n);
+    while iv.floors.len() < n {
+        let i = iv.floors.len();
+        iv.floors.push(FloorSpec { name: FLOOR_NAMES[i].into(), level: i as i32, rooms: vec![] });
+    }
+    if n == 1 {
+        iv.floors[0].name = "Ground floor".into();
+    }
+}
+
+/// Rooms changed: a device confirmed for a room that is gone loses its spot.
+fn forget_lost_rooms(iv: &mut Interview) {
+    let names: BTreeSet<String> = iv.floors.iter().flat_map(|f| f.rooms.iter().map(|r| r.name.to_lowercase())).collect();
+    iv.placed.retain(|(_, r)| names.contains(&r.to_lowercase()));
+}
+
 fn one_choice(a: &Answer) -> Option<String> {
     a.choice.clone().or_else(|| a.choices.as_ref().and_then(|c| c.first().cloned())).or_else(|| a.text.clone()).map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty())
 }
@@ -593,14 +619,7 @@ async fn apply_answer(hub: &Arc<Hub>, iv: &mut Interview, a: &Answer, ctx: Conte
             if !(1..=4).contains(&n) {
                 bail!("Alfred handles 1 to 4 floors for now");
             }
-            iv.floors.truncate(n);
-            while iv.floors.len() < n {
-                let i = iv.floors.len();
-                iv.floors.push(FloorSpec { name: FLOOR_NAMES[i].into(), level: i as i32, rooms: vec![] });
-            }
-            if n == 1 {
-                iv.floors[0].name = "Ground floor".into();
-            }
+            set_floors(iv, n);
             rebuild(hub, iv, ctx)?;
         }
         s if s.starts_with("rooms:") => {
@@ -611,13 +630,15 @@ async fn apply_answer(hub: &Arc<Hub>, iv: &mut Interview, a: &Answer, ctx: Conte
             }
             let f = iv.floors.get_mut(i).ok_or_else(|| anyhow!("no floor {i}"))?;
             f.rooms = rooms;
-            // a device confirmed for a room that is gone loses its spot
-            let names: BTreeSet<String> = iv.floors.iter().flat_map(|f| f.rooms.iter().map(|r| r.name.to_lowercase())).collect();
-            iv.placed.retain(|(_, r)| names.contains(&r.to_lowercase()));
+            forget_lost_rooms(iv);
             rebuild(hub, iv, ctx)?;
         }
         "heating" => {
-            let c = one_choice(a).ok_or_else(|| anyhow!("pick how the home is heated"))?;
+            let mut c = one_choice(a).ok_or_else(|| anyhow!("pick how the home is heated"))?;
+            if !["boiler", "heat_pump", "electric", "district", "unknown"].contains(&c.as_str()) {
+                // typed: "gas combi", "air source heat pump"
+                c = describe::heating_of(&c).unwrap_or(c);
+            }
             if !["boiler", "heat_pump", "electric", "district", "unknown"].contains(&c.as_str()) {
                 bail!("unknown heating '{c}' (boiler, heat_pump, electric, district or unknown)");
             }
@@ -628,7 +649,10 @@ async fn apply_answer(hub: &Arc<Hub>, iv: &mut Interview, a: &Answer, ctx: Conte
             rebuild(hub, iv, ctx)?;
         }
         "emitters" => {
-            let c = one_choice(a).ok_or_else(|| anyhow!("pick what warms the rooms"))?;
+            let mut c = one_choice(a).ok_or_else(|| anyhow!("pick what warms the rooms"))?;
+            if !["radiators", "underfloor", "mixed", "unknown"].contains(&c.as_str()) {
+                c = describe::emitters_of(&c).unwrap_or(c);
+            }
             iv.emitters = match c.as_str() {
                 "radiators" => Some(Emitters::Radiators),
                 "underfloor" => Some(Emitters::Underfloor),
@@ -748,6 +772,127 @@ pub async fn restart(hub: &Arc<Hub>, ctx: Context) -> Result<Value> {
     Ok(view(hub, &iv, ctx).await)
 }
 
+// ---------------------------------------------------------------- free-form answers
+
+/// Reads a description with the configured AI provider (set by `main` once the assistant exists). Returns
+/// the provider's JSON; it fails when no provider is set up, and the local reader takes over.
+pub type Reader = Arc<dyn Fn(String) -> futures::future::BoxFuture<'static, Result<Value>> + Send + Sync>;
+static READER: OnceLock<Reader> = OnceLock::new();
+
+pub fn set_reader(r: Reader) {
+    let _ = READER.set(r);
+}
+
+/// What a description says: the AI reader when it is set up and answers sensibly, else the local reader.
+async fn understand(text: &str) -> (Described, &'static str) {
+    if let Some(r) = READER.get() {
+        match tokio::time::timeout(std::time::Duration::from_secs(45), r(text.to_owned())).await {
+            Ok(Ok(v)) => match Described::from_ai(&v) {
+                Ok(d) if !d.is_empty() => return (d, "ai"),
+                Ok(_) => {}
+                Err(e) => tracing::debug!("onboarding: AI description unusable: {e:#}"),
+            },
+            Ok(Err(e)) => tracing::debug!("onboarding: AI reader: {e:#}"),
+            Err(_) => tracing::warn!("onboarding: AI reader timed out; using the local reader"),
+        }
+    }
+    (describe::read(text), "local")
+}
+
+/// Is `step` answered (for jumping past what a description already covered)?
+fn answered(iv: &Interview, step: &str) -> bool {
+    match step {
+        "floors" => !iv.floors.is_empty(),
+        s if s.starts_with("rooms:") => s[6..].parse::<usize>().ok().and_then(|i| iv.floors.get(i)).is_some_and(|f| !f.rooms.is_empty()),
+        "heating" => iv.heating.is_some(),
+        "emitters" => iv.emitters.is_some() || iv.history.iter().any(|h| h == "emitters"),
+        other => iv.history.iter().any(|h| h == other),
+    }
+}
+
+/// Answer with a description in the user's own words ("two floors, kitchen and living room downstairs, 3
+/// bedrooms upstairs, gas boiler with radiators"). Fills every answer it covers, rebuilds the house, and
+/// moves to the first question still open. The reply adds `understood` ({by: ai | local, floors, rooms,
+/// heating, emitters}) so the UI can say what it took from the text.
+pub async fn describe(hub: &Arc<Hub>, text: &str, ctx: Context) -> Result<Value> {
+    let text = text.trim();
+    if text.is_empty() {
+        bail!("tell me about your home first");
+    }
+    if text.chars().count() > 2000 {
+        bail!("that's a lot; a few sentences are enough");
+    }
+    {
+        let _g = LOCK.lock().await;
+        let iv = current(hub).ok_or_else(|| anyhow!("no interview running (onboarding.restart starts one)"))?;
+        if iv.status != "active" {
+            bail!("the interview is finished (onboarding.restart starts it again)");
+        }
+    }
+    // the AI call can take seconds: read first, then take the lock
+    let (d, by) = understand(text).await;
+    if d.is_empty() {
+        bail!("I couldn't pick out floors, rooms or heating from that. Try something like \"Two floors: kitchen, living room and WC downstairs; 3 bedrooms and a bathroom upstairs. Gas boiler with radiators.\"");
+    }
+    let _g = LOCK.lock().await;
+    let mut iv = current(hub).ok_or_else(|| anyhow!("no interview running"))?;
+    if iv.status != "active" {
+        bail!("the interview is finished");
+    }
+    let house_steps = plan_steps(&iv).iter().any(|s| s == "floors");
+    let mut took = Map::new();
+    if house_steps {
+        if let Some(n) = d.floors {
+            set_floors(&mut iv, n);
+            took.insert("floors".into(), json!(n));
+        }
+        let mut count = 0;
+        for (i, rooms) in d.rooms.iter().enumerate() {
+            if let (false, Some(f)) = (rooms.is_empty(), iv.floors.get_mut(i)) {
+                f.rooms = rooms.clone();
+                count += rooms.len();
+            }
+        }
+        if count > 0 {
+            took.insert("rooms".into(), json!(count));
+        }
+        forget_lost_rooms(&mut iv);
+    }
+    if let Some(h) = &d.heating {
+        iv.heating = Some(h.clone());
+        if !heated_by_water(Some(h)) {
+            iv.emitters = None;
+        }
+        took.insert("heating".into(), json!(h));
+    }
+    if let (Some(e), true) = (&d.emitters, iv.heating.is_none() || heated_by_water(iv.heating.as_deref())) {
+        iv.emitters = match e.as_str() {
+            "radiators" => Some(Emitters::Radiators),
+            "underfloor" => Some(Emitters::Underfloor),
+            _ if iv.floors.len() > 1 => Some(Emitters::Mixed),
+            _ => Some(Emitters::Underfloor),
+        };
+        took.insert("emitters".into(), json!(e));
+    }
+    if took.is_empty() {
+        bail!("this home's layout is already set; tell me about the heating instead (e.g. \"gas boiler with radiators\")");
+    }
+    rebuild(hub, &mut iv, ctx.clone())?;
+    // go to the first open question; the ones before it become history (so back walks through them)
+    let steps = plan_steps(&iv);
+    let target = steps.iter().find(|s| !answered(&iv, s)).cloned().unwrap_or_else(|| "devices".into());
+    let at = steps.iter().position(|s| *s == target).unwrap_or(0);
+    iv.history = steps[..at].to_vec();
+    iv.step = target;
+    store(hub, &iv)?;
+    took.insert("by".into(), json!(by));
+    let mut v = view(hub, &iv, ctx).await;
+    if let Some(o) = v.as_object_mut() {
+        o.insert("understood".into(), Value::Object(took));
+    }
+    Ok(v)
+}
+
 fn answer_from(call: &crate::core::ServiceCall) -> Answer {
     serde_json::from_value(Value::Object(call.data.clone())).unwrap_or_default()
 }
@@ -776,6 +921,18 @@ pub fn register_services(hub: &Arc<Hub>) {
             "assign": { "description": "devices step: [{id, room}] for devices without a proposed room", "selector": { "object": {} } }
         }),
         |hub, call| Box::pin(async move { answer(&hub, answer_from(&call), call.context.clone()).await }),
+    );
+    reg(
+        "describe",
+        "Describe home in setup interview",
+        "Answer several setup questions at once from the user's own words, e.g. \"two floors: kitchen, living room and WC downstairs, 3 bedrooms and a bathroom upstairs; gas boiler with radiators\". Fills floors, rooms per floor, heating and emitters where the text covers them, rebuilds the house and returns the next open question plus understood:{floors, rooms, heating, emitters, by}. Pass the user's text as they wrote it.",
+        json!({ "text": { "description": "the user's description of their home", "required": true, "selector": { "text": { "multiline": true } } } }),
+        |hub, call| {
+            Box::pin(async move {
+                let text = call.data.get("text").and_then(Value::as_str).unwrap_or_default().to_owned();
+                describe(&hub, &text, call.context.clone()).await
+            })
+        },
     );
     reg("back", "Back in setup interview", "Go back to the previous setup question.", json!({}), |hub, call| Box::pin(async move { back(&hub, call.context.clone()).await }));
     reg(

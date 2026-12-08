@@ -1078,6 +1078,18 @@ html {
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
 }
+.home-interview__understood {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--success, currentColor);
+}
+.home-interview__understood > span {
+  color: var(--foreground);
+}
+
 .home-interview__found {
   display: flex;
   flex-direction: column;
