@@ -1,6 +1,6 @@
 // Automation editor: visual form (triggers / conditions / actions), raw JSON, traces and an "Ask AI" draft box.
 import { Icon } from "@rivetjs/kit/icon";
-import { computed, signal, untrack } from "@rivetjs/reactivity";
+import { computed, signal, untrack, type Signal } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
@@ -50,8 +50,10 @@ export function AutomationEditor(props: { id: string | null }) {
   const enabled = signal(true);
   // Recovery (outages): 0 = off.
   const catchUpMin = signal(0);
-  const retryForMin = signal(0);
-  const retryEveryS = signal(60);
+  const retryCount = signal(0);
+  // Interval shown as a number + unit; stored in seconds.
+  const retryEvery = signal(1);
+  const retryUnit = signal<string>("min");
   const lastTriggered = signal<string | null>(null);
   const triggers = signal<Dict[]>([]);
   const conditions = signal<Dict[]>([]);
@@ -119,8 +121,10 @@ export function AutomationEditor(props: { id: string | null }) {
     mode.set(a.mode ?? "single");
     enabled.set(a.enabled ?? true);
     catchUpMin.set(rec?.catch_up_within_min ?? 0);
-    retryForMin.set(rec?.retry_for_min ?? 0);
-    retryEveryS.set(rec?.retry_interval_s ?? 60);
+    retryCount.set(rec?.retry_attempts ?? 0);
+    const secs = rec?.retry_interval_s ?? 60;
+    retryUnit.set(secs % 60 === 0 ? "min" : "s");
+    retryEvery.set(secs % 60 === 0 ? secs / 60 : secs);
     lastTriggered.set(a.last_triggered ?? null);
     triggers.set((a.triggers ?? []) as Dict[]);
     conditions.set((a.conditions ?? []) as Dict[]);
@@ -131,9 +135,10 @@ export function AutomationEditor(props: { id: string | null }) {
   const recovery = (): Recovery | undefined => {
     const r: Recovery = {};
     if (catchUpMin() > 0) r.catch_up_within_min = Math.round(catchUpMin());
-    if (retryForMin() > 0) {
-      r.retry_for_min = Math.round(retryForMin());
-      if (retryEveryS() !== 60) r.retry_interval_s = Math.round(retryEveryS());
+    if (retryCount() > 0) {
+      r.retry_attempts = Math.round(retryCount());
+      const secs = Math.round(retryEvery() * (retryUnit() === "min" ? 60 : 1));
+      if (secs !== 60) r.retry_interval_s = secs;
     }
     return Object.keys(r).length ? r : undefined;
   };
@@ -538,7 +543,7 @@ export function AutomationEditor(props: { id: string | null }) {
                     {() => {
                       version();
                       return untrack(() => (
-                        <RecoverySettings catchUpMin={catchUpMin} retryForMin={retryForMin} retryEveryS={retryEveryS} />
+                        <RecoverySettings catchUpMin={catchUpMin} retryCount={retryCount} retryEvery={retryEvery} retryUnit={retryUnit} />
                       ));
                     }}
                   </div>
@@ -582,21 +587,21 @@ export function AutomationEditor(props: { id: string | null }) {
 type NumSignal = { (): number; set(v: number): void };
 
 /** Advanced: what to do when the hub was off or a device did not answer. */
-function RecoverySettings(props: { catchUpMin: NumSignal; retryForMin: NumSignal; retryEveryS: NumSignal }) {
-  const { catchUpMin, retryForMin, retryEveryS } = props;
+function RecoverySettings(props: { catchUpMin: NumSignal; retryCount: NumSignal; retryEvery: NumSignal; retryUnit: Signal<string> }) {
+  const { catchUpMin, retryCount, retryEvery, retryUnit } = props;
   const catchUp = signal(catchUpMin() > 0);
-  const retry = signal(retryForMin() > 0);
+  const retry = signal(retryCount() > 0);
   const open = signal(catchUp() || retry());
   clientEffect(() => {
     if (catchUp() && catchUpMin() <= 0) catchUpMin.set(60);
     if (!catchUp() && catchUpMin() > 0) catchUpMin.set(0);
   });
   clientEffect(() => {
-    if (retry() && retryForMin() <= 0) retryForMin.set(10);
-    if (!retry() && retryForMin() > 0) retryForMin.set(0);
+    if (retry() && retryCount() <= 0) retryCount.set(3);
+    if (!retry() && retryCount() > 0) retryCount.set(0);
   });
   const summary = () =>
-    [catchUp() && `catch up ≤ ${catchUpMin()} min`, retry() && `retry ${retryForMin()} min`].filter(Boolean).join(" · ") || "off";
+    [catchUp() && `catch up ≤ ${catchUpMin()} min`, retry() && `retry ${retryCount()}× every ${retryEvery()} ${retryUnit() === "min" ? "min" : "s"}`].filter(Boolean).join(" · ") || "off";
   return (
     <Disclosure isExpanded={open} class="rounded-xl border border-separator/70 bg-surface px-4">
       <Disclosure.Heading>
@@ -641,25 +646,33 @@ function RecoverySettings(props: { catchUpMin: NumSignal; retryForMin: NumSignal
             {() =>
               retry() && (
                 <div class="flex flex-wrap items-center gap-2 text-sm">
-                  <span>Keep trying for</span>
+                  <span>Try again</span>
                   <NumInput
-                    aria-label="Retry for minutes"
-                    class="w-24"
+                    aria-label="Number of retries"
+                    class="w-20"
                     min={1}
-                    max={1440}
-                    value={() => retryForMin()}
-                    onChange={(v) => retryForMin.set(Math.max(1, v ?? 1))}
+                    max={100}
+                    value={() => retryCount()}
+                    onChange={(v) => retryCount.set(Math.min(100, Math.max(1, v ?? 1)))}
                   />
-                  <span>minutes, every</span>
+                  <span>times, every</span>
                   <NumInput
-                    aria-label="Retry interval in seconds"
-                    class="w-24"
+                    aria-label="Time between retries"
+                    class="w-20"
                     min={1}
-                    max={3600}
-                    value={() => retryEveryS()}
-                    onChange={(v) => retryEveryS.set(Math.max(1, v ?? 60))}
+                    max={retryUnit() === "min" ? 1440 : 86400}
+                    value={() => retryEvery()}
+                    onChange={(v) => retryEvery.set(Math.max(1, v ?? 1))}
                   />
-                  <span>seconds</span>
+                  <Pick
+                    aria-label="Unit of the time between retries"
+                    class="w-32"
+                    value={retryUnit}
+                    items={[
+                      { value: "s", label: "seconds" },
+                      { value: "min", label: "minutes" },
+                    ]}
+                  />
                 </div>
               )
             }

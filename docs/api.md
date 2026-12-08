@@ -150,7 +150,7 @@ Automation = {
     { "ai": "Prompt for the assistant; it may call tools" },
     { "variables": { "x": "{{ ... }}" } }
   ],
-  "recovery"?: { "catch_up_within_min": 0, "retry_for_min": 0, "retry_interval_s": 60 },
+  "recovery"?: { "catch_up_within_min": 0, "retry_attempts": 0, "retry_interval_s": 60 },
   "last_triggered": "ISO" | null
 }
 ```
@@ -160,7 +160,7 @@ Recovery (Alfred extension, all off by default; UI: automation editor → Recove
 - `catch_up_within_min`: time / sun triggers missed during the outage → latest one runs once on start if due ≤ N min ago and not already run (`last_triggered`). Trigger data: `catch_up: true`, `scheduled`. Conditions still checked.
 - Notification after an outage: which automations were caught up, which missed ones were skipped.
 - Clock behind the heartbeat (no time sync yet after a power cut; Pi has no RTC) → no catch-up + "Clock not set" notification.
-- `retry_for_min` / `retry_interval_s`: failing service / device actions retried (each failure a trace step) until success or the time is up; then the run fails as before. The run counts as running meanwhile (mode `single` ignores new triggers).
+- `retry_attempts` / `retry_interval_s`: a failing service / device action is retried up to `retry_attempts` times (max 100), `retry_interval_s` apart (default 60, 1 s – 1 day); each failure is a trace step; out of retries → the run fails as before ("gave up after N attempts"). The run counts as running meanwhile (mode `single` ignores new triggers).
 - Climate schedules (no settings): failed sends retried with backoff (30 s → 5 min) until the next change point; device back online with a different setpoint → current block re-applied.
 
 | Method | Path | Body | Response |

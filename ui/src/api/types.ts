@@ -319,9 +319,9 @@ export interface Automation {
 export interface Recovery {
   /** Run a time / sun trigger missed while the hub was off if it was due at most this many minutes ago (0 = skip). */
   catch_up_within_min?: number;
-  /** Retry failing actions for this many minutes (0 = no retries). */
-  retry_for_min?: number;
-  /** Seconds between retries (default 60). */
+  /** Retry a failing action this many times (0 = no retries). */
+  retry_attempts?: number;
+  /** Seconds between retries (default 60, up to a day). */
   retry_interval_s?: number;
 }
 

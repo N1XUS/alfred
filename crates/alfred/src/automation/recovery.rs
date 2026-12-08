@@ -152,8 +152,10 @@ mod tests {
 
     #[test]
     fn retry_settings() {
-        let r: super::super::model::Recovery = serde_json::from_value(json!({"retry_for_min": 10, "retry_interval_s": 1})).unwrap();
-        assert_eq!(r.retry(), Some((std::time::Duration::from_secs(600), std::time::Duration::from_secs(1))));
+        let r: super::super::model::Recovery = serde_json::from_value(json!({"retry_attempts": 3, "retry_interval_s": 7200})).unwrap();
+        assert_eq!(r.retry(), Some((3, std::time::Duration::from_secs(7200))), "interval may exceed any window");
+        let r: super::super::model::Recovery = serde_json::from_value(json!({"retry_attempts": 5})).unwrap();
+        assert_eq!(r.retry(), Some((5, std::time::Duration::from_secs(60))), "default interval");
         assert_eq!(super::super::model::Recovery::default().retry(), None);
     }
 }
@@ -246,7 +248,7 @@ mod engine_tests {
         let eng = Engine::new(h.clone());
         eng.start().await.unwrap();
         let mk = |id: &str, ent: &str, rec: Value| serde_json::from_value(json!({"id": id, "alias": id, "triggers": [{"trigger": "event", "event_type": "go"}], "actions": [{"action": "switch.turn_on", "target": {"entity_id": ent}}], "recovery": rec})).unwrap();
-        eng.save(mk("pump", "switch.pump", json!({"retry_for_min": 1, "retry_interval_s": 1}))).unwrap();
+        eng.save(mk("pump", "switch.pump", json!({"retry_attempts": 2, "retry_interval_s": 1}))).unwrap();
         eng.save(mk("fan", "switch.fan", json!({}))).unwrap();
         h.bus.fire(crate::core::Event::new("go", json!({}), Context::new()));
         assert!(until(|| h.states.is_state("switch.pump", "on")).await, "{:?}", eng.traces("pump"));
@@ -255,5 +257,15 @@ mod engine_tests {
         assert_eq!(t.steps.iter().filter(|s| s.error.as_deref() == Some("device offline")).count(), 2, "{:?}", t.steps);
         assert!(until(|| eng.traces("fan").first().is_some_and(|t| t.outcome == "error")).await);
         assert!(h.states.is_state("switch.fan", "off"), "no retry without recovery settings");
+
+        // Out of retries: one retry, still offline → the run fails after 2 attempts.
+        let dead = Arc::new(Flaky(AtomicU32::new(0), 10));
+        h.services.set_owner("switch.heater", dead.clone());
+        h.set_state("switch.heater", "off", Default::default(), Context::new());
+        eng.save(mk("heater", "switch.heater", json!({"retry_attempts": 1, "retry_interval_s": 1}))).unwrap();
+        h.bus.fire(crate::core::Event::new("go", json!({}), Context::new()));
+        assert!(until(|| eng.traces("heater").first().is_some_and(|t| t.outcome == "error")).await, "{:?}", eng.traces("heater"));
+        assert_eq!(dead.0.load(Ordering::SeqCst), 2);
+        assert!(eng.traces("heater")[0].error.as_deref().unwrap_or("").contains("gave up after 2 attempts"), "{:?}", eng.traces("heater")[0].error);
     }
 }

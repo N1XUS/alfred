@@ -53,9 +53,9 @@ pub struct Runner {
     pub hub: Arc<Hub>,
     pub trace: SharedTrace,
     pub context: Context,
-    /// Retry failing service calls for (total, interval): the automation's
+    /// Retry failing service calls (retries, interval): the automation's
     /// `recovery` settings. `None` = fail at once.
-    pub retry: Option<(Duration, Duration)>,
+    pub retry: Option<(u32, Duration)>,
 }
 
 const MAX_STEPS: usize = 500;
@@ -90,14 +90,13 @@ impl Runner {
     /// A service call, retried per `self.retry` while it fails (device
     /// offline, network down). Each failed attempt is a trace step.
     async fn call(&self, p: &str, domain: &str, service: &str, target: Target, data: Map<String, Value>) -> Result<crate::core::CallResult> {
-        let started = std::time::Instant::now();
         let mut attempt = 1u32;
         loop {
             match self.hub.call_service(domain, service, target.clone(), data.clone(), self.context.child()).await {
                 Ok(r) => return Ok(r),
                 Err(e) => {
-                    let Some((total, every)) = self.retry else { return Err(e) };
-                    if started.elapsed() + every > total {
+                    let Some((retries, every)) = self.retry else { return Err(e) };
+                    if attempt > retries {
                         return Err(e.context(format!("gave up after {attempt} attempts")));
                     }
                     self.step(p, json!({ "retry_in_s": every.as_secs(), "attempt": attempt }), Some(format!("{e:#}")));

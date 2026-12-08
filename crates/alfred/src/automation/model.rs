@@ -57,23 +57,23 @@ pub struct Recovery {
     /// minutes ago. 0 = skip missed triggers.
     #[serde(default)]
     pub catch_up_within_min: u32,
-    /// A failing action (device offline, network down) is retried for up to
-    /// this many minutes. 0 = no retries.
+    /// A failing action (device offline, network down) is retried this many
+    /// times. 0 = no retries.
     #[serde(default)]
-    pub retry_for_min: u32,
-    /// Seconds between retries (default 60).
+    pub retry_attempts: u32,
+    /// Seconds between retries (default 60, up to a day).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_interval_s: Option<u32>,
 }
 
 impl Recovery {
     pub fn is_off(&self) -> bool {
-        self.catch_up_within_min == 0 && self.retry_for_min == 0 && self.retry_interval_s.is_none()
+        self.catch_up_within_min == 0 && self.retry_attempts == 0 && self.retry_interval_s.is_none()
     }
 
-    /// (retry for, interval) when retries are on.
-    pub fn retry(&self) -> Option<(Duration, Duration)> {
-        (self.retry_for_min > 0).then(|| (Duration::from_secs(self.retry_for_min.min(24 * 60) as u64 * 60), Duration::from_secs(self.retry_interval_s.unwrap_or(60).clamp(1, 3600) as u64)))
+    /// (retries, interval) when retries are on.
+    pub fn retry(&self) -> Option<(u32, Duration)> {
+        (self.retry_attempts > 0).then(|| (self.retry_attempts.min(100), Duration::from_secs(self.retry_interval_s.unwrap_or(60).clamp(1, 86_400) as u64)))
     }
 }
 
