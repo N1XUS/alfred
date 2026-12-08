@@ -135,6 +135,32 @@ fn sensor_slots(st: &crate::core::State) -> Vec<Slot> {
     pts.iter().enumerate().map(|(i, (t, v))| Slot { start: *t, end: pts.get(i + 1).map(|n| n.0).filter(|n| *n - *t <= Duration::hours(1)).unwrap_or(*t + Duration::hours(1)), value: *v }).collect()
 }
 
+/// Electricity prices: (slots, money unit) from `price_entity`, else the only price sensor, else the heating tariff.
+pub fn price_slots(hub: &Hub, price_entity: Option<&str>, now: DateTime<Utc>) -> Option<(Vec<Slot>, String)> {
+    let sensor = price_entity.map(str::to_owned).or_else(|| match crate::integrations::prices::source_ids().as_slice() {
+        [one] => Some(one.clone()),
+        _ => None,
+    });
+    if let Some(id) = sensor {
+        let st = hub.states.get(&id)?;
+        let money = st.attributes.get("currency").and_then(Value::as_str).map(str::to_owned).or_else(|| st.attributes.get("unit_of_measurement").and_then(Value::as_str).map(|u| u.replace("/kWh", ""))).unwrap_or_else(|| "€".into());
+        let slots = sensor_slots(&st);
+        return (!slots.is_empty()).then_some((slots, money));
+    }
+    // Heating tariff (time-of-use or its price sensor), hourly for 36 h.
+    let rt = crate::integrations::heating::runtime()?;
+    let cfg = rt.config();
+    if !cfg.is_configured() {
+        return None;
+    }
+    let t = &cfg.tariff;
+    let start = crate::integrations::heating::runtime::step_start(now, 1.0);
+    let entity = t.entity_id.as_deref().and_then(|e| hub.states.get(e));
+    let prices = crate::integrations::heating::tariff::forecast(t, hub.core_config().tz(), start, 1.0, 36, entity.as_ref());
+    let slots = prices.iter().enumerate().map(|(k, v)| Slot { start: start + Duration::hours(k as i64), end: start + Duration::hours(k as i64 + 1), value: *v }).collect();
+    Some((slots, t.unit.replace("/kWh", "")))
+}
+
 pub struct SmartCharge {
     hub: Arc<Hub>,
     sessions: Mutex<BTreeMap<String, Session>>,
@@ -186,28 +212,7 @@ impl SmartCharge {
 
     /// Prices for a charger: (slots, money unit).
     pub fn prices(&self, c: &Charger, now: DateTime<Utc>) -> Option<(Vec<Slot>, String)> {
-        let sensor = c.price_entity.clone().or_else(|| match crate::integrations::prices::source_ids().as_slice() {
-            [one] => Some(one.clone()),
-            _ => None,
-        });
-        if let Some(id) = sensor {
-            let st = self.hub.states.get(&id)?;
-            let money = st.attributes.get("currency").and_then(Value::as_str).map(str::to_owned).or_else(|| st.attributes.get("unit_of_measurement").and_then(Value::as_str).map(|u| u.replace("/kWh", ""))).unwrap_or_else(|| "€".into());
-            let slots = sensor_slots(&st);
-            return (!slots.is_empty()).then_some((slots, money));
-        }
-        // Heating tariff (time-of-use or its price sensor), hourly for 36 h.
-        let rt = crate::integrations::heating::runtime()?;
-        let cfg = rt.config();
-        if !cfg.is_configured() {
-            return None;
-        }
-        let t = &cfg.tariff;
-        let start = crate::integrations::heating::runtime::step_start(now, 1.0);
-        let entity = t.entity_id.as_deref().and_then(|e| self.hub.states.get(e));
-        let prices = crate::integrations::heating::tariff::forecast(t, self.hub.core_config().tz(), start, 1.0, 36, entity.as_ref());
-        let slots = prices.iter().enumerate().map(|(k, v)| Slot { start: start + Duration::hours(k as i64), end: start + Duration::hours(k as i64 + 1), value: *v }).collect();
-        Some((slots, t.unit.replace("/kWh", "")))
+        price_slots(&self.hub, c.price_entity.as_deref(), now)
     }
 
     pub async fn tick(&self, now: DateTime<Utc>) {

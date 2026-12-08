@@ -43,4 +43,4 @@ One log of what Alfred did at a better time on its own, with what each move save
 
 - Mower (no integration yet). Irrigation saving uses the configured litres per watering day, not the controller's programs.
 - EV saving uses configured kW × hours, not the metered session energy.
-- Weekly/monthly totals view.
+- Totals per week / 30 days / year: `docs/savings.md`.

@@ -20,6 +20,7 @@ import { periodLabel, statisticsMeta } from "../components/StatisticsChart.tsx";
 import { formatNumber } from "../lib/format.ts";
 import type { IconData } from "../lib/icons.ts";
 import { Tip } from "../components/Tip.tsx";
+import { Savings } from "../components/energy/Savings.tsx";
 import { SmartCharging } from "../components/energy/SmartCharging.tsx";
 
 type RangeKind = "day" | "week" | "month" | "year";
@@ -359,6 +360,9 @@ export function Energy() {
           ))
         )
       }
+      <div class="mt-4">
+        <Savings />
+      </div>
       <div class="mt-4">
         <SmartCharging />
       </div>

@@ -582,7 +582,7 @@ impl Toolbox {
             grant
         };
         self.contexts.record_tool(&ctx, grant, name);
-        if Self::spec_level(name).is_none_or(|l| l > Level::Read) && !matches!(grant.source, Source::Ui) && !matches!(args.get("domain").and_then(Value::as_str), Some("brief" | "ai" | "moves")) {
+        if Self::spec_level(name).is_none_or(|l| l > Level::Read) && !matches!(grant.source, Source::Ui) && !matches!(args.get("domain").and_then(Value::as_str), Some("brief" | "ai" | "moves" | "savings")) {
             crate::brief::announce(&self.hub, &ctx, grant.source.name(), &grant.who(), grant.request.as_deref());
         }
         let r = match name {

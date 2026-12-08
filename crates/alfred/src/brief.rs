@@ -386,7 +386,8 @@ impl Brief {
             let today: Vec<&Entry> = log.iter().filter(|e| e.at >= midnight && !e.changes.is_empty()).collect();
             (today.len(), today.iter().filter(|e| !e.by.is_empty()).count(), self.attention(&log))
         };
-        if n == 0 && attention.is_empty() && crate::moves::best(&moves_today).is_none() {
+        let week = self.week_line();
+        if n == 0 && attention.is_empty() && crate::moves::best(&moves_today).is_none() && week.is_none() {
             return None;
         }
         let mut parts = vec![];
@@ -404,6 +405,7 @@ impl Brief {
         if let Some(m) = crate::moves::best(&moves_today) {
             parts.push(format!("Best move: {}.", best_text(m, self.hub.core_config().tz())));
         }
+        parts.extend(week);
         if let Some(a) = attention.first() {
             parts.push(a["text"].as_str().unwrap_or_default().to_owned());
         }
@@ -766,6 +768,23 @@ impl Brief {
         let mut v = crate::moves::view(&self.hub, &list);
         v["best"] = crate::moves::best(&list).map(|m| json!(best_text(m, self.hub.core_config().tz()))).unwrap_or(Value::Null);
         v
+    }
+
+    /// Sundays: the week's savings and the biggest tip (`crate::savings`), when there is something to say.
+    fn week_line(&self) -> Option<String> {
+        use chrono::Datelike;
+        if self.hub.now_local().weekday() != chrono::Weekday::Sun {
+            return None;
+        }
+        let v = crate::savings::view(&self.hub, "week", Utc::now()).ok()?;
+        let mut out = vec![];
+        if v["money"].as_f64().unwrap_or(0.0) >= 0.01 {
+            out.push(v["text"].as_str().unwrap_or_default().replacen("Saved", "This week Alfred saved", 1).replace(" this week", ""));
+        }
+        if let Some(t) = v["tips"].as_array().and_then(|t| t.iter().find(|t| t["monthly"].as_f64().is_some_and(|m| m >= 1.0))) {
+            out.push(format!("Tip: {} (about {:.0} {} a month).", t["title"].as_str().unwrap_or_default(), t["monthly"].as_f64().unwrap_or(0.0), t["unit"].as_str().unwrap_or_default()));
+        }
+        (!out.is_empty()).then(|| out.join(" "))
     }
 
     /// Today's heating in one line (only when heating is set up).

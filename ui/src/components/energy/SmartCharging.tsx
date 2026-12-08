@@ -43,7 +43,13 @@ export function SmartCharging() {
   clientEffect(() => {
     void load();
     const id = setInterval(() => void load(), 60_000);
-    return () => clearInterval(id);
+    // A savings tip turned smart charging on.
+    const reload = () => void load();
+    window.addEventListener("alfred:smart_charge", reload);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("alfred:smart_charge", reload);
+    };
   });
   const save = async (data: Partial<SmartCharger> & { switch: string }, done?: string) => {
     try {

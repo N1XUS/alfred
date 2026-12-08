@@ -1,6 +1,7 @@
 //! Daily brief (`crate::brief`): `GET /api/brief` (what Alfred did on its own, last 24 h), `POST /api/brief/seen`,
 //! and for admins `POST /api/brief/undo {id}`, `/pause {automation}`, `/keep {automation}`, `PUT /api/brief/evening
-//! {enabled?, at?, service?}`, `POST /api/brief/evening/send`; `GET /api/moves?hours=&domain=` (smart moves, `crate::moves`).
+//! {enabled?, at?, service?}`, `POST /api/brief/evening/send`; `GET /api/moves?hours=&domain=` (smart moves, `crate::moves`);
+//! `GET /api/savings?period=week|month|year` (savings report + tips, `crate::savings`).
 
 use super::{Admin, ApiError, ApiResult, AppState, CurrentUser};
 use crate::core::{Context, Target};
@@ -20,6 +21,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/brief/evening", axum::routing::put(set_evening))
         .route("/api/brief/evening/send", post(send_evening))
         .route("/api/moves", get(moves))
+        .route("/api/savings", get(savings))
 }
 
 #[derive(serde::Deserialize)]
@@ -34,6 +36,16 @@ async fn moves(State(s): State<AppState>, CurrentUser(_): CurrentUser, axum::ext
     let now = chrono::Utc::now();
     let list = crate::moves::between(&s.hub, now - chrono::Duration::minutes((hours * 60.0) as i64), now + chrono::Duration::minutes(1), q.domain.as_deref());
     Ok(Json(crate::moves::view(&s.hub, &list)))
+}
+
+#[derive(serde::Deserialize)]
+struct SavingsQuery {
+    period: Option<String>,
+}
+
+/// `GET /api/savings?period=month`: what Alfred saved and tips for saving more (`crate::savings`).
+async fn savings(State(s): State<AppState>, CurrentUser(_): CurrentUser, axum::extract::Query(q): axum::extract::Query<SavingsQuery>) -> ApiResult<Json<Value>> {
+    crate::savings::view(&s.hub, q.period.as_deref().unwrap_or("week"), chrono::Utc::now()).map(Json).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))
 }
 
 async fn set_evening(State(s): State<AppState>, Admin(u): Admin, Json(b): Json<Map<String, Value>>) -> ApiResult<Json<Value>> {

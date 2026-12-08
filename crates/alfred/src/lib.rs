@@ -17,6 +17,7 @@ pub mod learning;
 pub mod logbuf;
 pub mod mcp;
 pub mod moves;
+pub mod savings;
 pub mod onboarding;
 pub mod plugins;
 pub mod remote;

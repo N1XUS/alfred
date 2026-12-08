@@ -183,7 +183,8 @@ pub struct Learning {
 
 static INSTANCES: Mutex<Vec<Weak<Learning>>> = Mutex::new(Vec::new());
 
-fn instance(hub: &Hub) -> Option<Arc<Learning>> {
+/// The learning engine running on `hub`, if any.
+pub fn instance(hub: &Hub) -> Option<Arc<Learning>> {
     let mut v = INSTANCES.lock();
     v.retain(|w| w.strong_count() > 0);
     v.iter().filter_map(Weak::upgrade).find(|l| std::ptr::eq(Arc::as_ptr(&l.hub), hub))

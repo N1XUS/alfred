@@ -1615,7 +1615,7 @@ impl Runtime {
             "configured": true, "mode": l.persist.mode.as_str(), "effective_mode": mode.as_str(), "headline": headline,
             "price": {"current": l.price_now, "unit": cfg.tariff.unit}, "tariff": {"price": l.price_now, "level": level, "unit": cfg.tariff.unit},
             "power_w": total_w.round(), "power_measured": measured_all,
-            "today": {"kwh": r2(l.today.kwh), "cost": r2(l.today.cost), "baseline_cost": r2(l.today.baseline_cost), "saved": r2((l.today.baseline_cost - l.today.cost).max(0.0)), "decisions": done_today},
+            "today": {"date": l.today.date, "kwh": r2(l.today.kwh), "cost": r2(l.today.cost), "baseline_cost": r2(l.today.baseline_cost), "saved": r2((l.today.baseline_cost - l.today.cost).max(0.0)), "decisions": done_today},
             "sources": sources, "zones": zones, "plan": plan,
             "outdoor": l.outdoor,
             "dhw": self.dhw_status(&cfg, &l, now), "buffer": self.buffer_status(&cfg, &l), "starts_today": l.today.starts.values().sum::<u32>(),
