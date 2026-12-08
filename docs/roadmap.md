@@ -147,23 +147,23 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 - ☐ Custom cards API (web components) + store
 - ☐ Panels: map (+ zone editor), calendar, todo (media browser: bottom sheet from the media widget)
 - ☐ Developer tools: states editor, action caller w/ response, live template preview, events listener, statistics fixer
-- ☐ Device page (entities, automations, logbook, diagnostics, related)
+- ◐ Device page: ✅ entities, automations/scripts/scenes using it, 24 h activity + charts (device sheet); ☐ diagnostics download
 - ☐ Global search + quick bars; notifications inbox
 - ☐ i18n (@rivetjs/i18n catalogs; integration strings); custom themes / accent / per-user theme
 
 ## Stage 6 — platform
 - ◐ Config flows: ✅ OAuth2 application credentials + reauth, ✅ reconfigure with write-only secrets; ☐ multi-step
-- ☐ Areas: floors, labels, categories, area pictures
-- ☐ Update entities: plugins, ESPHome/Shelly/Tuya firmware; install where supported; hub self-update
+- ◐ Areas: ✅ floors, labels (UI + AI tools); ☐ categories, area pictures
+- ◐ Updates: ✅ hub self-update (upload build, helper installs + rolls back); ☐ update entities for plugins, ESPHome/Shelly/Tuya firmware
 - ◐ Backups: ✅ scheduled, retention, encrypted, folder/WebDAV targets, upload + restore from UI; ☐ S3, partial restore
 - ◐ ✅ Repairs (failed/needs-login integrations, offline devices, batteries, backups, disk, clock, failing automations; ignore-until-changed, one-tap retry) + Settings panel + home glance row; ✅ failed integrations auto-retry with back-off; ☐ diagnostics download
 - ☐ Data export: Prometheus `/metrics`, InfluxDB, MQTT statestream; recorder include/exclude UI
 
 ## Stage 7 — security + cloud
 - ☐ Auth: MFA/TOTP, trusted networks, local-only users, IP ban list; per-area/entity permissions
-- ☐ Exposure: Matter bridge, Alexa Smart Home, Google Home (cloud-to-cloud via relay)
-- ☐ Climate cloud: Netatmo, Ecobee, Nest, Tado, Daikin
-- ☐ Weather: built-in met.no, forecasts service
+- ◐ Exposure: ✅ HomeKit bridge; ☐ Matter bridge; Alexa / Google Home skipped (no such speakers in this home)
+- ◐ Climate cloud: ✅ Netatmo; ☐ Ecobee, Tado, Daikin, Nest thermostat
+- ✅ Weather: built-in met.no (`met`, default entry, coordinates rounded), `weather.get_forecasts` daily/hourly
 
 ## Deferred
 - Mobile apps (Web Push, HA Companion compat, native shell) — user decision 2026-12-06
