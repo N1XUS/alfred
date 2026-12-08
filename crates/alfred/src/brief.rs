@@ -301,6 +301,16 @@ fn why(hub: &Hub, description: &str, source: &str) -> String {
     }
 }
 
+/// "Floor 1 underfloor ran 23:00–07:00 at a better price, ≈8.71 € saved".
+fn best_text(m: &crate::moves::Move, tz: chrono_tz::Tz) -> String {
+    let hm = |t: DateTime<Utc>| t.with_timezone(&tz).format("%H:%M").to_string();
+    let what = match m.domain.as_str() {
+        "ev" => format!("{} charged the car {}–{} in the cheapest hours", m.subject, hm(m.from), hm(m.to)),
+        _ => format!("{} ran {}–{} while energy was cheaper", m.subject, hm(m.from), hm(m.to)),
+    };
+    format!("{what}, {} saved", crate::moves::saved_text(&m.saved))
+}
+
 impl Brief {
     pub fn start(hub: Arc<Hub>, engine: Arc<Engine>) -> Arc<Self> {
         let log = hub.storage.get::<Vec<Entry>>(K_LOG).ok().flatten().unwrap_or_default();
@@ -370,12 +380,13 @@ impl Brief {
     /// Today's summary as (title, message), or `None` when there is nothing worth a message.
     pub fn digest(&self) -> Option<(String, String)> {
         let midnight = self.hub.now_local().date_naive().and_hms_opt(0, 0, 0)?.and_local_timezone(self.hub.core_config().tz()).single()?.with_timezone(&Utc);
+        let moves_today = crate::moves::between(&self.hub, midnight, Utc::now() + Duration::minutes(1), None);
         let (n, asked, attention) = {
             let log = self.log.lock();
             let today: Vec<&Entry> = log.iter().filter(|e| e.at >= midnight && !e.changes.is_empty()).collect();
             (today.len(), today.iter().filter(|e| !e.by.is_empty()).count(), self.attention(&log))
         };
-        if n == 0 && attention.is_empty() {
+        if n == 0 && attention.is_empty() && crate::moves::best(&moves_today).is_none() {
             return None;
         }
         let mut parts = vec![];
@@ -389,6 +400,9 @@ impl Brief {
         }
         if let Some(h) = self.heating_line(0).filter(|h| h["cost"].as_f64().unwrap_or(0.0) >= 0.005) {
             parts.push(h["text"].as_str().unwrap_or_default().to_owned());
+        }
+        if let Some(m) = crate::moves::best(&moves_today) {
+            parts.push(format!("Best move: {}.", best_text(m, self.hub.core_config().tz())));
         }
         if let Some(a) = attention.first() {
             parts.push(a["text"].as_str().unwrap_or_default().to_owned());
@@ -694,7 +708,10 @@ impl Brief {
         let (total, asked) = total;
         let adjustments = self.live.lock().heating.iter().filter(|t| **t >= day).count();
         let heating = self.heating_line(adjustments);
+        let moves = self.moves_since(day);
+        let n_moves = moves["moves"].as_array().map_or(0, Vec::len);
         let headline = match (total, &heating) {
+            (0, _) if n_moves > 0 => format!("Alfred timed {} for a better price.", if n_moves == 1 { "1 thing".to_owned() } else { format!("{n_moves} things") }),
             (0, None) => "Nothing to report yet. Alfred lists here what it does on its own.".to_owned(),
             (0, Some(_)) => "Alfred looked after the heating.".to_owned(),
             (n, _) => {
@@ -715,6 +732,7 @@ impl Brief {
             "new": new,
             "items": items,
             "heating": heating,
+            "moves": moves,
             "attention": attention,
             "evening": {
                 "settings": self.evening(),
@@ -742,6 +760,14 @@ impl Brief {
         }
     }
 
+    /// Smart moves since `from` (`crate::moves`): the list, money/other totals and the best one in words.
+    fn moves_since(&self, from: DateTime<Utc>) -> Value {
+        let list = crate::moves::between(&self.hub, from, Utc::now() + Duration::minutes(1), None);
+        let mut v = crate::moves::view(&self.hub, &list);
+        v["best"] = crate::moves::best(&list).map(|m| json!(best_text(m, self.hub.core_config().tz()))).unwrap_or(Value::Null);
+        v
+    }
+
     /// Today's heating in one line (only when heating is set up).
     fn heating_line(&self, adjustments: usize) -> Option<Value> {
         let st = crate::integrations::heating::runtime()?.status();
@@ -759,28 +785,7 @@ impl Brief {
         } else {
             format!("Heating cost {cost:.2} {unit} today.")
         };
-        // The plan's moves that already ran today, biggest saving first.
-        let tz = self.hub.core_config().tz();
-        let hm = |s: &str| DateTime::parse_from_rfc3339(s).map(|t| t.with_timezone(&tz).format("%H:%M").to_string()).unwrap_or_default();
-        let mut moves: Vec<Value> = today
-            .get("decisions")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter(|d| d["saved"].as_f64().unwrap_or(0.0) >= 0.005)
-            .map(|d| {
-                let (subject, saved) = (d["subject"].as_str().unwrap_or_default(), d["saved"].as_f64().unwrap_or(0.0));
-                json!({ "subject": subject, "from": d["from"], "to": d["to"], "saved": saved, "why": d["text"],
-                        "text": format!("{subject} ran {}–{} while energy was cheaper, ≈{saved:.2} {unit} saved", hm(d["from"].as_str().unwrap_or_default()), hm(d["to"].as_str().unwrap_or_default())) })
-            })
-            .collect();
-        moves.sort_by(|a, b| b["saved"].as_f64().unwrap_or(0.0).total_cmp(&a["saved"].as_f64().unwrap_or(0.0)));
-        moves.truncate(3);
-        let text = match moves.first() {
-            Some(m) if m["saved"].as_f64().unwrap_or(0.0) >= 0.01 => format!("{text} Best move: {}.", m["text"].as_str().unwrap_or_default()),
-            _ => text,
-        };
-        Some(json!({ "text": text, "cost": cost, "saved": saved, "unit": unit, "adjustments": adjustments, "moves": moves, "plan": st.pointer("/plan/headline").cloned().unwrap_or(Value::Null) }))
+        Some(json!({ "text": text, "cost": cost, "saved": saved, "unit": unit, "adjustments": adjustments, "plan": st.pointer("/plan/headline").cloned().unwrap_or(Value::Null) }))
     }
 
     fn register_services(self: &Arc<Self>) {
@@ -791,7 +796,7 @@ impl Brief {
             "brief",
             "get",
             "Get daily brief",
-            "What Alfred did in the last 24 h, on its own (automations) or when asked (chat, MCP): {headline, total, asked, items:[{id, at, by (automation|assistant|mcp), name, text (what changed), why, learned, mine, changes, undone, reverted, can_undo, new}], heating:{text, saved, cost, moves:[{subject, from, to, saved, text, why}] (plan moves that ran today, biggest saving first)}, attention:[{automation, name, overrides, text}]}. Use it to tell the user what you did for them; brief.undo puts a run back.",
+            "What Alfred did in the last 24 h, on its own (automations) or when asked (chat, MCP): {headline, total, asked, items:[{id, at, by (automation|assistant|mcp), name, text (what changed), why, learned, mine, changes, undone, reverted, can_undo, new}], heating:{text, saved, cost}, moves:{moves:[{domain, subject, from, to, text (why), saved:[{value, unit, money}], summary}], saved (totals per unit), best (the biggest money saver in words)} (smart moves: things Alfred timed for a better price), attention:[{automation, name, overrides, text}]}. Use it to tell the user what you did for them; brief.undo puts a run back.",
             json!({}),
             Arc::new(move |_hub, call| {
                 let m = m.clone();

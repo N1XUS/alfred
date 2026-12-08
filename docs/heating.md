@@ -185,7 +185,7 @@ Topology templates for `apply_template`: `electric_boiler_ufh_radiators`, `gas_b
   - Block saving = its kWh × baseline average price − its cost, ≥ 0.
   - Blocks scaled down so their sum ≤ plan saving (baseline − plan). TRV run-time summaries and hot-water charges: 0.
   - Estimate: compares price paid, not the extra heat-loss of heating early (that is in the plan total).
-- **Started-decision log** (`heating/decisions` in storage, last 72 h): a decision is logged when a plan first shows it running (that plan priced the whole block); later plans only extend its end and never lower its saving. Skipped when the house planner is off. Today's entries: `GET /api/heating` → `today.decisions`. Daily brief / evening summary: "Best move: Floor 1 underfloor ran 23:00–07:00 while energy was cheaper, ≈8.71 € saved." (`heating.moves` in `brief.get`, top 3).
+- **Started decisions → smart moves**: each tick posts the plan's started decisions (not the source run-time summaries) to the shared moves log (`docs/moves.md`, domain `heating`, saving as money in the tariff's currency). Skipped when the house planner is off. Today's: `GET /api/heating` → `today.decisions` (move JSON).
 
 ## Live control
 

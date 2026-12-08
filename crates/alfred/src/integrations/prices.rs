@@ -210,6 +210,11 @@ pub fn normalize(mut v: Vec<Slot>) -> Vec<Slot> {
     v
 }
 
+/// Price sensors set up now (entity ids).
+pub fn source_ids() -> Vec<String> {
+    SOURCES.lock().keys().cloned().collect()
+}
+
 fn source(call: &ServiceCall) -> Result<Arc<Prices>> {
     let all = SOURCES.lock();
     match call.get_str("entity_id").or_else(|| call.entity_ids.first().map(String::as_str)) {

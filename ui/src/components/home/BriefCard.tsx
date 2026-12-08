@@ -6,7 +6,7 @@ import { signal } from "@rivetjs/reactivity";
 import { clientEffect, For, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { toast } from "@rivetjs/ui/toast";
-import { BellRing, Flame, Hand, MessageCircle, Plug, Sparkles, Undo2, Workflow } from "lucide";
+import { BellRing, Car, Droplets, Flame, Hand, MessageCircle, Plug, Sparkles, Undo2, Workflow } from "lucide";
 import { Switch } from "@rivetjs/ui/switch";
 import { TimeInput } from "../DateTimeInputs.tsx";
 import { Pick } from "../Pick.tsx";
@@ -204,6 +204,21 @@ export function BriefCard(props: { onClose: () => void }) {
                 </span>
               </p>
             </Show>
+            <Show when={(b.moves?.moves.length ?? 0) > 0}>
+              <ul class="flex flex-col gap-1.5 pt-1" aria-label="Timed for a better price">
+                <For each={b.moves.moves} by={(m) => `${m.domain}:${m.subject}:${m.from}`}>
+                  {(m) => (
+                    <li class="flex gap-2.5 text-sm leading-snug">
+                      <Icon icon={moveIcon(m().domain)} size={16} class="home-brief__icon mt-0.5 shrink-0" data-tone={m().domain === "heating" ? "heat" : undefined} />
+                      <span class="min-w-0">
+                        <span class="text-foreground">{m().summary}</span>
+                        <span class="block text-xs text-muted">{m().text}</span>
+                      </span>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </Show>
             {b.items.length ? (
               <ul class="flex flex-col divide-y divide-separator/60">
                 <For each={b.items} by={(i) => `${i.id}:${i.undone ?? ""}:${i.reverted ?? ""}`}>
@@ -221,4 +236,9 @@ export function BriefCard(props: { onClose: () => void }) {
       }}
     </GlassCard>
   );
+}
+
+/** Icon for a smart move's feature. */
+function moveIcon(domain: string) {
+  return domain === "heating" ? Flame : domain === "ev" ? Car : domain === "irrigation" ? Droplets : Sparkles;
 }

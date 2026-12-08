@@ -26,9 +26,6 @@ pub const K_CONFIG: &str = "heating/config";
 pub const K_LEARN: &str = "heating/learn";
 pub const K_STATE: &str = "heating/state";
 pub const K_SCHEDULE: &str = "heating/schedule/";
-/// Plan decisions that started, with their estimated saving (last `DONE_KEEP_H` hours).
-pub const K_DONE: &str = "heating/decisions";
-const DONE_KEEP_H: i64 = 72;
 
 /// Context id prefix of every command the heating controller sends.
 pub const CTX_PREFIX: &str = "heating:";
@@ -179,8 +176,8 @@ pub struct Live {
     feed: HashMap<String, (f64, DateTime<Utc>, f64)>,
     learn: LearnAcc,
     pub today: Today,
-    /// Plan decisions that have started (see `log_started`).
-    pub done: Vec<planner::Decision>,
+    /// Started plan decisions last posted to the moves log (skip identical reposts).
+    posted: Vec<crate::moves::Move>,
     /// 30-min history per zone: (time, operative, heating fraction).
     pub history: BTreeMap<String, VecDeque<HistPoint>>,
     hist_acc: BTreeMap<String, (f64, f64)>,
@@ -333,44 +330,25 @@ fn parse_t(s: &str) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(s).ok().map(|t| t.with_timezone(&Utc))
 }
 
-/// Merge the plan's started decisions into `log`. A decision is logged the first time a plan shows it
-/// running (that plan priced the whole block). Later plans see the same block cut at "now": they only
-/// extend its end and never lower its saving. The source run-time summaries are not decisions and are
-/// skipped. Entries older than `DONE_KEEP_H` are dropped. Returns whether the log changed.
-pub fn log_started(log: &mut Vec<planner::Decision>, plan: &[planner::Decision], sources: &[String], now: DateTime<Utc>) -> bool {
-    let before = log.len();
-    log.retain(|d| parse_t(&d.to).is_some_and(|t| t > now - Duration::hours(DONE_KEEP_H)));
-    let mut changed = log.len() != before;
-    for d in plan {
-        if sources.contains(&d.subject) {
-            continue;
-        }
-        let (Some(from), Some(to)) = (parse_t(&d.from), parse_t(&d.to)) else { continue };
-        if from > now {
-            continue;
-        }
-        let same = log.iter_mut().find(|x| x.subject == d.subject && parse_t(&x.from).is_some_and(|f| f < to) && parse_t(&x.to).is_some_and(|t| t >= from));
-        match same {
-            Some(x) => {
-                if parse_t(&x.to).is_some_and(|t| to > t) {
-                    x.to = d.to.clone();
-                    changed = true;
-                }
-                if d.saved > x.saved {
-                    x.saved = d.saved;
-                    changed = true;
-                }
-            }
-            None => {
-                log.push(d.clone());
-                changed = true;
-            }
-        }
-    }
-    if changed {
-        log.sort_by(|a, b| a.from.cmp(&b.from));
-    }
-    changed
+/// The plan's decisions that have started, as smart moves (domain "heating"). The plan that first shows
+/// a block running priced all of it; the moves log keeps that saving when later plans see it cut at now.
+/// Source run-time summaries are not decisions and are skipped.
+pub fn started_moves(decisions: &[planner::Decision], sources: &[String], money: &str, now: DateTime<Utc>) -> Vec<crate::moves::Move> {
+    decisions
+        .iter()
+        .filter(|d| !sources.contains(&d.subject))
+        .filter_map(|d| {
+            let (from, to) = (parse_t(&d.from)?, parse_t(&d.to)?);
+            (from <= now).then(|| crate::moves::Move {
+                domain: "heating".into(),
+                subject: d.subject.clone(),
+                from,
+                to,
+                text: d.text.clone(),
+                saved: if d.saved > 0.0 { vec![crate::moves::Amount::money(d.saved, money)] } else { vec![] },
+            })
+        })
+        .collect()
 }
 
 /// Weather-curve flow temperature.
@@ -384,8 +362,7 @@ impl Runtime {
         let cfg: HouseConfig = hub.storage.get(K_CONFIG).ok().flatten().unwrap_or_default();
         let learned: Learned = hub.storage.get(K_LEARN).ok().flatten().unwrap_or_default();
         let persist: Persist = hub.storage.get(K_STATE).ok().flatten().unwrap_or_default();
-        let done: Vec<planner::Decision> = hub.storage.get(K_DONE).ok().flatten().unwrap_or_default();
-        let live = Live { persist, done, need_replan: true, ..Default::default() };
+        let live = Live { persist, need_replan: true, ..Default::default() };
         Arc::new(Self { hub, cfg: RwLock::new(cfg), learned: Mutex::new(learned), live: Mutex::new(live), wake: tokio::sync::Notify::new(), tick_lock: tokio::sync::Mutex::new(()) })
     }
 
@@ -413,25 +390,26 @@ impl Runtime {
         Ok(())
     }
 
-    /// Log the current plan's decisions that have started (persisted when the log changes).
+    /// Post the current plan's decisions that have started to the smart-moves log (`crate::moves`).
     fn record_started(&self, cfg: &HouseConfig, now: DateTime<Utc>) {
-        let mut l = self.live.lock();
-        if l.persist.disabled.iter().any(|d| d == "house_planner") {
-            return;
+        let moves = {
+            let mut l = self.live.lock();
+            if l.persist.disabled.iter().any(|d| d == "house_planner") {
+                return;
+            }
+            let Some(plan) = l.plan.as_ref() else { return };
+            let sources: Vec<String> = cfg.sources.iter().map(|s| s.name.clone()).collect();
+            let money = cfg.tariff.unit.replace("/kWh", "");
+            let moves = started_moves(&plan.decisions, &sources, &money, now);
+            if moves == l.posted {
+                return;
+            }
+            l.posted = moves.clone();
+            moves
+        };
+        if let Err(e) = crate::moves::record_all(&self.hub, &moves, now) {
+            tracing::warn!("heating: logging moves: {e:#}");
         }
-        let Some(plan) = l.plan.as_ref() else { return };
-        let sources: Vec<String> = cfg.sources.iter().map(|s| s.name.clone()).collect();
-        let decisions = plan.decisions.clone();
-        if log_started(&mut l.done, &decisions, &sources, now) {
-            let done = l.done.clone();
-            drop(l);
-            let _ = self.hub.storage.set(K_DONE, &done);
-        }
-    }
-
-    /// Started decisions in `[from, to)`, newest last.
-    pub fn decisions_between(&self, from: DateTime<Utc>, to: DateTime<Utc>) -> Vec<planner::Decision> {
-        self.live.lock().done.iter().filter(|d| parse_t(&d.from).is_some_and(|t| t >= from && t < to)).cloned().collect()
     }
 
     pub fn save_persist(&self) {
@@ -1632,7 +1610,7 @@ impl Runtime {
         });
         let headline = l.plan.as_ref().map(|p| p.headline.clone()).unwrap_or_else(|| "Planning…".into());
         let midnight = now.with_timezone(&tz).date_naive().and_hms_opt(0, 0, 0).and_then(|t| t.and_local_timezone(tz).earliest()).map_or(now - Duration::hours(24), |t| t.with_timezone(&Utc));
-        let done_today: Vec<&planner::Decision> = l.done.iter().filter(|d| parse_t(&d.from).is_some_and(|t| t >= midnight && t <= now)).collect();
+        let done_today: Vec<Value> = crate::moves::between(&self.hub, midnight, now + Duration::minutes(1), Some("heating")).iter().map(|m| crate::moves::to_json(m, tz)).collect();
         json!({
             "configured": true, "mode": l.persist.mode.as_str(), "effective_mode": mode.as_str(), "headline": headline,
             "price": {"current": l.price_now, "unit": cfg.tariff.unit}, "tariff": {"price": l.price_now, "level": level, "unit": cfg.tariff.unit},

@@ -317,3 +317,25 @@ async fn the_evening_summary_says_what_happened_and_goes_to_the_chosen_service()
     let view = brief.view(None).await;
     assert_eq!(view["evening"]["preview"]["message"], "Alfred did 1 thing for you today.");
 }
+
+#[tokio::test]
+async fn smart_moves_from_any_feature_show_with_the_best_one_in_words() {
+    use crate::moves::{Amount, Move};
+    let (hub, _engine, brief, _d) = setup().await;
+    let now = Utc::now();
+    let mv = |domain: &str, subject: &str, saved: Vec<Amount>| Move { domain: domain.into(), subject: subject.into(), from: now - Duration::minutes(1), to: now + Duration::hours(2), text: "why".into(), saved };
+    crate::moves::record_all(
+        &hub,
+        &[mv("heating", "Floor 1 underfloor", vec![Amount::money(0.4, "€")]), mv("ev", "Garage", vec![Amount::money(1.8, "€")]), mv("irrigation", "Lawn", vec![Amount::new(120.0, "L")])],
+        now,
+    )
+    .unwrap();
+    let v = brief.view(None).await;
+    assert_eq!(v["headline"], "Alfred timed 3 things for a better price.");
+    assert_eq!(v["moves"]["moves"].as_array().unwrap().len(), 3);
+    assert_eq!(v["moves"]["saved"], json!([{"value": 2.2, "unit": "€", "money": true}, {"value": 120.0, "unit": "L", "money": false}]));
+    let best = v["moves"]["best"].as_str().unwrap();
+    assert!(best.starts_with("Garage charged the car ") && best.ends_with("in the cheapest hours, ≈1.80 € saved"), "{best}");
+    let (_, message) = brief.digest().unwrap();
+    assert_eq!(message, format!("Best move: {best}."));
+}

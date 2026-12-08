@@ -662,27 +662,15 @@ fn each_decision_says_what_it_saved_and_never_more_than_the_plan() {
 }
 
 #[test]
-fn started_decisions_are_logged_once_and_only_grow() {
+fn started_decisions_become_heating_moves() {
     use super::planner::Decision;
     let t0 = Utc::now();
     let iso = |m: i64| (t0 + Duration::minutes(m)).to_rfc3339();
     let d = |from: i64, to: i64, subject: &str, saved: f64| Decision { from: iso(from), to: iso(to), subject: subject.into(), text: format!("{subject} on"), saved };
-    let sources = vec!["Heat pump".to_string()];
-    let mut log = vec![];
-    // Not started yet: nothing logged.
-    assert!(!runtime::log_started(&mut log, &[d(30, 120, "Floor", 0.2)], &sources, t0));
-    // Started: logged with the full block's saving; the source summary is skipped.
-    assert!(runtime::log_started(&mut log, &[d(-10, 120, "Floor", 0.2), d(-10, 600, "Heat pump", 0.0)], &sources, t0));
-    assert_eq!(log.len(), 1);
-    // The next plan sees the block cut at now with a smaller remaining saving: kept, end extended.
-    assert!(runtime::log_started(&mut log, &[d(20, 150, "Floor", 0.05)], &sources, t0 + Duration::minutes(25)));
-    assert_eq!(log.len(), 1);
-    assert_eq!((log[0].from.clone(), log[0].to.clone(), log[0].saved), (iso(-10), iso(150), 0.2));
-    // Same plan again: no change.
-    assert!(!runtime::log_started(&mut log, &[d(20, 150, "Floor", 0.05)], &sources, t0 + Duration::minutes(30)));
-    // A later separate block is its own entry; old entries age out after 72 h.
-    assert!(runtime::log_started(&mut log, &[d(600, 700, "Floor", 0.1)], &sources, t0 + Duration::minutes(610)));
-    assert_eq!(log.len(), 2);
-    assert!(runtime::log_started(&mut log, &[], &sources, t0 + Duration::hours(90)));
-    assert!(log.is_empty());
+    let plan = [d(-10, 120, "Floor", 0.2), d(-10, 600, "Heat pump", 0.0), d(30, 90, "Mat", 0.1), d(0, 30, "Mat", 0.0)];
+    let moves = runtime::started_moves(&plan, &["Heat pump".to_string()], "€", t0);
+    // Started only, no source summary; a block without a saving has no amount.
+    assert_eq!(moves.iter().map(|m| (m.subject.as_str(), m.saved_in("€"))).collect::<Vec<_>>(), vec![("Floor", 0.2), ("Mat", 0.0)]);
+    assert!(moves.iter().all(|m| m.domain == "heating"));
+    assert!(moves[1].saved.is_empty());
 }

@@ -214,6 +214,7 @@ pub fn is_admin_only_service(domain: &str, service: &str) -> bool {
         // setup interview rebuilds the house plan; brief undo/pause/keep act on automations' work
         || (domain == "onboarding" && service != "get")
         || (domain == "brief" && matches!(service, "undo" | "pause" | "keep" | "set_evening" | "send_evening"))
+        || (domain == crate::smart_charge::DOMAIN && crate::smart_charge::is_admin_only(service))
 }
 
 /// Non-admins may not call sensitive or admin-only services.

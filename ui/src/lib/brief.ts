@@ -45,6 +45,24 @@ export interface BriefEvening {
   /** what would go out now; null = nothing to say (nothing is sent) */
   preview: { title: string; message: string } | null;
 }
+export interface SavedAmount {
+  value: number;
+  unit: string;
+  money: boolean;
+}
+export interface SmartMove {
+  domain: string;
+  subject: string;
+  from: string;
+  to: string;
+  /** the why */
+  text: string;
+  saved: SavedAmount[];
+  /** "≈0.12 €, ≈40 L" */
+  saved_text: string;
+  /** "Garage 01:00–04:00, ≈1.80 € saved" */
+  summary: string;
+}
 export interface Brief {
   headline: string;
   total: number;
@@ -52,7 +70,9 @@ export interface Brief {
   asked: number;
   new: number;
   items: BriefItem[];
-  heating: { text: string; saved: number; cost: number; unit: string; adjustments: number; moves: { subject: string; from: string; to: string; saved: number; text: string; why: string }[]; plan: string | null } | null;
+  heating: { text: string; saved: number; cost: number; unit: string; adjustments: number; plan: string | null } | null;
+  /** Smart moves: things Alfred timed for a better price (heating, EV charging, …), last 24 h. */
+  moves: { moves: SmartMove[]; saved: SavedAmount[]; best: string | null };
   attention: BriefAttention[];
   evening: BriefEvening;
 }
