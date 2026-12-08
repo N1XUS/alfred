@@ -189,8 +189,8 @@ const SENSITIVE_SERVICE_DOMAINS: &[&str] = &["lock", "alarm_control_panel", "aut
 pub fn ai_sensitive_action(domain: &str, service: &str, entity_domains: &[&str]) -> bool {
     let opening = |svc: &str| !matches!(svc, "close_cover" | "close_valve" | "stop_cover" | "stop_valve" | "turn_off" | "close_cover_tilt");
     SENSITIVE_SERVICE_DOMAINS.contains(&domain)
-        // undo puts back any state (a lock, a cover); pause turns an automation off
-        || (domain == "brief" && matches!(service, "undo" | "pause"))
+        // undo puts back any state (a lock, a cover); pause turns an automation off; send_evening messages outside
+        || (domain == "brief" && matches!(service, "undo" | "pause" | "send_evening"))
         || crate::api::is_sensitive_service(domain, service)
         || (domain == crate::integrations::wifi_sensing::DOMAIN && crate::integrations::wifi_sensing::needs_confirmation(service))
         || (matches!(domain, "cover" | "valve") && opening(service))

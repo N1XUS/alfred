@@ -93,7 +93,7 @@ async fn sensitive_services_are_admin_only() {
     let (st, _) = call(&t, "POST", "/api/services/mqtt/publish", Some(&t.user), Some(json!({ "topic": "x" })), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
     // setup interview answers and brief actions change the house / automations
-    for path in ["/api/services/onboarding/answer", "/api/services/onboarding/describe", "/api/services/brief/undo", "/api/services/brief/pause"] {
+    for path in ["/api/services/onboarding/answer", "/api/services/onboarding/describe", "/api/services/brief/undo", "/api/services/brief/pause", "/api/services/brief/set_evening", "/api/services/brief/send_evening"] {
         let (st, v) = call(&t, "POST", path, Some(&t.user), Some(json!({})), None).await;
         assert_eq!(st, StatusCode::FORBIDDEN, "{path}: {v}");
     }

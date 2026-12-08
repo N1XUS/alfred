@@ -258,3 +258,62 @@ async fn asking_the_assistant_to_undo_an_automation_counts_as_overriding_it() {
     assert!(runs.iter().all(|i| i["reverted"].is_string()), "{v}");
     assert_eq!(v["attention"][0]["automation"], "automation.hall_motion");
 }
+
+#[test]
+fn the_evening_summary_is_due_once_a_day_and_not_hours_late() {
+    use chrono::NaiveDate;
+    let day = NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
+    let at = |h, m| day.and_hms_opt(h, m, 0).unwrap();
+    let mut e = Evening::default();
+    assert!(!e.due(at(19, 59)));
+    assert!(e.due(at(20, 0)));
+    assert!(e.due(at(22, 30)));
+    assert!(!e.due(at(23, 30)), "hub was off: skip, don't wake anyone");
+    e.last_sent = Some(day);
+    assert!(!e.due(at(20, 5)), "once a day");
+    e.last_sent = None;
+    e.enabled = false;
+    assert!(!e.due(at(20, 5)));
+}
+
+#[tokio::test]
+async fn the_evening_summary_says_what_happened_and_goes_to_the_chosen_service() {
+    let (hub, engine, brief, _d) = setup().await;
+    let got: Arc<Mutex<Vec<Map<String, Value>>>> = Arc::default();
+    let g = got.clone();
+    hub.register_service(
+        "notify",
+        "phone",
+        "Phone",
+        "test",
+        json!({}),
+        Arc::new(move |_hub, call| {
+            let g = g.clone();
+            Box::pin(async move {
+                g.lock().push(call.data.clone());
+                Ok(Value::Null)
+            })
+        }),
+    );
+    // nothing happened: nothing is sent
+    assert!(brief.digest().is_none());
+    brief.set_evening(None, Some("21:30"), Some("notify.phone")).unwrap();
+    assert_eq!(brief.send_evening().await.unwrap()["sent"], false);
+    assert!(got.lock().is_empty());
+
+    run(&engine, "state of binary_sensor.hall_motion").await;
+    let v = brief.send_evening().await.unwrap();
+    assert_eq!(v["sent"], true, "{v}");
+    let sent = got.lock()[0].clone();
+    assert_eq!(sent["title"], "Today at home");
+    assert_eq!(sent["message"], "Alfred did 1 thing for you today.");
+
+    // settings are checked
+    assert!(brief.set_evening(None, Some("8pm"), None).is_err());
+    assert!(brief.set_evening(None, None, Some("notify.nope")).is_err());
+    assert!(brief.set_evening(None, None, Some("light.turn_on")).is_err());
+    let e = brief.evening();
+    assert_eq!((e.at.as_str(), e.service.as_str(), e.enabled), ("21:30", "notify.phone", true));
+    let view = brief.view(None).await;
+    assert_eq!(view["evening"]["preview"]["message"], "Alfred did 1 thing for you today.");
+}

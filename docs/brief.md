@@ -10,6 +10,12 @@ Goal (pillars 2 + 3): what Alfred does on its own is visible, explained and undo
 - Attention: an automation overridden ≥2× in 7 days (Undo here, or changed back by hand within 30 min) → "Pause it" / "Tell Alfred what to change" (prefills the composer) / "Keep it" (stops asking 30 days).
 - `new` = items after the user's last look (`brief/seen` per user); opening the card marks seen.
 
+## Evening summary
+- Once a day at `at` (default 20:00, hub time zone; skipped if the hub was off and it's >3 h late) → `notify.notify` (app + every configured target: ntfy, Telegram, Pushover, webhook) or one chosen `notify.<target>`.
+- Text: "Alfred did 6 things today, 2 on request." + heating line (when heating used energy today) + first attention question. Title "Today at home" (+ "· Alfred has a question").
+- Sent only when something happened today or a question is open; never filler. Counts and automation names only, never chat words (targets are outside services).
+- Settings in kv `brief/evening` {enabled, at, service, last_sent}; on by default. UI: bottom of the brief card (admins): switch, time, target, tonight's preview, "Send now".
+
 ## How runs are tracked (`crates/alfred/src/brief.rs`)
 - Bus listener: `automation_triggered` (context = run) → pending entry. `call_service` in that context or a child links the call + remembers targets. `state_changed` in a linked context, or on a target within 20 s in a context with no user (device reporting back), records `from` (scene-format snapshot for undo) / `to`.
 - A person's change never links by target (only by context), so a quick manual switch-back counts as a revert, not as part of the run.
@@ -19,7 +25,7 @@ Goal (pillars 2 + 3): what Alfred does on its own is visible, explained and undo
 - kv: `brief/log` (7 days, ≤300 entries), `brief/seen`, `brief/keep`. Pending runs in memory (lost on restart; runs in flight then are not listed).
 
 ## Interfaces
-- Services (AI/MCP tools): `brief.get`, `brief.undo {id}`, `brief.seen`, `brief.pause {automation}`, `brief.keep {automation}`. `undo` / `pause` count as sensitive for the AI (undo can unlock / open); `undo` / `pause` / `keep` admin-only on `/api/services`.
+- Services (AI/MCP tools): `brief.get`, `brief.undo {id}`, `brief.seen`, `brief.pause {automation}`, `brief.keep {automation}`, `brief.set_evening {enabled?, at?, service?}`, `brief.send_evening`. `undo` / `pause` / `send_evening` count as sensitive for the AI (undo can unlock / open; send messages outside); `undo` / `pause` / `keep` / `set_evening` / `send_evening` admin-only on `/api/services`.
 - REST: `docs/api.md` → `/api/brief`.
 - UI: summary line part "Alfred did N things" (new items) / "Alfred has a question" (attention); row "What Alfred did" in the summary card → `BriefCard` (`ui/src/components/home/BriefCard.tsx`, `ui/src/lib/brief.ts`), refreshed every 2 min.
 
@@ -27,5 +33,5 @@ Goal (pillars 2 + 3): what Alfred does on its own is visible, explained and undo
 - Undo is admin-only, also for what a non-admin asked for themselves.
 - Config changes by agents (automations, areas, …) keep their own undo (`/api/ai/undo`, chat chip), not listed here.
 - Per-decision € for heating (planner decisions aren't logged; only today's total saving).
-- Push / evening notification of the brief; AI conversation opening with it.
+- Tapping the evening message doesn't open the brief (no hub URL known to targets; no web push yet). AI conversation doesn't open with the brief.
 - Learned-routine override detection (`learning`) and this one are separate counters.

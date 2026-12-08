@@ -13,6 +13,11 @@
 //! Feedback: undoing an entry, or changing an entity back by hand within [`REVERT_MIN`] minutes, counts
 //! against that automation. Two or more in a week puts it under `attention` ("Pause it" / "Keep it").
 //!
+//! Evening summary: once a day at `brief/evening.at` (default 20:00, hub time zone) one short message — what Alfred
+//! did today, the heating line, the first open question — goes to `notify.notify` (the app and every configured
+//! target) or one chosen `notify.*` service. Only when there is something to say; counts and automation names only,
+//! never what someone typed in chat.
+//!
 //! kv: `brief/log` (7 days, at most [`MAX_ENTRIES`]), `brief/seen` (user → last look), `brief/keep`
 //! (automation → attention dismissed until).
 
@@ -30,6 +35,9 @@ use std::sync::{Arc, Weak};
 const K_LOG: &str = "brief/log";
 const K_SEEN: &str = "brief/seen";
 const K_KEEP: &str = "brief/keep";
+const K_EVENING: &str = "brief/evening";
+/// A summary missed by more than this (hub was off) is skipped, not sent late at night.
+const EVENING_LATE_H: i64 = 3;
 const KEEP_DAYS: i64 = 7;
 const MAX_ENTRIES: usize = 300;
 /// A state change this soon after an automation's call on that entity belongs to the run.
@@ -85,6 +93,35 @@ pub struct Entry {
 impl Entry {
     fn overridden(&self) -> bool {
         self.undone.is_some() || self.reverted.is_some()
+    }
+}
+
+/// Evening summary settings (+ the last day it went out).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Evening {
+    pub enabled: bool,
+    /// "HH:MM", hub time zone
+    pub at: String,
+    /// `notify.notify` (everywhere) or one `notify.<target>` service
+    pub service: String,
+    #[serde(default)]
+    pub last_sent: Option<chrono::NaiveDate>,
+}
+
+impl Default for Evening {
+    fn default() -> Self {
+        Self { enabled: true, at: "20:00".into(), service: "notify.notify".into(), last_sent: None }
+    }
+}
+
+impl Evening {
+    fn time(&self) -> chrono::NaiveTime {
+        chrono::NaiveTime::parse_from_str(&self.at, "%H:%M").unwrap_or(chrono::NaiveTime::from_hms_opt(20, 0, 0).unwrap_or_default())
+    }
+    /// Due now (local wall clock), not sent today, not hours late.
+    fn due(&self, now: chrono::NaiveDateTime) -> bool {
+        let at = now.date().and_time(self.time());
+        self.enabled && now >= at && now - at <= Duration::hours(EVENING_LATE_H) && self.last_sent != Some(now.date())
     }
 }
 
@@ -276,8 +313,118 @@ impl Brief {
                 b.on_event(&ev);
             }
         });
+        let weak: Weak<Self> = Arc::downgrade(&me);
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(std::time::Duration::from_secs(30));
+            loop {
+                tick.tick().await;
+                let Some(b) = weak.upgrade() else { break };
+                b.evening_tick().await;
+            }
+        });
         me.register_services();
         me
+    }
+
+    // ------------------------------------------------------------ evening summary
+
+    pub fn evening(&self) -> Evening {
+        self.hub.storage.get(K_EVENING).ok().flatten().unwrap_or_default()
+    }
+
+    /// Change the evening summary settings (only the fields given).
+    pub fn set_evening(&self, enabled: Option<bool>, at: Option<&str>, service: Option<&str>) -> Result<Evening> {
+        let mut e = self.evening();
+        if let Some(v) = enabled {
+            e.enabled = v;
+        }
+        if let Some(at) = at {
+            let t = chrono::NaiveTime::parse_from_str(at.trim(), "%H:%M").map_err(|_| anyhow!("time must be HH:MM, e.g. 20:00"))?;
+            e.at = t.format("%H:%M").to_string();
+        }
+        if let Some(svc) = service {
+            let name = svc.strip_prefix("notify.").ok_or_else(|| anyhow!("service must be notify.<target>"))?;
+            if matches!(name, "persistent_notification" | "send_message") || !self.hub.services.has("notify", name) {
+                bail!("no notification service {svc}");
+            }
+            e.service = svc.to_owned();
+        }
+        self.hub.storage.set(K_EVENING, &e)?;
+        Ok(e)
+    }
+
+    /// Where the summary can go: `notify.notify` first, then each target.
+    fn evening_targets(&self) -> Vec<Value> {
+        let mut v: Vec<Value> = self
+            .hub
+            .services
+            .describe(&[])
+            .into_iter()
+            .filter(|d| d.domain == "notify" && !matches!(d.service.as_str(), "persistent_notification" | "send_message"))
+            .map(|d| json!({ "service": format!("notify.{}", d.service), "name": if d.service == "notify" { "The app and every notification target".to_owned() } else { d.name.clone() } }))
+            .collect();
+        v.sort_by_key(|x| (x["service"] != "notify.notify", x["service"].as_str().unwrap_or_default().to_owned()));
+        v
+    }
+
+    /// Today's summary as (title, message), or `None` when there is nothing worth a message.
+    pub fn digest(&self) -> Option<(String, String)> {
+        let midnight = self.hub.now_local().date_naive().and_hms_opt(0, 0, 0)?.and_local_timezone(self.hub.core_config().tz()).single()?.with_timezone(&Utc);
+        let (n, asked, attention) = {
+            let log = self.log.lock();
+            let today: Vec<&Entry> = log.iter().filter(|e| e.at >= midnight && !e.changes.is_empty()).collect();
+            (today.len(), today.iter().filter(|e| !e.by.is_empty()).count(), self.attention(&log))
+        };
+        if n == 0 && attention.is_empty() {
+            return None;
+        }
+        let mut parts = vec![];
+        if n > 0 {
+            let things = if n == 1 { "1 thing".to_owned() } else { format!("{n} things") };
+            parts.push(match asked {
+                0 => format!("Alfred did {things} for you today."),
+                a if a == n => format!("Alfred did {things} you asked for today."),
+                a => format!("Alfred did {things} today, {a} on request."),
+            });
+        }
+        if let Some(h) = self.heating_line(0).filter(|h| h["cost"].as_f64().unwrap_or(0.0) >= 0.005) {
+            parts.push(h["text"].as_str().unwrap_or_default().to_owned());
+        }
+        if let Some(a) = attention.first() {
+            parts.push(a["text"].as_str().unwrap_or_default().to_owned());
+        }
+        let title = if attention.is_empty() { "Today at home" } else { "Today at home \u{00b7} Alfred has a question" };
+        Some((title.to_owned(), parts.join(" ")))
+    }
+
+    /// Send the summary now (when there is one). Returns what was sent.
+    pub async fn send_evening(&self) -> Result<Value> {
+        let e = self.evening();
+        let Some((title, message)) = self.digest() else {
+            return Ok(json!({ "sent": false, "reason": "nothing new today" }));
+        };
+        let (domain, service) = e.service.split_once('.').unwrap_or(("notify", "notify"));
+        let data: Map<String, Value> = [("title".to_owned(), json!(title)), ("message".to_owned(), json!(message))].into_iter().collect();
+        self.hub.call_service(domain, service, Target::default(), data, Context::new()).await?;
+        Ok(json!({ "sent": true, "service": e.service, "title": title, "message": message }))
+    }
+
+    async fn evening_tick(&self) {
+        let mut e = self.evening();
+        let now = self.hub.now_local().naive_local();
+        if !e.due(now) {
+            return;
+        }
+        e.last_sent = Some(now.date());
+        if let Err(err) = self.hub.storage.set(K_EVENING, &e) {
+            tracing::warn!("brief: saving evening state: {err:#}");
+            return;
+        }
+        match self.send_evening().await {
+            Ok(v) if v["sent"] == true => tracing::info!("brief: evening summary sent via {}", e.service),
+            Ok(_) => {}
+            Err(err) => tracing::warn!("brief: evening summary via {} failed: {err:#}", e.service),
+        }
     }
 
     fn save(&self, log: &mut Vec<Entry>) {
@@ -569,6 +716,11 @@ impl Brief {
             "items": items,
             "heating": heating,
             "attention": attention,
+            "evening": {
+                "settings": self.evening(),
+                "targets": self.evening_targets(),
+                "preview": self.digest().map(|(t, m)| json!({ "title": t, "message": m })),
+            },
         })
     }
 
@@ -654,6 +806,37 @@ impl Brief {
                     m()?.seen(&user)?;
                     Ok(Value::Null)
                 })
+            }),
+        );
+        let m = me.clone();
+        self.hub.register_service(
+            "brief",
+            "set_evening",
+            "Set evening summary",
+            "Evening summary of the brief: on/off, time (HH:MM, hub time zone) and where it goes (notify.notify = the app and every target, or one notify.<target>). Only the fields given change.",
+            json!({
+                "enabled": { "description": "send it", "selector": { "boolean": {} } },
+                "at": { "description": "time, HH:MM", "example": "20:00", "selector": { "text": {} } },
+                "service": { "description": "notify.notify or notify.<target>", "selector": { "text": {} } },
+            }),
+            Arc::new(move |_hub, call| {
+                let m = m.clone();
+                Box::pin(async move {
+                    let e = m()?.set_evening(call.data.get("enabled").and_then(Value::as_bool), call.get_str("at"), call.get_str("service"))?;
+                    Ok(serde_json::to_value(e)?)
+                })
+            }),
+        );
+        let m = me.clone();
+        self.hub.register_service(
+            "brief",
+            "send_evening",
+            "Send evening summary now",
+            "Send today's summary now to the configured notification service (nothing is sent when there is nothing new).",
+            json!({}),
+            Arc::new(move |_hub, _call| {
+                let m = m.clone();
+                Box::pin(async move { m()?.send_evening().await })
             }),
         );
         for (svc, name, desc) in [

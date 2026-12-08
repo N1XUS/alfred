@@ -6,10 +6,24 @@ import { signal } from "@rivetjs/reactivity";
 import { clientEffect, For, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { toast } from "@rivetjs/ui/toast";
-import { Flame, Hand, MessageCircle, Plug, Sparkles, Undo2, Workflow } from "lucide";
+import { BellRing, Flame, Hand, MessageCircle, Plug, Sparkles, Undo2, Workflow } from "lucide";
+import { Switch } from "@rivetjs/ui/switch";
+import { TimeInput } from "../DateTimeInputs.tsx";
+import { Pick } from "../Pick.tsx";
 import { errorMessage } from "../../api/client.ts";
 import { isAdmin } from "../../api/store.ts";
-import { brief, keepFromBrief, markBriefSeen, pauseFromBrief, undoBrief, type BriefAttention, type BriefItem } from "../../lib/brief.ts";
+import {
+  brief,
+  keepFromBrief,
+  markBriefSeen,
+  pauseFromBrief,
+  sendEveningNow,
+  setEvening,
+  undoBrief,
+  type BriefAttention,
+  type BriefEvening,
+  type BriefItem,
+} from "../../lib/brief.ts";
 import { GlassCard } from "./Cards.tsx";
 import { startDraft } from "./Composer.tsx";
 
@@ -108,6 +122,61 @@ function AttentionRow(props: { a: BriefAttention; onClose: () => void }) {
   );
 }
 
+/** Evening summary (admins): on/off, time, where it goes, and "Send now" with today's text as a preview. */
+function EveningRow(props: { e: BriefEvening }) {
+  const sending = signal(false);
+  const save = async (patch: { enabled?: boolean; at?: string; service?: string }) => {
+    try {
+      await setEvening(patch);
+    } catch (err) {
+      toast.danger("Could not save the evening summary", { description: errorMessage(err) });
+    }
+  };
+  const sendNow = async () => {
+    sending.set(true);
+    try {
+      const r = await sendEveningNow();
+      if (r.sent) toast.success("Summary sent", { description: r.message });
+      else toast("Nothing new today", { description: "Alfred sends the summary only when there is something to tell." });
+    } catch (err) {
+      toast.danger("Could not send the summary", { description: errorMessage(err) });
+    } finally {
+      sending.set(false);
+    }
+  };
+  return (
+    <section class="mt-1 flex flex-col gap-3 border-t border-separator/60 pt-3" aria-label="Evening summary">
+      <div class="flex items-center gap-2.5">
+        <Icon icon={BellRing} size={16} class="shrink-0 text-muted" />
+        <Switch size="sm" isSelected={() => props.e.settings.enabled} onChange={(on: boolean) => void save({ enabled: on })} label="Evening summary" />
+        <Show when={props.e.settings.enabled}>
+          <TimeInput class="ms-auto w-[5.5rem]" aria-label="Send at" value={() => props.e.settings.at} onChange={(at) => at && void save({ at })} />
+        </Show>
+      </div>
+      <Show when={props.e.settings.enabled}>
+        <div class="flex flex-col gap-2 pl-[26px]">
+          <Show when={props.e.targets.length > 1}>
+            <Pick
+              aria-label="Send to"
+              items={props.e.targets.map((t) => ({ value: t.service, label: t.name }))}
+              value={props.e.settings.service}
+              onChange={(service) => void save({ service })}
+            />
+          </Show>
+          <p class="text-xs leading-snug text-muted">
+            {props.e.preview ? `Tonight: \u201c${props.e.preview.message}\u201d` : "Nothing to tell yet today; Alfred only sends it when there is."}
+          </p>
+          <div>
+            <Button size="sm" variant="ghost" class="rounded-full" isPending={sending()} isDisabled={!props.e.preview} onPress={() => void sendNow()}>
+              Send now
+            </Button>
+          </div>
+        </div>
+      </Show>
+    </section>
+  );
+}
+
 export function BriefCard(props: { onClose: () => void }) {
   clientEffect(() => {
     void markBriefSeen();
@@ -144,6 +213,9 @@ export function BriefCard(props: { onClose: () => void }) {
             ) : (
               <p class="py-2 text-sm text-muted">When your automations, routines Alfred learned, or things you ask Alfred to do change something, it shows up here with the reason, and you can undo it.</p>
             )}
+            <Show when={isAdmin() && !!b.evening}>
+              <EveningRow e={b.evening} />
+            </Show>
           </div>
         );
       }}

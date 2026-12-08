@@ -38,6 +38,13 @@ export interface BriefAttention {
   runs: number;
   text: string;
 }
+export interface BriefEvening {
+  settings: { enabled: boolean; at: string; service: string; last_sent: string | null };
+  /** notify.notify first, then each notification target */
+  targets: { service: string; name: string }[];
+  /** what would go out now; null = nothing to say (nothing is sent) */
+  preview: { title: string; message: string } | null;
+}
 export interface Brief {
   headline: string;
   total: number;
@@ -47,6 +54,7 @@ export interface Brief {
   items: BriefItem[];
   heating: { text: string; saved: number; cost: number; unit: string; adjustments: number; plan: string | null } | null;
   attention: BriefAttention[];
+  evening: BriefEvening;
 }
 
 export const brief = signal<Brief | null>(null);
@@ -80,4 +88,15 @@ export async function pauseFromBrief(automation: string): Promise<void> {
 export async function keepFromBrief(automation: string): Promise<void> {
   await request("brief/keep", { method: "POST", body: { automation } });
   await refreshBrief();
+}
+
+/** Evening summary settings (admin): only the fields given change. */
+export async function setEvening(patch: { enabled?: boolean; at?: string; service?: string }): Promise<void> {
+  await request("brief/evening", { method: "PUT", body: patch });
+  await refreshBrief();
+}
+
+/** Send today's summary now; `sent: false` when there is nothing new. */
+export async function sendEveningNow(): Promise<{ sent: boolean; message?: string }> {
+  return request("brief/evening/send", { method: "POST" });
 }
