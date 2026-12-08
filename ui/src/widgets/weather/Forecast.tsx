@@ -39,6 +39,13 @@ const CONDITIONS: Record<string, [IconData, string]> = {
   night: [CloudMoon, "#818cf8"],
 };
 export const conditionIcon = (c: string | undefined): [IconData, string] => CONDITIONS[c ?? ""] ?? [CloudSun, "var(--color-muted)"];
+/** Illustrations in `public/weather/` (`<condition>-day|night.jpg`; sunny is day-only, clear-night night-only). */
+const ART = new Set(["partlycloudy", "cloudy", "fog", "rainy", "pouring", "snowy", "snowy-rainy", "lightning", "lightning-rainy", "hail", "windy", "exceptional"]);
+export function conditionArt(c: string | undefined, night: boolean): string {
+  const base = c === "windy-variant" ? "windy" : (c ?? "");
+  if (base === "sunny" || base === "clear-night") return night || base === "clear-night" ? "/weather/clear-night.jpg" : "/weather/sunny-day.jpg";
+  return `/weather/${ART.has(base) ? base : "partlycloudy"}-${night ? "night" : "day"}.jpg`;
+}
 const conditionLabel = (c: string | undefined) =>
   c === "partlycloudy" ? "Partly cloudy" : c === "clear-night" ? "Clear night" : cap((c ?? "").replace(/-/g, " "));
 
@@ -58,6 +65,8 @@ function parseDays(v: unknown): Day[] {
 
 export function WeatherForecast(props: WidgetProps) {
   const st = entity(props.entityId);
+  const sun = entity("sun.sun");
+  const art = computed(() => conditionArt(st()?.state, sun()?.state === "below_horizon"));
   const fetched = signal<Day[]>([]);
   const days = computed(() => {
     const own = parseDays(st()?.attributes.forecast);
@@ -86,16 +95,15 @@ export function WeatherForecast(props: WidgetProps) {
   const weekday = (iso: string, i: number) => (i === 0 ? "Today" : new Date(iso).toLocaleDateString(undefined, { weekday: "short" }));
   return (
     <WidgetFrame entityId={props.entityId} size={props.size} widget="weather.forecast">
-      <div class="flex items-start justify-between gap-3">
-        <div class="flex items-center gap-3">
-          <Icon icon={conditionIcon(st()?.state)[0]} size={44} strokeWidth={1.5} style={{ color: conditionIcon(st()?.state)[1] }} />
-          <div>
-            <p class="font-display text-3xl font-semibold tabular-nums tracking-tight">{temp() !== undefined ? `${formatNumber(temp()!)}°` : "–"}</p>
-            <p class="text-xs text-muted">{conditionLabel(st()?.state)}</p>
-          </div>
+      <div class={["relative flex items-start justify-between gap-3 overflow-hidden rounded-xl p-3 text-white", props.size === "large" ? "min-h-40" : "min-h-28"]}>
+        <img src={art()} alt="" aria-hidden="true" decoding="async" class="absolute inset-0 size-full object-cover object-[70%_72%]" />
+        <span class="absolute inset-0 bg-gradient-to-r from-black/55 via-black/25 to-transparent" aria-hidden="true" />
+        <div class="relative">
+          <p class="font-display text-4xl font-semibold tabular-nums tracking-tight drop-shadow">{temp() !== undefined ? `${formatNumber(temp()!)}°` : "–"}</p>
+          <p class="text-sm text-white/85 drop-shadow">{conditionLabel(st()?.state)}</p>
         </div>
-        <div class="flex flex-col items-end gap-0.5 text-xs text-muted">
-          <EntityTitle entityId={props.entityId} subtitle="" class="text-right" />
+        <div class="relative flex flex-col items-end gap-0.5 text-xs text-white/85 drop-shadow">
+          <EntityTitle entityId={props.entityId} subtitle="" class="text-right [&_span]:text-white" />
           {st()?.attributes.humidity !== undefined && (
             <span class="flex items-center gap-1">
               <Icon icon={Droplets} size={12} />

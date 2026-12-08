@@ -366,7 +366,7 @@ export const WIDGETS: WidgetDef[] = [
   },
 
   // ---------- weather ----------
-  tile("weather.compact", ["weather"], "Temperature and humidity."),
+  // Forecast (with the condition illustration) is the weather default; listed first so it wins over the tile.
   {
     id: "weather.forecast",
     label: "Forecast",
@@ -374,6 +374,7 @@ export const WIDGETS: WidgetDef[] = [
     domains: ["weather"],
     sizes: ["medium", "large"],
     defaultSize: "medium",
+    isDefault: true,
     options: obj({
       days: {
         type: "integer",
@@ -385,6 +386,7 @@ export const WIDGETS: WidgetDef[] = [
     }),
     component: WeatherForecast,
   },
+  tile("weather.compact", ["weather"], "Temperature and humidity."),
 
   // ---------- helpers & newer domains ----------
   {

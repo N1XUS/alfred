@@ -458,22 +458,6 @@ fn demo_owner() -> Arc<dyn crate::core::EntityOwner> {
     })
 }
 
-/// A 240×150 map-ish picture with a rain band that drifts with `tick`.
-fn demo_radar(tick: u32) -> Vec<u8> {
-    let (cx, cy) = (40.0 + (tick % 8) as f64 * 22.0, 60.0 + ((tick / 8) % 3) as f64 * 15.0);
-    crate::integrations::image::encode_png_rgb(240, 150, |x, y| {
-        let (fx, fy) = (x as f64, y as f64);
-        let d = (((fx - cx) / 55.0).powi(2) + ((fy - cy) / 30.0).powi(2)).sqrt();
-        let coast = fy > 110.0 + (fx / 18.0).sin() * 8.0;
-        let base: [f64; 3] = if coast { [28.0, 52.0, 78.0] } else { [44.0, 62.0, 48.0] };
-        let rain = (1.0 - d).clamp(0.0, 1.0);
-        let tint: [f64; 3] = if rain > 0.6 { [240.0, 200.0, 60.0] } else { [70.0, 150.0, 230.0] };
-        let k = (rain * 1.4).min(0.85);
-        let px = |i: usize| (base[i] * (1.0 - k) + tint[i] * k).round() as u8;
-        [px(0), px(1), px(2)]
-    })
-}
-
 /// How long simulated IR learning takes.
 const LEARN_DELAY: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(3) };
 
@@ -663,23 +647,6 @@ impl Integration for Demo {
                 }
             }
         }
-
-        // A generated "rain radar" picture (image entity), redrawn every 10 minutes.
-        let radar = ctx.add_entity("rain_radar", "image", "Rain Radar", None, Some("Garden"), None);
-        let h = hub.clone();
-        ctx.spawn(async move {
-            let mut tick = 0u32;
-            loop {
-                let png = demo_radar(tick);
-                if let Ok(extra) = crate::integrations::image::set_bytes(&radar, "image/png", png) {
-                    let mut a = attrs(json!({"friendly_name": "Rain Radar", "content_type": "image/png"}));
-                    a.extend(extra);
-                    h.set_state(&radar, &chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true), a, Default::default());
-                }
-                tick = tick.wrapping_add(1);
-                tokio::time::sleep(Duration::from_secs(600)).await;
-            }
-        });
 
         // Sensors (read only) with simulated drift.
         let sensors: Vec<(&str, &str, &str, &str, Value)> = vec![
@@ -897,16 +864,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn doorbell_chime_fires_event_and_radar_has_picture() {
-        use crate::integrations::helpers_ext::testutil::{attr, call, hub, setup, state, wait_for};
+    async fn doorbell_chime_fires_event() {
+        use crate::integrations::helpers_ext::testutil::{attr, call, hub, setup, state};
         let (h, _d) = hub();
         let _ctx = setup(&h, &Demo, "demo", "demo", json!({})).await.unwrap();
         assert_eq!(state(&h, "event.doorbell"), "unknown");
         call(&h, "button", "press", json!({"entity_id": "button.doorbell_chime"})).await.unwrap();
         assert!(chrono::DateTime::parse_from_rfc3339(&state(&h, "event.doorbell")).is_ok());
         assert_eq!(attr(&h, "event.doorbell", "event_type"), json!("ring"));
-        wait_for(|| attr(&h, "image.rain_radar", "entity_picture").is_string(), "radar picture").await;
-        assert!(crate::integrations::image::exists("image.rain_radar"));
         call(&h, "lawn_mower", "start_mowing", json!({"entity_id": "lawn_mower.lawn_mower"})).await.unwrap();
         assert_eq!(state(&h, "lawn_mower.lawn_mower"), "mowing");
         call(&h, "water_heater", "set_operation_mode", json!({"entity_id": "water_heater.hot_water", "operation_mode": "performance"})).await.unwrap();
