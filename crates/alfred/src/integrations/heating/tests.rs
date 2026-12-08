@@ -570,3 +570,62 @@ fn wall_heating_type_defaults_and_circuit() {
     cfg.circuits.push(CircuitCfg { id: "ufh".into(), kind: CircuitKind::Underfloor, ..Default::default() });
     assert_eq!(cfg.emitter_circuit(&zone, &e).as_deref(), Some("ufh"));
 }
+
+/// "Take control": built-in behaviours become plain automations and the built-ins
+/// turn off; disabled toggles are honoured; pause/resume primitives work.
+#[tokio::test]
+async fn take_control_converts_behaviours_and_disables_builtins() {
+    let Rig { h, rt, _ctx, _d } = rig();
+    reference_entities(&h);
+    virtual_entity(&h, "person.ann", "home", json!({}));
+    let spec = json!({
+        "template": "electric_boiler_ufh_radiators",
+        "boiler_stages": ids::STAGES, "boiler_kw": 18, "control": "stages",
+        "floor_actuator": ids::FLOOR_VALVE, "outdoor_sensor": ids::OUTDOOR, "max_power_kw": 18,
+        "rooms": [
+            {"name": "Living", "area_id": "living", "trvs": [ids::LIVING_TRV1], "sensors": [{"entity_id": ids::LIVING_AIR, "role": "air_head"}], "windows": [ids::LIVING_WINDOW], "ideal": 21},
+            {"name": "Landing", "area_id": "hall2", "trvs": [ids::LANDING_TRV], "sensors": [{"entity_id": ids::LANDING_AIR}]},
+        ],
+    });
+    let r = call(&h, "heating", "apply_template", spec).await.unwrap().response;
+    assert_eq!(r["configured"], true, "{r}");
+    call(&h, "heating", "set_settings", json!({"settings": {"presence": ["person.ann"], "auto_away": true}})).await.unwrap();
+    let engine = crate::automation::Engine::new(h.clone());
+
+    let list = super::services::automations(&rt);
+    let conv: Vec<&str> = list.iter().filter(|a| a["convertible"] == true).map(|a| a["id"].as_str().unwrap()).collect();
+    assert_eq!(conv, ["auto_away", "window_detection", "valve_exercise"]);
+    assert!(super::services::take_control_plan(&rt, "house_planner").is_err());
+
+    // Preview lists what is lost and saves nothing.
+    let p = super::services::take_control_plan(&rt, "window_detection").unwrap();
+    assert_eq!(p["automations"].as_array().unwrap().len(), 1, "one per zone with contacts");
+    assert!(p["lost"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().contains("Landing")), "{p}");
+    assert!(engine.list().is_empty());
+
+    for id in ["auto_away", "window_detection", "valve_exercise"] {
+        let r = super::services::take_control(&rt, &engine, id).unwrap();
+        assert!(!r["automations"].as_array().unwrap().is_empty(), "{id}: {r}");
+    }
+    let names: Vec<String> = engine.list().iter().map(|a| a.alias.clone()).collect();
+    assert_eq!(names.len(), 3, "{names:?}");
+    for a in engine.list() {
+        crate::automation::model::validate(&engine.resolve(&a).unwrap()).unwrap();
+    }
+    let disabled: Vec<String> = super::services::automations(&rt).iter().filter(|a| a["enabled"] == false).map(|a| a["id"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(disabled, ["auto_away", "window_detection", "valve_exercise"]);
+
+    // Built-in window detection is off: an open contact no longer pauses the room…
+    let living = rt.config().zones.iter().find(|z| z.name == "Living").unwrap().id.clone();
+    let window_open = |rt: &Runtime| rt.status()["zones"].as_array().unwrap().iter().find(|z| z["id"] == living.as_str()).unwrap()["window_open"] == true;
+    virtual_entity(&h, ids::LIVING_WINDOW, "on", json!({"device_class": "window"}));
+    // (Contacts count after their delay: the first tick notes the opening, the next one acts.)
+    rt.tick(Utc::now() + Duration::minutes(5)).await;
+    rt.tick(Utc::now() + Duration::minutes(6)).await;
+    assert!(!window_open(&rt), "disabled built-in must not pause");
+    // …the automation's primitive does.
+    call(&h, "heating", "pause_zone", json!({"zone": living})).await.unwrap();
+    assert!(window_open(&rt));
+    call(&h, "heating", "resume_zone", json!({"zone": living})).await.unwrap();
+    assert!(!window_open(&rt));
+}

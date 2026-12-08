@@ -661,6 +661,38 @@ pub fn register(ctx: &mut SetupCtx, rt: &Arc<Runtime>) {
         rt.live.lock().need_replan = true;
         Ok(json!({"reset": zone.unwrap_or_else(|| "all".into())}))
     });
+    reg(ctx, rt, "pause_zone", "Pause zone heating",
+        "Pause heating in a zone (or all) at frost protection until heating.resume_zone, e.g. from your own window-contact automation.",
+        json!({"zone": zone_f.clone()}),
+        |rt, call| async move {
+            let zones = zone_id(&rt, &call).map(|z| vec![z]).unwrap_or_else(|_| rt.config().zones.iter().map(|z| z.id.clone()).collect());
+            {
+                let mut l = rt.live.lock();
+                for z in &zones {
+                    if !l.persist.paused.contains(z) {
+                        l.persist.paused.push(z.clone());
+                    }
+                }
+                l.need_replan = true;
+            }
+            rt.save_persist();
+            rt.tick(Utc::now()).await;
+            Ok(json!({"paused": zones}))
+        });
+    reg(ctx, rt, "resume_zone", "Resume zone heating", "End a heating.pause_zone (one zone or all).", json!({"zone": zone_f.clone()}), |rt, call| async move {
+        let zone = zone_id(&rt, &call).ok();
+        {
+            let mut l = rt.live.lock();
+            match &zone {
+                Some(z) => l.persist.paused.retain(|p| p != z),
+                None => l.persist.paused.clear(),
+            }
+            l.need_replan = true;
+        }
+        rt.save_persist();
+        rt.tick(Utc::now()).await;
+        Ok(json!({"resumed": zone.unwrap_or_else(|| "all".into())}))
+    });
     reg(ctx, rt, "set_automation_enabled", "Enable smart automation",
         "Enable/disable one of the built-in smart behaviours: house_planner, auto_away, window_detection, door_holdoff, valve_exercise, learning. Admin only.",
         json!({"id": {"required": true, "description": "Behaviour id"}, "enabled": {"required": true, "description": "true/false"}}),
@@ -707,7 +739,7 @@ pub fn register(ctx: &mut SetupCtx, rt: &Arc<Runtime>) {
 }
 
 /// Smart automations shown as cards (`GET /api/heating/automations`).
-pub fn automations(rt: &Runtime) -> Value {
+pub fn automations(rt: &Runtime) -> Vec<Value> {
     let cfg = rt.config();
     let disabled = rt.live.lock().persist.disabled.clone();
     let item = |id: &str, name: &str, plain: String| json!({"id": id, "name": name, "enabled": !disabled.iter().any(|d| d == id), "plain": plain});
@@ -720,4 +752,150 @@ pub fn automations(rt: &Runtime) -> Value {
         item("valve_exercise", "Weekly valve exercise", format!("Every {} at {} open each TRV for 5 minutes to keep valves from seizing.", cfg.exercise_day, cfg.exercise_time)),
         item("learning", "Learn the house", "Learn heat loss, emitter speed and power, and sensor bias from measurements every 10 minutes.".into()),
     ])
+    .as_array()
+    .cloned()
+    .unwrap_or_default()
+    .into_iter()
+    .map(|mut v| {
+        let id = v["id"].as_str().unwrap_or_default().to_owned();
+        v["convertible"] = json!(CONVERTIBLE.contains(&id.as_str()));
+        v
+    })
+    .collect()
+}
+
+/// Built-in behaviours that "take control" can turn into plain automations. The house
+/// planner, learning and door hold-off have no automation equivalent.
+pub const CONVERTIBLE: &[&str] = &["auto_away", "window_detection", "valve_exercise"];
+
+const HOME_STATES: &[&str] = &["home", "on", "true", "detected"];
+const OPEN_STATES: &[&str] = &["on", "open"];
+const CLOSED_STATES: &[&str] = &["off", "closed"];
+
+/// Plain automations equivalent to a built-in behaviour, plus what they can't do.
+/// Returns `{automations: [Automation JSON], lost: [text]}`.
+pub fn take_control_plan(rt: &Runtime, id: &str) -> Result<Value> {
+    let cfg = rt.config();
+    let note = "Created by taking control of a built-in heating behaviour; the built-in version is turned off.";
+    let mut lost: Vec<String> = vec![];
+    let automations = match id {
+        "auto_away" => {
+            if cfg.presence.is_empty() {
+                bail!("no presence entities are set for heating; add some (heating.set_settings presence) first");
+            }
+            if cfg.anticipate_arrival && cfg.proximity_entity.is_some() {
+                lost.push(format!("Pre-heating when someone is within {} km of home", cfg.anticipate_km));
+            }
+            lost.push("Presence entities that are unavailable now count as away (built-in: as home)".into());
+            let p = &cfg.presence;
+            vec![json!({
+                "alias": "Heating: away when everyone leaves",
+                "description": format!("When nobody is home for {} min, switch heating to away (eco); back to home when someone returns. {note}", cfg.away_delay_min),
+                "mode": "restart",
+                "triggers": [
+                    {"trigger": "state", "entity_id": p, "for": {"minutes": cfg.away_delay_min}, "id": "left"},
+                    {"trigger": "state", "entity_id": p, "to": HOME_STATES, "id": "back"},
+                ],
+                "actions": [{"choose": [
+                    {
+                        "conditions": [
+                            {"condition": "trigger", "id": "left"},
+                            {"condition": "not", "conditions": [{"condition": "state", "entity_id": p, "state": HOME_STATES, "match": "any"}]},
+                            {"condition": "state", "entity_id": "select.heating_mode", "state": "home"},
+                        ],
+                        "sequence": [{"action": "heating.set_mode", "data": {"mode": "away"}}],
+                    },
+                    {
+                        "conditions": [
+                            {"condition": "trigger", "id": "back"},
+                            {"condition": "state", "entity_id": "select.heating_mode", "state": "away"},
+                        ],
+                        "sequence": [{"action": "heating.set_mode", "data": {"mode": "home"}}],
+                    },
+                ]}],
+            })]
+        }
+        "window_detection" => {
+            let with: Vec<&ZoneCfg> = cfg.zones.iter().filter(|z| !z.windows.is_empty()).collect();
+            if with.is_empty() {
+                bail!("no window contacts are mapped to heating zones; only contacts can become automations");
+            }
+            let without: Vec<&str> = cfg.zones.iter().filter(|z| z.windows.is_empty()).map(|z| z.name.as_str()).collect();
+            if !without.is_empty() {
+                lost.push(format!("Rooms without a window contact ({}) are no longer paused", without.join(", ")));
+            }
+            lost.push("Open-window flags reported by radiator valves".into());
+            if cfg.window_temp_drop {
+                lost.push(format!("Pausing when the temperature falls {}° in {} min", cfg.window_drop_c, cfg.window_drop_min));
+            }
+            with.iter()
+                .map(|z| {
+                    json!({
+                        "alias": format!("Heating: pause {} when a window opens", z.name),
+                        "description": format!("Pause {}'s heating while a window is open for {} s; resume when all are closed. {note}", z.name, z.window_delay_s),
+                        "mode": "restart",
+                        "triggers": [
+                            {"trigger": "state", "entity_id": z.windows, "to": OPEN_STATES, "for": {"seconds": z.window_delay_s}, "id": "open"},
+                            {"trigger": "state", "entity_id": z.windows, "to": CLOSED_STATES, "id": "closed"},
+                        ],
+                        "actions": [{"choose": [
+                            {"conditions": [{"condition": "trigger", "id": "open"}], "sequence": [{"action": "heating.pause_zone", "data": {"zone": z.id}}]},
+                            {
+                                "conditions": [
+                                    {"condition": "trigger", "id": "closed"},
+                                    {"condition": "state", "entity_id": z.windows, "state": CLOSED_STATES},
+                                ],
+                                "sequence": [{"action": "heating.resume_zone", "data": {"zone": z.id}}],
+                            },
+                        ]}],
+                    })
+                })
+                .collect()
+        }
+        "valve_exercise" => {
+            let trvs: Vec<&str> = cfg.zones.iter().flat_map(|z| z.emitters.iter()).filter(|e| e.kind == EmitterKind::Trv).filter_map(|e| e.entity_id.as_deref()).collect();
+            if trvs.is_empty() {
+                bail!("no radiator valves (TRVs) are mapped");
+            }
+            let actions: Vec<Value> = trvs
+                .iter()
+                .map(|id| match id.split('.').next() {
+                    Some("climate") => json!({"action": "climate.set_temperature", "target": {"entity_id": id}, "data": {"temperature": 30}}),
+                    Some("input_number") => json!({"action": "input_number.set_value", "target": {"entity_id": id}, "data": {"value": 30}}),
+                    _ => json!({"action": "number.set_value", "target": {"entity_id": id}, "data": {"value": 30}}),
+                })
+                .collect();
+            vec![json!({
+                "alias": "Heating: weekly valve exercise",
+                "description": format!("Every {} at {}, open each radiator valve fully so it doesn't seize; the heating takes over again on its next update. {note}", cfg.exercise_day, cfg.exercise_time),
+                "mode": "single",
+                "triggers": [{"trigger": "time", "at": format!("{}:00", cfg.exercise_time)}],
+                "conditions": [{"condition": "time", "weekday": [cfg.exercise_day.clone()]}],
+                "actions": actions,
+            })]
+        }
+        _ => bail!("'{id}' can't be turned into automations (convertible: {})", CONVERTIBLE.join(", ")),
+    };
+    Ok(json!({ "id": id, "automations": automations, "lost": lost }))
+}
+
+/// Save the automations from [`take_control_plan`] and turn the built-in behaviour off.
+pub fn take_control(rt: &Runtime, engine: &crate::automation::Engine, id: &str) -> Result<Value> {
+    let plan = take_control_plan(rt, id)?;
+    let mut saved = vec![];
+    for a in plan["automations"].as_array().cloned().unwrap_or_default() {
+        let a: crate::automation::Automation = serde_json::from_value(a)?;
+        crate::automation::model::validate(&engine.resolve(&a)?)?;
+        let s = engine.save(a)?;
+        saved.push(json!({ "id": s.id, "alias": s.alias }));
+    }
+    {
+        let mut l = rt.live.lock();
+        if !l.persist.disabled.iter().any(|d| d == id) {
+            l.persist.disabled.push(id.to_owned());
+        }
+        l.need_replan = true;
+    }
+    rt.save_persist();
+    Ok(json!({ "id": id, "automations": saved, "lost": plan["lost"] }))
 }

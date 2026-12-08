@@ -182,12 +182,24 @@ export interface SmartAutomation {
   enabled: boolean;
   /** What it does, in plain words, with the current settings filled in. */
   plain: string;
+  /** "Take control" can turn it into plain automations. */
+  convertible?: boolean;
+}
+
+/** Preview of "take control": the automations it would create and what they can't do. */
+export interface TakeControlPlan {
+  id: string;
+  automations: { alias: string; description?: string }[];
+  lost: string[];
 }
 
 export const heatingApi = {
   status: () => request<HeatingStatus>("heating"),
   live: () => request<HeatingLive>("heating/live"),
   automations: () => request<SmartAutomation[]>("heating/automations"),
+  takeControlPlan: (id: string) => request<TakeControlPlan>(`heating/automations/${encodeURIComponent(id)}/take_control`),
+  takeControl: (id: string) =>
+    request<{ id: string; automations: { id: string; alias: string }[]; lost: string[] }>(`heating/automations/${encodeURIComponent(id)}/take_control`, { method: "POST" }),
 };
 
 // ---------- shared store ----------

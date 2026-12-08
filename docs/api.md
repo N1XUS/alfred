@@ -366,7 +366,8 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
 - `GET /api/heating/live` → compact per-room render data for the 3D home:
   - `{zones[{id,name,area_id,operative,target,band,state,power_w,power_measured,emitters[]}], sources[], power_w, updated}`
   - `power_w` has the same meaning as above.
-- `GET /api/heating/automations` → built-in smart behaviours `[{id,name,enabled,plain}]`.
+- `GET /api/heating/automations` → built-in smart behaviours `[{id,name,enabled,plain,convertible}]`. Disabling one (`heating.set_automation_enabled`) is honoured by the runtime: `house_planner` off = plain thermostats on the comfort band; `window_detection` / `door_holdoff` off = ignored.
+- `GET /api/heating/automations/{id}/take_control` (admin) → preview `{id, automations: [Automation], lost: [text]}`; `POST` creates the automations and turns the built-in off → `{id, automations: [{id, alias}], lost}`. Convertible: `auto_away` (presence → `heating.set_mode` away/home), `window_detection` (one automation per zone with contacts → `heating.pause_zone` / `resume_zone`), `valve_exercise` (weekly time trigger → TRVs to 30°). AI: `take_control_heating_behaviour {id, dry_run?}`.
 - `GET /api/heating/suggest?area_id=` (admin) → entity candidates per heating role.
 - **WebSocket event `heating_updated`**:
   - Payload = the same object as `GET /api/heating`.

@@ -104,7 +104,7 @@ export function Automations(_props: Record<string, never> = {}) {
           </div>
         )
       }
-      <SmartAutomations />
+      <SmartAutomations onCreated={() => void load()} />
     </div>
   );
 }

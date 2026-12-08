@@ -80,6 +80,9 @@ pub struct Persist {
     pub felt_offset: BTreeMap<String, f64>,
     /// Disabled smart automations (ids from `GET /api/heating/automations`).
     pub disabled: Vec<String>,
+    /// Zones paused by `heating.pause_zone` (e.g. a user automation on a window contact)
+    /// until `heating.resume_zone`.
+    pub paused: Vec<String>,
     /// Hot-water operation mode per cylinder (default eco).
     pub dhw_mode: BTreeMap<String, DhwMode>,
     /// "Hot water now" until.
@@ -569,8 +572,10 @@ impl Runtime {
             let mut l = self.live.lock();
             let (Some(house), Some(mut st)) = (l.house.clone(), l.st.clone()) else { return };
             let (vars, slots) = l.plan.as_ref().map(|p| (p.vars.clone(), planner::shift_slots(p, &hz).unwrap_or_default())).unwrap_or_default();
-            let mut u = planner::request(&house, &mut st, &hz, 0, &vars, &slots, Policy::Planned);
-            let setpoints: Vec<Option<f64>> = house.emitters.iter().map(|e| e.thermostatic.then(|| planner::trv_setpoint(&house, &hz, e.zone, 0, Policy::Planned))).collect();
+            // House planner off: plain thermostats on the comfort band, no cost optimisation.
+            let policy = if l.persist.disabled.iter().any(|d| d == "house_planner") { Policy::Baseline } else { Policy::Planned };
+            let mut u = planner::request(&house, &mut st, &hz, 0, &vars, &slots, policy);
+            let setpoints: Vec<Option<f64>> = house.emitters.iter().map(|e| e.thermostatic.then(|| planner::trv_setpoint(&house, &hz, e.zone, 0, policy))).collect();
             // Real TRVs report their own demand.
             for (i, e) in house.emitters.iter().enumerate() {
                 if e.thermostatic {
@@ -683,6 +688,8 @@ impl Runtime {
         let (house, st) = (l.house.clone(), l.st.clone());
         let (Some(house), Some(mut st)) = (house, st) else { return };
         let felt = l.persist.felt_offset.clone();
+        let windows_on = !l.persist.disabled.iter().any(|d| d == "window_detection");
+        let paused = l.persist.paused.clone();
         for (zi, z) in cfg.zones.iter().enumerate() {
             let xz = house.emitters.iter().enumerate().filter(|(_, e)| e.zone == zi && e.thermostatic).map(|(i, _)| st.x[i]).fold(0.0, f64::max);
             let readings: Vec<(SensorCfg, f64)> = z.sensors.iter().filter_map(|s| num(&self.hub, &s.entity_id).map(|v| (s.clone(), v))).collect();
@@ -732,8 +739,13 @@ impl Runtime {
                 }
             }
             let drop_open = zl.window_hold_until.is_some_and(|t| now < t);
-            zl.window_open = contact_open || device_open || drop_open;
-            zl.window_reason = if contact_open {
+            // Built-in detection off ("take control" / toggled off): only automation pauses count.
+            let (contact_open, device_open, drop_open) = (windows_on && contact_open, windows_on && device_open, windows_on && drop_open);
+            let auto_paused = paused.contains(&z.id);
+            zl.window_open = contact_open || device_open || drop_open || auto_paused;
+            zl.window_reason = if auto_paused {
+                Some("paused by an automation".into())
+            } else if contact_open {
                 Some("window contact open".into())
             } else if device_open {
                 Some("the radiator valve detected an open window".into())
@@ -829,7 +841,7 @@ impl Runtime {
                     zl.frost[k] = false;
                 }
             }
-            if k == 0 {
+            if k == 0 && !persist.disabled.iter().any(|d| d == "door_holdoff") {
                 if let Some(lz) = live {
                     let hold = lz.door_open || lz.door_closed_at.is_some_and(|c| now < c + Duration::minutes(cfg.door_holdoff_min as i64)) || lz.pulse_hold_until.is_some_and(|p| now < p);
                     zl.door_hold[k] = hold;
@@ -1338,7 +1350,7 @@ impl Runtime {
         for (zi, z) in cfg.zones.iter().enumerate() {
             let d = plan.decisions.iter().find(|d| d.subject.contains(&z.name));
             let boost = l.persist.boost.get(&z.id).is_some_and(|t| Utc::now() < *t);
-            let hold = l.zones[zi].door_closed_at.is_some_and(|c| Utc::now() < c + Duration::minutes(cfg.door_holdoff_min as i64)) || l.zones[zi].door_open;
+            let hold = !l.persist.disabled.iter().any(|d| d == "door_holdoff") && (l.zones[zi].door_closed_at.is_some_and(|c| Utc::now() < c + Duration::minutes(cfg.door_holdoff_min as i64)) || l.zones[zi].door_open);
             l.zones[zi].reason = if boost {
                 "Boost".into()
             } else if hold {

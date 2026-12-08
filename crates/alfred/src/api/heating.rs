@@ -3,7 +3,7 @@
 //! entity suggestions (admin). Configuration goes through `heating.*` services.
 
 use super::{Admin, ApiResult, AppState, CurrentUser};
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::Deserialize;
@@ -14,6 +14,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/heating", get(status))
         .route("/api/heating/live", get(live))
         .route("/api/heating/automations", get(automations))
+        .route("/api/heating/automations/{id}/take_control", get(take_control_preview).post(take_control))
         .route("/api/heating/suggest", get(suggest))
 }
 
@@ -30,7 +31,21 @@ async fn live(_u: CurrentUser) -> ApiResult<Json<Value>> {
 }
 
 async fn automations(_u: CurrentUser) -> ApiResult<Json<Value>> {
-    Ok(Json(crate::integrations::heating::runtime().map(|r| crate::integrations::heating::services::automations(&r)).unwrap_or_else(|| json!([]))))
+    Ok(Json(crate::integrations::heating::runtime().map(|r| json!(crate::integrations::heating::services::automations(&r))).unwrap_or_else(|| json!([]))))
+}
+
+fn heating() -> Result<std::sync::Arc<crate::integrations::heating::runtime::Runtime>, super::ApiError> {
+    crate::integrations::heating::runtime().ok_or_else(|| super::ApiError(axum::http::StatusCode::NOT_FOUND, "heating is not set up".into()))
+}
+
+/// Admin: the plain automations a built-in behaviour would become, and what they can't do.
+async fn take_control_preview(_a: Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    Ok(Json(crate::integrations::heating::services::take_control_plan(&*heating()?, &id)?))
+}
+
+/// Admin: create those automations and turn the built-in behaviour off.
+async fn take_control(State(s): State<AppState>, _a: Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    Ok(Json(crate::integrations::heating::services::take_control(&*heating()?, &s.engine, &id)?))
 }
 
 #[derive(Deserialize)]

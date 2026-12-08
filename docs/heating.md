@@ -3,7 +3,7 @@
 Whole-house heating for any brand of hardware. Alfred learns how every room behaves and plans the heating 24 hours ahead at the lowest cost that keeps each room in its comfort band. It drives boilers, underfloor loops, radiators and TRVs, direct electric heaters, hot-water cylinders and buffer tanks.
 
 - Module: `crates/alfred/src/integrations/heating/` (config, model, learn, planner, dhw, tariff, sim, runtime + runtime/tanks, services, demo)
-- REST: `GET /api/heating`, `GET /api/heating/live`, `GET /api/heating/automations`, `GET /api/heating/suggest?area_id=` (admin)
+- REST: `GET /api/heating`, `GET /api/heating/live`, `GET /api/heating/automations`, `GET|POST /api/heating/automations/{id}/take_control` (admin), `GET /api/heating/suggest?area_id=` (admin)
 - UI: glance only. The 3D home uses `HeatingRoomCard` and `HeatingHeader`, with `HeatingTiles` as the fallback. There are no forms: configuration is done by asking Alfred.
 
 ## Ask Alfred
@@ -36,6 +36,7 @@ Examples:
 | `set_tariff`, `set_settings` | Tariff and global settings | admin |
 | `calibrate_felt` | "Feels like X" correction per zone | admin |
 | `reset_learning`, `set_automation_enabled` | Forget learned parameters; switch smart behaviours on or off | admin |
+| `pause_zone`, `resume_zone` | Hold a zone (or all) at frost protection until resumed, e.g. from your own window-contact automation | user |
 | `set_schedule`, `clear_schedule` | Native targets of `climate.set_schedule` on `climate.heating_<zone>` | anyone |
 | `set_dhw`, `remove_dhw` | Add / merge (by id or name) / remove a hot-water cylinder | admin |
 | `set_buffer` | Add / merge the buffer tank (`null` removes it) | admin |

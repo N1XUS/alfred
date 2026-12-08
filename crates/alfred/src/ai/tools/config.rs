@@ -137,6 +137,17 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             let undo = changed(t, grant, name, summary.clone(), Snapshot::Automation { id: a.id.clone(), before });
             Ok(config_hint(json!({ "id": a.id, "enabled": a.enabled }), &summary, Some(&undo)))
         }
+        "take_control_heating_behaviour" => {
+            let id = s("id").ok_or_else(|| anyhow!("id is required"))?;
+            let rt = crate::integrations::heating::runtime().ok_or_else(|| anyhow!("heating is not set up"))?;
+            if b("dry_run") == Some(true) {
+                return crate::integrations::heating::services::take_control_plan(&rt, &id);
+            }
+            let r = crate::integrations::heating::services::take_control(&rt, engine, &id)?;
+            let n = r["automations"].as_array().map_or(0, Vec::len);
+            let summary = format!("Took control of heating \"{id}\": {n} automation(s) created, built-in turned off");
+            Ok(config_hint(r, &summary, None))
+        }
         "delete_automation" => {
             let id = s("id").unwrap_or_default();
             let before = engine.get(&id).ok_or_else(|| anyhow!("automation not found"))?;
