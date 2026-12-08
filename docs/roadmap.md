@@ -36,9 +36,9 @@ Tier 1 — switching blockers
 - ☐ Native radios: ZHA-style coordinator (EZSP/ZNP), Thread border router
 
 Tier 2 — daily polish
-- ☐ Automations: device triggers/conditions/actions; zone, tag, calendar, conversation triggers
-- ☐ Script `fields:` + run dialog; `response_variable`, `continue_on_error`, `stop`
-- ☐ Trace timeline; scene live capture
+- ◐ Automations: ✅ zone, tag, calendar, conversation triggers (sentence templates with optional / alternatives / slots; a matched sentence runs the automation instead of the AI, reply via `set_conversation_response`, never sent to the cloud); ☐ device triggers/conditions/actions
+- ✅ Script `fields:` + run dialog; `response_variable`, `continue_on_error`, `stop` (+ `response_variable` return)
+- ◐ ✅ Trace timeline (step offsets, waits, inputs, changed variables; script recent runs); ☐ scene live capture
 - ☐ Dashboards: more card types, conditional cards, badges, custom cards API
 - ☐ Panels: map + zone editor, calendar, developer tools, global search, notifications inbox
 - ☐ i18n
@@ -135,10 +135,10 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 
 ## Stage 4 — automations & scripting
 - ☐ Device triggers/conditions/actions (device-level abstractions)
-- ◐ Triggers: ✅ calendar (start/end + offset); ☐ zone, tag (NFC), conversation sentence, persistent_notification, geo_location
-- ☐ Script `fields:` with selector UI + run dialog
-- ☐ `response_variable` everywhere, `continue_on_error`, `stop` with response
-- ☐ Trace timeline graph with changed variables
+- ◐ Triggers: ✅ calendar (start/end + offset), zone, tag (NFC), conversation sentence; ☐ persistent_notification, geo_location; vosk grammar does not include conversation-trigger sentences yet
+- ✅ Script `fields:` with selector UI + run dialog
+- ✅ `response_variable`, `continue_on_error`, `stop` with response
+- ✅ Trace timeline with changed variables
 - ✅ Outage recovery: heartbeat + per-automation `recovery` (catch up missed time/sun triggers within N min, retry failed actions N times, N s/min apart; editor → Recovery), outage / clock-not-set notifications; conflict rules: new trigger cancels a pending retry, retries / late runs yield to newer commands on their target; climate schedules retry failed sends + re-apply on reconnect
 - ✅ Resume interrupted runs after a restart: top-level `delay` checkpoints, `recovery.resume_within_min`; ☐ nested delays / waits
 - ☐ Scene editor live capture
