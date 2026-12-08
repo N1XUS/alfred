@@ -30,16 +30,22 @@ export function Integrations() {
   return (
     <section id="integrations" class="chapter">
       <div class="wrap max-w-5xl text-center">
-        <h2 class="t-h2">Works with what you have.</h2>
+        <h2 class="t-h2 ink">Works with what you have.</h2>
         <p class="t-lead mx-auto mt-6">
           Keep your lights, plugs, speakers and sensors. Alfred talks to them directly, mostly over your local network.
         </p>
-        <ul class="mt-14 flex flex-wrap justify-center gap-2.5 sm:gap-3" aria-label="Integrations">
-          {integrations.map((name) => (
-            <li class="pill">{name}</li>
-          ))}
-          <li class="pill pill--quiet">and plugins in any language</li>
-        </ul>
+      </div>
+      <div class="mt-14 flex flex-col gap-1.5" role="group" aria-label="Integrations">
+        {[integrations.slice(0, 12), integrations.slice(12)].map((row, r) => (
+          <div class="marquee">
+            <ul class={["drift", r === 1 && "drift--r", "mx-auto"]}>
+              {row.map((name) => (
+                <li class="pill">{name}</li>
+              ))}
+              {r === 1 ? <li class="pill pill--quiet">and plugins in any language</li> : null}
+            </ul>
+          </div>
+        ))}
       </div>
     </section>
   );

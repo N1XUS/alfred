@@ -17,7 +17,7 @@ export function Specs() {
   return (
     <section id="specs" class="section bg-tint">
       <div class="wrap">
-        <h2 class="t-h2">Small hub. Short list.</h2>
+        <h2 class="t-h2 ink">Small hub. Short list.</h2>
         <div class="mt-12 grid items-start gap-14 lg:grid-cols-[1fr_0.8fr] lg:gap-20">
           <dl class="grid gap-x-10 sm:grid-cols-2">
             {specs.map((s) => (

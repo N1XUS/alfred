@@ -21,7 +21,7 @@ export function Presence() {
     <section id="presence" class="chapter bg-tint">
       <div class="wrap">
         <div class="flex flex-col gap-8 md:flex-row md:items-end md:justify-between">
-          <h2 class="t-h2 max-w-[10ch]">Knows who's home.</h2>
+          <h2 class="t-h2 ink max-w-[10ch]">Knows who's home.</h2>
           <p class="t-lead md:mb-2 md:max-w-[26rem]">
             Your router tells Alfred who is in. Wi-Fi sensing tells it which room. When the last person leaves, the house turns down.
           </p>

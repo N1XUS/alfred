@@ -42,7 +42,7 @@ export function Faq() {
   return (
     <section id="faq" class="section">
       <div class="wrap grid gap-10 lg:grid-cols-[0.8fr_1.6fr] lg:gap-20">
-        <h2 class="t-h2">Questions.</h2>
+        <h2 class="t-h2 ink">Questions.</h2>
         <Accordion class="faq w-full">
           {faqs.map((item) => (
             <Accordion.Item>

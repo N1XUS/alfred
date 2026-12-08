@@ -20,7 +20,7 @@ export function Install() {
     <section id="install" class="chapter bg-clay">
       <div class="wrap grid gap-14 lg:grid-cols-[1fr_1.15fr] lg:gap-20">
         <div>
-          <h2 class="t-h2 max-w-[8ch]">Get started.</h2>
+          <h2 class="t-h2 ink max-w-[8ch]">Get started.</h2>
           <p class="t-lead mt-6">You need a Raspberry Pi, a power supply and an SD card. Three steps, no soldering.</p>
         </div>
         <div>

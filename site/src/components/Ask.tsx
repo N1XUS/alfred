@@ -13,26 +13,26 @@ export function Ask() {
   return (
     <section id="ask" class="chapter bg-tint">
       <div class="wrap">
-        <h2 class="t-h2 max-w-[12ch]">Just ask.</h2>
+        <h2 class="t-h2 ink max-w-[12ch]">Just ask.</h2>
         <p class="t-lead mt-6">
           Describe your home in plain words. Alfred finds the devices, writes the automations and tells you what changed.
         </p>
 
-        <figure class="card reveal mt-12 p-5 sm:mt-16 sm:p-9 lg:p-12" aria-label="Example conversation with Alfred">
-          <div class="flex justify-end">
+        <figure class="card chat mt-12 p-5 sm:mt-16 sm:p-9 lg:p-12" aria-label="Example conversation with Alfred">
+          <div class="say flex justify-end" style={{ "--i": 0 }}>
             <p class="bubble-user max-w-[90%] px-5 py-3.5 font-display text-[clamp(1.125rem,2.6vw,1.75rem)] leading-snug font-medium tracking-[-0.02em]">
               Set up heating: gas boiler on the Shelly relay
             </p>
           </div>
-          <div class="mt-8 flex gap-3 sm:gap-4">
+          <div class="say mt-8 flex gap-3 sm:gap-4" style={{ "--i": 1 }}>
             <span class="mt-0.5 grid size-9 shrink-0 place-items-center rounded-full bg-accent/12 text-accent">
               <Icon icon={Sparkles} size={18} />
             </span>
             <div class="min-w-0 text-[1.0625rem]">
               <p>Done. Heating runs on the boiler relay, and every room has a target.</p>
               <ul class="mt-4 space-y-2.5">
-                {done.map((line) => (
-                  <li class="flex items-start gap-2.5 text-muted">
+                {done.map((line, i) => (
+                  <li class="say flex items-start gap-2.5 text-muted" style={{ "--i": 2 + i }}>
                     <Icon icon={Check} size={17} class="mt-[3px] shrink-0 text-[var(--ok)]" />
                     <span>{line}</span>
                   </li>

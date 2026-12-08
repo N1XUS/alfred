@@ -9,7 +9,7 @@ export function House() {
     <section id="house" class="dark chapter bg-background text-foreground">
       <div class="wrap">
         <div class="flex flex-col gap-8 md:flex-row md:items-end md:justify-between">
-          <h2 class="t-h2 max-w-[9ch]">Your house, in 3D.</h2>
+          <h2 class="t-h2 ink max-w-[9ch]">Your house, in 3D.</h2>
           <p class="t-lead md:mb-2 md:max-w-[24rem]">Rooms, temperatures, devices and heating, drawn where they really are. Live.</p>
         </div>
 
@@ -26,8 +26,8 @@ export function House() {
               </Tabs.Tab>
             </Tabs.List>
           </div>
-          <Tabs.Panel id="night" class="mt-6">
-            <div class="frame reveal">
+          <Tabs.Panel id="night" class="tilt-wrap mt-6">
+            <div class="frame tilt">
               <Picture
                 name="home-dark"
                 sizes="(min-width: 1200px) 1152px, 92vw"

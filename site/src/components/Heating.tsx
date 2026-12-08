@@ -40,11 +40,13 @@ export function Heating() {
   return (
     <section id="heating" class="chapter pb-0 md:pb-0">
       <div class="wrap">
-        <h2 class="t-h2 max-w-[11ch]">Heating that plans ahead.</h2>
+        <h2 class="t-h2 ink max-w-[11ch]">Heating that plans ahead.</h2>
 
         <div class="mt-12 grid items-end gap-6 md:mt-16 md:grid-cols-[auto_1fr] md:gap-14">
           <p class="t-number text-accent" aria-label="21 degrees">
-            21°
+            <span class="count" aria-hidden="true">
+              <span class="count__n">21</span>°
+            </span>
           </p>
           <div class="max-w-[26rem] pb-2 md:pb-6">
             <p class="flex items-center gap-2.5 text-sm font-medium">
@@ -62,13 +64,13 @@ export function Heating() {
         <Picture
           name="heat"
           sizes="100vw"
-          class="reveal block"
+          class="parallax block"
           imgClass="photo aspect-[4/3] sm:aspect-[21/9] max-h-[88svh]"
           alt="A calm living room at sunrise, with a faint warm glow rising from the floor."
         />
 
         <figure
-          class="card relative z-10 mx-5 -mt-20 p-5 sm:absolute sm:right-[5%] sm:bottom-[8%] sm:mx-0 sm:mt-0 sm:w-[min(30rem,50%)] sm:p-6"
+          class="card plan-card relative z-10 mx-5 -mt-20 p-5 sm:absolute sm:right-[5%] sm:bottom-[8%] sm:mx-0 sm:mt-0 sm:w-[min(30rem,50%)] sm:p-6"
           aria-label="Example heating plan for the next 24 hours"
         >
           <div class="flex items-baseline justify-between gap-4">
@@ -76,15 +78,15 @@ export function Heating() {
             <p class="chip tabular !py-1 text-[0.8125rem] text-[var(--ok)]">saves €1.84 today</p>
           </div>
           <div class="mt-5 space-y-3">
-            {rows.map((row) => (
+            {rows.map((row, r) => (
               <div class="grid grid-cols-[6.5rem_1fr] items-center gap-3 text-[0.8125rem]">
                 <span class="text-muted">{row.label}</span>
                 <div class="plan-track">
                   {expensive.map((b) => (
                     <span class="plan-price" style={{ "--from": b.from, "--to": b.to }} />
                   ))}
-                  {row.blocks.map((b) => (
-                    <span class={["plan-block", b.soft && "plan-block--soft"]} style={{ "--from": b.from, "--to": b.to }} />
+                  {row.blocks.map((b, j) => (
+                    <span class={["plan-block", b.soft && "plan-block--soft"]} style={{ "--from": b.from, "--to": b.to, "--i": r + j * 3 }} />
                   ))}
                 </div>
               </div>

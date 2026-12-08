@@ -1,6 +1,8 @@
 /* Tailwind first, then the @rivetjs/ui styles (Rivet theme). */
 @import "tailwindcss";
 @import "@rivetjs/ui/styles";
+/* Bricolage Grotesque (variable: weight 200–800, optical size 12–96), self-hosted: no font CDN, like the hub. */
+@import "@fontsource-variable/bricolage-grotesque/opsz.css";
 /* Component sheets the build would otherwise drop: buttonVariants() is evaluated at build time (comptime), so its CSS
    side-effect import is gone; the Tabs and Accordion sheets only travel with their browser chunks. */
 @import "@rivetjs/ui/styles/out/button.css";
@@ -68,8 +70,10 @@
 }
 
 @theme {
-  /* Same display stack as the hub app: SF Pro Rounded on Apple devices, no font files downloaded. */
-  --font-display: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, sans-serif;
+  /* One family for everything; the optical-size axis does the work: tight, ink-trapped cuts for posters, open ones
+     for text. The fallback is metric-close so the swap barely shifts. */
+  --font-display: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Bricolage Grotesque Variable", ui-sans-serif, system-ui, sans-serif;
 }
 
 @layer base {
@@ -77,8 +81,9 @@
     -webkit-tap-highlight-color: transparent;
     scroll-behavior: smooth;
     scroll-padding-top: 4.5rem;
-    font-feature-settings: "cv11", "ss01";
     text-rendering: optimizeLegibility;
+    font-optical-sizing: auto;
+    font-kerning: normal;
   }
   @media (prefers-reduced-motion: reduce) {
     html {
@@ -87,6 +92,8 @@
   }
   body {
     @apply m-0 bg-background font-sans text-foreground antialiased;
+    font-size: 1.0625rem;
+    line-height: 1.55;
   }
   :focus-visible {
     outline-offset: 3px;
@@ -101,24 +108,27 @@
 .t-hero {
   font-family: var(--font-display);
   font-weight: 600;
-  letter-spacing: -0.04em;
-  line-height: 0.95;
-  font-size: clamp(3.4rem, 10.5vw, 7.25rem);
+  font-variation-settings: "opsz" 96;
+  letter-spacing: -0.038em;
+  line-height: 0.92;
+  font-size: clamp(3.6rem, 11.5vw, 8.5rem);
   text-wrap: balance;
 }
 /* Chapter statement: one per screen. */
 .t-h2 {
   font-family: var(--font-display);
   font-weight: 600;
-  letter-spacing: -0.04em;
-  line-height: 0.98;
-  font-size: clamp(3rem, 8.5vw, 6.5rem);
+  font-variation-settings: "opsz" 96;
+  letter-spacing: -0.036em;
+  line-height: 0.95;
+  font-size: clamp(3rem, 8.5vw, 6.75rem);
   text-wrap: balance;
 }
 /* Signature number: a reading, at poster size. */
 .t-number {
   font-family: var(--font-display);
-  font-weight: 300;
+  font-weight: 220;
+  font-variation-settings: "opsz" 96;
   letter-spacing: -0.04em;
   line-height: 0.8;
   font-size: clamp(7rem, 30vw, 19rem);
@@ -127,13 +137,14 @@
 .t-h3 {
   font-family: var(--font-display);
   font-weight: 600;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.022em;
   line-height: 1.2;
   font-size: 1.25rem;
 }
 .t-lead {
-  font-size: clamp(1.125rem, 2.2vw, 1.375rem);
-  line-height: 1.5;
+  font-size: clamp(1.1875rem, 2.2vw, 1.4375rem);
+  line-height: 1.45;
+  letter-spacing: -0.012em;
   color: var(--muted);
   text-wrap: pretty;
   max-width: 38rem;
@@ -323,7 +334,7 @@
 }
 .room__temp {
   font-family: var(--font-display);
-  font-weight: 300;
+  font-weight: 260;
   letter-spacing: -0.04em;
   font-size: clamp(1.25rem, 2.6vw, 1.75rem);
   font-variant-numeric: tabular-nums;
@@ -527,4 +538,270 @@
   line-height: 1.6;
   padding-bottom: 1.25rem;
   max-width: 44rem;
+}
+
+
+/* ==========================================================================================
+   Scroll choreography. All CSS scroll-driven (no JS, off the main thread). Browsers without
+   animation-timeline see the finished state; reduced motion keeps only fades that aid reading.
+   ========================================================================================== */
+:root {
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+/* Buttons answer the press. */
+.press {
+  transition: transform 160ms var(--ease-out);
+}
+.press:active {
+  transform: scale(0.97);
+}
+
+/* Hero headline: words rise out of a soft blur, one after another (the page's one load moment). */
+.word {
+  display: inline-block;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .word {
+    animation: word-in 1100ms var(--ease-out) both;
+    animation-delay: calc(120ms + var(--i) * 70ms);
+  }
+}
+@keyframes word-in {
+  from {
+    opacity: 0;
+    filter: blur(10px);
+    transform: translateY(0.35em) rotate(2deg);
+  }
+}
+
+/* Reading progress: a hairline of clay under the bar. */
+.scroll-progress {
+  position: absolute;
+  inset: auto 0 -1px 0;
+  height: 2px;
+  background: var(--accent);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  opacity: 0;
+}
+
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    /* Top bar: invisible over the hero, condenses into frosted glass once you scroll. */
+    .topbar {
+      animation: bar-solid linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0 6rem;
+    }
+    .scroll-progress {
+      opacity: 1;
+      animation: grow-x linear both;
+      animation-timeline: scroll(root);
+    }
+
+    /* Hero: copy drifts up and dissolves, the house comes forward. */
+    .hero-copy {
+      animation: hero-away linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0 70svh;
+    }
+    .hero-parallax {
+      animation: hero-forward linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0 100svh;
+    }
+  }
+}
+@keyframes bar-solid {
+  from {
+    background-color: transparent;
+    border-bottom-color: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+@keyframes grow-x {
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes hero-away {
+  to {
+    opacity: 0;
+    filter: blur(6px);
+    transform: translateY(-14vh) scale(0.96);
+  }
+}
+@keyframes hero-forward {
+  to {
+    transform: translateY(-6vh) scale(1.08);
+  }
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    /* Chapter statements fill with ink, top line first, as they scroll into reading position. */
+    .ink {
+      background-image: linear-gradient(180deg, currentColor 42%, color-mix(in oklab, currentColor 16%, transparent) 58%);
+      background-size: 100% 300%;
+      background-position: 0 100%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      animation: ink linear both;
+      animation-timeline: view();
+      animation-range: entry 30% cover 45%;
+    }
+
+    /* The conversation plays out as it scrolls by: question, answer, each step ticked off. */
+    .chat {
+      view-timeline: --chat block;
+    }
+    .say {
+      animation: say linear both;
+      animation-timeline: --chat;
+      animation-range: entry calc(30% + var(--i) * 9%) entry calc(55% + var(--i) * 9%);
+    }
+
+    /* The 3D frame tips up from the table into view. */
+    .tilt-wrap {
+      perspective: 1400px;
+    }
+    .tilt {
+      transform-origin: 50% 100%;
+      animation: tilt linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 42%;
+    }
+
+    /* 21°: the reading counts up as it arrives. */
+    .count__n {
+      display: none;
+    }
+    .count::before {
+      counter-reset: temp var(--temp);
+      content: counter(temp);
+      animation: count-up linear both;
+      animation-timeline: view();
+      animation-range: entry 20% cover 50%;
+    }
+
+    /* Heating plan: each block is laid down left to right, the way the planner fills the day. */
+    .plan-card {
+      view-timeline: --plan block;
+    }
+    .plan-block {
+      transform-origin: 0 50%;
+      animation: lay linear both;
+      animation-timeline: --plan;
+      animation-range: entry calc(40% + var(--i) * 6%) cover calc(48% + var(--i) * 4%);
+    }
+
+    /* Photos: the picture moves slower than the page (parallax inside a fixed frame). */
+    .parallax {
+      overflow: hidden;
+    }
+    .parallax img {
+      animation: parallax linear both;
+      animation-timeline: view();
+      animation-range: cover 0% cover 100%;
+    }
+
+    /* Integrations: two rows that slide past each other as you scroll. */
+    .drift {
+      animation: drift-l linear both;
+      animation-timeline: view();
+    }
+    .drift--r {
+      animation-name: drift-r;
+    }
+  }
+}
+@property --temp {
+  syntax: "<integer>";
+  inherits: false;
+  initial-value: 21;
+}
+@keyframes ink {
+  to {
+    background-position: 0 0;
+  }
+}
+@keyframes say {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+    filter: blur(4px);
+  }
+}
+@keyframes tilt {
+  from {
+    opacity: 0.4;
+    transform: rotateX(24deg) scale(0.9) translateY(4%);
+  }
+}
+@keyframes count-up {
+  from {
+    --temp: 15;
+  }
+  to {
+    --temp: 21;
+  }
+}
+@keyframes lay {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes parallax {
+  from {
+    transform: translateY(-7%) scale(1.15);
+  }
+  to {
+    transform: translateY(7%) scale(1.15);
+  }
+}
+@keyframes drift-l {
+  from {
+    transform: translateX(6%);
+  }
+  to {
+    transform: translateX(-18%);
+  }
+}
+@keyframes drift-r {
+  from {
+    transform: translateX(-18%);
+  }
+  to {
+    transform: translateX(6%);
+  }
+}
+
+/* Integrations rows: one line each, fading out at the edges. */
+.marquee {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+}
+.marquee ul {
+  display: flex;
+  gap: 0.75rem;
+  width: max-content;
+  padding-block: 0.375rem;
+}
+@supports not (animation-timeline: view()) {
+  .marquee ul {
+    flex-wrap: wrap;
+    width: auto;
+    justify-content: center;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .marquee ul {
+    flex-wrap: wrap;
+    width: auto;
+    justify-content: center;
+  }
 }

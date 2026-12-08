@@ -12,6 +12,7 @@ const links = [
 export function TopBar() {
   return (
     <header class="topbar">
+      <div class="scroll-progress" aria-hidden="true" />
       <nav class="wrap flex h-14 items-center gap-6" aria-label="Main">
         <a href="#top" class="flex items-center gap-2.5 font-display text-[1.0625rem] font-semibold tracking-tight">
           <img src="/icon.svg" alt="" width="24" height="24" class="size-6 rounded-[0.4rem]" />
@@ -26,7 +27,7 @@ export function TopBar() {
             </li>
           ))}
         </ul>
-        <a href="#install" class={buttonVariants({ variant: "primary", size: "sm", class: "ms-auto md:ms-0" })}>
+        <a href="#install" class={buttonVariants({ variant: "primary", size: "sm", class: "press ms-auto md:ms-0" })}>
           Get started
         </a>
       </nav>
