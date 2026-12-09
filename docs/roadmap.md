@@ -110,7 +110,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
   - ✅ Xiaomi MiWiFi router (`xiaomi_miwifi`, AX3000/AX3000T…): luci API, SHA-1/SHA-256 auto login, picked devices only, `consider_home`, AI list/track/untrack + `presence_status` / `assign_tracker`
   - ✅ `ping` (ICMP, TCP-connect fallback)
   - ☐ Real-router check (AX3000) — needs the user
-  - ☐ Other routers (UniFi, Fritz, OpenWrt/luci, Keenetic); BLE presence
+  - ☑ Other routers: UniFi, FRITZ!Box, OpenWrt (2026-12-09); ☐ Keenetic; ☐ BLE presence
 - ✅ Wi-Fi sensing (user idea 2026-12-06, "wifi as lidar") — `integrations/wifi_sensing`, docs/wifi-sensing.md:
   - ✅ Room presence/motion from Wi-Fi CSI on ESP32 nodes: ESPHome `espectre` component (built into ESPHome 2026.10+) templates, auto-adopted nodes; MQTT/JSON form `alfred/csi/<node>`; per-node baseline + guided calibration, adaptive threshold + hysteresis + hold; fused with PIR/mmWave/doors/media/manual/power/away → `binary_sensor.<area>_occupancy` + `sensor.<area>_motion_score` with confidence + "why"; feeds heating (vacant room → eco) and learning
   - ✅ Device auto-placement: RSSI fingerprint / plan position / nearest receiver from ESP32 BLE proxies, CSI nodes, MQTT-reported APs → room guess + confidence; AI proposes, user confirms (`accept_placement` = confirmation flow)
