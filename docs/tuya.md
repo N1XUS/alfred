@@ -105,7 +105,7 @@ The usual entity services:
 Plus:
 - `tuya.set_dp` `{entity_id | device_id (tuya_<id>) | tuya_id, dp, value}` or `{…, dps: {"1": true}}`. Raw write.
 - `tuya.discover` `{duration}`. Probes and lists LAN devices.
-- `tuya.refresh_keys`, `tuya.cloud_import`.
+- `tuya.refresh_keys`, `tuya.cloud_import` (admin only: they handle local keys; cloud URL from `cloud_region`, never from call data).
 - `tuya.list_ir_codes` `{entity_id?}`.
 
 Entity attributes for UI widgets:

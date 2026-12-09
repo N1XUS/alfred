@@ -217,9 +217,19 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> R
             let yaml = serde_yaml::to_string(&a).unwrap_or_default();
             Ok(json!({ "automation": a, "yaml": yaml }))
         }
+        // Templates read any entity: not for tokens with an allowlist.
+        "render_template" if grant.restricted() => bail!("render_template is not available to tokens with an entity / area allowlist"),
         "render_template" => Ok(json!(crate::template::render_untrusted(hub, s("template").unwrap_or_default(), Map::new()).await?)),
-        "list_scripts" => Ok(json!(t.engine.scripts().iter().map(|x| json!({ "id": x.id, "alias": x.alias, "description": x.description, "fields": x.fields })).collect::<Vec<_>>())),
-        "list_scenes" => Ok(json!(t.engine.scenes())),
+        "list_scripts" => Ok(json!(t.engine.scripts().iter().filter(|x| grant.allows(hub, &format!("script.{}", x.id))).map(|x| json!({ "id": x.id, "alias": x.alias, "description": x.description, "fields": x.fields })).collect::<Vec<_>>())),
+        "list_scenes" => {
+            let mut scenes = t.engine.scenes();
+            scenes.retain(|x| grant.allows(hub, &format!("scene.{}", x.id)));
+            // Member states of entities outside the allowlist stay hidden.
+            for sc in &mut scenes {
+                sc.entities.retain(|e, _| grant.allows(hub, e));
+            }
+            Ok(json!(scenes))
+        }
         "call_service" => call_service(t, grant, args).await,
         "run_script" => {
             let id = s("id").unwrap_or_default();

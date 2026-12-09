@@ -101,6 +101,11 @@ async fn session(s: AppState, sock: WebSocket, pre_user: Option<crate::auth::Use
             }
             "subscribe_events" => {
                 let et = cmd.get("event_type").and_then(Value::as_str).map(str::to_owned);
+                let admin = user.is_admin;
+                if !admin && et.as_deref().is_some_and(|t| !USER_EVENT_TYPES.contains(&t)) {
+                    send(err("unauthorized", format!("subscribing to {} requires an admin", et.unwrap_or_default()))).await;
+                    continue;
+                }
                 let mut brx = s.hub.bus.subscribe();
                 let tx2 = tx.clone();
                 send(ok(Value::Null)).await;
@@ -110,7 +115,8 @@ async fn session(s: AppState, sock: WebSocket, pre_user: Option<crate::auth::Use
                     tokio::spawn(async move {
                         while let Some(ev) = recv(&mut brx).await {
                             if et.as_deref().is_none_or(|t| t == ev.event_type) {
-                                let m = json!({ "id": id, "type": "event", "event": &*ev }).to_string();
+                                let Some(event) = visible_event(&ev, admin) else { continue };
+                                let m = json!({ "id": id, "type": "event", "event": event }).to_string();
                                 // Drop events for clients that can't keep up instead of buffering unbounded.
                                 if tx2.try_send(m).is_err() && tx2.is_closed() {
                                     break;
@@ -196,6 +202,10 @@ async fn session(s: AppState, sock: WebSocket, pre_user: Option<crate::auth::Use
             }
             "fire_event" => {
                 let et = cmd.get("event_type").and_then(Value::as_str).unwrap_or("").to_owned();
+                if let Err(e) = super::check_fire_allowed(&user, &et) {
+                    send(err("unauthorized", e.1)).await;
+                    continue;
+                }
                 s.hub.bus.fire(crate::core::Event::new(et, cmd.get("event_data").cloned().unwrap_or(json!({})), Context::user(user.id.clone())));
                 send(ok(Value::Null)).await
             }
@@ -222,6 +232,80 @@ async fn session(s: AppState, sock: WebSocket, pre_user: Option<crate::auth::Use
     let _ = writer.await;
 }
 
+/// Event types a non-admin may subscribe to: HA's subscribe allowlist plus
+/// Alfred's UI refresh events. Others (mqtt_message_received, webhook bodies,
+/// device / AI internals) are admin-only.
+pub const USER_EVENT_TYPES: &[&str] = &[
+    "state_changed",
+    "call_service",
+    "automation_triggered",
+    "automation_reloaded",
+    "script_started",
+    "scene_reloaded",
+    "component_loaded",
+    "core_config_updated",
+    "service_registered",
+    "service_removed",
+    "themes_updated",
+    "panels_updated",
+    "lovelace_updated",
+    "area_registry_updated",
+    "device_registry_updated",
+    "entity_registry_updated",
+    "floor_registry_updated",
+    "label_registry_updated",
+    "category_registry_updated",
+    "persistent_notifications_updated",
+    "repairs_issue_registry_updated",
+    "homeassistant_started",
+    "homeassistant_stop",
+    "house_updated",
+    "heating_updated",
+    "mcp_confirmation_created",
+    "mcp_confirmation_resolved",
+];
+
+/// Whether a field of service data / event data holds a secret (alarm codes,
+/// PINs, passwords, tokens).
+fn is_secret_field(k: &str) -> bool {
+    let l = k.to_ascii_lowercase();
+    super::is_secret_key(&l) || l == "code" || l.ends_with("_code") || l == "pin" || l.ends_with("_pin") || l.contains("passcode")
+}
+
+fn strip_secret_fields(v: &mut Value) {
+    match v {
+        Value::Object(m) => {
+            for (k, c) in m.iter_mut() {
+                if is_secret_field(k) && !c.is_null() && !c.is_object() && !c.is_array() {
+                    *c = Value::String(super::REDACTED.into());
+                } else {
+                    strip_secret_fields(c);
+                }
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(strip_secret_fields),
+        _ => {}
+    }
+}
+
+/// The event as a subscriber sees it: admins get everything; non-admins only
+/// [`USER_EVENT_TYPES`], with secret fields of `call_service` data redacted.
+pub fn visible_event(ev: &crate::core::Event, admin: bool) -> Option<Value> {
+    if admin {
+        return Some(json!(ev));
+    }
+    if !USER_EVENT_TYPES.contains(&ev.event_type.as_str()) {
+        return None;
+    }
+    let mut v = json!(ev);
+    if ev.event_type == crate::core::EVENT_CALL_SERVICE {
+        if let Some(d) = v.get_mut("data") {
+            strip_secret_fields(d);
+        }
+    }
+    Some(v)
+}
+
 /// Register a subscription; a reused id replaces (and stops) the previous task.
 fn insert_sub(subs: &mut HashMap<i64, JoinHandle<()>>, id: i64, h: JoinHandle<()>) {
     if let Some(old) = subs.insert(id, h) {
@@ -232,6 +316,31 @@ fn insert_sub(subs: &mut HashMap<i64, JoinHandle<()>>, id: i64, h: JoinHandle<()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn non_admin_events_are_filtered_and_redacted() {
+        let call = crate::core::Event::new(
+            crate::core::EVENT_CALL_SERVICE,
+            json!({ "domain": "alarm_control_panel", "service": "alarm_disarm", "service_data": { "code": "1234", "entity_id": "alarm_control_panel.home", "nested": { "password": "pw", "pin": 42 } } }),
+            Context::new(),
+        );
+        let v = visible_event(&call, false).unwrap();
+        let sd = &v["data"]["service_data"];
+        assert_eq!(sd["code"], crate::api::REDACTED);
+        assert_eq!(sd["nested"]["password"], crate::api::REDACTED);
+        assert_eq!(sd["nested"]["pin"], crate::api::REDACTED);
+        assert_eq!(sd["entity_id"], "alarm_control_panel.home");
+        // Admins see the call as fired.
+        assert_eq!(visible_event(&call, true).unwrap()["data"]["service_data"]["code"], "1234");
+        // Raw MQTT / webhook bodies are admin-only.
+        for et in ["mqtt_message_received", "webhook", "agent_action"] {
+            let ev = crate::core::Event::new(et, json!({ "payload": "secret" }), Context::new());
+            assert!(visible_event(&ev, false).is_none(), "{et}");
+            assert!(visible_event(&ev, true).is_some(), "{et}");
+        }
+        let st = crate::core::Event::new(EVENT_STATE_CHANGED, json!({ "entity_id": "light.a" }), Context::new());
+        assert!(visible_event(&st, false).is_some());
+    }
 
     #[tokio::test]
     async fn duplicate_subscription_id_aborts_old_task() {

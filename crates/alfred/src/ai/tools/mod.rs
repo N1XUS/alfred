@@ -450,6 +450,8 @@ impl Toolbox {
             .into_iter()
             .filter(|s| s.level <= grant.level)
             .filter(|s| !(grant.restricted() && s.level == Level::Admin))
+            // Templates read any entity, past the allowlist.
+            .filter(|s| !(grant.restricted() && s.name == "render_template"))
             .map(|s| ToolDef {
                 name: s.name.into(),
                 title: s.title.into(),
@@ -634,7 +636,29 @@ impl Toolbox {
                 if !grant.allows(&self.hub, &eid) {
                     anyhow::bail!("{eid} is outside this token's allowlist");
                 }
-                None
+                let sid = eid.trim_start_matches("script.");
+                let seq = self.engine.scripts().into_iter().find(|x| x.id == sid).and_then(|x| self.engine.resolve_script(&x).ok()).map(|x| x.sequence).unwrap_or_default();
+                sensitive_step(&self.engine, &seq).map(|step| format!("{}: run script {sid} (runs {step})", grant.who()))
+            }
+            "trigger_automation" => {
+                let id = s("id");
+                let actions = self.engine.get(&id).and_then(|a| self.engine.resolve(&a).ok()).map(|a| a.actions).unwrap_or_default();
+                sensitive_step(&self.engine, &actions).map(|step| format!("{}: trigger automation {id} (runs {step})", grant.who()))
+            }
+            // Saving steps that a later run / trigger would perform unconfirmed.
+            "create_automation" | "save_script" | "use_blueprint" if args.get("dry_run").and_then(Value::as_bool) != Some(true) => {
+                let actions = config::planned_actions(&self.engine, name, args).unwrap_or_default();
+                let what = match name {
+                    "create_automation" => "save automation",
+                    "save_script" => "save script",
+                    _ => "save from blueprint",
+                };
+                let label = args.get(if name == "save_script" { "script" } else { "automation" }).and_then(|d| d.get("alias")).and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| s("alias"));
+                sensitive_step(&self.engine, &actions).map(|step| format!("{}: {what} \"{label}\" that runs {step}", grant.who()))
+            }
+            // Overwriting a blueprint changes every automation / script using it.
+            "import_blueprint" if args.get("overwrite").and_then(Value::as_bool) == Some(true) && args.get("dry_run").and_then(Value::as_bool) != Some(true) => {
+                Some(format!("{}: replace blueprint {} (changes the automations using it)", grant.who(), if s("path").is_empty() { s("url") } else { s("path") }))
             }
             "activate_scene" => {
                 let id = s("id");
@@ -655,6 +679,94 @@ impl Toolbox {
             _ => None,
         })
     }
+}
+
+/// First step in `steps` the assistant may not perform unconfirmed (per
+/// [`super::ai_sensitive_action`]), as `domain.service`. Walks nested steps
+/// (choose / default / if-then-else / repeat / parallel / sequence) and the
+/// scripts a step calls. Templated services count as sensitive (unknown).
+pub fn sensitive_step(engine: &Engine, steps: &[Value]) -> Option<String> {
+    let mut seen = std::collections::HashSet::new();
+    steps.iter().find_map(|s| step_sensitive(engine, s, &mut seen))
+}
+
+fn step_sensitive(engine: &Engine, step: &Value, seen: &mut std::collections::HashSet<String>) -> Option<String> {
+    let o = match step {
+        Value::Array(a) => return a.iter().find_map(|s| step_sensitive(engine, s, seen)),
+        Value::Object(o) => o,
+        _ => return None,
+    };
+    if let Some(svc) = o.get("service").or_else(|| o.get("action")).and_then(Value::as_str) {
+        if svc.contains("{{") || svc.contains("{%") {
+            return Some(format!("templated service {svc}"));
+        }
+        let (domain, service) = svc.split_once('.').unwrap_or((svc, ""));
+        let ids = step_entity_ids(o);
+        let templated = ids.iter().any(|e| e.contains("{{") || e.contains("{%"));
+        let doms: Vec<&str> = ids.iter().filter_map(|e| split_entity_id(e).map(|x| x.0)).collect();
+        // A templated target of a generic service could be a lock: count it as sensitive.
+        if super::ai_sensitive_action(domain, service, &doms) || (templated && domain == "homeassistant") {
+            return Some(svc.to_owned());
+        }
+        // A called script runs its own steps.
+        if domain == "script" {
+            let mut called: Vec<String> = ids.iter().filter_map(|e| e.strip_prefix("script.")).map(str::to_owned).collect();
+            if !matches!(service, "turn_on" | "turn_off" | "toggle" | "reload") {
+                called.push(service.to_owned());
+            }
+            for id in called {
+                if seen.insert(id.clone()) {
+                    let seq = engine.scripts().into_iter().find(|x| x.id == id).and_then(|x| engine.resolve_script(&x).ok()).map(|x| x.sequence).unwrap_or_default();
+                    if let Some(r) = seq.iter().find_map(|s| step_sensitive(engine, s, seen)) {
+                        return Some(r);
+                    }
+                }
+            }
+        }
+        return None;
+    }
+    // Device action: {device_id, domain, type}.
+    if o.contains_key("device_id") && o.contains_key("type") {
+        let domain = o.get("domain").and_then(Value::as_str).unwrap_or("");
+        let kind = o.get("type").and_then(Value::as_str).unwrap_or("");
+        if domain.is_empty() || super::ai_sensitive_action(domain, kind, &[domain]) {
+            return Some(format!("{domain} device action {kind}"));
+        }
+        return None;
+    }
+    if let Some(sc) = o.get("scene") {
+        if super::ai_sensitive_action("scene", "turn_on", &[]) {
+            return Some(format!("scene {}", sc.as_str().unwrap_or("?")));
+        }
+    }
+    if o.contains_key("notify") && super::ai_sensitive_action("notify", o.get("target").and_then(Value::as_str).unwrap_or("notify"), &[]) {
+        return Some("notify".into());
+    }
+    if o.contains_key("ai") && super::ai_sensitive_action("ai", "ask", &[]) {
+        return Some("ai.ask".into());
+    }
+    if let Some(r) = o.get("repeat") {
+        if let Some(x) = r.get("sequence").and_then(|s| step_sensitive(engine, s, seen)) {
+            return Some(x);
+        }
+    }
+    // choose options are {conditions, sequence} objects: recursion reaches their sequence.
+    ["choose", "default", "then", "else", "parallel", "sequence"].iter().filter_map(|k| o.get(*k)).find_map(|v| step_sensitive(engine, v, seen))
+}
+
+fn step_entity_ids(o: &serde_json::Map<String, Value>) -> Vec<String> {
+    let mut ids: Vec<String> = vec![];
+    let mut collect = |v: Option<&Value>| match v {
+        Some(Value::String(s)) => ids.extend(s.split(',').map(|x| x.trim().to_owned())),
+        Some(Value::Array(a)) => ids.extend(a.iter().filter_map(Value::as_str).map(str::to_owned)),
+        _ => {}
+    };
+    collect(o.get("entity_id"));
+    collect(o.get("target").and_then(|t| t.get("entity_id")));
+    for k in ["data", "data_template"] {
+        collect(o.get(k).and_then(|d| d.get("entity_id")));
+    }
+    ids
 }
 
 /// Escape `<`/`>` in serialized JSON so data can never close a delimiting tag.

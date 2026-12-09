@@ -755,4 +755,41 @@ async fn cloud_import_creates_entities_and_persists_keys() {
     // refresh_keys re-imports and reports.
     let r = h.call_service("tuya", "refresh_keys", Target::default(), Map::new(), Context::new()).await.unwrap();
     assert_eq!(r.response["devices"], 3);
+
+    // Keys in the stored device lists never leave the API.
+    let schema = Tuya.config_schema();
+    let mut shown = e.options.clone();
+    crate::api::redact_options(&mut shown, Some(&schema));
+    assert!(!serde_json::to_string(&shown).unwrap().contains("0123456789abcdef"), "{shown:?}");
+    assert!(!serde_json::to_string(&shown).unwrap().contains("abcdefghijklmnop"), "{shown:?}");
+    // Saving the shown options back keeps the stored keys.
+    let mut back = shown.clone();
+    crate::api::keep_secrets(&mut back, &e.options, Some(&schema));
+    assert_eq!(back, e.options);
+}
+
+#[tokio::test]
+async fn cloud_import_ignores_base_url_from_call_data() {
+    // A listener that would receive the signed request if base_url were honoured.
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let h2 = hits.clone();
+    tokio::spawn(async move {
+        while let Ok((_s, _)) = l.accept().await {
+            h2.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    let (h, _d) = hub();
+    let _ctx = setup_entry(&h, json!({"discovery": false})).await;
+    // Unknown region: fails before any request, so base_url was not used.
+    let call = data(json!({"client_id": "cid", "client_secret": "sec", "region": "zz", "base_url": format!("http://{addr}")}));
+    let e = h.call_service("tuya", "cloud_import", Target::default(), call, Context::new()).await.err().unwrap();
+    assert!(format!("{e:#}").contains("unknown Tuya region"), "{e:#}");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+    // Cloud services are admin-only (they return local keys).
+    assert!(crate::api::is_admin_only_service("tuya", "cloud_import"));
+    assert!(crate::api::is_admin_only_service("tuya", "refresh_keys"));
+    assert!(!crate::api::is_admin_only_service("tuya", "send_command"));
 }

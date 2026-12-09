@@ -33,13 +33,14 @@ Alfred is configurable and controllable by AI agents. One tool registry (`crates
 - Bearer tokens: scoped MCP tokens (Settings or `create_token` tool), OAuth access tokens, or plain long-lived/session tokens (= user's role, sensitive actions need confirmation).
 - Scoped/OAuth tokens only work on `/api/mcp`; REST/WS reject them.
 - Scopes: `read` (state, history, logbook, search, explain) < `control` (+ services, scripts, scenes) < `admin` (+ configuration). Capped by the user's role at use time. Read tokens never see write tools.
-- Allowlist: entity ids, `domain.*` globs, areas. Allowlisted tokens: no admin tools, service calls must target allowed entities explicitly, resources filtered.
+- Allowlist: entity ids, `domain.*` globs, areas. Allowlisted tokens: no admin tools, no `render_template` (templates read any entity), service calls must target allowed entities explicitly, resources filtered; `list_scripts` / `list_scenes` (and scene member entities) / `presence_status` trackers filtered by `script.<id>` / `scene.<id>` / entity id.
 - OAuth 2.1: `/oauth/authorize` (code + PKCE S256 only, `resource` audience, `iss` in response), `/oauth/token` (code, refresh with rotation; family revoked on refresh), `/oauth/register` (DCR; https / loopback http / private-use scheme redirect URIs; 10/min/IP; 200 clients max), `/oauth/revoke`, client ID metadata documents (HTTPS `client_id`, SSRF-guarded fetch). Access 1 h, refresh 30 d. Metadata: `/.well-known/oauth-authorization-server[/…]`, `/.well-known/openid-configuration`, `/.well-known/oauth-protected-resource[/api/mcp]`. 401 carries `WWW-Authenticate: Bearer resource_metadata="…"`.
 - Behind the relay: base URL from trusted `X-Forwarded-Proto/Host/Prefix`; relay maps `/.well-known/oauth-*/h/<id>` → hub.
 
 ## Safety model
 
 - Sensitive actions: locks, alarm panels, opening covers/valves/garage doors, notify, network/MQTT/shell services, scenes (may unlock), deleting automations/scripts/scenes, removing integrations, creating tokens/users, restart.
+- Stored steps count too: `create_automation` / `save_script` / `use_blueprint` (not dry runs) whose resolved steps include a sensitive action; `run_script` / `trigger_automation` of one that does. Steps walked through `choose` / `default` / `if`-`then`-`else` / `repeat` / `parallel` / `sequence` and called scripts; templated services (and templated targets of `homeassistant.*`) count as sensitive. `import_blueprint` with `overwrite` too.
 - Unless the token has `allow_sensitive`, the call is held and confirmed by, in order of preference:
   1. MCP elicitation — stateless: `resultType: "input_required"` + HMAC-signed `requestState` (principal, 5 min TTL, call digest); legacy: `elicitation/create` on the POST SSE stream (120 s).
   2. Echo: result `status: confirmation_required` + `confirm_token`; agent calls `confirm_action` within 60 s after the user agreed (same token/principal only, single use).

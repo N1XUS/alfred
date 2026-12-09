@@ -155,6 +155,97 @@ fn redaction_rules() {
 }
 
 #[tokio::test]
+async fn key_returning_and_config_services_need_admin() {
+    let t = setup();
+    for path in ["/api/services/tuya/cloud_import", "/api/services/tuya/refresh_keys", "/api/services/zigbee2mqtt/set_options"] {
+        let (st, v) = call(&t, "POST", path, Some(&t.user), Some(json!({ "base_url": "http://127.0.0.1:1" })), None).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{path}: {v}");
+    }
+}
+
+#[tokio::test]
+async fn firing_events_requires_admin() {
+    let t = setup();
+    let mut rx = t.state.hub.bus.subscribe();
+    let (st, _) = call(&t, "POST", "/api/events/state_changed", Some(&t.user), Some(json!({ "entity_id": "lock.front" })), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = call(&t, "POST", "/api/events/my_event", Some(&t.user), Some(json!({})), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = call(&t, "POST", "/api/events/my_event", Some(&t.admin), Some(json!({ "x": 1 })), None).await;
+    assert_eq!(st, StatusCode::OK);
+    let ev = crate::core::bus::recv(&mut rx).await.unwrap();
+    assert_eq!(ev.event_type, "my_event", "only the admin's event was fired");
+    // Users may report a scanned tag (mobile apps).
+    let (st, _) = call(&t, "POST", "/api/events/tag_scanned", Some(&t.user), Some(json!({ "tag_id": "abc" })), None).await;
+    assert_eq!(st, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn plugin_secrets_redacted_for_admins_and_kept_on_save() {
+    let t = setup();
+    let pdir = t.state.hub.config_dir.join("plugins/sec");
+    std::fs::create_dir_all(&pdir).unwrap();
+    std::fs::write(pdir.join("plugin.toml"), "id = \"sec\"\nname = \"Sec\"\ncommand = [\"false\"]\n[config_schema.properties.api_key]\ntype = \"string\"\nformat = \"password\"\n[config_schema.properties.host]\ntype = \"string\"\n").unwrap();
+    t.state.hub.storage.set("plugin_disabled/sec", &true).unwrap();
+    t.state.hub.storage.set("plugin_options/sec", &json!({ "api_key": "s3cret", "host": "h" })).unwrap();
+    t.state.plugins.start().await;
+    for who in [&t.admin, &t.user] {
+        let (st, v) = call(&t, "GET", "/api/plugins", Some(who), None, None).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert_eq!(v[0]["options"]["api_key"], super::REDACTED, "{v}");
+        assert_eq!(v[0]["options"]["host"], "h");
+        let (_, v) = call(&t, "GET", "/api/integrations", Some(who), None, None).await;
+        assert!(!v.to_string().contains("s3cret"), "{v}");
+    }
+    // Saving the shown form back keeps the stored secret.
+    let (st, v) = call(&t, "PUT", "/api/plugins/sec/options", Some(&t.admin), Some(json!({ "api_key": super::REDACTED, "host": "h2" })), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["options"]["api_key"], super::REDACTED, "{v}");
+    let _ = t.state.plugins.stop("sec").await;
+    assert_eq!(Value::Object(t.state.plugins.options("sec")), json!({ "api_key": "s3cret", "host": "h2" }));
+}
+
+#[test]
+fn nested_secrets_redacted_and_kept() {
+    let schema = json!({ "properties": { "devices": { "format": "textarea" }, "cloud_devices": {} } });
+    let yaml = "- device_id: a1\n  local_key: aaaaaaaaaaaaaaaa\n  name: Lamp\n- device_id: b2\n  key: bbbbbbbbbbbbbbbb\n";
+    let old = json!({
+        "devices": yaml,
+        "cloud_devices": [{ "device_id": "a1", "local_key": "k1", "nested": { "token": "t" } }, { "device_id": "b2", "local_key": "k2" }],
+        "hosts": [{ "host": "h", "auth": { "password": "p" } }]
+    })
+    .as_object()
+    .unwrap()
+    .clone();
+    let mut shown = old.clone();
+    super::redact_options(&mut shown, Some(&schema));
+    let text = serde_json::to_string(&shown).unwrap();
+    for s in ["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb", "k1", "k2", "\"t\"", "\"p\""] {
+        assert!(!text.contains(s), "{s} leaked: {text}");
+    }
+    assert_eq!(shown["cloud_devices"][0]["device_id"], "a1");
+    assert!(shown["devices"].as_str().unwrap().contains("Lamp"));
+
+    // Round trip unchanged: everything restored, the YAML text verbatim.
+    let mut back = shown.clone();
+    super::keep_secrets(&mut back, &old, Some(&schema));
+    assert_eq!(back, old);
+
+    // Edited and reordered lists: secrets follow their device, new values win.
+    let mut edited = shown.clone();
+    edited["cloud_devices"] = json!([{ "device_id": "b2", "local_key": super::REDACTED }, { "device_id": "a1", "local_key": "new", "nested": { "token": super::REDACTED } }]);
+    let devs: Value = serde_json::from_str(shown["devices"].as_str().unwrap()).unwrap();
+    let mut devs = devs.as_array().unwrap().clone();
+    devs[0]["name"] = json!("Desk lamp");
+    edited["devices"] = json!(serde_json::to_string(&devs).unwrap());
+    super::keep_secrets(&mut edited, &old, Some(&schema));
+    assert_eq!(edited["cloud_devices"], json!([{ "device_id": "b2", "local_key": "k2" }, { "device_id": "a1", "local_key": "new", "nested": { "token": "t" } }]));
+    let devs: Value = serde_json::from_str(edited["devices"].as_str().unwrap()).unwrap();
+    assert_eq!(devs[0], json!({ "device_id": "a1", "local_key": "aaaaaaaaaaaaaaaa", "name": "Desk lamp" }));
+    assert_eq!(devs[1]["key"], "bbbbbbbbbbbbbbbb");
+}
+
+#[tokio::test]
 async fn non_admin_info_is_limited() {
     let t = setup();
     let (_, v) = call(&t, "GET", "/api/system", Some(&t.user), None, None).await;

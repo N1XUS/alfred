@@ -440,9 +440,11 @@ async fn call_service(State(s): State<AppState>, u: CurrentUser, Path((domain, s
     Ok(Json(json!(r)))
 }
 
-async fn fire_event(State(s): State<AppState>, u: CurrentUser, Path(et): Path<String>, body: Option<Json<Value>>) -> Json<Value> {
+/// Admins only (users: `tag_scanned`), see [`super::check_fire_allowed`].
+async fn fire_event(State(s): State<AppState>, u: CurrentUser, Path(et): Path<String>, body: Option<Json<Value>>) -> ApiResult<Json<Value>> {
+    super::check_fire_allowed(&u.0, &et)?;
     s.hub.bus.fire(Event::new(et, body.map(|b| b.0).unwrap_or(json!({})), ctx(&u)));
-    Json(json!({}))
+    Ok(Json(json!({})))
 }
 
 #[derive(Deserialize)]
@@ -753,8 +755,7 @@ async fn delete_scene(State(s): State<AppState>, _a: Admin, Path(id): Path<Strin
 
 // ------------------------------------------------------------------ integrations & plugins
 
-async fn integrations(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
-    let admin = u.0.is_admin;
+async fn integrations(State(s): State<AppState>, _u: CurrentUser) -> Json<Value> {
     let entries = s.integrations.entries();
     let mut out: Vec<Value> = s
         .integrations
@@ -779,21 +780,20 @@ async fn integrations(State(s): State<AppState>, u: CurrentUser) -> Json<Value> 
             json!({ "domain": i.domain(), "name": i.name(), "description": i.description(), "kind": "builtin", "config_schema": schema, "single_instance": i.single_instance(), "scannable": i.can_scan(), "configured": !es.is_empty(), "oauth2": oauth, "entries": es })
         })
         .collect();
-    for p in plugin_list(&s, admin) {
+    for p in plugin_list(&s) {
         out.push(json!({ "domain": p.id, "name": p.name, "description": p.description, "kind": "plugin", "config_schema": p.config_schema, "configured": true, "entries": [], "plugin": p }));
     }
     Json(json!(out))
 }
 
-/// Plugins, with secret options redacted unless the caller is an admin.
-fn plugin_list(s: &AppState, admin: bool) -> Vec<crate::plugins::PluginInfo> {
-    let mut list = s.plugins.list();
-    if !admin {
-        for p in &mut list {
-            super::redact_options(&mut p.options, p.config_schema.as_ref());
-        }
-    }
-    list
+/// Plugins, with secret options redacted (admins included: secrets are write-only).
+fn plugin_list(s: &AppState) -> Vec<crate::plugins::PluginInfo> {
+    s.plugins.list().into_iter().map(redacted_plugin).collect()
+}
+
+fn redacted_plugin(mut p: crate::plugins::PluginInfo) -> crate::plugins::PluginInfo {
+    super::redact_options(&mut p.options, p.config_schema.as_ref());
+    p
 }
 
 #[derive(Deserialize)]
@@ -851,8 +851,8 @@ async fn esphome_discover(State(s): State<AppState>, _a: Admin) -> ApiResult<Jso
     Ok(Json(json!(fresh)))
 }
 
-async fn plugins(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
-    Json(json!(plugin_list(&s, u.0.is_admin)))
+async fn plugins(State(s): State<AppState>, _u: CurrentUser) -> Json<Value> {
+    Json(json!(plugin_list(&s)))
 }
 
 #[derive(Deserialize)]
@@ -861,7 +861,7 @@ struct InstallReq {
 }
 
 async fn install_plugin(State(s): State<AppState>, _a: Admin, Json(r): Json<InstallReq>) -> ApiResult<Json<Value>> {
-    Ok(Json(json!(s.plugins.install(r.source.trim()).await?)))
+    Ok(Json(json!(redacted_plugin(s.plugins.install(r.source.trim()).await?))))
 }
 
 async fn remove_plugin(State(s): State<AppState>, _a: Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {
@@ -871,7 +871,7 @@ async fn remove_plugin(State(s): State<AppState>, _a: Admin, Path(id): Path<Stri
 
 async fn plugin_options(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Json(o): Json<Map<String, Value>>) -> ApiResult<Json<Value>> {
     s.plugins.set_options(&id, o).await?;
-    Ok(Json(json!(s.plugins.info(&id))))
+    Ok(Json(json!(s.plugins.info(&id).map(redacted_plugin))))
 }
 
 async fn plugin_logs(State(s): State<AppState>, _a: Admin, Path(id): Path<String>) -> Json<Value> {
@@ -890,7 +890,7 @@ async fn plugin_action(State(s): State<AppState>, _a: Admin, Path((id, action)):
         "disable" => s.plugins.set_enabled(&id, false).await?,
         _ => return Err(not_found("action")),
     }
-    Ok(Json(json!(s.plugins.info(&id))))
+    Ok(Json(json!(s.plugins.info(&id).map(redacted_plugin))))
 }
 
 // ------------------------------------------------------------------ AI
@@ -1227,7 +1227,7 @@ struct StoreInstallReq {
 }
 
 async fn store_install(State(s): State<AppState>, _a: Admin, Json(r): Json<StoreInstallReq>) -> ApiResult<Json<Value>> {
-    Ok(Json(json!(s.store.install(&r.id, r.registry.as_deref()).await?)))
+    Ok(Json(json!(redacted_plugin(s.store.install(&r.id, r.registry.as_deref()).await?))))
 }
 
 // ------------------------------------------------------------------ statistics & energy

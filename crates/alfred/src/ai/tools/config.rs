@@ -26,6 +26,57 @@ fn config_hint(mut v: Value, summary: &str, undo_id: Option<&str>) -> Value {
     v
 }
 
+fn use_blueprint_arg(args: &Value) -> Result<Option<UseBlueprint>> {
+    let path = str_arg(args, "path").ok_or_else(|| anyhow!("path required"))?;
+    Ok(Some(UseBlueprint { path, input: obj_arg(args, "input") }))
+}
+
+/// `use_blueprint` with domain automation (the default): the automation to save.
+fn blueprint_automation(args: &Value) -> Result<Option<Automation>> {
+    if str_arg(args, "domain").is_some_and(|d| d != "automation") {
+        return Ok(None);
+    }
+    let s = |k: &str| str_arg(args, k).unwrap_or_default();
+    Ok(Some(Automation {
+        id: s("id"),
+        alias: s("alias"),
+        description: String::new(),
+        enabled: true,
+        mode: Default::default(),
+        max: None,
+        max_exceeded: None,
+        triggers: vec![],
+        conditions: vec![],
+        actions: vec![],
+        variables: Default::default(),
+        trigger_variables: Default::default(),
+        last_triggered: None,
+        use_blueprint: use_blueprint_arg(args)?,
+        recovery: Default::default(),
+    }))
+}
+
+/// `use_blueprint` with domain script: the script to save.
+fn blueprint_script(args: &Value) -> Result<Script> {
+    let s = |k: &str| str_arg(args, k).unwrap_or_default();
+    Ok(Script { id: s("id"), alias: s("alias"), icon: None, description: String::new(), mode: Default::default(), sequence: vec![], fields: Default::default(), use_blueprint: use_blueprint_arg(args)? })
+}
+
+/// Actions a `create_automation` / `save_script` / `use_blueprint` call would
+/// store, resolved (blueprint inputs applied). `None` when the definition does
+/// not parse or resolve: the call then fails without saving anything.
+pub(super) fn planned_actions(engine: &crate::automation::Engine, name: &str, args: &Value) -> Option<Vec<Value>> {
+    match name {
+        "create_automation" => engine.resolve(&parse_def::<Automation>(args, "automation").ok()?).ok().map(|a| a.actions),
+        "save_script" => engine.resolve_script(&parse_def::<Script>(args, "script").ok()?).ok().map(|s| s.sequence),
+        "use_blueprint" => match blueprint_automation(args).ok()? {
+            Some(a) => engine.resolve(&a).ok().map(|a| a.actions),
+            None => engine.resolve_script(&blueprint_script(args).ok()?).ok().map(|s| s.sequence),
+        },
+        _ => None,
+    }
+}
+
 /// Parse an automation/script from `key` (object) or `yaml` (text).
 fn parse_def<T: serde::de::DeserializeOwned>(args: &Value, key: &str) -> Result<T> {
     if let Some(v) = args.get(key).filter(|v| v.is_object()) {
@@ -240,12 +291,7 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             Ok(config_hint(json!({ "blueprint": saved.details(), "saved": true, "errors": errors }), &format!("Imported blueprint {}/{}", saved.domain, saved.path), None))
         }
         "use_blueprint" => {
-            let domain = s("domain").unwrap_or_else(|| "automation".into());
-            let path = s("path").ok_or_else(|| anyhow!("path required"))?;
-            let ub = Some(UseBlueprint { path: path.clone(), input: obj_arg(args, "input") });
-            let alias = s("alias").unwrap_or_default();
-            if domain == "automation" {
-                let a = Automation { id: s("id").unwrap_or_default(), alias, description: String::new(), enabled: true, mode: Default::default(), max: None, max_exceeded: None, triggers: vec![], conditions: vec![], actions: vec![], variables: Default::default(), trigger_variables: Default::default(), last_triggered: None, use_blueprint: ub, recovery: Default::default() };
+            if let Some(a) = blueprint_automation(args)? {
                 let r = engine.resolve(&a)?;
                 crate::automation::model::validate(&r)?;
                 if b("dry_run") == Some(true) {
@@ -255,7 +301,7 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
                 args2["automation"] = serde_json::to_value(&a)?;
                 Box::pin(run(t, grant, "create_automation", &args2, ctx, opts)).await
             } else {
-                let sc = Script { id: s("id").unwrap_or_default(), alias, icon: None, description: String::new(), mode: Default::default(), sequence: vec![], fields: Default::default(), use_blueprint: ub };
+                let sc = blueprint_script(args)?;
                 let r = engine.resolve_script(&sc)?;
                 crate::automation::model::validate_actions(&r.sequence, "step")?;
                 if b("dry_run") == Some(true) {
@@ -314,7 +360,12 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             let im = t.ext()?.integrations.clone();
             let id = s("entry_id").unwrap_or_default();
             let before = im.entries().into_iter().find(|e| e.entry_id == id).ok_or_else(|| anyhow!("entry not found"))?;
-            let options = args.get("options").and_then(Value::as_object).cloned().map(|o| if b("replace") == Some(true) { merge_options(&Map::new(), o) } else { merge_options(&before.options, o) });
+            let options = args.get("options").and_then(Value::as_object).cloned().map(|o| {
+                let mut o = if b("replace") == Some(true) { merge_options(&Map::new(), o) } else { merge_options(&before.options, o) };
+                // Redacted keys echoed back inside device lists keep the stored ones.
+                crate::api::keep_nested_secrets(&mut o, &before.options);
+                o
+            });
             let e = im.update_entry(&id, s("title"), options, b("enabled")).await?;
             let summary = format!("Updated integration entry \"{}\"", e.title);
             let undo = changed(t, grant, name, summary.clone(), Snapshot::Entry { id: id.clone(), before: Some(before) });
@@ -352,7 +403,9 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             let mut options = merge_options(&flow.options, obj_arg(args, "options"));
             if flow.kind == "plugin" {
                 if b("dry_run") == Some(true) {
-                    return Ok(json!({ "flow": flow, "note": "plugin: options are applied with set_options" }));
+                    let mut shown = flow.clone();
+                    crate::api::redact_options(&mut shown.options, ext.plugins.info(&flow.domain).and_then(|p| p.config_schema).as_ref());
+                    return Ok(json!({ "flow": shown, "note": "plugin: options are applied with set_options" }));
                 }
                 ext.plugins.set_options(&flow.domain, std::mem::take(&mut options)).await?;
                 return Ok(config_hint(json!({ "configured": flow.domain }), &format!("Configured plugin {}", flow.domain), None));
