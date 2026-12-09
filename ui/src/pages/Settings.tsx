@@ -346,14 +346,34 @@ function GeneralSection() {
   const saving = signal(false);
   const themeKey = signal<string | number | null>(untrack(theme));
 
+  // The config may arrive after the page opens: fill the form once it does (never over the user's typing).
+  let filled = !!c;
+  clientEffect(() => {
+    const cfg = config();
+    if (!cfg || filled) return;
+    filled = true;
+    name.set(cfg.location_name ?? "");
+    lat.set(String(cfg.latitude));
+    lon.set(String(cfg.longitude));
+    elevation.set(String(cfg.elevation));
+    tz.set(cfg.time_zone ?? "UTC");
+    units.set(cfg.unit_system ?? "metric");
+  });
+
   clientEffect(() => {
     const k = themeKey();
     if (k) setTheme(String(k) as "system" | "light" | "dark");
   });
 
   const save = async () => {
+    // Saving before the config loaded would reset the home to the empty form.
+    if (!config()) return;
     const la = Number(lat());
     const lo = Number(lon());
+    if (!lat().trim() || !lon().trim()) {
+      toast.danger("Enter the latitude and longitude");
+      return;
+    }
     if (
       !Number.isFinite(la) ||
       la < -90 ||
@@ -428,16 +448,23 @@ function GeneralSection() {
             value={units}
           />
         </div>
-        <div class="mt-5">
+        <div class="mt-5 flex items-center gap-3">
           <Button
             variant="primary"
             isPending={saving()}
-            isDisabled={!isAdmin()}
+            isDisabled={!isAdmin() || !config()}
             onPress={save}
           >
             <Icon icon={Save} size={16} />
             Save
           </Button>
+          {() =>
+            config() ? null : (
+              <span class="text-xs text-muted">
+                Waiting for the hub's settings…
+              </span>
+            )
+          }
         </div>
       </Panel>
       <div class="flex flex-col gap-5">
