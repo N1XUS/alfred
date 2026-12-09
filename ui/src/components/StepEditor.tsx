@@ -80,7 +80,7 @@ const KINDS: Record<StepKind, Item[]> = {
 };
 
 /** `{hours, minutes, seconds, milliseconds}` (HA object form of a duration) → `HH:MM:SS`; other objects as JSON. */
-function durationText(o: Dict): string {
+export function durationText(o: Dict): string {
   const keys = ["days", "hours", "minutes", "seconds", "milliseconds"];
   if (!Object.keys(o).every((k) => keys.includes(k))) return JSON.stringify(o);
   const n = (k: string) => Number(o[k] ?? 0) || 0;
