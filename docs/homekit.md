@@ -46,7 +46,9 @@ Expose Alfred entities to Apple Home / Siri over HAP (HomeKit Accessory Protocol
 ## Security
 - Pairing data (pairing id, Ed25519 LTSK, setup code, controller LTPKs, AIDs) in storage key `homekit/<entry_id>`, not in entry options; `Persist` has no `Debug`; never logged
 - API: `GET /api/homekit/{entry_id}` (setup code, `X-HM://` URI, controllers only for admins), `POST /api/homekit/{entry_id}/reset` (admin), `POST /api/homekit/accessory {entity_id}` (admin; creates accessory-mode entry)
-- Setup code also in the "HomeKit setup code" persistent notification while unpaired (as HA)
+- "HomeKit setup code" notification while unpaired / after reset: points to Integrations → HomeKit; never contains the code (notifications + logbook readable by non-admins)
+- Pair-setup: wrong-code attempts counted in `Persist.failed_setups` (persisted); ≥ 100 → M1 answers MaxTries until reset pairing (new code); success resets the counter
+- Connections without completed pair-verify closed after 30 s idle; pair-setup lock (`setup_owner`) released on connection drop (stalled client can't block pairing)
 - SRP big-int math is not constant-time (num-bigint), like HA's Python HAP-python
 
 ## Testing

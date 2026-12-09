@@ -29,6 +29,32 @@ pub struct Slot {
     pub value: f64,
 }
 
+/// Stored slots of an entry, tagged with the options they were fetched for:
+/// after a zone / product / surcharge change the old prices are not reused.
+#[derive(Serialize, Deserialize)]
+struct Cached {
+    options: String,
+    slots: Vec<Slot>,
+}
+
+/// Stable fingerprint of an entry's options (serde_json maps are ordered).
+fn options_hash(options: &Map<String, Value>) -> String {
+    use sha2::{Digest, Sha256};
+    let h = Sha256::digest(serde_json::to_vec(options).unwrap_or_default());
+    h.iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+/// Cached slots for `key`, only if fetched with the same options (older
+/// untagged caches are dropped: one extra fetch).
+fn load_cached(hub: &Hub, key: &str, options: &Map<String, Value>) -> Vec<Slot> {
+    let want = options_hash(options);
+    hub.storage.get::<Cached>(key).ok().flatten().filter(|c| c.options == want).map(|c| c.slots).unwrap_or_default()
+}
+
+fn save_cached(hub: &Hub, key: &str, options: &Map<String, Value>, slots: &[Slot]) {
+    let _ = hub.storage.set(key, &Cached { options: options_hash(options), slots: slots.to_vec() });
+}
+
 /// Round to 5 decimals (prices per kWh).
 pub fn round5(v: f64) -> f64 {
     (v * 100_000.0).round() / 100_000.0
@@ -165,9 +191,8 @@ pub fn start(ctx: &mut SetupCtx, domain: &'static str, spec: SensorSpec, feed: A
     let id = ctx.add_entity("price", "sensor", &spec.name, None, None, None);
     let src = Arc::new(Prices { hub: ctx.hub.clone(), id, name: spec.name, currency: spec.currency, attribution: spec.attribution, extra: spec.extra, slots: Mutex::new(vec![]) });
     let key = format!("{domain}/{}", ctx.entry.entry_id);
-    if let Some(cached) = ctx.hub.storage.get::<Vec<Slot>>(&key)? {
-        *src.slots.lock() = cached;
-    }
+    *src.slots.lock() = load_cached(&ctx.hub, &key, &ctx.entry.options);
+    let options = ctx.entry.options.clone();
     src.publish();
     register_services(&ctx.hub, "energy");
     register_services(&ctx.hub, domain);
@@ -184,7 +209,7 @@ pub fn start(ctx: &mut SetupCtx, domain: &'static str, spec: SensorSpec, feed: A
                 last_fetch = Some(now);
                 match feed.fetch(now).await {
                     Ok(slots) if !slots.is_empty() => {
-                        let _ = hub.storage.set(&key, &slots);
+                        save_cached(&hub, &key, &options, &slots);
                         *s.slots.lock() = slots;
                     }
                     Ok(_) => tracing::warn!("{domain} {}: no prices published", s.id),
@@ -272,4 +297,23 @@ fn register_services(hub: &Arc<Hub>, domain: &str) {
             }
         }),
     );
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+
+    #[test]
+    fn cache_is_dropped_when_options_change() {
+        let (h, _d) = crate::integrations::helpers_ext::testutil::hub();
+        let opts = |area: &str| json!({"area": area, "currency": "EUR"}).as_object().cloned().unwrap();
+        let t = Utc::now();
+        let slots = vec![Slot { start: t, end: t + Duration::minutes(15), value: 0.25 }];
+        save_cached(&h, "nordpool/e1", &opts("NL"), &slots);
+        assert_eq!(load_cached(&h, "nordpool/e1", &opts("NL")), slots);
+        assert!(load_cached(&h, "nordpool/e1", &opts("DE-LU")).is_empty(), "zone changed: old prices not reused");
+        // Untagged cache from older versions: ignored, no error.
+        h.storage.set("nordpool/e2", &slots).unwrap();
+        assert!(load_cached(&h, "nordpool/e2", &opts("NL")).is_empty());
+    }
 }

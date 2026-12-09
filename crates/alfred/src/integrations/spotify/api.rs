@@ -117,7 +117,7 @@ pub struct Client {
 
 impl Client {
     pub fn new(accounts: &str, api: &str, client_id: &str, client_secret: Option<String>) -> Self {
-        let http = reqwest::Client::builder().timeout(Duration::from_secs(15)).connect_timeout(Duration::from_secs(8)).build().unwrap_or_default();
+        let http = crate::integrations::http_client(reqwest::Client::builder().timeout(Duration::from_secs(15)).connect_timeout(Duration::from_secs(8)), Some(Duration::from_secs(15)));
         Self { http, accounts: accounts.trim_end_matches('/').to_owned(), api: api.trim_end_matches('/').to_owned(), client_id: client_id.to_owned(), client_secret: client_secret.filter(|s| !s.is_empty()) }
     }
 

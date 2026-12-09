@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 pub const TIMEOUT: Duration = Duration::from_secs(5);
-static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| reqwest::Client::builder().timeout(TIMEOUT).connect_timeout(Duration::from_secs(4)).build().unwrap_or_default());
+static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| crate::integrations::http_client(reqwest::Client::builder().timeout(TIMEOUT).connect_timeout(Duration::from_secs(4)), Some(TIMEOUT)));
 static B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
 
 // ---------------------------------------------------------------- XOR

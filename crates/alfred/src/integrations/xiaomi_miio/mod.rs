@@ -170,7 +170,7 @@ impl Integration for XiaomiMiio {
         let token = protocol::parse_token(&ctx.opt_str("token").ok_or_else(|| anyhow!("token is required (32 hex characters; see the docs on how to extract it)"))?)?;
         let addr = resolve(&host).await?;
         let timeout = Duration::from_millis(ctx.opt_f64("timeout_ms").unwrap_or(2000.0).clamp(50.0, 10_000.0) as u64);
-        let interval = Duration::from_secs_f64(ctx.opt_f64("scan_interval").unwrap_or(15.0).max(0.05));
+        let interval = ctx.opt_secs("scan_interval", 15.0, 0.05, 86_400.0);
         let client = Miio::new(addr, token, timeout);
         let override_model = ctx.opt_str("model");
         let info = match client.call("miIO.info", json!([])).await {

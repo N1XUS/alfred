@@ -192,7 +192,7 @@ pub fn apply_virtual(domain: &str, service: &str, state: &str, attrs: &Attribute
         ("climate" | "humidifier", "set_humidity") => {
             let h = num("humidity").ok_or_else(|| anyhow::anyhow!("humidity required"))?;
             let (min, max) = (a.get("min_humidity").and_then(Value::as_f64).unwrap_or(0.0), a.get("max_humidity").and_then(Value::as_f64).unwrap_or(100.0));
-            a.insert("humidity".into(), json!(h.clamp(min, max)));
+            a.insert("humidity".into(), json!(super::clamp_between(h, min, max)));
             state.into()
         }
         ("fan", "set_preset_mode") => {

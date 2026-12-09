@@ -58,7 +58,7 @@ impl Integration for Enphase {
         let http = reqwest::Client::builder().timeout(Duration::from_secs(15)).danger_accept_invalid_certs(true).build()?;
         let bases = match ctx.opt_str("x_base_url") {
             Some(b) => vec![b],
-            None => vec![format!("https://{host}"), format!("http://{host}")],
+            None => candidate_bases(&host, token.is_some()),
         };
         let mut found = None;
         let mut last_err = anyhow!("no answer");
@@ -119,6 +119,17 @@ impl Integration for Enphase {
             }
         });
         Ok(())
+    }
+}
+
+/// Gateway URLs to try. With an owner token only HTTPS: the token (a year-long
+/// owner JWT) must never be sent in clear text, even to a gateway that
+/// answers on plain HTTP (old firmware needs no token anyway).
+fn candidate_bases(host: &str, has_token: bool) -> Vec<String> {
+    if has_token {
+        vec![format!("https://{host}")]
+    } else {
+        vec![format!("https://{host}"), format!("http://{host}")]
     }
 }
 
@@ -276,6 +287,12 @@ mod tests {
         assert_eq!(parse_meters(&meters, &readings), (Some(4321.0), Some(6543.21)));
         let total = json!([{"eid": 2, "measurementType": "total-consumption", "state": "enabled"}]);
         assert_eq!(parse_meters(&total, &readings), (None, None));
+    }
+
+    #[test]
+    fn token_never_over_plain_http() {
+        assert_eq!(candidate_bases("192.0.2.20", true), vec!["https://192.0.2.20".to_owned()]);
+        assert_eq!(candidate_bases("192.0.2.20", false), vec!["https://192.0.2.20".to_owned(), "http://192.0.2.20".to_owned()]);
     }
 
     #[tokio::test]

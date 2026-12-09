@@ -300,7 +300,7 @@ pub struct Router<S: Source> {
 
 impl<S: Source> Router<S> {
     fn ch(&self, t: &Tracked) -> CDuration {
-        t.cfg.consider_home.map(|s| CDuration::seconds(s.max(0.0) as i64)).unwrap_or(self.consider_home)
+        t.cfg.consider_home.map(super::tracker::consider_home).unwrap_or(self.consider_home)
     }
 
     fn render(&self, now: DateTime<Utc>) {
@@ -452,7 +452,7 @@ impl<S: Source> Router<S> {
             let mut tr = self.tracked.lock();
             let prev_seen = tr.get(mac).and_then(|t| t.last_seen);
             let last_seen = prev_seen.or_else(|| known.as_ref().filter(|c| c.online && self.last_ok.lock().is_some()).map(|_| self.last_ok.lock().unwrap_or_else(Utc::now)));
-            tr.insert(mac.to_owned(), Tracked { cfg: TrackCfg { name: name.clone(), consider_home }, entity_id: entity_id.clone(), last_seen, last: known });
+            tr.insert(mac.to_owned(), Tracked { cfg: TrackCfg { name: name.clone(), consider_home: consider_home.map(super::tracker::clamp_consider_home_s) }, entity_id: entity_id.clone(), last_seen, last: known });
         }
         self.save_tracked()?;
         self.render(Utc::now());
@@ -577,8 +577,8 @@ pub fn common_schema(props: &mut Map<String, Value>) {
 pub fn build<S: Source>(ctx: &mut SetupCtx, brand: Brand, host: String, source: S, info: Info) -> Arc<Router<S>> {
     let hub = ctx.hub.clone();
     let entry_id = ctx.entry.entry_id.clone();
-    let interval = Duration::from_secs_f64(ctx.opt_f64("scan_interval").unwrap_or(DEFAULT_INTERVAL_S).max(MIN_INTERVAL_S));
-    let consider_home = CDuration::seconds(ctx.opt_f64("consider_home").unwrap_or(DEFAULT_CONSIDER_HOME_S).max(0.0) as i64);
+    let interval = ctx.opt_secs("scan_interval", DEFAULT_INTERVAL_S, MIN_INTERVAL_S, 86_400.0);
+    let consider_home = super::tracker::consider_home(ctx.opt_f64("consider_home").unwrap_or(DEFAULT_CONSIDER_HOME_S));
     let sensors = ctx.opt_bool("router_sensors").unwrap_or(true);
     let rt = Arc::new(Router {
         hub: hub.clone(),
@@ -610,7 +610,9 @@ pub fn build<S: Source>(ctx: &mut SetupCtx, brand: Brand, host: String, source: 
             e.name = n;
         }
     }
-    for (mac, cfg) in cfgs {
+    for (mac, mut cfg) in cfgs {
+        // Values saved by older versions were unbounded.
+        cfg.consider_home = cfg.consider_home.map(super::tracker::clamp_consider_home_s);
         let id = ctx.add_entity(&mac, "device_tracker", &cfg.name, None, None, None);
         // Restore last_seen across restarts so the grace period continues.
         let last_seen = hub.states.get(&id).and_then(|s| last_seen_attr(&s.attributes));

@@ -30,9 +30,9 @@ use std::time::{Duration, Instant};
 const DOMAIN: &str = "nanoleaf";
 const PORT: u16 = 16021;
 
-static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| reqwest::Client::builder().timeout(Duration::from_secs(5)).connect_timeout(Duration::from_secs(4)).build().unwrap_or_default());
+static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| crate::integrations::http_client(reqwest::Client::builder().timeout(Duration::from_secs(5)).connect_timeout(Duration::from_secs(4)), Some(Duration::from_secs(5))));
 /// Long-lived event stream: no total timeout; TCP keepalive notices dead peers.
-static SSE_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| reqwest::Client::builder().connect_timeout(Duration::from_secs(4)).tcp_keepalive(Duration::from_secs(30)).build().unwrap_or_default());
+static SSE_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| crate::integrations::http_client(reqwest::Client::builder().connect_timeout(Duration::from_secs(4)).tcp_keepalive(Duration::from_secs(30)), None));
 
 /// reqwest errors without the URL (it carries the token).
 fn http_err(e: reqwest::Error) -> anyhow::Error {
@@ -247,12 +247,12 @@ impl Integration for Nanoleaf {
         let host = tvcommon::clean_host(&ctx.opt_str("host").ok_or_else(|| anyhow!("host is required"))?)?;
         let hostport = if host.contains(':') { host.clone() } else { format!("{host}:{PORT}") };
         let root = format!("http://{hostport}/api/v1");
-        let interval = Duration::from_secs_f64(ctx.opt_f64("scan_interval").unwrap_or(60.0).max(0.05));
+        let interval = ctx.opt_secs("scan_interval", 60.0, 0.05, 86_400.0);
         let token = match ctx.opt_str("token") {
             Some(t) => t,
             None => {
                 let (timeout, every) = (ctx.opt_f64("_pair_timeout").unwrap_or(30.0), ctx.opt_f64("_pair_interval").unwrap_or(2.0));
-                let t = pair(&ctx.hub, &root, &host, Duration::from_secs_f64(timeout.max(0.0)), Duration::from_secs_f64(every.max(0.01))).await?;
+                let t = pair(&ctx.hub, &root, &host, super::secs_clamped(timeout, 0.0, 600.0), super::secs_clamped(every, 0.01, 60.0)).await?;
                 let mut o = Map::new();
                 o.insert("token".into(), json!(t));
                 tvcommon::persist_options(&ctx.hub, &ctx.entry.entry_id, o)?;

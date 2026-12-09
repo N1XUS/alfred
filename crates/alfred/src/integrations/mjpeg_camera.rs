@@ -114,7 +114,7 @@ impl Integration for MjpegCamera {
             mjpeg_url,
             still: ctx.opt_str("still_image_url"),
             http: CamHttp::new(ctx.opt_bool("verify_ssl").unwrap_or(true), creds),
-            interval: Duration::from_secs_f64(1.0 / fps),
+            interval: super::camera::fps_interval(fps).unwrap_or(Duration::from_millis(500)),
         });
         let dev = Device { id: format!("mjpeg_{}", ctx.entry.entry_id), name: name.clone(), manufacturer: Some("MJPEG".into()), model: Some("IP camera".into()), identifiers: vec![format!("mjpeg:{}", ctx.entry.entry_id)], ..Default::default() };
         camera::add_camera(ctx, "camera", &name, Some(dev), src);

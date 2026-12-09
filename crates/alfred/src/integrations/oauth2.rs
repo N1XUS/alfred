@@ -169,7 +169,7 @@ fn now() -> i64 {
 }
 
 fn http() -> reqwest::Client {
-    reqwest::Client::builder().timeout(Duration::from_secs(20)).connect_timeout(Duration::from_secs(8)).build().unwrap_or_default()
+    crate::integrations::http_client(reqwest::Client::builder().timeout(Duration::from_secs(20)).connect_timeout(Duration::from_secs(8)), Some(Duration::from_secs(20)))
 }
 
 /// Error of a token request: `invalid_grant` means the grant is dead.

@@ -56,8 +56,8 @@ impl CamHttp {
                 .user_agent(concat!("Alfred/", env!("CARGO_PKG_VERSION")))
         };
         Self {
-            client: b().timeout(Duration::from_secs(10)).build().unwrap_or_default(),
-            stream_client: b().build().unwrap_or_default(),
+            client: crate::integrations::http_client(b().timeout(Duration::from_secs(10)), Some(Duration::from_secs(10))),
+            stream_client: crate::integrations::http_client(b(), None),
             creds: creds.filter(|c| !c.username.is_empty() || !c.password.is_empty()),
         }
     }

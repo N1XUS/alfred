@@ -100,7 +100,7 @@ impl Go2rtc {
     }
 
     fn client(&self) -> reqwest::Client {
-        reqwest::Client::builder().timeout(Duration::from_secs(10)).connect_timeout(Duration::from_secs(5)).build().unwrap_or_default()
+        crate::integrations::http_client(reqwest::Client::builder().timeout(Duration::from_secs(10)).connect_timeout(Duration::from_secs(5)), Some(Duration::from_secs(10)))
     }
 
     fn req(&self, method: reqwest::Method, path_and_query: &str) -> reqwest::RequestBuilder {
@@ -257,7 +257,7 @@ impl Integration for Go2rtcIntegration {
                     identifiers: vec![format!("go2rtc:{}", s.name)],
                     ..Default::default()
                 };
-                let src = Arc::new(StreamCamera { g: g.clone(), name: s.name.clone(), interval: Duration::from_secs_f64(1.0 / fps) });
+                let src = Arc::new(StreamCamera { g: g.clone(), name: s.name.clone(), interval: crate::integrations::camera::fps_interval(fps).unwrap_or(Duration::from_millis(500)) });
                 camera::add_camera(ctx, &format!("stream:{}", s.name), &s.name, Some(dev), src);
             }
         }

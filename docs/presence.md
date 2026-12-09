@@ -4,7 +4,7 @@ Who is home, from devices the house already sees. Feeds heating auto-away (`pres
 
 - **Model**: `device_tracker.*` (one per phone: `home` / `not_home`) → `person.*` (home if any of its trackers is home) → `zone.home` (number of people home).
 - **Sources**: routers — Xiaomi (`xiaomi_miwifi`), UniFi (`unifi`), FRITZ!Box (`fritz`), OpenWrt (`openwrt`) — `ping`, GPS / location reports (`device_tracker.see`), BLE (docs/bluetooth.md), Wi-Fi CSI room occupancy (docs/wifi-sensing.md).
-- **Grace period** (`consider_home`, default 180 s): a tracker stays `home` that long after its device drops off — sleeping phones leave Wi-Fi for minutes.
+- **Grace period** (`consider_home`, default 180 s, max 7 days): a tracker stays `home` that long after its device drops off — sleeping phones leave Wi-Fi for minutes.
 - **Why**: every router / ping tracker carries `reason` ("connected now", "last seen 2 min ago (within the 3 min grace period)", "not seen for 40 min"); the `presence_status` tool explains each person.
 
 ## Routers (shared)
@@ -30,6 +30,7 @@ UniFi OS consoles (UDM, UDM Pro/SE, UCG, UDR, Cloud Key Gen2+) and the self-host
 
 - Setup: address (`fritz.box`), FRITZ!Box password, user name only if the box uses user names (empty → the box's last-used user, `dslf-config` on old FRITZ!OS). TR-064 must be on: Home Network → Network → Network Settings → *Allow access for applications*. Found automatically over SSDP.
 - Best with a user that has *FRITZ!Box settings*: one host-list document per poll. Without it, hosts are read one by one (one request each, up to 256).
+  - Downgrade only on SOAP fault 401/602/606 (action unsupported / not allowed); document path retried hourly. Other failures: one-by-one for that poll only.
 - Names as shown in Home Network → Network. Connection: Wi-Fi / wired / guest (no band). Internet sensor from the DSL/cable link state.
 - Protocol: TR-064 SOAP on port 49000, HTTP digest auth. `Hosts:1` (`/upnp/control/hosts`): `X_AVM-DE_GetHostListPath` → XML `<List><Item><MACAddress>…<Active>1</Active><HostName>…<InterfaceType>802.11</InterfaceType>…`; fallback `GetHostNumberOfEntries` + `GetGenericHostEntry(NewIndex)` (fault 713 = past the end). Fault 606 = missing rights, 866–868 = confirm on the box. `DeviceInfo:1 GetInfo`, `WANCommonInterfaceConfig:1 GetCommonLinkProperties`, `LANConfigSecurity:1 X_AVM-DE_GetUserList`. Sources: AVM TR-064 Hosts PDF, fritzconnection.
 

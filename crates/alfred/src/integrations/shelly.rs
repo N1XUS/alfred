@@ -17,7 +17,7 @@ use std::time::Duration;
 
 const POLL: Duration = Duration::from_secs(5);
 
-static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| reqwest::Client::builder().timeout(Duration::from_secs(5)).connect_timeout(Duration::from_secs(4)).build().unwrap_or_default());
+static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| crate::integrations::http_client(reqwest::Client::builder().timeout(Duration::from_secs(5)).connect_timeout(Duration::from_secs(4)), Some(Duration::from_secs(5))));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {

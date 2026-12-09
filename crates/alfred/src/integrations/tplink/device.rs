@@ -375,7 +375,7 @@ pub fn command(info: &mut Info, target: &Target, service: &str, data: &Map<Strin
                 if let Some(hs) = hs {
                     (info.light.hs, info.light.kelvin, info.light.mode) = (Some(hs), None, Some("hs"));
                 } else if let Some(k) = kelvin {
-                    (info.light.hs, info.light.kelvin, info.light.mode) = (None, Some(k.clamp(caps.min_kelvin, caps.max_kelvin)), Some("color_temp"));
+                    (info.light.hs, info.light.kelvin, info.light.mode) = (None, Some(crate::integrations::clamp_between(k, caps.min_kelvin, caps.max_kelvin)), Some("color_temp"));
                 }
             }
             let mut p = Map::new();
@@ -387,7 +387,7 @@ pub fn command(info: &mut Info, target: &Target, service: &str, data: &Map<Strin
                 p.insert("saturation".into(), json!(s.round() as u32));
                 p.insert("color_temp".into(), json!(0));
             } else if let (Some(k), true) = (kelvin, cmd.on) {
-                p.insert("color_temp".into(), json!(k.clamp(caps.min_kelvin, caps.max_kelvin)));
+                p.insert("color_temp".into(), json!(crate::integrations::clamp_between(k, caps.min_kelvin, caps.max_kelvin)));
             }
             if !iot {
                 p.insert("device_on".into(), json!(cmd.on));

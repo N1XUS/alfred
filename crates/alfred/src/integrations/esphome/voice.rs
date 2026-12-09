@@ -133,7 +133,11 @@ impl Satellite {
         let me = self.clone();
         let task = tokio::spawn(async move {
             let (etx, mut erx) = mpsc::unbounded_channel();
-            let runner = tokio::spawn(pipeline::run(voice, req, etx));
+            // Aborted with this task (satellite disconnect / new run / unload): a
+            // half-heard utterance must never go on to run its intent.
+            let mut runner = super::AbortOnDrop(tokio::spawn(async move {
+                pipeline::run(voice, req, etx).await;
+            }));
             let mut stream_token: Option<String> = None;
             while let Some(e) = erx.recv().await {
                 if let Err(err) = me.forward(&e, &mut stream_token).await {
@@ -141,7 +145,7 @@ impl Satellite {
                     break;
                 }
             }
-            let _ = runner.await;
+            let _ = (&mut runner.0).await;
             if let Ok(sh) = me.shared() {
                 me.state(&sh.hub, "idle");
             }

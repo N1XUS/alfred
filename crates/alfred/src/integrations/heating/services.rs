@@ -364,7 +364,7 @@ pub fn register(ctx: &mut SetupCtx, rt: &Arc<Runtime>) {
     reg(ctx, rt, "explain_plan", "Explain heating plan",
         "The planner's next hours with why-texts (e.g. 'Underfloor on 23:00–06:00: cheap tariff, charging the slab so Living Room stays above 19.5° until 18:00'), planned cost vs simple thermostats, and per-step series.",
         json!({"hours": {"description": "How many hours ahead to explain (default 24)", "example": 12}}),
-        |rt, call| async move { Ok(explain(&rt, f(&call, "hours").unwrap_or(24.0)).await) });
+        |rt, call| async move { Ok(explain(&rt, f(&call, "hours").filter(|h| h.is_finite()).unwrap_or(24.0).clamp(0.0, 168.0)).await) });
     reg(ctx, rt, "simulate", "Simulate heating",
         "Simulate 1–7 winter days with the planner vs simple thermostats. house=current (default when configured) uses the learned model of this house; house=reference runs the built-in reference house (electric boiler + slab + radiators + bathroom mat, TOU tariff) with learning and reports learned-vs-true parameter errors. Returns summary, text and 30-min series.",
         json!({"days": {"description": "Days to simulate (1–7, default 7)", "example": 7}, "house": {"description": "current | reference", "example": "reference"}}),
@@ -425,7 +425,7 @@ pub fn register(ctx: &mut SetupCtx, rt: &Arc<Runtime>) {
         json!({"mode": {"required": true, "description": "home | away | vacation | off", "example": "away"}, "hours": {"description": "Return to home after this many hours"}, "until": {"description": "Return to home at this ISO time"}}),
         |rt, call| async move {
             let m = s(&call, "mode").and_then(|m| Mode::parse(&m)).ok_or_else(|| anyhow!("mode must be home, away, vacation or off"))?;
-            let until = s(&call, "until").and_then(|u| chrono::DateTime::parse_from_rfc3339(&u).ok()).map(|t| t.with_timezone(&Utc)).or_else(|| f(&call, "hours").map(|h| Utc::now() + Duration::minutes((h * 60.0) as i64)));
+            let until = s(&call, "until").and_then(|u| chrono::DateTime::parse_from_rfc3339(&u).ok()).map(|t| t.with_timezone(&Utc)).or_else(|| f(&call, "hours").filter(|h| h.is_finite()).map(|h| Utc::now() + Duration::minutes((h.clamp(0.0, 24.0 * 366.0) * 60.0) as i64)));
             {
                 let mut l = rt.live.lock();
                 l.persist.mode = m;

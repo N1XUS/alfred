@@ -11,6 +11,8 @@ struct Mock {
     rooms: Mutex<HashMap<String, (String, f64)>>,
     home_mode: Mutex<String>,
     calls: Mutex<Vec<(String, HashMap<String, String>)>>,
+    /// getstationsdata answers 500.
+    stations_down: std::sync::atomic::AtomicBool,
 }
 
 fn ok(h: &HeaderMap) -> bool {
@@ -51,9 +53,12 @@ async fn homestatus(State(m): State<Arc<Mock>>, h: HeaderMap, Query(q): Query<Ha
     axum::Json(json!({"body": {"home": {"id": "home1", "rooms": [room("r1", 20.5, 0), room("r2", 17.0, 40)]}}})).into_response()
 }
 
-async fn stations(h: HeaderMap) -> Response {
+async fn stations(State(m): State<Arc<Mock>>, h: HeaderMap) -> Response {
     if !ok(&h) {
         return StatusCode::FORBIDDEN.into_response();
+    }
+    if m.stations_down.load(std::sync::atomic::Ordering::SeqCst) {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
     axum::Json(json!({"body": {"devices": [{
         "_id": "70:ee:50:00:00:01", "type": "NAMain", "station_name": "Home", "module_name": "Indoor", "reachable": true,
@@ -144,4 +149,29 @@ async fn rooms_and_station() {
     assert_eq!(state(&h, "climate.bedroom"), "off");
     assert_eq!(attr(&h, "climate.bedroom", "hvac_action"), json!("off"));
     assert!(call(&h, "climate", "set_temperature", json!({"entity_id": "climate.bedroom", "temperature": 45})).await.is_err());
+}
+
+#[tokio::test]
+async fn stations_go_unavailable_after_failed_polls() {
+    let mock = Arc::new(Mock::default());
+    *mock.home_mode.lock() = "schedule".into();
+    let app = axum::Router::new()
+        .route("/api/homesdata", axum::routing::get(homesdata))
+        .route("/api/homestatus", axum::routing::get(homestatus))
+        .route("/api/getstationsdata", axum::routing::get(stations))
+        .with_state(mock.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (h, _d) = hub();
+    oauth2::store_token(&h, "n2", &oauth2::Token { access_token: "tok".into(), refresh_token: Some("r".into()), expires_at: 0, scope: None, reauth: false }).unwrap();
+    let _c = setup(&h, &Netatmo, "netatmo", "n2", json!({"x_base_url": base, "x_scan_ms": 30})).await.unwrap();
+    assert_eq!(state(&h, "sensor.indoor_co2"), "612");
+    mock.stations_down.store(true, std::sync::atomic::Ordering::SeqCst);
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    assert_eq!(state(&h, "sensor.indoor_co2"), "unavailable");
+    assert_eq!(state(&h, "sensor.outdoor_temperature"), "unavailable");
+    mock.stations_down.store(false, std::sync::atomic::Ordering::SeqCst);
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(state(&h, "sensor.indoor_co2"), "612");
 }

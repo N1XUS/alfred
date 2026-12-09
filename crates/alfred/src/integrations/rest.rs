@@ -41,7 +41,12 @@ fn build_client(verify: bool, guarded: bool) -> reqwest::Client {
                 }
             }));
     }
-    b.build().unwrap_or_default()
+    // Fallback keeps the timeouts and, when guarded, the resolver guard (and follows no redirects).
+    let mut f = reqwest::Client::builder().timeout(Duration::from_secs(20)).connect_timeout(Duration::from_secs(10)).redirect(reqwest::redirect::Policy::none());
+    if guarded {
+        f = f.no_proxy().dns_resolver(Arc::new(GuardedResolver));
+    }
+    crate::integrations::http_client_or(b, f)
 }
 
 /// Loopback, unspecified (0.0.0.0 / ::, which reach this host) and link-local

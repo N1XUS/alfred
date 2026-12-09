@@ -893,7 +893,46 @@ impl HouseConfig {
     }
 
     /// Fill in ids/names, then check references. Errors are phrased for an AI to relay.
+    /// Bound every timing knob so a typo (or `1e18` from an API call) can
+    /// never overflow chrono/`Duration` arithmetic in the controller, and
+    /// order min/max pairs used with `clamp`. Idempotent; also applied to a
+    /// stored config at load (older versions did not validate these).
+    pub fn sanitize(&mut self) {
+        const WEEK_MIN: f64 = 7.0 * 24.0 * 60.0;
+        fn b(v: &mut f64, lo: f64, hi: f64) {
+            *v = if v.is_finite() { v.clamp(lo, hi) } else { lo };
+        }
+        b(&mut self.boost_minutes, 0.0, WEEK_MIN);
+        b(&mut self.away_delay_min, 0.0, WEEK_MIN);
+        b(&mut self.replan_min, 0.0, WEEK_MIN);
+        b(&mut self.window_drop_min, 0.0, WEEK_MIN);
+        b(&mut self.window_hold_min, 0.0, WEEK_MIN);
+        b(&mut self.door_holdoff_min, 0.0, WEEK_MIN);
+        b(&mut self.burn_watchdog_h, 0.0, 7.0 * 24.0);
+        for s in &mut self.sources {
+            b(&mut s.min_on_min, 0.0, WEEK_MIN);
+            b(&mut s.min_off_min, 0.0, WEEK_MIN);
+            b(&mut s.overrun_min, 0.0, WEEK_MIN);
+            if s.flow_min > s.flow_max {
+                std::mem::swap(&mut s.flow_min, &mut s.flow_max);
+            }
+        }
+        for z in &mut self.zones {
+            b(&mut z.window_delay_s, 0.0, 86_400.0);
+        }
+        for d in &mut self.dhw {
+            if let Some(m) = &mut d.max_charge_min {
+                b(m, 0.0, WEEK_MIN);
+            }
+        }
+        if let Some(m) = self.buffer.as_mut().and_then(|b| b.mixing.as_mut()) {
+            // mix_three_point clamps pulses to [2 s, run_time/4]: keep that range valid.
+            b(&mut m.run_time_s, 8.0, 1800.0);
+        }
+    }
+
     pub fn normalize(&mut self) -> Result<()> {
+        self.sanitize();
         if !(3.0..=15.0).contains(&self.frost_temp) {
             bail!("frost_temp must be between 3 and 15 °C (got {})", self.frost_temp);
         }

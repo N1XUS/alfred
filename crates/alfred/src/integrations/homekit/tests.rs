@@ -288,6 +288,40 @@ async fn start(hub: &Arc<Hub>, entry: &str, entity: Option<String>) -> (Arc<Brid
 }
 
 #[tokio::test]
+async fn pair_setup_max_tries_and_stalled_setup_released() {
+    let (hub, _d) = test_hub().await;
+    let (bridge, port, server) = start(&hub, "e_tries", None).await;
+    let code = bridge.persist.lock().setup_code.clone();
+    let ios = Controller::new("11111111-2222-3333-4444-555555555555", 7);
+    // Wrong codes are counted and persisted.
+    let mut c = Client::connect(port).await;
+    assert_eq!(c.pair_setup("000-11-222", &ios).await, Err(tlv::ERR_AUTHENTICATION));
+    assert_eq!(bridge.persist.lock().failed_setups, 1);
+    let stored: Persist = hub.storage.get(&super::bridge::storage_key("e_tries")).unwrap().unwrap();
+    assert_eq!(stored.failed_setups, 1);
+    // At the limit even the right code gets MaxTries, until a reset.
+    bridge.persist.lock().failed_setups = pairing::MAX_SETUP_TRIES - 1;
+    assert_eq!(c.pair_setup("000-11-222", &ios).await, Err(tlv::ERR_AUTHENTICATION));
+    assert_eq!(c.pair_setup(&code, &ios).await, Err(tlv::ERR_MAX_TRIES));
+    bridge.reset_pairing();
+    let code = bridge.persist.lock().setup_code.clone();
+    assert_eq!(bridge.persist.lock().failed_setups, 0);
+
+    // A client stalling after M1 holds pair-setup only until the idle limit.
+    bridge.idle_before_verify_ms.store(300, std::sync::atomic::Ordering::Relaxed);
+    let mut stall = Client::connect(port).await;
+    let m2 = stall.tlv("/pair-setup", &[(tlv::STATE, &[1]), (tlv::METHOD, &[0])]).await;
+    assert!(m2.byte(tlv::ERROR).is_none());
+    let mut other = Client::connect(port).await;
+    assert_eq!(other.pair_setup(&code, &ios).await, Err(tlv::ERR_BUSY));
+    tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+    assert!(bridge.setup_owner.lock().is_none(), "idle connection dropped, setup released");
+    let mut again = Client::connect(port).await;
+    assert!(again.pair_setup(&code, &ios).await.is_ok());
+    server.abort();
+}
+
+#[tokio::test]
 async fn full_pair_setup_verify_session_and_events() {
     let (hub, _d) = test_hub().await;
     let (bridge, port, server) = start(&hub, "e1", None).await;
@@ -527,6 +561,25 @@ fn thermostat_roundtrip_with_fahrenheit() {
     assert_eq!(calls[0].data["hvac_mode"], json!("heat_cool"));
     assert_eq!(calls[1].data["target_temp_low"], json!(68.0));
     assert_eq!(calls[1].data["target_temp_high"], json!(77.0));
+}
+
+#[test]
+fn thermostat_honours_temperature_unit_only() {
+    // A °F thermostat exposing only `temperature_unit` (older Z-Wave JS mapping).
+    let s = state("climate.f", "heat", json!({"current_temperature": 68.0, "temperature": 70.0, "hvac_modes": ["off", "heat"], "min_temp": 45, "max_temp": 90, "temperature_unit": "°F", "supported_features": 1}));
+    let acc = mapping::build(2, &s, None, "1").unwrap();
+    let v = values(&acc, &s);
+    assert_eq!(v["current_temp"], json!(20.0));
+    assert_eq!(v["units"], json!(1));
+    let calls = mapping::write(&acc, &s, &[("target_temp", json!(21.0))], &|_| None);
+    assert_eq!(calls[0].data["temperature"], json!(69.8));
+}
+
+#[test]
+fn absurd_color_temp_limits_do_not_panic() {
+    let s = state("light.k", "on", json!({"supported_color_modes": ["color_temp"], "color_temp_kelvin": 3000, "min_color_temp_kelvin": 1e7, "max_color_temp_kelvin": 1e3}));
+    let acc = mapping::build(2, &s, None, "1").unwrap();
+    let _ = values(&acc, &s);
 }
 
 #[test]

@@ -23,6 +23,8 @@ pub struct Api {
     /// Long-lived responses (clips): connect timeout only.
     stream_client: Client,
     token: Mutex<Option<String>>,
+    /// One login at a time: a burst of 401s (several viewers) shares one login.
+    login_lock: tokio::sync::Mutex<()>,
 }
 
 impl Api {
@@ -37,9 +39,10 @@ impl Api {
         Self {
             base,
             creds,
-            client: b().timeout(Duration::from_secs(15)).build().unwrap_or_default(),
-            stream_client: b().build().unwrap_or_default(),
+            client: crate::integrations::http_client(b().timeout(Duration::from_secs(15)), Some(Duration::from_secs(15))),
+            stream_client: crate::integrations::http_client(b(), None),
             token: Mutex::new(None),
+            login_lock: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -61,12 +64,22 @@ impl Api {
     }
 
     /// `POST /api/login` (Frigate 0.14+ authentication); stores the JWT.
+    /// Rejected logins share the router login budget ([`crate::integrations::router_presence::LoginGate`]):
+    /// a few per 15 min, so a wrong password can't hammer Frigate (or trip its lockout).
     async fn login(&self) -> Result<()> {
+        use crate::integrations::router_presence as rp;
         let Some((u, p)) = &self.creds else { bail!("Frigate requires authentication: set username and password") };
+        let key = format!("frigate:{}", self.base.as_str());
+        rp::may_login(&key).map_err(|e| anyhow!("Frigate: {e}"))?;
         let res = self.client.post(self.url("/api/login")).json(&json!({ "user": u, "password": p })).send().await.map_err(clean)?;
-        if !res.status().is_success() {
-            bail!("Frigate login failed: {}", res.status());
+        let st = res.status();
+        if matches!(st, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
+            rp::login_done(&key, true);
         }
+        if !st.is_success() {
+            bail!("Frigate login failed: {st}");
+        }
+        rp::login_done(&key, false);
         let token = res
             .headers()
             .get_all(SET_COOKIE)
@@ -85,8 +98,16 @@ impl Api {
         if res.status() != StatusCode::UNAUTHORIZED || self.creds.is_none() {
             return Ok(res);
         }
-        *self.token.lock() = None;
-        self.login().await?;
+        let used = self.token.lock().clone();
+        {
+            let _one = self.login_lock.lock().await;
+            // Another request already logged in again meanwhile: just retry with its token.
+            let current = self.token.lock().clone();
+            if current.is_none() || current == used {
+                *self.token.lock() = None;
+                self.login().await?;
+            }
+        }
         self.request(method, path_and_query, stream).send().await.map_err(clean)
     }
 
@@ -117,4 +138,35 @@ impl Api {
 
 fn strip_query(p: &str) -> &str {
     p.split_once('?').map(|(a, _)| a).unwrap_or(p)
+}
+
+#[cfg(test)]
+mod tests {
+    //! A mock Frigate on 127.0.0.1 (never a real server).
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn rejected_logins_are_rate_limited() {
+        let logins = Arc::new(AtomicUsize::new(0));
+        let l = logins.clone();
+        let app = axum::Router::new()
+            .route(
+                "/api/login",
+                axum::routing::post(move || {
+                    l.fetch_add(1, Ordering::SeqCst);
+                    async { StatusCode::UNAUTHORIZED }
+                }),
+            )
+            .fallback(|| async { StatusCode::UNAUTHORIZED });
+        let host = crate::integrations::router_presence::testkit::serve(app).await;
+        let api = Api::new(url::Url::parse(&format!("http://{host}")).unwrap(), Some(("admin".into(), "fake-wrong".into())), true);
+        let mut last = String::new();
+        for _ in 0..10 {
+            last = api.get_json("/api/stats").await.unwrap_err().to_string();
+        }
+        assert_eq!(logins.load(Ordering::SeqCst), crate::integrations::router_presence::LOGIN_MAX_FAILS);
+        assert!(last.contains("login paused"), "{last}");
+    }
 }
