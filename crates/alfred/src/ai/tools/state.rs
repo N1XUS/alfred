@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 use std::sync::Arc;
 
 const NAMES: &[&str] = &[
-    "get_entities", "get_state", "get_device", "get_history", "get_logbook", "get_statistics", "search", "list_areas", "list_services", "list_automations", "get_automation", "render_template", "list_scripts", "list_scenes", "call_service", "run_script",
+    "get_entities", "get_state", "get_device", "device_automations", "get_history", "get_logbook", "get_statistics", "search", "list_areas", "list_services", "list_automations", "get_automation", "render_template", "list_scripts", "list_scenes", "call_service", "run_script",
     "activate_scene",
 ];
 
@@ -80,6 +80,22 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> R
             v["area"] = json!(hub.registry.entity_area(&id));
             v["labels"] = json!(super::labels::entity_labels(hub, &id));
             v["device_id"] = json!(hub.registry.entity(&id).and_then(|e| e.device_id));
+            Ok(v)
+        }
+        "device_automations" => {
+            let id = s("device_id").unwrap_or_default();
+            let mut v = crate::automation::device::catalog(hub, &id).ok_or_else(|| anyhow!("device not found"))?;
+            if grant.restricted() {
+                // Only steps on entities this user may see (no entity-less ones).
+                for k in ["triggers", "conditions", "actions"] {
+                    if let Some(a) = v[k].as_array_mut() {
+                        a.retain(|e| e["entity_id"].as_str().is_some_and(|eid| grant.allows(hub, eid)));
+                    }
+                }
+                if ["triggers", "conditions", "actions"].iter().all(|k| v[*k].as_array().is_none_or(Vec::is_empty)) {
+                    bail!("device not found");
+                }
+            }
             Ok(v)
         }
         "get_device" => {

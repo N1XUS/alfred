@@ -53,6 +53,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/devices", get(devices))
         .route("/api/devices/{id}", axum::routing::patch(patch_device))
         .route("/api/devices/{id}/related", get(device_related))
+        .route("/api/devices/{id}/automations", get(device_automations))
         .route("/api/entities", get(entities))
         .route("/api/entities/{entity_id}", get(get_entity).patch(patch_entity))
         .route("/api/dashboards", get(dashboards))
@@ -543,6 +544,11 @@ async fn device_related(State(s): State<AppState>, _u: CurrentUser, Path(id): Pa
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     out.map(Json).ok_or_else(|| not_found("device"))
+}
+
+/// What a device offers for automations (triggers, conditions, actions).
+async fn device_automations(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    crate::automation::device::catalog(&s.hub, &id).map(Json).ok_or_else(|| not_found("device"))
 }
 
 #[derive(Deserialize)]

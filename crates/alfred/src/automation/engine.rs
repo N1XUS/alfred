@@ -345,7 +345,7 @@ impl Engine {
         let triggers: Vec<(usize, Trigger, Value)> = a.triggers.iter().enumerate().filter_map(|(i, t)| parse_trigger(t).ok().map(|p| (i, p, t.clone()))).collect();
         let mut handles = vec![];
         let id = a.id.clone();
-        let has_bus = triggers.iter().any(|(_, t, _)| matches!(t, Trigger::State { .. } | Trigger::NumericState { .. } | Trigger::Event { .. } | Trigger::Webhook { .. } | Trigger::Template { .. } | Trigger::Mqtt { .. } | Trigger::Zone { .. } | Trigger::Tag { .. }));
+        let has_bus = triggers.iter().any(|(_, t, _)| matches!(t, Trigger::State { .. } | Trigger::NumericState { .. } | Trigger::Event { .. } | Trigger::Webhook { .. } | Trigger::Template { .. } | Trigger::Mqtt { .. } | Trigger::Zone { .. } | Trigger::Tag { .. } | Trigger::EntityEvent { .. }));
         if has_bus {
             let eng = self.me.clone();
             let hub = self.hub.clone();
@@ -1051,6 +1051,7 @@ pub(crate) fn match_wait_trigger(hub: &Arc<Hub>, t: &Trigger, ev: &crate::core::
         }
         Trigger::Zone { entity_ids, zone, event } if ev.event_type == EVENT_STATE_CHANGED => zone_match(hub, entity_ids, zone, event, ev),
         Trigger::Tag { tag_ids, device_ids } if ev.event_type == EVENT_TAG_SCANNED => tag_match(tag_ids, device_ids, ev),
+        Trigger::EntityEvent { entity_id, event_types } if ev.event_type == EVENT_STATE_CHANGED => entity_event_match(entity_id, event_types, ev),
         Trigger::Template { value_template, .. } if ev.event_type == EVENT_STATE_CHANGED => {
             let now = template::render_bool(hub, value_template, &Map::new()).unwrap_or(false);
             let fire = now && !*tmpl_last;
@@ -1081,6 +1082,24 @@ fn zone_match(hub: &Arc<Hub>, entity_ids: &[String], zone: &str, event: &str, ev
 }
 
 /// Tag trigger: a `tag_scanned` event for one of `tag_ids` (from one of `device_ids`).
+/// A new event on an `event.*` entity (its state is the event's time, so
+/// every press changes it) whose `event_type` is wanted.
+fn entity_event_match(entity_id: &str, event_types: &[String], ev: &Event) -> Option<Value> {
+    let ch = ev.state_change()?;
+    if ch.entity_id != entity_id {
+        return None;
+    }
+    let new = ch.new_state.as_ref()?;
+    if matches!(new.state.as_str(), "unavailable" | "unknown") || ch.old_state.as_ref().is_some_and(|o| o.state == new.state) {
+        return None;
+    }
+    let et = new.attributes.get("event_type").and_then(Value::as_str).unwrap_or_default();
+    if !event_types.is_empty() && !event_types.iter().any(|t| t == et) {
+        return None;
+    }
+    Some(json!({ "platform": "device", "entity_id": entity_id, "event_type": et, "to_state": state_json(&ch.new_state), "description": format!("{entity_id} {et}") }))
+}
+
 fn tag_match(tag_ids: &[String], device_ids: &Option<Vec<String>>, ev: &Event) -> Option<Value> {
     let tag = ev.data.get("tag_id").and_then(Value::as_str)?;
     let dev = ev.data.get("device_id").and_then(Value::as_str);
@@ -1264,6 +1283,11 @@ async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Ve
                 }
                 Trigger::Zone { entity_ids, zone, event } if ev.event_type == EVENT_STATE_CHANGED => {
                     if let Some(v) = zone_match(&hub, entity_ids, zone, event, &ev) {
+                        fire(v, &ev.context);
+                    }
+                }
+                Trigger::EntityEvent { entity_id, event_types } if ev.event_type == EVENT_STATE_CHANGED => {
+                    if let Some(v) = entity_event_match(entity_id, event_types, &ev) {
                         fire(v, &ev.context);
                     }
                 }
@@ -1555,6 +1579,49 @@ mod tests {
         eng.blueprints.delete("automation", "homeassistant/motion_light.yaml").unwrap();
         assert!(eng.reload_blueprint_users("automation", "homeassistant/motion_light.yaml").is_empty());
         assert_eq!(h.states.get("automation.bp_light").unwrap().state, "on");
+    }
+
+    #[tokio::test]
+    async fn device_trigger_condition_and_action_run() {
+        let (h, _d) = hub();
+        for e in ["light.lamp", "light.night"] {
+            h.services.set_owner(e, virtual_owner("t"));
+            h.set_state(e, "off", Default::default(), Context::new());
+        }
+        let motion = json!({"device_class": "motion"}).as_object().cloned().unwrap();
+        h.set_state("binary_sensor.hall", "off", motion.clone(), Context::new());
+        h.set_state("event.remote", "unknown", json!({"event_types": ["press", "hold"]}).as_object().cloned().unwrap(), Context::new());
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        let a: Automation = serde_json::from_value(json!({
+            "alias": "Hall motion",
+            "triggers": [{"trigger": "device", "device_id": "d1", "domain": "binary_sensor", "entity_id": "binary_sensor.hall", "type": "motion"}],
+            "conditions": [{"condition": "device", "device_id": "d2", "domain": "light", "entity_id": "light.night", "type": "is_off"}],
+            "actions": [{"device_id": "d2", "domain": "light", "entity_id": "light.lamp", "type": "turn_on", "brightness_pct": 30}]
+        }))
+        .unwrap();
+        eng.save(a).unwrap();
+        let b: Automation = serde_json::from_value(json!({
+            "alias": "Remote press",
+            "triggers": [{"trigger": "device", "device_id": "d3", "domain": "event", "entity_id": "event.remote", "type": "event", "subtype": "press"}],
+            "actions": [{"device_id": "d2", "domain": "light", "entity_id": "light.night", "type": "toggle"}]
+        }))
+        .unwrap();
+        eng.save(b).unwrap();
+        h.set_state("binary_sensor.hall", "on", motion, Context::new());
+        assert!(wait_for(|| h.states.is_state("light.lamp", "on")).await, "{:?}", eng.traces("hall_motion"));
+        // A "hold" does not fire the press trigger; each new press does, even the same type twice.
+        let ev = |t: &str, at: &str| json!({"event_types": ["press", "hold"], "event_type": t, "ts": at}).as_object().cloned().unwrap();
+        h.set_state("event.remote", "2026-12-09T10:00:00Z", ev("hold", "1"), Context::new());
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert!(h.states.is_state("light.night", "off"));
+        h.set_state("event.remote", "2026-12-09T10:00:01Z", ev("press", "2"), Context::new());
+        assert!(wait_for(|| h.states.is_state("light.night", "on")).await);
+        h.set_state("event.remote", "2026-12-09T10:00:02Z", ev("press", "3"), Context::new());
+        assert!(wait_for(|| h.states.is_state("light.night", "off")).await);
+        // Invalid device steps are refused on save.
+        let bad: Automation = serde_json::from_value(json!({"alias": "Bad", "triggers": [{"trigger": "device", "device_id": "d1", "domain": "binary_sensor", "entity_id": "binary_sensor.hall", "type": "explodes"}], "actions": []})).unwrap();
+        assert!(eng.save(bad).is_err());
     }
 
     #[tokio::test]

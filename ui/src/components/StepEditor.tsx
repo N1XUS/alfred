@@ -19,12 +19,14 @@ import { entityIds } from "../api/ws.ts";
 import { actionType, describeAction, describeCondition, describeTrigger, triggerPlatform } from "../pages/automationText.ts";
 import { FIELD } from "./common.tsx";
 import { Tip } from "./Tip.tsx";
+import { DeviceStep } from "./DeviceStep.tsx";
 import { SuggestInput, type Suggestion } from "./SuggestInput.tsx";
 
 export type StepKind = "trigger" | "condition" | "action";
 type Item = { value: string; label: string };
 
 const TRIGGER_KINDS: Item[] = [
+  { value: "device", label: "Device" },
   { value: "state", label: "Entity state" },
   { value: "numeric_state", label: "Numeric value" },
   { value: "time", label: "Time of day" },
@@ -40,6 +42,7 @@ const TRIGGER_KINDS: Item[] = [
   { value: "conversation", label: "Sentence (assistant)" },
 ];
 const CONDITION_KINDS: Item[] = [
+  { value: "device", label: "Device" },
   { value: "state", label: "Entity state" },
   { value: "numeric_state", label: "Numeric value" },
   { value: "time", label: "Time window" },
@@ -50,6 +53,7 @@ const CONDITION_KINDS: Item[] = [
   { value: "not", label: "None of (not)" },
 ];
 const ACTION_KINDS: Item[] = [
+  { value: "device", label: "Device" },
   { value: "service", label: "Call service" },
   { value: "delay", label: "Delay" },
   { value: "notify", label: "Notify" },
@@ -103,6 +107,12 @@ export function stepDefaults(kind: StepKind, type: string, prev: Dict = {}): Dic
 
 function baseDefaults(kind: StepKind, type: string, prev: Dict): Dict {
   const entity = typeof prev.entity_id === "string" || Array.isArray(prev.entity_id) ? prev.entity_id : "";
+  if (type === "device") {
+    const dev = typeof prev.device_id === "string" ? { device_id: prev.device_id } : {};
+    if (kind === "trigger") return { platform: "device", ...dev };
+    if (kind === "condition") return { condition: "device", ...dev };
+    return { device_id: typeof prev.device_id === "string" ? prev.device_id : "", type: "" };
+  }
   if (kind === "trigger") {
     switch (type) {
       case "state":
@@ -461,6 +471,8 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
   // ----- conditions (also used inline as an action step) -----
   const conditionFields = (type: string) => {
     switch (type) {
+      case "device":
+        return <DeviceStep kind="condition" value={v} replace={props.replace} patch={props.patch} />;
       case "state":
         return (
           <div class={grid}>
@@ -525,6 +537,7 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
     }
   };
 
+  if (props.type === "device") return <DeviceStep kind={props.kind} value={v} replace={props.replace} patch={props.patch} />;
   if (props.kind === "condition") return conditionFields(props.type);
 
   if (props.kind === "trigger") {

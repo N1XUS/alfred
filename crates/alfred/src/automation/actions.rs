@@ -164,6 +164,11 @@ fn device_action(hub: &Arc<Hub>, o: &Map<String, Value>, kind: &str, dev_id: &st
             let svc = hub.registry.device(dev_id).map(|d| format!("mobile_app_{}", crate::core::slugify(&d.name))).filter(|s| hub.services.has("notify", s)).unwrap_or_else(|| "notify".into());
             Ok(("notify".into(), svc, Target::default(), data))
         }
+        _ if o.contains_key("entity_id") => {
+            let rendered = template::render_json(hub, &Value::Object(o.clone()), vars)?;
+            let (domain, service, entity_id, data) = super::device::action(rendered.as_object().unwrap_or(o))?;
+            Ok((domain, service, Target { entity_id: vec![entity_id], ..Default::default() }, data))
+        }
         "turn_on" | "turn_off" | "toggle" => {
             let entity = o.get("entity_id").map(|e| template::render_json(hub, e, vars)).transpose()?;
             let ids = entity.as_ref().map(crate::core::value_to_list).unwrap_or_default();

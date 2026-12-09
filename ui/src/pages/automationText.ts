@@ -1,6 +1,17 @@
 // Plain-language summaries of automation triggers, conditions and actions.
 import type { Action, Condition, Trigger } from "../api/types.ts";
 
+/** Labels of device steps seen in a device's catalog, by `entity_id|domain|type|subtype` (filled by DeviceStep). */
+export const deviceStepLabels = new Map<string, string>();
+
+function deviceText(x: Record<string, unknown>): string {
+  const known = deviceStepLabels.get([x.entity_id ?? "", x.domain ?? "", x.type ?? "", x.subtype ?? ""].join("|"));
+  if (known) return known;
+  if (!x.type) return x.device_id ? "Pick what the device does" : "Pick a device";
+  const what = String(x.subtype ?? x.type).replace(/_/g, " ");
+  return x.entity_id ? `${String(x.entity_id)}: ${what}` : `Device: ${what}`;
+}
+
 const list = (v: unknown) => (Array.isArray(v) ? v.join(", ") : String(v ?? "?"));
 
 /** Trigger type: HA 2024.10+ writes `trigger:`, older configs `platform:`. */
@@ -12,6 +23,8 @@ export function describeTrigger(t: Trigger): string {
   const x = t as Record<string, unknown>;
   const platform = triggerPlatform(x);
   switch (platform) {
+    case "device":
+      return deviceText(x);
     case "state":
       return `${list(x.entity_id)}${x.from ? ` from ${x.from}` : ""}${x.to ? ` to ${x.to}` : " changes"}${x.for ? ` for ${x.for}` : ""}`;
     case "numeric_state":
@@ -49,6 +62,8 @@ export function describeTrigger(t: Trigger): string {
 export function describeCondition(c: Condition): string {
   const x = c as Record<string, unknown>;
   switch (c.condition) {
+    case "device":
+      return deviceText(x);
     case "state":
       return `${list(x.entity_id)} is ${list(x.state)}`;
     case "numeric_state":
@@ -66,6 +81,8 @@ export function describeCondition(c: Condition): string {
 
 /** Which form an action uses. Structural keys win over leaf keys (`if` also has `then`). */
 export function actionType(a: Action): string {
+  const r = a as Record<string, unknown>;
+  if ("device_id" in r && "type" in r && !("service" in r) && !("action" in r) && !("condition" in r)) return "device";
   for (const k of [
     "choose",
     "if",
@@ -98,6 +115,8 @@ const count = (x: unknown, word: string) => {
 export function describeAction(a: Action): string {
   const x = a as Record<string, unknown>;
   switch (actionType(a)) {
+    case "device":
+      return deviceText(x);
     case "service": {
       const target = (x.target as Record<string, unknown> | undefined)?.entity_id;
       return `Call ${x.service}${target ? ` on ${list(target)}` : ""}`;

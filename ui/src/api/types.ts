@@ -191,6 +191,34 @@ export interface Device {
   identifiers: unknown[];
 }
 
+/** A field a device step needs filled (for, above, brightness_pct, mode…). */
+export interface DeviceStepField {
+  name: string;
+  label: string;
+  kind: "duration" | "number" | "percent" | "select" | "text";
+  unit?: string | null;
+  options?: string[];
+  required?: boolean;
+}
+
+/** One ready-made device trigger / condition / action. `config` is the step to save. */
+export interface DeviceStepOption {
+  label: string;
+  /** The label without the device's name (the editor shows the device separately). */
+  option?: string;
+  entity_id: string | null;
+  config: Record<string, unknown>;
+  fields: DeviceStepField[];
+}
+
+export interface DeviceAutomations {
+  device_id: string;
+  device: string;
+  triggers: DeviceStepOption[];
+  conditions: DeviceStepOption[];
+  actions: DeviceStepOption[];
+}
+
 export interface DeviceRelated {
   device: Device;
   area: { id: string; name: string } | null;

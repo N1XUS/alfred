@@ -151,6 +151,9 @@ pub enum Trigger {
     /// HA `conversation`: a typed / spoken sentence matches one of `command`.
     /// Handled by [`super::Engine::handle_sentence`], not the event bus.
     Conversation { sentences: Vec<super::sentence::Sentence> },
+    /// Device trigger on an `event.*` entity (button / remote press):
+    /// every new event whose `event_type` is one of `event_types` (any when empty).
+    EntityEvent { entity_id: String, event_types: Vec<String> },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -357,6 +360,8 @@ pub fn parse_trigger(v: &Value) -> Result<Trigger> {
             }
             Trigger::Event { event_type: vec![crate::bluetooth::devices::EVENT_BLE_DEVICE.to_owned()], event_data }
         }
+        // Entity-based device triggers ("Hall sensor detects motion").
+        "device" => super::device::trigger(o)?,
         other => bail!("unknown trigger platform '{other}'"),
     })
 }
@@ -438,6 +443,9 @@ pub fn validate_condition(c: &Value) -> Result<()> {
             }
         }
         "time" | "sun" | "template" | "trigger" | "zone" => {}
+        "device" => {
+            super::device::condition(o)?;
+        }
         "learned" => {
             if o.get("state").is_none() {
                 bail!("learned condition needs 'state'");
@@ -476,6 +484,9 @@ pub fn validate_actions(actions: &[Value], path: &str) -> Result<()> {
         }
         if o.contains_key("device_id") && !o.contains_key("action") && !o.contains_key("service") && !(o.contains_key("domain") && o.contains_key("type")) {
             bail!("{p}: device action needs domain and type");
+        }
+        if o.contains_key("device_id") && o.contains_key("entity_id") && !o.contains_key("action") && !o.contains_key("service") && o.get("type").and_then(Value::as_str) != Some("notify") {
+            super::device::action(o).map_err(|e| anyhow!("{p}: {e}"))?;
         }
         if let Some(d) = o.get("delay").filter(|d| !d.as_str().is_some_and(|s| s.contains("{{"))) {
             parse_duration(d).map_err(|e| anyhow!("{p}: {e}"))?;

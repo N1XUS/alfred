@@ -3,6 +3,7 @@
 pub mod actions;
 pub mod blueprint;
 pub mod conditions;
+pub mod device;
 pub mod engine;
 pub mod explain;
 pub mod import;

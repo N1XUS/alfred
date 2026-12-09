@@ -53,6 +53,7 @@ pub fn check(hub: &Arc<Hub>, c: &Value, vars: &Map<String, Value>) -> Result<boo
             Ok(got.is_some_and(|g| want.contains(&g)))
         }
         "learned" => crate::learning::check_condition(hub, o),
+        "device" => check(hub, &super::device::condition(o)?, vars),
         "zone" => {
             let zone = o.get("zone").and_then(Value::as_str).unwrap_or("zone.home");
             let zone_name = zone.strip_prefix("zone.").unwrap_or(zone);

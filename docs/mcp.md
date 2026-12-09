@@ -85,6 +85,7 @@ Generated from the registry (`alfred mcp --list-tools`); a test keeps this list 
 | `get_entities` | read | List entities with current state. Filter by domain (light, sensor…), area id, state, or a free-text query matched against id, name and aliases. |
 | `get_state` | read | Full state and attributes of one entity. |
 | `get_device` | read | One device: manufacturer/model/firmware, area, its entities with state, the automations/scripts/scenes that use it, and its last 24 h of activity. |
+| `device_automations` | read | What a device offers for automations in plain words: triggers ("Hall sensor detects motion", remote presses), conditions ("Lamp is on"), actions ("Turn on Lamp"), each with a ready config and the fields to fill. |
 | `get_history` | read | State history of an entity over the last N hours (default 24, max 720), downsampled to at most `points` (default 60). |
 | `get_logbook` | read | Recent events in the home (things turned on/off, automations triggered) over the last N hours (default 6). |
 | `get_statistics` | read | Hourly/daily/weekly/monthly statistics (mean/min/max or sum) for sensor entities. period: hour\|day\|week\|month; days back (default 7). |

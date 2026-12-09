@@ -88,6 +88,7 @@ pub fn describe_trigger(hub: &Hub, t: &Value) -> String {
         "template" => "a template becomes true".into(),
         "mqtt" => format!("an MQTT message arrives on {}", s(t.get("topic"))),
         "zone" => format!("{} {} {}", ent(), if t.get("event").and_then(Value::as_str) == Some("leave") { "leaves" } else { "enters" }, names(hub, t.get("zone"))),
+        "device" => t.as_object().and_then(|o| super::device::describe(hub, o, "trigger")).unwrap_or_else(|| format!("{} sends {}", s(t.get("device_id")), s(t.get("subtype")).replace('_', " "))),
         "tag" => format!("tag {} is scanned{}", s(t.get("tag_id")), t.get("device_id").map(|d| format!(" by {}", s(Some(d)))).unwrap_or_default()),
         "conversation" => {
             let c: Vec<String> = as_list(t.get("command").unwrap_or(&Value::Null)).iter().map(|c| format!("\"{}\"", s(Some(c)))).collect();
@@ -132,6 +133,7 @@ pub fn describe_condition(hub: &Hub, c: &Value) -> String {
         "template" => "a template is true".into(),
         "trigger" => format!("it was triggered by trigger id {}", s(c.get("id"))),
         "zone" => format!("{} is in {}", names(hub, c.get("entity_id")), s(c.get("zone"))),
+        "device" => c.as_object().and_then(|o| super::device::describe(hub, o, "condition")).map(|d| format!("{d}{}", dur(c.get("for")))).unwrap_or_else(|| "a device condition holds".into()),
         "learned" => format!("the learned {} is {} (confidence ≥ {})", c.get("entity_id").and_then(Value::as_str).unwrap_or("house state"), s(c.get("state")), c.get("min_confidence").and_then(Value::as_f64).unwrap_or(0.0)),
         "and" => format!("({})", subs(" and ")),
         "or" => format!("({})", subs(" or ")),
@@ -151,6 +153,12 @@ pub fn describe_action(hub: &Hub, a: &Value) -> String {
         let data = o.get("data").and_then(Value::as_object).filter(|d| !d.is_empty()).map(|d| format!(" with {}", Value::Object(d.clone()))).unwrap_or_default();
         let who = if target.is_some() { format!(" on {}", names(hub, target).replace(" or ", " and ")) } else { String::new() };
         return format!("calls {svc}{who}{area}{data}");
+    }
+    if o.contains_key("device_id") && o.contains_key("type") {
+        if let Some(d) = super::device::describe(hub, o, "action") {
+            let mut c = d.chars();
+            return c.next().map(|f| f.to_lowercase().chain(c).collect()).unwrap_or(d);
+        }
     }
     if let Some(d) = o.get("delay") {
         return format!("waits {}", s(Some(d)));

@@ -36,7 +36,7 @@ Tier 1 — switching blockers
 - ☐ Native radios: ZHA-style coordinator (EZSP/ZNP), Thread border router
 
 Tier 2 — daily polish
-- ◐ Automations: ✅ zone, tag, calendar, conversation triggers (sentence templates with optional / alternatives / slots; a matched sentence runs the automation instead of the AI, reply via `set_conversation_response`, never sent to the cloud); ☐ device triggers/conditions/actions
+- ◐ Automations: ✅ zone, tag, calendar, conversation triggers (sentence templates with optional / alternatives / slots; a matched sentence runs the automation instead of the AI, reply via `set_conversation_response`, never sent to the cloud); ✅ device triggers/conditions/actions (2026-12-09: pick a device → plain-language steps; `automation/device.rs`, `device_automations` tool)
 - ✅ Script `fields:` + run dialog; `response_variable`, `continue_on_error`, `stop` (+ `response_variable` return)
 - ◐ ✅ Trace timeline (step offsets, waits, inputs, changed variables; script recent runs); ☐ scene live capture
 - ☐ Dashboards: more card types, conditional cards, badges, custom cards API
@@ -136,7 +136,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 - ◐ Helpers: ✅ statistics, trend, filter, history_stats; ☐ generic hygrostat, template helpers in UI, visual schedule editor, YAML import of helper configs
 
 ## Stage 4 — automations & scripting
-- ☐ Device triggers/conditions/actions (device-level abstractions)
+- ✅ Device triggers/conditions/actions (2026-12-09): catalog per entity domain (toggles, binary_sensor classes, numeric sensors, cover, lock, climate, media, vacuum, mower, alarm, tracker, button, event entities) + MQTT remote triggers; expanded to state / numeric_state / service steps; editor Device step; AI `device_automations`
 - ◐ Triggers: ✅ calendar (start/end + offset), zone, tag (NFC), conversation sentence; ☐ persistent_notification, geo_location; vosk grammar does not include conversation-trigger sentences yet
 - ✅ Script `fields:` with selector UI + run dialog
 - ✅ `response_variable`, `continue_on_error`, `stop` with response
