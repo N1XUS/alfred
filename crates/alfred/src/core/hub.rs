@@ -149,7 +149,8 @@ impl Hub {
     }
 
     pub fn trigger_shutdown(&self) {
-        let _ = self.shutdown_tx.send(true);
+        // `send` fails (and stores nothing) without receivers; the flag must stick.
+        self.shutdown_tx.send_replace(true);
     }
 
     pub fn core_config(&self) -> CoreConfig {
