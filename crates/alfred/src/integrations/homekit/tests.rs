@@ -530,6 +530,25 @@ fn thermostat_roundtrip_with_fahrenheit() {
 }
 
 #[test]
+fn thermostat_honours_temperature_unit_only() {
+    // A °F thermostat exposing only `temperature_unit` (older Z-Wave JS mapping).
+    let s = state("climate.f", "heat", json!({"current_temperature": 68.0, "temperature": 70.0, "hvac_modes": ["off", "heat"], "min_temp": 45, "max_temp": 90, "temperature_unit": "°F", "supported_features": 1}));
+    let acc = mapping::build(2, &s, None, "1").unwrap();
+    let v = values(&acc, &s);
+    assert_eq!(v["current_temp"], json!(20.0));
+    assert_eq!(v["units"], json!(1));
+    let calls = mapping::write(&acc, &s, &[("target_temp", json!(21.0))], &|_| None);
+    assert_eq!(calls[0].data["temperature"], json!(69.8));
+}
+
+#[test]
+fn absurd_color_temp_limits_do_not_panic() {
+    let s = state("light.k", "on", json!({"supported_color_modes": ["color_temp"], "color_temp_kelvin": 3000, "min_color_temp_kelvin": 1e7, "max_color_temp_kelvin": 1e3}));
+    let acc = mapping::build(2, &s, None, "1").unwrap();
+    let _ = values(&acc, &s);
+}
+
+#[test]
 fn covers_locks_fans_alarm_valve_and_sensors() {
     let garage = state("cover.g", "opening", json!({"device_class": "garage"}));
     let acc = mapping::build(2, &garage, None, "1").unwrap();

@@ -10,6 +10,24 @@ use serde_json::json;
 /// Default grace period after a device was last seen (HA's `consider_home`).
 pub const DEFAULT_CONSIDER_HOME_S: f64 = 180.0;
 
+/// Upper bound for any grace period (7 days): larger values (or `1e18` from a
+/// service call) would overflow chrono arithmetic.
+pub const MAX_CONSIDER_HOME_S: f64 = 7.0 * 86_400.0;
+
+/// A user-supplied grace period in seconds, clamped to `0..=7 days` (NaN → 0).
+pub fn clamp_consider_home_s(secs: f64) -> f64 {
+    if secs.is_nan() {
+        0.0
+    } else {
+        secs.clamp(0.0, MAX_CONSIDER_HOME_S)
+    }
+}
+
+/// [`clamp_consider_home_s`] as a chrono `Duration`.
+pub fn consider_home(secs: f64) -> Duration {
+    Duration::seconds(clamp_consider_home_s(secs) as i64)
+}
+
 /// Presence verdict for one tracker.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Verdict {
@@ -108,5 +126,13 @@ mod tests {
         let a = base_attrs("Phone", "router", &v, Some(now), Duration::seconds(180));
         assert_eq!(last_seen_attr(&a).unwrap().timestamp(), now.timestamp());
         assert_eq!(a["consider_home"], 180);
+    }
+
+    #[test]
+    fn consider_home_is_bounded() {
+        assert_eq!(consider_home(1e18), Duration::seconds(MAX_CONSIDER_HOME_S as i64));
+        assert_eq!(consider_home(-5.0), Duration::zero());
+        assert_eq!(consider_home(f64::NAN), Duration::zero());
+        assert_eq!(consider_home(300.0), Duration::seconds(300));
     }
 }

@@ -8,7 +8,7 @@ use super::tvcommon::clean_host;
 use super::{Integration, SetupCtx};
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
-use chrono::{DateTime, Duration as CDuration, Utc};
+use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
@@ -138,8 +138,8 @@ impl Integration for Ping {
             Err(_) => tokio::net::lookup_host(format!("{host}:0")).await?.next().map(|a| a.ip()).ok_or_else(|| anyhow!("cannot resolve {host}"))?,
         };
         let name = ctx.opt_str("name").unwrap_or_else(|| ctx.entry.title.clone());
-        let ch = CDuration::seconds(ctx.opt_f64("consider_home").unwrap_or(DEFAULT_CONSIDER_HOME_S).max(0.0) as i64);
-        let interval = Duration::from_secs_f64(ctx.opt_f64("scan_interval").unwrap_or(30.0).max(10.0));
+        let ch = super::tracker::consider_home(ctx.opt_f64("consider_home").unwrap_or(DEFAULT_CONSIDER_HOME_S));
+        let interval = ctx.opt_secs("scan_interval", 30.0, 10.0, 86_400.0);
         let method = match ctx.opt_str("method").as_deref() {
             Some("icmp") => Method::Icmp,
             Some("tcp") => Method::Tcp,

@@ -122,7 +122,7 @@ impl Integration for GenericThermostat {
             owner: format!("generic_thermostat:{}", ctx.entry.entry_id),
             base: base_attrs(&name, None),
             cfg,
-            inner: Mutex::new(Inner { mode, target: target.clamp(min, max), preset, saved_target, current: None }),
+            inner: Mutex::new(Inner { mode, target: crate::integrations::clamp_between(target, min, max), preset, saved_target, current: None }),
         });
         ctx.hub.services.set_owner(&id, rt.clone());
         rt.inner.lock().current = super::num(&ctx.hub, &sensor);

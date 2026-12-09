@@ -65,6 +65,13 @@ impl MjpegParser {
             .lines()
             .find_map(|l| l.trim().strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok()));
         let (body_end, consumed) = match len {
+            // A part claiming more than a frame can be (or an overflowing
+            // length) is corrupt: drop its headers and resync on the next
+            // delimiter rather than waiting forever or overflowing.
+            Some(n) if n > MAX_FRAME || body_start.checked_add(n).is_none() => {
+                self.buf.drain(..body_start);
+                return self.next_frame();
+            }
             Some(n) if self.buf.len() >= body_start + n => (body_start + n, body_start + n),
             Some(_) => return None,
             None => {
@@ -95,6 +102,18 @@ pub fn part(content_type: &str, body: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn huge_content_length_is_rejected_not_panicking() {
+        let mut p = MjpegParser::new("b");
+        let evil = format!("--b\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\n\r\nxx", usize::MAX);
+        assert!(p.push(evil.as_bytes()).is_empty());
+        let big = format!("--b\r\nContent-Length: {}\r\n\r\nxx", MAX_FRAME + 1);
+        assert!(p.push(big.as_bytes()).is_empty());
+        // The stream resyncs on the next well-formed part.
+        let frames = p.push(b"--b\r\nContent-Length: 3\r\n\r\nabc\r\n");
+        assert_eq!(frames, vec![Bytes::from_static(b"abc")]);
+    }
 
     #[test]
     fn boundary_header() {

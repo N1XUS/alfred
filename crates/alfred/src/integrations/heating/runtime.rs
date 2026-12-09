@@ -359,7 +359,8 @@ pub fn flow_temp(src: &SourceCfg, outdoor: f64, target: f64) -> f64 {
 
 impl Runtime {
     pub fn new(hub: Arc<Hub>) -> Arc<Self> {
-        let cfg: HouseConfig = hub.storage.get(K_CONFIG).ok().flatten().unwrap_or_default();
+        let mut cfg: HouseConfig = hub.storage.get(K_CONFIG).ok().flatten().unwrap_or_default();
+        cfg.sanitize();
         let learned: Learned = hub.storage.get(K_LEARN).ok().flatten().unwrap_or_default();
         let persist: Persist = hub.storage.get(K_STATE).ok().flatten().unwrap_or_default();
         let live = Live { persist, need_replan: true, ..Default::default() };

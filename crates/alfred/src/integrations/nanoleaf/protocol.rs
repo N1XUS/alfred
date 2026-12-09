@@ -154,7 +154,7 @@ impl NlState {
         if let Some((h, s)) = c.hs {
             (self.hue, self.sat, self.color_mode) = (h.round() as u16, s.round() as u8, "hs".into());
         } else if let Some(k) = c.kelvin {
-            (self.ct, self.color_mode) = (k.clamp(self.ct_min, self.ct_max), "ct".into());
+            (self.ct, self.color_mode) = (crate::integrations::clamp_between(k, self.ct_min, self.ct_max), "ct".into());
         }
         if let Some(e) = &c.effect {
             (self.select, self.color_mode) = (Some(e.clone()), "effect".into());
@@ -186,7 +186,7 @@ pub fn state_body(c: &LightCmd, ct_range: (u32, u32)) -> Value {
         m.insert("hue".into(), json!({"value": h.round() as i64}));
         m.insert("sat".into(), json!({"value": s.round() as i64}));
     } else if let Some(k) = c.kelvin {
-        m.insert("ct".into(), json!({"value": k.clamp(ct_range.0, ct_range.1)}));
+        m.insert("ct".into(), json!({"value": crate::integrations::clamp_between(k, ct_range.0, ct_range.1)}));
     }
     Value::Object(m)
 }

@@ -537,7 +537,7 @@ pub fn command(node: &MNode, spec: &MSpec, service: &str, data: &Map<String, Val
                 }
                 let lo = node.num(ep, CL_COLOR, 16395).filter(|v| *v > 0.0).unwrap_or(153.0);
                 let hi = node.num(ep, CL_COLOR, 16396).filter(|v| *v > 0.0).unwrap_or(500.0);
-                let m = (1e6 / k.max(1.0)).round().clamp(lo, hi) as i64;
+                let m = crate::integrations::clamp_between((1e6 / k.max(1.0)).round(), lo, hi) as i64;
                 v.push(dc(ep, CL_COLOR, "MoveToColorTemperature", opts(json!({ "colorTemperatureMireds": m }))));
             }
             let bri = num(data, "brightness").or_else(|| num(data, "brightness_pct").map(|p| p * 2.55));

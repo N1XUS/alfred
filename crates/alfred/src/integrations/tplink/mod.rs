@@ -180,7 +180,7 @@ impl Integration for Tplink {
             identifiers: vec![mac.clone()],
             ..Default::default()
         };
-        let interval = Duration::from_secs_f64(ctx.opt_f64("scan_interval").unwrap_or(10.0).max(0.1));
+        let interval = ctx.opt_secs("scan_interval", 10.0, 0.1, 86_400.0);
         let dev = Arc::new(Dev { t, family, name: name.clone(), info: Mutex::new(None), keys: Default::default(), targets: Default::default(), avail: Availability::new(format!("tplink {host}")) });
         let owner: Arc<dyn EntityOwner> = Arc::new(Owner(dev.clone()));
         for r in device::readings(&info, &name) {

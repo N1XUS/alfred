@@ -190,6 +190,11 @@ impl SetupCtx {
     pub fn opt_f64(&self, key: &str) -> Option<f64> {
         self.entry.options.get(key).and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()))
     }
+    /// A seconds option as a `Duration`, clamped to `[min, max]` (a missing,
+    /// non-finite or out-of-range value can never overflow `Duration`).
+    pub fn opt_secs(&self, key: &str, default: f64, min: f64, max: f64) -> std::time::Duration {
+        secs_clamped(self.opt_f64(key).unwrap_or(default), min, max)
+    }
     pub fn opt_bool(&self, key: &str) -> Option<bool> {
         self.entry.options.get(key).and_then(|v| v.as_bool())
     }
@@ -237,6 +242,29 @@ pub struct IntegrationManager {
 }
 
 const K_ENTRY: &str = "config_entries/";
+/// `v.clamp(a, b)` that never panics on device- or user-supplied bounds:
+/// bounds may come in either order; unordered (NaN) bounds leave `v` as is.
+pub fn clamp_between<T: PartialOrd + Copy>(v: T, a: T, b: T) -> T {
+    let (lo, hi) = match a.partial_cmp(&b) {
+        Some(std::cmp::Ordering::Greater) => (b, a),
+        Some(_) => (a, b),
+        None => return v,
+    };
+    if v < lo {
+        lo
+    } else if v > hi {
+        hi
+    } else {
+        v
+    }
+}
+
+/// `Duration` from untrusted seconds, clamped to `[min, max]`; NaN → `min`.
+pub fn secs_clamped(secs: f64, min: f64, max: f64) -> std::time::Duration {
+    let s = if secs.is_nan() { min } else { secs.clamp(min, max) };
+    std::time::Duration::try_from_secs_f64(s).unwrap_or(std::time::Duration::from_secs_f64(min.max(0.0)))
+}
+
 /// Back-off between automatic retries of an entry that failed to set up
 /// (device or router still booting after a power cut, cloud briefly down…).
 const RETRY_SECS: [u64; 7] = [30, 60, 120, 300, 600, 900, 1800];
@@ -642,6 +670,23 @@ fn extra_builtin() -> Vec<Arc<dyn Integration>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clamp_between_never_panics() {
+        assert_eq!(clamp_between(5.0, 10.0, 1.0), 5.0);
+        assert_eq!(clamp_between(50.0, 10.0, 1.0), 10.0);
+        assert_eq!(clamp_between(0.0, 10.0, 1.0), 1.0);
+        assert_eq!(clamp_between(3.0, f64::NAN, 1.0), 3.0);
+        assert_eq!(clamp_between(7u32, 6500, 2700), 2700);
+    }
+
+    #[test]
+    fn secs_clamped_never_panics() {
+        assert_eq!(secs_clamped(1e30, 1.0, 60.0), std::time::Duration::from_secs(60));
+        assert_eq!(secs_clamped(-1.0, 1.0, 60.0), std::time::Duration::from_secs(1));
+        assert_eq!(secs_clamped(f64::NAN, 1.0, 60.0), std::time::Duration::from_secs(1));
+        assert_eq!(secs_clamped(f64::INFINITY, 1.0, 60.0), std::time::Duration::from_secs(60));
+    }
 
     #[test]
     fn validates_options() {

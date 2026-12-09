@@ -250,7 +250,7 @@ impl Integration for GoveeLightLocal {
         let listen_port = ctx.opt_f64("_listen_port").map_or(REPLY_PORT, |p| p as u16);
         #[cfg(not(test))]
         let listen_port = REPLY_PORT;
-        let interval = Duration::from_secs_f64(ctx.opt_f64("scan_interval").unwrap_or(10.0).max(0.05));
+        let interval = ctx.opt_secs("scan_interval", 10.0, 0.05, 86_400.0);
         let l = listener(listen_port)?;
         let mut rx = l.tx.subscribe();
 

@@ -307,10 +307,14 @@ fn first_setpoint(node: &Node, ep: u16) -> Option<&ZValue> {
     node.values.values().filter(|v| v.id.cc == CC_THERMOSTAT_SETPOINT && v.id.endpoint == ep && v.id.prop() == "setpoint").min_by_key(|v| v.id.property_key.as_i64().unwrap_or(i64::MAX))
 }
 
-fn air_temperature(node: &Node, ep: u16) -> Option<f64> {
-    let is_air = |v: &&ZValue| v.id.cc == CC_MULTILEVEL_SENSOR && v.id.prop().to_ascii_lowercase().contains("temperature");
-    let air = |e: Option<u16>| node.values.values().filter(is_air).find(|v| e.is_none_or(|e| v.id.endpoint == e)).and_then(ZValue::num);
+fn air_temperature(node: &Node, ep: u16) -> Option<&ZValue> {
+    let is_air = |v: &&ZValue| v.id.cc == CC_MULTILEVEL_SENSOR && v.id.prop().to_ascii_lowercase().contains("temperature") && v.num().is_some();
+    let air = |e: Option<u16>| node.values.values().filter(is_air).find(|v| e.is_none_or(|e| v.id.endpoint == e));
     air(Some(ep)).or_else(|| air(Some(0))).or_else(|| air(None))
+}
+
+fn is_fahrenheit(unit: Option<&str>) -> bool {
+    unit.is_some_and(|u| u.contains('F'))
 }
 
 /// Climate (mode, target setpoint value).
@@ -454,17 +458,34 @@ pub fn render(node: &Node, spec: &Spec) -> (String, Attributes) {
                 a.insert("preset_modes".into(), json!(presets));
                 a.insert("preset_mode".into(), json!(cur));
             }
-            if let Some(t) = air_temperature(node, ep) {
-                a.insert("current_temperature".into(), json!(round1(t)));
-            }
             let unit_sp = target.or_else(|| first_setpoint(node, ep));
-            if let Some(u) = unit_sp.and_then(ZValue::unit) {
+            let unit = unit_sp.and_then(ZValue::unit);
+            // Everything on the entity (targets, current, limits) is in the
+            // setpoint's unit; `unit_of_measurement` says which, so consumers
+            // (HomeKit, the UI) convert correctly for °F thermostats.
+            let fahrenheit = is_fahrenheit(unit);
+            if let Some(u) = unit {
                 a.insert("temperature_unit".into(), json!(u));
+                a.insert("unit_of_measurement".into(), json!(u));
             }
-            let (lo, hi) = unit_sp.map(|s| (s.min().unwrap_or(7.0), s.max().unwrap_or(32.0))).unwrap_or((7.0, 32.0));
-            // Many devices report a 0–100 or -128–127 range; clamp to something sane.
-            a.insert("min_temp".into(), json!(if (-40.0..40.0).contains(&lo) && lo > -40.0 { lo.max(5.0) } else { 7.0 }));
-            a.insert("max_temp".into(), json!(if hi > 10.0 && hi < 50.0 { hi } else { 32.0 }));
+            if let Some(v) = air_temperature(node, ep) {
+                if let Some(t) = v.num() {
+                    let t = match (fahrenheit, v.unit().map(|u| is_fahrenheit(Some(u)))) {
+                        (true, Some(false)) => t * 9.0 / 5.0 + 32.0,
+                        (false, Some(true)) if unit.is_some() => (t - 32.0) * 5.0 / 9.0,
+                        _ => t,
+                    };
+                    a.insert("current_temperature".into(), json!(round1(t)));
+                }
+            }
+            let (def_lo, def_hi, floor, lo_ok, hi_ok) = if fahrenheit { (45.0, 90.0, 41.0, -40.0..104.0, 50.0..122.0) } else { (7.0, 32.0, 5.0, -40.0..40.0, 10.0..50.0) };
+            let (lo, hi) = unit_sp.map(|s| (s.min().unwrap_or(def_lo), s.max().unwrap_or(def_hi))).unwrap_or((def_lo, def_hi));
+            // Many devices report a 0–100 or -128–127 range; clamp to something sane (in the device's unit).
+            let lo = if lo_ok.contains(&lo) && lo > lo_ok.start { lo.max(floor) } else { def_lo };
+            let hi = if hi_ok.contains(&hi) && hi > hi_ok.start { hi } else { def_hi };
+            let (lo, hi) = if lo < hi { (lo, hi) } else { (def_lo, def_hi) };
+            a.insert("min_temp".into(), json!(lo));
+            a.insert("max_temp".into(), json!(hi));
             a.insert("target_temp_step".into(), json!(0.5));
             let mut features = 128 | 256; // turn_off / turn_on
             if mode == Some(3) {

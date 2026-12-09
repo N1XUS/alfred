@@ -284,7 +284,7 @@ impl Dev {
         }
         let mut changed = false;
         if let Some(kv) = c.kelvin.filter(|_| caps.modes.contains(&"color_temp")) {
-            let kv = kv.clamp(caps.min_kelvin, caps.max_kelvin);
+            let kv = crate::integrations::clamp_between(kv, caps.min_kelvin, caps.max_kelvin);
             self.call(&k("set_ct_abx"), vec![json!(kv), json!(fx), json!(dur)]).await?;
             self.apply(&[(k("ct"), kv.to_string()), (mode_key(pre).into(), "2".into())]);
             changed = true;
@@ -436,7 +436,7 @@ impl Integration for Yeelight {
         *dev.ents.lock() = ents;
         dev.publish();
         tracing::info!("yeelight {host}: model {model}, {} entities", dev.ids().len());
-        let every = ctx.opt_f64("scan_interval").filter(|s| *s > 0.0).map(Duration::from_secs_f64).unwrap_or(POLL);
+        let every = ctx.opt_f64("scan_interval").filter(|s| *s > 0.0).map(|s| super::secs_clamped(s, 0.0, 86_400.0)).unwrap_or(POLL);
         ctx.spawn(async move {
             loop {
                 tokio::time::sleep(every).await;

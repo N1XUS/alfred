@@ -200,7 +200,7 @@ impl Integration for Wled {
         dev.render(&hub);
         tracing::info!("wled {host}: {} v{}, {} segment(s)", dev.name, d.version(), d.segment_ids().len());
 
-        let keepalive = ctx.opt_f64("keepalive").filter(|s| *s > 0.0).map(Duration::from_secs_f64).unwrap_or(DEFAULT_KEEPALIVE);
+        let keepalive = ctx.opt_f64("keepalive").filter(|s| *s > 0.0).map(|s| super::secs_clamped(s, 0.0, 86_400.0)).unwrap_or(DEFAULT_KEEPALIVE);
         let (d2, h2) = (dev.clone(), hub.clone());
         ctx.spawn(async move {
             let mut backoff = Backoff::default();

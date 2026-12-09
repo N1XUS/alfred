@@ -137,7 +137,7 @@ impl Integration for GenericCamera {
             creds,
             still,
             stream,
-            interval: Duration::from_secs_f64(1.0 / fps),
+            interval: super::camera::fps_interval(fps).unwrap_or(Duration::from_millis(500)),
             content_type: ctx.opt_str("content_type"),
         });
         let dev = Device { id: format!("generic_{}", ctx.entry.entry_id), name: name.clone(), manufacturer: Some("Generic".into()), model: Some("Camera".into()), identifiers: vec![format!("generic:{}", ctx.entry.entry_id)], ..Default::default() };

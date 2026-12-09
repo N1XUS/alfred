@@ -386,7 +386,7 @@ impl Camera {
             }
         }
         let min = self.source.frame_interval();
-        let interval = fps.filter(|f| *f > 0.0).map(|f| Duration::from_secs_f64(1.0 / f.min(30.0))).unwrap_or(min).max(min).max(Duration::from_millis(100));
+        let interval = fps.and_then(fps_interval).unwrap_or(min).max(min).max(Duration::from_millis(100));
         let cam = self.clone();
         let body = async_stream::stream! {
             loop {
@@ -568,6 +568,13 @@ pub fn resolve_media_path(root: &Path, filename: &str, entity_id: &str) -> Resul
         bail!("refusing to overwrite a symlink");
     }
     Ok(full)
+}
+
+/// Frame interval for a user-supplied frame rate, clamped to 0.1–30 fps so a
+/// tiny, huge or non-finite value can never overflow `Duration`. `None` for
+/// zero, negative or NaN (caller falls back to its default).
+pub fn fps_interval(fps: f64) -> Option<Duration> {
+    (fps > 0.0).then(|| Duration::from_secs_f64(1.0 / fps.clamp(0.1, 30.0)))
 }
 
 #[cfg(test)]

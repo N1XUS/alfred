@@ -121,7 +121,9 @@ fn light_modes(s: &State) -> (bool, bool, bool) {
 fn mired_range(s: &State) -> (f64, f64) {
     let min_k = s.attr_f64("min_color_temp_kelvin").unwrap_or(2000.0).max(1000.0);
     let max_k = s.attr_f64("max_color_temp_kelvin").unwrap_or(6500.0).max(min_k + 1.0);
-    ((1e6 / max_k).round().max(50.0), (1e6 / min_k).round().min(1000.0))
+    let (lo, hi) = ((1e6 / max_k).round().max(50.0), (1e6 / min_k).round().min(1000.0));
+    // A device reporting absurd kelvin limits must not yield lo > hi.
+    (lo.min(hi), hi.max(lo))
 }
 
 fn thermo_range(s: &State) -> (f64, f64) {
@@ -454,8 +456,11 @@ pub fn bridge_accessory(name: &str, serial: &str, firmware: &str) -> Accessory {
     acc
 }
 
+/// Whether the entity's temperatures are in °F: `unit_of_measurement`, or a
+/// climate's `temperature_unit` when it has no unit of measurement.
 fn is_fahrenheit(s: &State) -> bool {
-    s.attributes.get("unit_of_measurement").and_then(Value::as_str).is_some_and(|u| u.contains('F'))
+    let unit = |k: &str| s.attributes.get(k).and_then(Value::as_str).filter(|u| !u.is_empty());
+    unit("unit_of_measurement").or_else(|| unit("temperature_unit")).is_some_and(|u| u.contains('F'))
 }
 
 fn f_to_c(f: f64) -> f64 {
@@ -535,7 +540,7 @@ pub fn read(acc: &Accessory, role: &str, s: &State) -> Value {
         "saturation" => json!(hs(s).map_or(0.0, |x| x.1)),
         "color_temp" => {
             let (lo, hi) = mired_range(s);
-            json!(s.attr_f64("color_temp_kelvin").filter(|k| *k > 0.0).map_or(lo, |k| (1e6 / k).round().clamp(lo, hi)))
+            json!(s.attr_f64("color_temp_kelvin").filter(|k| *k > 0.0).map_or(lo, |k| crate::integrations::clamp_between((1e6 / k).round(), lo, hi)))
         }
         "speed" => json!(if is_on(s) { s.attr_f64("percentage").unwrap_or(100.0) } else { 0.0 }),
         "direction" => json!(i32::from(s.attributes.get("direction").and_then(Value::as_str) == Some("reverse"))),

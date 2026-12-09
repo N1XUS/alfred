@@ -154,7 +154,7 @@ impl Dev {
             (color.hue, color.sat) = (hue_u16(h), sat_u16(s));
         }
         if let Some(k) = c.kelvin {
-            (color.kelvin, color.sat) = (k.clamp(self.caps.min_kelvin, self.caps.max_kelvin) as u16, 0);
+            (color.kelvin, color.sat) = (crate::integrations::clamp_between(k, self.caps.min_kelvin, self.caps.max_kelvin) as u16, 0);
         }
         if let Some(b) = c.brightness {
             color.bri = bri_u16(b);
@@ -285,7 +285,7 @@ impl Integration for Lifx {
         let _ = dev.entity.set((id, name));
         dev.publish();
         tracing::info!("lifx {host}: {} ({mac})", prod.name);
-        let every = ctx.opt_f64("scan_interval").filter(|s| *s > 0.0).map(Duration::from_secs_f64).unwrap_or(POLL);
+        let every = ctx.opt_f64("scan_interval").filter(|s| *s > 0.0).map(|s| super::secs_clamped(s, 0.0, 86_400.0)).unwrap_or(POLL);
         ctx.spawn(async move {
             loop {
                 tokio::time::sleep(every).await;

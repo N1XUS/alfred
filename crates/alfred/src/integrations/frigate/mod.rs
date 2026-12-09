@@ -430,7 +430,7 @@ impl Integration for Frigate {
             rtsp_base,
             rtsp_override,
             snapshot_height: ctx.opt_f64("snapshot_height").filter(|h| *h >= 1.0 && *h <= 4320.0).map(|h| h as u32),
-            frame_interval: Duration::from_secs_f64(1.0 / fps),
+            frame_interval: crate::integrations::camera::fps_interval(fps).unwrap_or(Duration::from_secs(1)),
             hub: Arc::downgrade(&ctx.hub),
             available: AtomicBool::new(true),
             ents: Mutex::new(HashMap::new()),

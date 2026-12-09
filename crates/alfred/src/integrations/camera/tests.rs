@@ -123,3 +123,14 @@ async fn first_chunk_skips_empty_and_detects_silence() {
     let all: Vec<Bytes> = got.body.map(|r| r.unwrap()).collect().await;
     assert_eq!(all, vec![Bytes::from_static(b"--frame"), Bytes::from_static(b"rest")]);
 }
+
+#[test]
+fn fps_interval_is_clamped() {
+    assert_eq!(fps_interval(1e-30), Some(Duration::from_secs(10)));
+    assert_eq!(fps_interval(1e30), Some(Duration::from_secs_f64(1.0 / 30.0)));
+    assert_eq!(fps_interval(f64::INFINITY), Some(Duration::from_secs_f64(1.0 / 30.0)));
+    assert_eq!(fps_interval(2.0), Some(Duration::from_millis(500)));
+    assert_eq!(fps_interval(0.0), None);
+    assert_eq!(fps_interval(-1.0), None);
+    assert_eq!(fps_interval(f64::NAN), None);
+}

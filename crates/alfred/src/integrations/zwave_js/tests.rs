@@ -226,6 +226,27 @@ fn maps_thermostat() {
 }
 
 #[test]
+fn fahrenheit_thermostat_keeps_device_unit() {
+    let n = net();
+    let mut t = n.nodes[&12].clone();
+    for v in t.values.values_mut() {
+        if v.id.cc == CC_THERMOSTAT_SETPOINT {
+            v.metadata["unit"] = json!("°F");
+            v.metadata["min"] = json!(40);
+            v.metadata["max"] = json!(95);
+            v.value = json!(70);
+        }
+    }
+    let c = find(&t, "climate", "Thermostat");
+    let (_, a) = disc::render(&t, &c);
+    assert_eq!((&a["temperature_unit"], &a["unit_of_measurement"]), (&json!("°F"), &json!("°F")));
+    assert_eq!((&a["min_temp"], &a["max_temp"]), (&json!(41.0), &json!(95.0)));
+    assert_eq!(a["temperature"], json!(70.0));
+    // The °C air sensor (19.8) is shown in the thermostat's unit.
+    assert_eq!(a["current_temperature"], json!(67.6));
+}
+
+#[test]
 fn maps_color_bulb_and_cover() {
     let n = net();
     let b = &n.nodes[&14];
