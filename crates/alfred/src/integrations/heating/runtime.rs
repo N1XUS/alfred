@@ -235,6 +235,16 @@ fn is_on(hub: &Hub, id: &str) -> Option<bool> {
     Some(matches!(s.state.as_str(), "on" | "open" | "true" | "home" | "heat" | "heating" | "detected"))
 }
 
+/// Minimum seconds between repeats of a command the device has not applied.
+pub const RESEND_MISMATCH_S: i64 = 60;
+
+/// Whether a command identical to the last one sent `ago_s` seconds earlier
+/// must be repeated: always after `force_after_s`; sooner (but not more often
+/// than every [`RESEND_MISMATCH_S`]) when the device's state is known to differ.
+pub fn should_resend(ago_s: i64, force_after_s: i64, in_sync: Option<bool>) -> bool {
+    ago_s >= force_after_s || (in_sync == Some(false) && ago_s >= RESEND_MISMATCH_S)
+}
+
 fn r1(v: f64) -> f64 {
     (v * 10.0).round() / 10.0
 }
@@ -463,14 +473,20 @@ impl Runtime {
     }
 
     /// Send a command unless the same value was sent recently and the
-    /// device already reflects it.
+    /// device already reflects it. `in_sync` is whether the device's current
+    /// state already equals `value` (`None`: unknown / unavailable).
+    ///
+    /// The dedupe only holds while the device agrees: after a power blip or a
+    /// lost command (device state differs from what was sent) the command is
+    /// repeated, at most every [`RESEND_MISMATCH_S`] so a device that never
+    /// applies it is not spammed.
     #[allow(clippy::too_many_arguments)]
-    async fn send(&self, key: &str, value: String, domain: &str, service: &str, entity: &str, data: Value, force_after_s: i64) {
+    async fn send(&self, key: &str, value: String, domain: &str, service: &str, entity: &str, data: Value, force_after_s: i64, in_sync: Option<bool>) {
         let now = Utc::now();
         {
             let l = self.live.lock();
             if let Some(s) = l.sent.get(key) {
-                if s.value == value && (now - s.at).num_seconds() < force_after_s {
+                if s.value == value && !should_resend((now - s.at).num_seconds(), force_after_s, in_sync) {
                     return;
                 }
             }
@@ -492,13 +508,13 @@ impl Runtime {
         match domain {
             "climate" => {
                 let mode = if on { "heat" } else { "off" };
-                self.send(entity, on.to_string(), "climate", "set_hvac_mode", entity, json!({"hvac_mode": mode}), 600).await;
+                self.send(entity, on.to_string(), "climate", "set_hvac_mode", entity, json!({"hvac_mode": mode}), 600, is_on(&self.hub, entity).map(|c| c == on)).await;
             }
             "select" | "input_select" => {}
             _ => {
                 let (on_s, off_s) = crate::core::services::on_off_services(domain).unwrap_or(("turn_on", "turn_off"));
                 let svc_domain = if crate::core::services::on_off_services(domain).is_some() { domain } else { "homeassistant" };
-                self.send(entity, on.to_string(), svc_domain, if on { on_s } else { off_s }, entity, json!({}), 600).await;
+                self.send(entity, on.to_string(), svc_domain, if on { on_s } else { off_s }, entity, json!({}), 600, is_on(&self.hub, entity).map(|c| c == on)).await;
             }
         }
     }
@@ -514,7 +530,7 @@ impl Runtime {
         if cur.is_some_and(|c| (c - v).abs() < 0.05) && self.live.lock().sent.get(entity).is_some_and(|s| s.value == format!("{v:.2}")) {
             return;
         }
-        self.send(entity, format!("{v:.2}"), svc_domain, svc, entity, data, force_after_s).await;
+        self.send(entity, format!("{v:.2}"), svc_domain, svc, entity, data, force_after_s, cur.map(|c| (c - v).abs() < 0.05)).await;
     }
 
     // ------------------------------------------------------------------
@@ -539,10 +555,77 @@ impl Runtime {
                         continue;
                     }
                 }
-                _ = shutdown.wait_for(|v| *v) => { self.save_learned(); return }
+                _ = shutdown.wait_for(|v| *v) => { break }
             }
             last_event_tick = std::time::Instant::now();
             self.tick(Utc::now()).await;
+        }
+        self.save_learned();
+        // Graceful shutdown. Best effort, bounded: don't leave a boiler/heater
+        // on with nobody steering it.
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), self.release_heat()).await;
+    }
+
+    /// Heat-producing on/off outputs (boiler relays and stages, relay heaters,
+    /// hot-water elements, buffer charging) that heating itself last switched
+    /// on, plus a stage select it left above 0. Climate entities are left
+    /// alone (they keep regulating on their own thermostat).
+    pub fn commanded_heat(&self) -> (Vec<String>, Option<String>) {
+        let cfg = self.config();
+        let mut ents: Vec<&str> = vec![];
+        let mut selects: Vec<&str> = vec![];
+        for s in &cfg.sources {
+            ents.extend(s.entity_id.as_deref());
+            ents.extend(s.stage_entities.iter().map(String::as_str));
+            selects.extend(s.stage_select.as_deref());
+        }
+        for z in &cfg.zones {
+            ents.extend(z.emitters.iter().filter_map(|e| e.entity_id.as_deref()));
+        }
+        for d in &cfg.dhw {
+            match (&d.element, d.control) {
+                (Some(e), _) => ents.push(&e.entity_id),
+                (None, DhwControl::Switch) => ents.extend(d.entity_id.as_deref()),
+                _ => {}
+            }
+        }
+        if let Some(b) = &cfg.buffer {
+            ents.extend(b.charge_entity.as_deref());
+        }
+        let l = self.live.lock();
+        let mut out: Vec<String> = ents.into_iter().filter(|e| !e.starts_with("climate.") && l.sent.get(*e).is_some_and(|s| s.value == "true")).map(str::to_owned).collect();
+        out.sort();
+        out.dedup();
+        let sel = selects.into_iter().find(|e| l.sent.get(*e).is_some_and(|s| s.value != "0")).map(str::to_owned);
+        (out, sel)
+    }
+
+    /// Graceful shutdown: switch off the heat sources heating commanded on
+    /// (see [`Self::commanded_heat`]). A crash or power loss can't do this:
+    /// device-side auto-off timers cover that (docs/heating.md).
+    pub async fn release_heat(&self) {
+        let (ents, sel) = self.commanded_heat();
+        for e in ents {
+            let domain = e.split('.').next().unwrap_or("switch");
+            let (svc_domain, svc) = match crate::core::services::on_off_services(domain) {
+                Some((_, off)) => (domain, off),
+                None => ("homeassistant", "turn_off"),
+            };
+            match self.hub.call_service(svc_domain, svc, Target::entities([e.as_str()]), Map::new(), self.ctx()).await {
+                Ok(_) => {
+                    tracing::info!("heating: shutdown, switched off {e}");
+                    self.live.lock().sent.insert(e, Sent { value: "false".into(), at: Utc::now() });
+                }
+                Err(err) => tracing::warn!("heating: shutdown, could not switch off {e}: {err:#}"),
+            }
+        }
+        if let Some(sel) = sel {
+            let domain = sel.split('.').next().unwrap_or("select").to_owned();
+            let mut data = Map::new();
+            data.insert("option".into(), json!("0"));
+            if let Err(err) = self.hub.call_service(&domain, "select_option", Target::entities([sel.as_str()]), data, self.ctx()).await {
+                tracing::warn!("heating: shutdown, could not set {sel} to 0: {err:#}");
+            }
         }
     }
 
@@ -1048,7 +1131,8 @@ impl Runtime {
                 Control::Stages => {
                     if let Some(sel) = s.stage_select.as_deref() {
                         let opt = want_stages.to_string();
-                        self.send(sel, opt.clone(), sel.split('.').next().unwrap_or("select"), "select_option", sel, json!({"option": opt}), 600).await;
+                        let in_sync = self.hub.states.get(sel).filter(|st| !st.is_unavailable()).map(|st| st.state == opt);
+                        self.send(sel, opt.clone(), sel.split('.').next().unwrap_or("select"), "select_option", sel, json!({"option": opt}), 600, in_sync).await;
                     }
                     for (k, e) in s.stage_entities.iter().enumerate() {
                         self.switch(e, (k as u32) < want_stages).await;

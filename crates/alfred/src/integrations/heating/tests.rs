@@ -674,3 +674,53 @@ fn started_decisions_become_heating_moves() {
     assert!(moves.iter().all(|m| m.domain == "heating"));
     assert!(moves[1].saved.is_empty());
 }
+
+#[test]
+fn resend_when_device_disagrees_rate_limited() {
+    use super::runtime::{should_resend, RESEND_MISMATCH_S};
+    // Device agrees: dedupe until force_after.
+    assert!(!should_resend(30, 600, Some(true)));
+    assert!(!should_resend(300, 600, None));
+    assert!(should_resend(600, 600, Some(true)));
+    // Device lost the command (power blip): repeat, but not more than once a minute.
+    assert!(!should_resend(RESEND_MISMATCH_S - 1, 600, Some(false)));
+    assert!(should_resend(RESEND_MISMATCH_S, 600, Some(false)));
+    assert!(should_resend(RESEND_MISMATCH_S, 3600, Some(false)));
+}
+
+#[test]
+fn sanitize_bounds_timings() {
+    let mut c = HouseConfig { boost_minutes: 1e18, away_delay_min: f64::INFINITY, burn_watchdog_h: -3.0, ..Default::default() };
+    c.sources.push(SourceCfg { min_on_min: 1e30, flow_min: 60.0, flow_max: 30.0, ..Default::default() });
+    c.sanitize();
+    assert_eq!(c.boost_minutes, 7.0 * 24.0 * 60.0);
+    assert_eq!(c.away_delay_min, 0.0);
+    assert_eq!(c.burn_watchdog_h, 0.0);
+    assert_eq!(c.sources[0].min_on_min, 7.0 * 24.0 * 60.0);
+    assert_eq!((c.sources[0].flow_min, c.sources[0].flow_max), (30.0, 60.0));
+    // No panic in the flow curve with formerly inverted limits.
+    let _ = runtime::flow_temp(&c.sources[0], 0.0, 21.0);
+}
+
+#[tokio::test]
+async fn shutdown_switches_off_boiler_heating_turned_on() {
+    let Rig { h, rt, _ctx, _d } = rig();
+    let mut cfg = h.core_config();
+    let offset = (12 - chrono::Timelike::hour(&Utc::now()) as i32 + 36) % 24 - 12;
+    cfg.time_zone = if offset == 0 { "Etc/UTC".into() } else if offset > 0 { format!("Etc/GMT-{offset}") } else { format!("Etc/GMT+{}", -offset) };
+    h.set_core_config(cfg).unwrap();
+    simple_house(&h, &rt).await;
+    let t0 = Utc::now();
+    rt.tick(t0).await;
+    let mut a = h.states.get("climate.lr_trv").unwrap().attributes;
+    a.insert("hvac_action".into(), json!("heating"));
+    h.set_state("climate.lr_trv", "heat", a, Default::default());
+    rt.tick(t0 + Duration::minutes(1)).await;
+    assert_eq!(h.states.get("switch.boiler").unwrap().state, "on");
+    assert_eq!(rt.commanded_heat().0, vec!["switch.boiler".to_owned()]);
+    rt.release_heat().await;
+    assert_eq!(h.states.get("switch.boiler").unwrap().state, "off");
+    // TRVs (climate) are left to regulate on their own.
+    assert_eq!(h.states.get("climate.lr_trv").unwrap().state, "heat");
+    assert!(rt.commanded_heat().0.is_empty());
+}

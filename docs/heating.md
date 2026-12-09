@@ -211,6 +211,10 @@ The tick runs every minute, and immediately on window, door or presence changes.
   - min on/off times
   - a burn watchdog: after `burn_watchdog_h` of continuous running, pause 10 min and notify
   - pump overrun
+- **Command repeats**: identical commands deduped (switches 10 min, setpoints 1 h) only while the device agrees; device state differs (power blip, lost command) → resent, at most once a minute.
+- **Shutdown**: graceful stop (≤ 5 s, best effort) switches off the boiler relays / stages, relay heaters, hot-water elements and buffer charging that heating itself turned on; climate entities keep their setpoints.
+  - Crash / power loss can't do this → use device-side auto-off timers on boiler and heater relays (e.g. Shelly "auto off" ~30–60 min; Alfred re-sends "on" while it still wants heat).
+- **Timing knobs** (`*_min`, `burn_watchdog_h`, `window_delay_s`, `run_time_s`) are clamped to sane ranges (≤ 7 days; 3-point run time 8–1800 s) on save and load.
 - **Maintenance**: weekly valve exercise (`exercise_day` / `exercise_time`) and a daily low-battery notification (`battery_threshold`).
 
 ### External room sensor feed (per brand, Zigbee2MQTT exposes)
