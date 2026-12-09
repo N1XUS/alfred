@@ -9,7 +9,7 @@ import { Button } from "@rivetjs/ui/button";
 import { BarChart } from "@rivetjs/ui/chart";
 import { Segment } from "@rivetjs/ui/segment";
 import { toast } from "@rivetjs/ui/toast";
-import { Car, Droplets, Flame, Lightbulb, Moon, PiggyBank, Plug, Sparkles, ThermometerSun, Wind, X } from "lucide";
+import { Car, Droplets, Flame, Lightbulb, Moon, PiggyBank, Plug, Sparkles, Sprout, ThermometerSun, Wind, X } from "lucide";
 import { api, errorMessage } from "../../api/client.ts";
 import { analyzeSavings, dismissTip, getSavings, type SavedAmount, type SavingsPeriod, type SavingsReport, type SavingsTip } from "../../api/savings.ts";
 import { isAdmin } from "../../api/store.ts";
@@ -23,7 +23,7 @@ import { Tip } from "../Tip.tsx";
 const SPAN: Record<SavingsPeriod, string> = { week: "this week", month: "in the last 30 days", year: "in the last year" };
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-const domainIcon = (d: string): IconData => (d === "heating" ? Flame : d === "ev" ? Car : d === "irrigation" ? Droplets : Sparkles);
+const domainIcon = (d: string): IconData => (d === "heating" ? Flame : d === "ev" ? Car : d === "irrigation" ? Droplets : d === "mower" ? Sprout : Sparkles);
 
 const wasteIcon = (k: string): IconData =>
   k === "window" ? Wind : k === "overshoot" ? ThermometerSun : k === "away_heat" ? Flame : k === "away_device" ? Plug : k === "night_light" ? Moon : Lightbulb;

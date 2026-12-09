@@ -6,7 +6,7 @@ import { signal } from "@rivetjs/reactivity";
 import { clientEffect, For, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { toast } from "@rivetjs/ui/toast";
-import { BellRing, Car, Droplets, Flame, Hand, MessageCircle, Plug, Sparkles, Undo2, Workflow } from "lucide";
+import { BellRing, Car, Droplets, Flame, Hand, MessageCircle, Plug, Sparkles, Sprout, Undo2, Workflow } from "lucide";
 import { Switch } from "@rivetjs/ui/switch";
 import { TimeInput } from "../DateTimeInputs.tsx";
 import { Pick } from "../Pick.tsx";
@@ -240,5 +240,5 @@ export function BriefCard(props: { onClose: () => void }) {
 
 /** Icon for a smart move's feature. */
 function moveIcon(domain: string) {
-  return domain === "heating" ? Flame : domain === "ev" ? Car : domain === "irrigation" ? Droplets : Sparkles;
+  return domain === "heating" ? Flame : domain === "ev" ? Car : domain === "irrigation" ? Droplets : domain === "mower" ? Sprout : Sparkles;
 }

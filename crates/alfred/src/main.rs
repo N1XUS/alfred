@@ -260,6 +260,7 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     let _learning = alfred::learning::Learning::start(hub.clone(), engine.clone()).await;
     let _brief = alfred::brief::Brief::start(hub.clone(), engine.clone());
     let _smart_charge = alfred::smart_charge::SmartCharge::start(hub.clone());
+    let _smart_mow = alfred::smart_mow::SmartMow::start(hub.clone());
     alfred::savings::Savings::start(hub.clone(), engine.clone());
     let plugins = alfred::plugins::PluginManager::new(hub.clone());
     plugins.start().await;

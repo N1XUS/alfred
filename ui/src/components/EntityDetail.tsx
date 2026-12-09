@@ -6,6 +6,7 @@ import { Chip } from "@rivetjs/ui/chip";
 import { DescriptionList } from "@rivetjs/ui/description-list";
 import { Modal } from "@rivetjs/ui/modal";
 import { Pick } from "./Pick.tsx";
+import { SmartMowing } from "./SmartMowing.tsx";
 import { Segment } from "@rivetjs/ui/segment";
 import { Switch } from "@rivetjs/ui/switch";
 import { Tabs } from "@rivetjs/ui/tabs";
@@ -194,7 +195,12 @@ function DetailControls(props: { entityId: string }) {
       case "water_heater":
         return <WaterHeaterControls entityId={props.entityId} size="md" />;
       case "lawn_mower":
-        return <LawnMowerControls entityId={props.entityId} size="md" />;
+        return (
+          <div class="flex flex-col gap-4">
+            <LawnMowerControls entityId={props.entityId} size="md" />
+            <SmartMowing entityId={props.entityId} />
+          </div>
+        );
       case "event":
         return <EventSummary entityId={props.entityId} />;
       case "image":

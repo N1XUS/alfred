@@ -225,6 +225,7 @@ fn domain_label(d: &str) -> String {
         "heating" => "Heating".into(),
         "ev" => "Car charging".into(),
         "irrigation" => "Watering".into(),
+        "mower" => "Mowing".into(),
         o => {
             let mut c = o.replace('_', " ");
             if let Some(f) = c.get_mut(..1) {

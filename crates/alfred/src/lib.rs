@@ -23,6 +23,7 @@ pub mod plugins;
 pub mod remote;
 pub mod repairs;
 pub mod smart_charge;
+pub mod smart_mow;
 pub mod template;
 pub mod tls;
 pub mod update;

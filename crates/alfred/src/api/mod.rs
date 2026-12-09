@@ -215,6 +215,7 @@ pub fn is_admin_only_service(domain: &str, service: &str) -> bool {
         || (domain == "onboarding" && service != "get")
         || (domain == "brief" && matches!(service, "undo" | "pause" | "keep" | "set_evening" | "send_evening"))
         || (domain == crate::smart_charge::DOMAIN && crate::smart_charge::is_admin_only(service))
+        || (domain == crate::smart_mow::DOMAIN && crate::smart_mow::is_admin_only(service))
         || (domain == crate::savings::DOMAIN && matches!(service, "analyze" | "add_rule"))
 }
 
