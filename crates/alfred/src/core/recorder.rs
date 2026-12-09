@@ -66,15 +66,18 @@ async fn flush_now(hub: &Arc<Hub>, hist: &mut Vec<(String, HistoryPoint)>, log: 
     }
     let (h, l) = (std::mem::take(hist), std::mem::take(log));
     let s = hub.storage.clone();
-    let res = tokio::task::spawn_blocking(move || {
-        s.history_append(&h)?;
-        s.logbook_append(&l)
-    })
-    .await;
+    // Independent writes: a failed history batch must not drop the logbook.
+    let res = tokio::task::spawn_blocking(move || (s.history_append(&h), s.logbook_append(&l))).await;
     match res {
-        Ok(Err(e)) => tracing::error!("recorder flush failed: {e:#}"),
+        Ok((h, l)) => {
+            if let Err(e) = h {
+                tracing::error!("recorder history flush failed: {e:#}");
+            }
+            if let Err(e) = l {
+                tracing::error!("recorder logbook flush failed: {e:#}");
+            }
+        }
         Err(e) => tracing::error!("recorder task panicked: {e}"),
-        _ => {}
     }
 }
 

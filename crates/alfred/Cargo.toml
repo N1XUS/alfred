@@ -94,3 +94,4 @@ sha1 = "0.10"
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
+tokio = { workspace = true, features = ["test-util"] }

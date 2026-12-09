@@ -63,8 +63,21 @@ struct Boots {
 
 static SAFE: OnceLock<Option<SafeMode>> = OnceLock::new();
 static DIR: OnceLock<PathBuf> = OnceLock::new();
+/// Last heartbeat, in seconds of [`mono_s`] (monotonic: an NTP step of the
+/// wall clock must not look like a stall).
 static BEAT: AtomicU64 = AtomicU64::new(0);
+static MONO_EPOCH: OnceLock<std::time::Instant> = OnceLock::new();
 static STALLED: AtomicBool = AtomicBool::new(false);
+
+/// Seconds on a monotonic clock since the first call.
+fn mono_s() -> u64 {
+    MONO_EPOCH.get_or_init(std::time::Instant::now).elapsed().as_secs()
+}
+
+/// Seconds since the last heartbeat.
+fn beat_age() -> u64 {
+    mono_s().saturating_sub(BEAT.load(Ordering::SeqCst))
+}
 
 fn now_s() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
@@ -189,7 +202,7 @@ pub fn install_panic_hook(dir: &Path) {
 /// Start the heartbeat (on the runtime) and the watchdog thread. `probe` runs
 /// with every heartbeat and must touch what a stuck hub would block on.
 pub fn start(dir: &Path, probe: Arc<dyn Fn() + Send + Sync>) {
-    BEAT.store(now_s(), Ordering::SeqCst);
+    BEAT.store(mono_s(), Ordering::SeqCst);
     tokio::spawn(async move {
         let started = std::time::Instant::now();
         let mut marked = false;
@@ -197,7 +210,7 @@ pub fn start(dir: &Path, probe: Arc<dyn Fn() + Send + Sync>) {
         loop {
             tick.tick().await;
             probe();
-            BEAT.store(now_s(), Ordering::SeqCst);
+            BEAT.store(mono_s(), Ordering::SeqCst);
             if !marked && started.elapsed() >= STABLE_AFTER {
                 marked = true;
                 started_ok();
@@ -209,7 +222,7 @@ pub fn start(dir: &Path, probe: Arc<dyn Fn() + Send + Sync>) {
     let every = if systemd { WATCHDOG / 3 } else { Duration::from_secs(10) };
     let _ = std::thread::Builder::new().name("watchdog".into()).spawn(move || loop {
         std::thread::sleep(every);
-        let age = now_s().saturating_sub(BEAT.load(Ordering::SeqCst));
+        let age = beat_age();
         if age <= STALL_AFTER.as_secs() {
             if STALLED.swap(false, Ordering::SeqCst) {
                 tracing::warn!("hub answers again after a {age} s stall");
@@ -310,6 +323,15 @@ mod tests {
         assert!(count_start(d, "0.9:12:2", false).is_none());
         // Forced safe mode does not need failures.
         assert!(count_start(d, "0.9:12:2", true).unwrap().forced);
+    }
+
+    #[test]
+    fn heartbeat_age_is_monotonic() {
+        BEAT.store(mono_s(), Ordering::SeqCst);
+        assert!(beat_age() <= 1);
+        // A beat "in the future" (cannot happen on a monotonic clock) is not a stall.
+        BEAT.store(mono_s() + 3600, Ordering::SeqCst);
+        assert_eq!(beat_age(), 0);
     }
 
     #[test]

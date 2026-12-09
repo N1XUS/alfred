@@ -146,7 +146,9 @@ async fn proxy_stream(State(s): State<AppState>, Path(entity_id): Path<String>, 
     let body = up.body.map(move |chunk| {
         let _ = &guard;
         chunk
-    });
+    })
+    // Endless: end it when the hub stops so graceful shutdown is not held open.
+    .take_until(s.hub.shutdown_wait());
     Ok((media_headers(&ct), Body::from_stream(body)).into_response())
 }
 

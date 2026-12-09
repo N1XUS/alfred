@@ -138,7 +138,7 @@ async fn validate(State(s): State<AppState>, _u: CurrentUser, Json(r): Json<Vali
     check_domain(&r.domain)?;
     let ub = Some(UseBlueprint { path: r.path.clone(), input: r.input });
     let res = if r.domain == "automation" {
-        let a = Automation { id: "preview".into(), alias: "Preview".into(), description: String::new(), enabled: true, mode: Default::default(), triggers: vec![], conditions: vec![], actions: vec![], variables: Default::default(), trigger_variables: Default::default(), last_triggered: None, use_blueprint: ub, recovery: Default::default() };
+        let a = Automation { id: "preview".into(), alias: "Preview".into(), description: String::new(), enabled: true, mode: Default::default(), max: None, max_exceeded: None, triggers: vec![], conditions: vec![], actions: vec![], variables: Default::default(), trigger_variables: Default::default(), last_triggered: None, use_blueprint: ub, recovery: Default::default() };
         s.engine.resolve(&a).and_then(|x| crate::automation::model::validate(&x).map(|_| json!(x)))
     } else {
         let sc = Script { id: "preview".into(), alias: "Preview".into(), icon: None, description: String::new(), mode: Default::default(), sequence: vec![], fields: Default::default(), use_blueprint: ub };

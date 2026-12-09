@@ -28,6 +28,14 @@ pub struct Automation {
     pub enabled: bool,
     #[serde(default)]
     pub mode: Mode,
+    /// HA `max`: queued/parallel runs (waiting + running) allowed at once.
+    /// Default [`DEFAULT_MAX_RUNS`]; further triggers are dropped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<u32>,
+    /// HA `max_exceeded`: log level for a trigger dropped by `max`
+    /// (`silent`, `debug`, `info`, `warning` (default), `error`, `critical`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_exceeded: Option<String>,
     #[serde(default, alias = "trigger", deserialize_with = "list_of_values")]
     pub triggers: Vec<Value>,
     #[serde(default, alias = "condition", deserialize_with = "list_of_values")]
@@ -47,6 +55,18 @@ pub struct Automation {
     /// What to do about outages: missed triggers and failed actions.
     #[serde(default, skip_serializing_if = "Recovery::is_off")]
     pub recovery: Recovery,
+}
+
+/// HA's default `max` for queued/parallel mode.
+pub const DEFAULT_MAX_RUNS: u32 = 10;
+
+const MAX_EXCEEDED_LEVELS: [&str; 9] = ["silent", "notset", "debug", "info", "warning", "warn", "error", "critical", "fatal"];
+
+impl Automation {
+    /// Runs allowed at once in queued/parallel mode.
+    pub fn max_runs(&self) -> usize {
+        self.max.unwrap_or(DEFAULT_MAX_RUNS).max(1) as usize
+    }
 }
 
 /// Outage handling of one automation (Alfred extension, off by default).
@@ -378,6 +398,10 @@ pub fn parse_time(s: &str) -> Result<chrono::NaiveTime> {
     chrono::NaiveTime::parse_from_str(s, "%H:%M:%S").or_else(|_| chrono::NaiveTime::parse_from_str(s, "%H:%M")).map_err(|_| anyhow!("invalid time '{s}'"))
 }
 
+/// Longest duration/offset accepted anywhere (10 years): beyond it chrono and
+/// `DateTime` arithmetic can overflow and panic, and no real automation needs it.
+pub const MAX_DURATION_MS: f64 = 10.0 * 365.25 * 86_400_000.0;
+
 /// "HH:MM:SS", "MM:SS"?, seconds number, or {hours, minutes, seconds, milliseconds}.
 pub fn parse_duration(v: &Value) -> Result<Duration> {
     let secs = signed_duration(v)?.num_milliseconds();
@@ -412,13 +436,24 @@ pub fn signed_duration(v: &Value) -> Result<chrono::Duration> {
         }
         _ => bail!("invalid duration {v}"),
     };
-    Ok(chrono::Duration::milliseconds(ms.round() as i64))
+    if !ms.is_finite() || ms.abs() > MAX_DURATION_MS {
+        bail!("duration out of range (at most 10 years)");
+    }
+    chrono::Duration::try_milliseconds(ms.round() as i64).ok_or_else(|| anyhow!("duration out of range"))
 }
 
 /// Validate a full automation; returns a readable error on the first problem.
 pub fn validate(a: &Automation) -> Result<()> {
     if a.triggers.is_empty() {
         bail!("automation needs at least one trigger");
+    }
+    if a.max == Some(0) {
+        bail!("max must be at least 1");
+    }
+    if let Some(l) = &a.max_exceeded {
+        if !MAX_EXCEEDED_LEVELS.contains(&l.to_ascii_lowercase().as_str()) {
+            bail!("max_exceeded must be one of {}", MAX_EXCEEDED_LEVELS.join(", "));
+        }
     }
     for (i, t) in a.triggers.iter().enumerate() {
         parse_trigger(t).map_err(|e| anyhow!("trigger {}: {e}", i + 1))?;
@@ -543,6 +578,12 @@ mod tests {
         assert_eq!(signed_duration(&json!("-00:30:00")).unwrap(), chrono::Duration::minutes(-30));
         assert!(parse_duration(&json!("-1")).is_err());
         assert!(parse_duration(&json!("abc")).is_err());
+        // Absurd values are rejected instead of panicking in chrono.
+        assert!(parse_duration(&json!(1e300)).is_err());
+        assert!(signed_duration(&json!("-9999999999999999999:00:00")).is_err());
+        assert!(signed_duration(&json!({"days": 1e18})).is_err());
+        assert!(parse_trigger(&json!({"platform": "sun", "offset": "-99999999:00:00"})).is_err());
+        assert_eq!(parse_duration(&json!({"days": 3650})).unwrap(), Duration::from_secs(3650 * 86400));
     }
 
     #[test]

@@ -190,6 +190,22 @@ impl Storage {
         Ok(())
     }
 
+    /// [`Self::set`] without a disk sync of its own (unless one is due): for
+    /// frequently rewritten, low-value keys (an automation's `last_triggered`).
+    /// It reaches the disk with the next synced commit (within [`SYNC_EVERY`])
+    /// or [`Self::sync`] at shutdown; a power cut may lose it.
+    pub fn set_lazy<T: Serialize + ?Sized>(&self, key: &str, value: &T) -> Result<()> {
+        let bytes = serde_json::to_vec(value)?;
+        let w = self.db.begin_write()?;
+        {
+            let mut t = w.open_table(KV)?;
+            t.insert(key, bytes.as_slice())?;
+        }
+        commit(w, &self.writes, self.writes.bulk())?;
+        self.count_area(key);
+        Ok(())
+    }
+
     pub fn delete(&self, key: &str) -> Result<bool> {
         let w = self.db.begin_write()?;
         let existed = {
@@ -484,6 +500,21 @@ mod tests {
         assert_eq!(r.history("sensor.t", Utc.timestamp_millis_opt(0).unwrap(), Utc::now(), 100).unwrap().len(), 7);
     }
     use chrono::Duration;
+
+    #[test]
+    fn lazy_set_skips_the_disk_sync_but_survives_a_clean_sync() {
+        let (s, d) = Storage::temp();
+        let base = s.writes.synced.load(Ordering::Relaxed);
+        for i in 0..5 {
+            s.set_lazy("automations/a", &i).unwrap();
+        }
+        assert_eq!(s.writes.synced.load(Ordering::Relaxed), base, "no fsync per write");
+        assert_eq!(s.get::<i32>("automations/a").unwrap(), Some(4));
+        s.sync().unwrap();
+        let path = d.path().join("t.redb");
+        drop(s);
+        assert_eq!(Storage::open(&path).unwrap().get::<i32>("automations/a").unwrap(), Some(4));
+    }
 
     #[test]
     fn kv_roundtrip_and_scan() {

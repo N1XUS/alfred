@@ -98,6 +98,9 @@ const K_AREAS: &str = "registry/areas";
 
 pub struct Registry {
     storage: Storage,
+    /// Serialises registry writes to storage, so the disk sync happens
+    /// outside the map locks while a newer snapshot never loses to an older.
+    save_lock: parking_lot::Mutex<()>,
     entities: RwLock<BTreeMap<String, EntityEntry>>,
     devices: RwLock<BTreeMap<String, Device>>,
     areas: RwLock<BTreeMap<String, Area>>,
@@ -109,24 +112,28 @@ impl Registry {
             entities: RwLock::new(storage.get(K_ENTITIES)?.unwrap_or_default()),
             devices: RwLock::new(storage.get(K_DEVICES)?.unwrap_or_default()),
             areas: RwLock::new(storage.get(K_AREAS)?.unwrap_or_default()),
+            save_lock: parking_lot::Mutex::new(()),
             storage,
         })
     }
 
-    fn save_entities(&self) {
-        if let Err(e) = self.storage.set(K_ENTITIES, &*self.entities.read()) {
-            tracing::error!("saving entity registry: {e:#}");
+    /// Persist `map` without holding its lock across the (synced) write: the
+    /// snapshot is taken after acquiring `save_lock`, so saves land in order.
+    fn save<T: Serialize + Clone>(&self, key: &str, map: &RwLock<T>, what: &str) {
+        let _order = self.save_lock.lock();
+        let snapshot = map.read().clone();
+        if let Err(e) = self.storage.set(key, &snapshot) {
+            tracing::error!("saving {what} registry: {e:#}");
         }
+    }
+    fn save_entities(&self) {
+        self.save(K_ENTITIES, &self.entities, "entity");
     }
     fn save_devices(&self) {
-        if let Err(e) = self.storage.set(K_DEVICES, &*self.devices.read()) {
-            tracing::error!("saving device registry: {e:#}");
-        }
+        self.save(K_DEVICES, &self.devices, "device");
     }
     fn save_areas(&self) {
-        if let Err(e) = self.storage.set(K_AREAS, &*self.areas.read()) {
-            tracing::error!("saving area registry: {e:#}");
-        }
+        self.save(K_AREAS, &self.areas, "area");
     }
 
     // ---- entities ----
@@ -150,8 +157,11 @@ impl Registry {
     /// Register (or find) an entity for `platform`/`unique_id`. When new, the
     /// entity id is `suggested` made unique. Returns the entry.
     pub fn get_or_create_entity(&self, platform: &str, unique_id: Option<&str>, suggested_id: &str, device_id: Option<String>, area_id: Option<String>) -> EntityEntry {
+        // Lookup and insert under one write lock: two concurrent callers for
+        // the same unique id must not both create it (`light.x` + `light.x_2`).
+        let mut map = self.entities.write();
         if let Some(uid) = unique_id {
-            if let Some(mut e) = self.entity_by_unique_id(platform, uid) {
+            if let Some(e) = map.values_mut().find(|e| e.platform == platform && e.unique_id.as_deref() == Some(uid)) {
                 let mut dirty = false;
                 if device_id.is_some() && e.device_id != device_id {
                     e.device_id = device_id;
@@ -161,14 +171,14 @@ impl Registry {
                     e.area_id = area_id;
                     dirty = true;
                 }
+                let out = e.clone();
+                drop(map);
                 if dirty {
-                    self.entities.write().insert(e.entity_id.clone(), e.clone());
                     self.save_entities();
                 }
-                return e;
+                return out;
             }
         }
-        let mut map = self.entities.write();
         if unique_id.is_none() {
             if let Some(e) = map.get(suggested_id) {
                 return e.clone();
@@ -327,6 +337,23 @@ fn unique_entity_id(base: &str, taken: impl Fn(&str) -> bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn concurrent_get_or_create_makes_one_entity() {
+        let (s, _d) = Storage::temp();
+        let r = std::sync::Arc::new(Registry::load(s).unwrap());
+        let ids: Vec<String> = (0..8)
+            .map(|_| {
+                let r = r.clone();
+                std::thread::spawn(move || r.get_or_create_entity("demo", Some("same"), "light.race", None, None).entity_id)
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|h| h.join().unwrap())
+            .collect();
+        assert!(ids.iter().all(|i| i == "light.race"), "{ids:?}");
+        assert_eq!(r.entities().len(), 1);
+    }
 
     #[test]
     fn unique_id_stable_and_collision_free() {

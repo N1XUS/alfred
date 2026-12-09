@@ -50,36 +50,33 @@ impl StateMachine {
     /// Set a state. Fires `state_changed` only when state or attributes changed
     /// (or `force_update`). Returns the new state.
     pub fn set(&self, entity_id: &str, new_state: &str, attributes: Attributes, force_update: bool, context: Context) -> State {
+        let mut map = self.states.write();
+        // Timestamp under the lock so concurrent updates get ordered times.
         let now = Utc::now();
-        let (old, new) = {
-            let mut map = self.states.write();
-            let old = map.get(entity_id).cloned();
-            if let Some(o) = &old {
-                if !force_update && o.state == new_state && o.attributes == attributes {
-                    return o.clone();
-                }
+        let old = map.get(entity_id).cloned();
+        if let Some(o) = &old {
+            if !force_update && o.state == new_state && o.attributes == attributes {
+                return o.clone();
             }
-            let last_changed = match &old {
-                Some(o) if o.state == new_state => o.last_changed,
-                _ => now,
-            };
-            let st = State {
-                entity_id: entity_id.to_owned(),
-                state: truncate_state(new_state),
-                attributes,
-                last_changed,
-                last_updated: now,
-                context: context.clone(),
-            };
-            map.insert(entity_id.to_owned(), st.clone());
-            (old, st)
+        }
+        let last_changed = match &old {
+            Some(o) if o.state == new_state => o.last_changed,
+            _ => now,
         };
-        self.bus.fire(Event::new(
-            EVENT_STATE_CHANGED,
-            json!({ "entity_id": entity_id, "old_state": old, "new_state": new }),
-            context,
-        ));
-        new
+        let st = State {
+            entity_id: entity_id.to_owned(),
+            state: truncate_state(new_state),
+            attributes,
+            last_changed,
+            last_updated: now,
+            context: context.clone(),
+        };
+        map.insert(entity_id.to_owned(), st.clone());
+        // Fire while still holding the lock (the broadcast send does not
+        // block): concurrent sets of one entity then publish their
+        // `state_changed` events in the order the states were applied.
+        self.bus.fire(Event::new(EVENT_STATE_CHANGED, json!({ "entity_id": entity_id, "old_state": old, "new_state": st }), context));
+        st
     }
 
     /// Restore without firing events (startup).
@@ -91,8 +88,9 @@ impl StateMachine {
     }
 
     pub fn remove(&self, entity_id: &str, context: Context) -> bool {
-        let old = self.states.write().remove(entity_id);
-        if let Some(old) = old {
+        let mut map = self.states.write();
+        if let Some(old) = map.remove(entity_id) {
+            // Under the lock, like `set`, to keep per-entity event order.
             self.bus.fire(Event::new(
                 EVENT_STATE_CHANGED,
                 json!({ "entity_id": entity_id, "old_state": old, "new_state": Value::Null }),
@@ -120,6 +118,38 @@ fn truncate_state(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn concurrent_sets_publish_events_in_apply_order() {
+        let bus = EventBus::new();
+        let mut rx = bus.subscribe();
+        let sm = std::sync::Arc::new(StateMachine::new(bus));
+        let threads: Vec<_> = (0..4)
+            .map(|t| {
+                let sm = sm.clone();
+                std::thread::spawn(move || {
+                    for i in 0..200 {
+                        sm.set("sensor.x", &format!("{t}-{i}"), Default::default(), false, Context::new());
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        // Each event's old_state is the previous event's new_state, and the
+        // last event carries the state the machine ended with.
+        let mut prev: Option<String> = None;
+        let mut n = 0;
+        while let Ok(ev) = rx.try_recv() {
+            let old = ev.data["old_state"]["state"].as_str().map(str::to_owned);
+            assert_eq!(old, prev, "event {n} out of order");
+            prev = ev.data["new_state"]["state"].as_str().map(str::to_owned);
+            n += 1;
+        }
+        assert_eq!(n, 800);
+        assert_eq!(prev, sm.get("sensor.x").map(|s| s.state));
+    }
 
     #[tokio::test]
     async fn set_fires_only_on_change() {

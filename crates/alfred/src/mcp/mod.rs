@@ -823,6 +823,7 @@ fn listen(cx: Cx, id: Value, params: Value) -> Response {
         }
     }
     let sub_meta = json!({ META_SUB: id });
+    let stopped = cx.st.hub.shutdown_wait();
     let mut rx = cx.mcp.updates.subscribe();
     let stream = async_stream::stream! {
         yield sse_event(&json!({ "jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged", "params": { "_meta": sub_meta } }));
@@ -841,6 +842,8 @@ fn listen(cx: Cx, id: Value, params: Value) -> Response {
             }
         }
     };
+    // Long-lived: end it when the hub stops so graceful shutdown is not held open.
+    let stream = futures::StreamExt::take_until(stream, stopped);
     sse_headers(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))).into_response())
 }
 
@@ -866,6 +869,7 @@ async fn get_stream(State(st): State<AppState>, Extension(mcp): Extension<Arc<Mc
     if s.principal != grant.principal {
         return StatusCode::FORBIDDEN.into_response();
     }
+    let st_hub = st.hub.clone();
     let cx = Cx { st, mcp: mcp.clone(), grant, era: Era::Legacy(s.version.clone()), session: Some(s.clone()), caps: s.caps.clone(), base, log_level: None };
     let mut rx = mcp.updates.subscribe();
     let stream = async_stream::stream! {
@@ -882,6 +886,7 @@ async fn get_stream(State(st): State<AppState>, Extension(mcp): Extension<Arc<Mc
             }
         }
     };
+    let stream = futures::StreamExt::take_until(stream, st_hub.shutdown_wait());
     sse_headers(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))).into_response())
 }
 
