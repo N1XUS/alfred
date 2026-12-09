@@ -100,7 +100,7 @@ impl Go2rtc {
     }
 
     fn client(&self) -> reqwest::Client {
-        reqwest::Client::builder().timeout(Duration::from_secs(10)).connect_timeout(Duration::from_secs(5)).build().unwrap_or_default()
+        crate::integrations::http_client(reqwest::Client::builder().timeout(Duration::from_secs(10)).connect_timeout(Duration::from_secs(5)), Some(Duration::from_secs(10)))
     }
 
     fn req(&self, method: reqwest::Method, path_and_query: &str) -> reqwest::RequestBuilder {

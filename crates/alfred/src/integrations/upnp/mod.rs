@@ -23,7 +23,7 @@ pub const ZGT: &str = "urn:schemas-upnp-org:service:ZoneGroupTopology:1";
 
 /// HTTP client for LAN devices: short timeouts, no redirects, no proxy.
 pub fn http() -> reqwest::Client {
-    reqwest::Client::builder().timeout(Duration::from_secs(8)).connect_timeout(Duration::from_secs(4)).redirect(reqwest::redirect::Policy::none()).no_proxy().build().unwrap_or_default()
+    crate::integrations::http_client(reqwest::Client::builder().timeout(Duration::from_secs(8)).connect_timeout(Duration::from_secs(4)).redirect(reqwest::redirect::Policy::none()).no_proxy(), Some(Duration::from_secs(8)))
 }
 
 /// Short error kind (no URL: they may carry tokens).

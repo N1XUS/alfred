@@ -43,7 +43,7 @@ pub struct Dev {
 
 impl Dev {
     fn new(host: &str) -> Self {
-        let client = reqwest::Client::builder().timeout(Duration::from_secs(8)).connect_timeout(Duration::from_secs(5)).build().unwrap_or_default();
+        let client = crate::integrations::http_client(reqwest::Client::builder().timeout(Duration::from_secs(8)).connect_timeout(Duration::from_secs(5)), Some(Duration::from_secs(8)));
         Self { host: host.into(), name: String::new(), client, data: Mutex::new(Data::default()), by_id: Default::default(), by_key: Default::default(), avail: Availability::new(format!("wled {host}")) }
     }
 

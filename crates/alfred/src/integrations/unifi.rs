@@ -152,14 +152,15 @@ pub fn parse_integration_clients(v: &Value) -> (Vec<Client>, usize) {
 
 impl Unifi {
     pub fn new(host: &str, site: &str, username: &str, password: &str, api_key: Option<String>, verify_ssl: bool, timeout: Duration) -> Self {
-        let http = reqwest::Client::builder()
-            .timeout(timeout)
-            .connect_timeout(timeout.min(Duration::from_secs(5)))
-            // Consoles ship a self-signed certificate; turn verification on in the options when yours has a real one.
-            .danger_accept_invalid_certs(!verify_ssl)
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .unwrap_or_default();
+        let http = crate::integrations::http_client(
+            reqwest::Client::builder()
+                .timeout(timeout)
+                .connect_timeout(timeout.min(Duration::from_secs(5)))
+                // Consoles ship a self-signed certificate; turn verification on in the options when yours has a real one.
+                .danger_accept_invalid_certs(!verify_ssl)
+                .redirect(reqwest::redirect::Policy::none()),
+            Some(timeout),
+        );
         let base = if host.starts_with("http://") || host.starts_with("https://") { host.trim_end_matches('/').to_owned() } else { format!("https://{host}") };
         Self { http, base, site: site.to_owned(), username: username.to_owned(), password: password.to_owned(), api_key, flavor: Mutex::new(None), session: Mutex::new(None), site_id: Mutex::new(None) }
     }

@@ -154,7 +154,7 @@ pub fn parse_leases(v: &Value) -> BTreeMap<String, (Option<String>, Option<Strin
 
 impl Openwrt {
     pub fn new(url: &str, username: &str, password: &str, timeout: Duration) -> Self {
-        let http = reqwest::Client::builder().timeout(timeout).connect_timeout(timeout.min(Duration::from_secs(5))).danger_accept_invalid_certs(true).build().unwrap_or_default();
+        let http = crate::integrations::http_client(reqwest::Client::builder().timeout(timeout).connect_timeout(timeout.min(Duration::from_secs(5))).danger_accept_invalid_certs(true), Some(timeout));
         Self { http, url: url.to_owned(), username: username.to_owned(), password: password.to_owned(), sid: Mutex::new(None), via: Mutex::new(None), seq: Default::default() }
     }
 

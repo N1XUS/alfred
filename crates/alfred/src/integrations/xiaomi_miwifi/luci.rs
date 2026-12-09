@@ -201,7 +201,7 @@ fn conn_err(e: reqwest::Error) -> LuciError {
 impl Luci {
     /// `host` is `ip` or `ip:port` (plain HTTP, like the router's web UI).
     pub fn new(host: &str, password: &str, mode: Mode, known: Option<Hash>, nonce_mac: &str, timeout: Duration) -> Self {
-        let client = reqwest::Client::builder().timeout(timeout).connect_timeout(timeout.min(Duration::from_secs(5))).redirect(reqwest::redirect::Policy::none()).build().unwrap_or_default();
+        let client = crate::integrations::http_client(reqwest::Client::builder().timeout(timeout).connect_timeout(timeout.min(Duration::from_secs(5))).redirect(reqwest::redirect::Policy::none()), Some(timeout));
         let hash = match mode {
             Mode::Fixed(h) => Some(h),
             Mode::Auto => known,

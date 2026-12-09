@@ -30,9 +30,9 @@ use std::time::{Duration, Instant};
 const DOMAIN: &str = "nanoleaf";
 const PORT: u16 = 16021;
 
-static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| reqwest::Client::builder().timeout(Duration::from_secs(5)).connect_timeout(Duration::from_secs(4)).build().unwrap_or_default());
+static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| crate::integrations::http_client(reqwest::Client::builder().timeout(Duration::from_secs(5)).connect_timeout(Duration::from_secs(4)), Some(Duration::from_secs(5))));
 /// Long-lived event stream: no total timeout; TCP keepalive notices dead peers.
-static SSE_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| reqwest::Client::builder().connect_timeout(Duration::from_secs(4)).tcp_keepalive(Duration::from_secs(30)).build().unwrap_or_default());
+static SSE_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| crate::integrations::http_client(reqwest::Client::builder().connect_timeout(Duration::from_secs(4)).tcp_keepalive(Duration::from_secs(30)), None));
 
 /// reqwest errors without the URL (it carries the token).
 fn http_err(e: reqwest::Error) -> anyhow::Error {

@@ -164,12 +164,10 @@ impl std::fmt::Debug for Soap {
 
 impl Soap {
     pub fn new(username: &str, password: &str) -> Self {
-        let client = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(5))
-            .redirect(reqwest::redirect::Policy::none())
-            .user_agent(concat!("Alfred/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .unwrap_or_default();
+        let client = crate::integrations::http_client(
+            reqwest::Client::builder().connect_timeout(Duration::from_secs(5)).redirect(reqwest::redirect::Policy::none()).user_agent(concat!("Alfred/", env!("CARGO_PKG_VERSION"))),
+            None,
+        );
         Self { client, username: username.to_owned(), password: password.to_owned(), offset_ms: Mutex::new(0) }
     }
 

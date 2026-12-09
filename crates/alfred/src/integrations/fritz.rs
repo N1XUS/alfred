@@ -194,7 +194,7 @@ fn net_err(e: reqwest::Error) -> FetchError {
 
 impl Fritz {
     pub fn new(base: &str, user: &str, password: &str, timeout: Duration) -> Self {
-        let http = reqwest::Client::builder().timeout(timeout).connect_timeout(timeout.min(Duration::from_secs(5))).build().unwrap_or_default();
+        let http = crate::integrations::http_client(reqwest::Client::builder().timeout(timeout).connect_timeout(timeout.min(Duration::from_secs(5))), Some(timeout));
         Self { http, base: base.trim_end_matches('/').to_owned(), user: Mutex::new(user.to_owned()), password: password.to_owned(), challenge: Mutex::new(None), use_list: AtomicBool::new(true), list_off_at: Mutex::new(None) }
     }
 

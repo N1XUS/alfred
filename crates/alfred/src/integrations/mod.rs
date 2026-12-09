@@ -242,6 +242,32 @@ pub struct IntegrationManager {
 }
 
 const K_ENTRY: &str = "config_entries/";
+/// Build an HTTP client. If the builder fails (TLS backend, bad option) fall
+/// back to `fallback` and log it: never silently to `Client::default()`,
+/// which has no timeout at all (a hung device would block its poller forever).
+pub fn http_client_or(b: reqwest::ClientBuilder, fallback: reqwest::ClientBuilder) -> reqwest::Client {
+    match b.build() {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::error!("HTTP client setup failed ({e}); using a minimal client");
+            // Same failure again (no TLS backend at all) has no working client:
+            // `Client::new` then fails loudly, as before.
+            fallback.build().unwrap_or_else(|_| reqwest::Client::new())
+        }
+    }
+}
+
+/// [`http_client_or`] with a minimal fallback that keeps `timeout` (overall;
+/// `None` for long-lived streams), a connect timeout and no redirects.
+pub fn http_client(b: reqwest::ClientBuilder, timeout: Option<std::time::Duration>) -> reqwest::Client {
+    let connect = timeout.map_or(std::time::Duration::from_secs(5), |t| t.min(std::time::Duration::from_secs(5)));
+    let mut f = reqwest::Client::builder().connect_timeout(connect).redirect(reqwest::redirect::Policy::none());
+    if let Some(t) = timeout {
+        f = f.timeout(t);
+    }
+    http_client_or(b, f)
+}
+
 /// `v.clamp(a, b)` that never panics on device- or user-supplied bounds:
 /// bounds may come in either order; unordered (NaN) bounds leave `v` as is.
 pub fn clamp_between<T: PartialOrd + Copy>(v: T, a: T, b: T) -> T {
