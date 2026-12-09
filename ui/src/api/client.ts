@@ -336,6 +336,10 @@ export const api = {
 
   tlsStatus: () => request<TlsStatus>("tls/status"),
   updateStatus: () => request<UpdateStatus>("system/update"),
+  /** Check the signed release feed now. */
+  checkUpdate: () => request<UpdateStatus>("system/update/check", { method: "POST" }),
+  /** Download, verify and stage the newest signed release. */
+  installUpdate: () => request<UpdateStatus>("system/update/install", { method: "POST" }),
   /** Stage a new hub binary for the root update helper (raw body). */
   uploadUpdate: async (file: Blob): Promise<UpdateStatus> => {
     let res: Response;

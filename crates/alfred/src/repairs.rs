@@ -215,6 +215,16 @@ fn system_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
     }
 }
 
+/// A newer signed release (found by the daily feed check).
+fn update_issues(out: &mut Vec<Issue>) {
+    if let Some(a) = crate::update::available() {
+        out.push(
+            Issue::new(format!("system:update:{}", a.version), Severity::Info, format!("Alfred {} is available", a.version), format!("This hub runs {}. The update is signed and checked before it installs; a build that does not start is rolled back.", crate::update::VERSION))
+                .fix(link("#/settings/system", "Update")),
+        );
+    }
+}
+
 fn automation_issues(engine: &Engine, now: DateTime<Utc>, out: &mut Vec<Issue>) {
     for a in engine.list() {
         let Some(t) = engine.traces(&a.id).into_iter().next() else { continue };
@@ -255,6 +265,7 @@ pub fn collect(hub: &Hub, engine: Option<&Engine>, im: Option<&IntegrationManage
     battery_issues(hub, &mut v);
     backup_issues(hub, now, &mut v);
     system_issues(hub, now, &mut v);
+    update_issues(&mut v);
     if let Some(e) = engine {
         automation_issues(e, now, &mut v);
     }

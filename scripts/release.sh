@@ -8,6 +8,8 @@
 #   install.sh                      the installer, with the repository baked in
 #   alfred-linux-<arch>.tar.gz      hub binary (UI embedded) + systemd units + root update helper
 #   SHA256SUMS                      checksums of the above
+#   release.json, release.json.sig  signed manifest for one-tap in-app updates (version, notes,
+#                                   sha256 + size per archive; Ed25519 signature of its bytes)
 # Users install with:
 #   curl -fsSL https://github.com/<repo>/releases/latest/download/install.sh | sudo sh
 #
@@ -17,6 +19,13 @@
 #   x86_64  x86_64-unknown-linux-musl        PCs, NUCs, VMs
 # Env: TARGETS="armv7 aarch64 x86_64" to choose, SKIP_BUILD=1 to package existing builds,
 #      SKIP_UI=1 to reuse the current ui/dist, NOTES=file for release notes.
+#
+# Signing (in-app updates only accept releases signed with this key):
+#   once:  cargo run -p alfred -- release-keygen --out ~/.config/alfred/release.key > deploy/release-key.pub
+#          (keep the secret key offline and backed up; commit deploy/release-key.pub)
+#   SIGNING_KEY=path (default ~/.config/alfred/release.key). The public key in deploy/release-key.pub and
+#   the feed URL (https://github.com/<repo>/releases/latest/download) are baked into the builds.
+#   UNSIGNED=1 packages without a manifest: those builds cannot update themselves from the app.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -44,6 +53,20 @@ if [ -z "${TARGETS:-}" ]; then
   done
 fi
 [ -n "${TARGETS// /}" ] || { echo "no Linux musl targets installed (rustup target add armv7-unknown-linux-musleabihf)"; exit 1; }
+
+SIGNED=1
+[ "${UNSIGNED:-0}" = 1 ] && SIGNED=0
+if [ "$SIGNED" = 1 ]; then
+  SIGNING_KEY="${SIGNING_KEY:-$HOME/.config/alfred/release.key}"
+  [ -f deploy/release-key.pub ] || { echo "no deploy/release-key.pub: create a release key first (see the top of this script), or UNSIGNED=1"; exit 1; }
+  [ -f "$SIGNING_KEY" ] || { echo "signing key $SIGNING_KEY not found (SIGNING_KEY=path), or UNSIGNED=1"; exit 1; }
+  export ALFRED_RELEASE_PUBKEY="$(tr -d '[:space:]' <deploy/release-key.pub)"
+  export ALFRED_RELEASE_FEED="https://github.com/$REPO/releases/latest/download"
+  # Host build of the signing tool; fails early when the key is not the one baked into the builds.
+  cargo build -q -p alfred --release
+  SIGN_TOOL="target/release/alfred"
+  "$SIGN_TOOL" release-sign --key "$SIGNING_KEY" --expect-public "$ALFRED_RELEASE_PUBKEY" deploy/release-key.pub >/dev/null
+fi
 
 if [ "${SKIP_BUILD:-0}" != 1 ]; then
   [ "${SKIP_UI:-0}" = 1 ] || (cd ui && npm ci && npm run build)
@@ -79,6 +102,27 @@ done
 sed "s|@REPO@|$REPO|g" scripts/get.sh >"$OUT/install.sh"
 chmod 0644 "$OUT/install.sh"
 (cd "$OUT" && if command -v sha256sum >/dev/null; then sha256sum ./*.tar.gz install.sh; else shasum -a 256 ./*.tar.gz install.sh; fi | sed 's| \./| |') >"$OUT/SHA256SUMS"
+
+if [ "$SIGNED" = 1 ]; then
+  {
+    printf '{\n  "version": "%s",\n  "published": "%s",\n' "$VERSION" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    if [ -n "${NOTES:-}" ]; then
+      printf '  "notes": %s,\n' "$(python3 -c 'import json,sys;print(json.dumps(open(sys.argv[1]).read().strip()))' "$NOTES")"
+    fi
+    printf '  "assets": {'
+    sep=""
+    for a in $TARGETS; do
+      f="alfred-linux-$a.tar.gz"
+      sum="$(awk -v f="$f" '$2 == f {print $1}' "$OUT/SHA256SUMS")"
+      size="$(wc -c <"$OUT/$f" | tr -d ' ')"
+      printf '%s\n    "%s": {"file": "%s", "sha256": "%s", "size": %s}' "$sep" "$a" "$f" "$sum" "$size"
+      sep=","
+    done
+    printf '\n  }\n}\n'
+  } >"$OUT/release.json"
+  "$SIGN_TOOL" release-sign --key "$SIGNING_KEY" --expect-public "$ALFRED_RELEASE_PUBKEY" "$OUT/release.json" >"$OUT/release.json.sig"
+  echo "signed release.json with the key in deploy/release-key.pub"
+fi
 
 echo
 echo "Release $TAG ready in $OUT/ ($TARGETS )"

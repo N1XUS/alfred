@@ -57,6 +57,21 @@ enum Cmd {
         #[arg(long)]
         list_tools: bool,
     },
+    /// Create a release signing key: the secret goes to `--out` (owner-only, never overwritten), the public
+    /// key is printed (put it in deploy/release-key.pub; scripts/release.sh bakes it into builds).
+    ReleaseKeygen {
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Sign a release manifest with the secret key file; prints the base64 signature.
+    ReleaseSign {
+        #[arg(long)]
+        key: PathBuf,
+        /// Fail unless the key's public half is this one (the key builds were made with).
+        #[arg(long)]
+        expect_public: Option<String>,
+        file: PathBuf,
+    },
     /// Voice tools (talk to a running hub's API).
     Voice {
         #[command(subcommand)]
@@ -115,6 +130,11 @@ fn main() -> Result<()> {
         let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
         return rt.block_on(alfred::mcp::stdio::run(url, token.as_deref().unwrap_or_default()));
     }
+    match &cli.cmd {
+        Some(Cmd::ReleaseKeygen { out }) => return release_keygen(out),
+        Some(Cmd::ReleaseSign { key, expect_public, file }) => return release_sign(key, expect_public.as_deref(), file),
+        _ => {}
+    }
     std::fs::create_dir_all(&cli.config).with_context(|| format!("creating {}", cli.config.display()))?;
     // Config dir holds the database, TLS keys and backups: owner only.
     alfred::core::storage::restrict(&cli.config, 0o700);
@@ -159,7 +179,7 @@ fn main() -> Result<()> {
                 VoiceCmd::Corpus { out, count, pipeline, url, token } => alfred::voice::cli::corpus(&url, &token, pipeline, count, &out).await,
             }
         }),
-        Cmd::Mcp { .. } => Ok(()),
+        Cmd::Mcp { .. } | Cmd::ReleaseKeygen { .. } | Cmd::ReleaseSign { .. } => Ok(()),
         Cmd::Check => {
             println!("config dir: {}\nhttp: {}:{}", cli.config.display(), cfg.http.bind, cfg.http.port);
             Ok(())
@@ -224,8 +244,30 @@ fn restart() -> ! {
     std::process::exit(10)
 }
 
+fn release_keygen(out: &std::path::Path) -> Result<()> {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let (secret, public) = alfred::update::keygen();
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(out).with_context(|| format!("{} (refusing to overwrite an existing key)", out.display()))?;
+    writeln!(f, "{secret}")?;
+    println!("{public}");
+    eprintln!("Secret key written to {} (keep it offline and backed up; anyone with it can publish updates). Public key above.", out.display());
+    Ok(())
+}
+
+fn release_sign(key: &std::path::Path, expect_public: Option<&str>, file: &std::path::Path) -> Result<()> {
+    let secret = std::fs::read_to_string(key).with_context(|| format!("reading {}", key.display()))?;
+    if let Some(p) = expect_public {
+        anyhow::ensure!(alfred::update::public_of(&secret)?.trim() == p.trim(), "{} is not the key whose public half is baked into the builds", key.display());
+    }
+    let data = std::fs::read(file).with_context(|| format!("reading {}", file.display()))?;
+    println!("{}", alfred::update::sign(&secret, &data)?);
+    Ok(())
+}
+
 async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     tracing::info!("Alfred {} starting, config dir {}", env!("CARGO_PKG_VERSION"), dir.display());
+    alfred::update::configure(cfg.update.clone());
     // A restore staged from Settings → System → Backups (already decrypted and checked).
     let pending = dir.join(alfred::core::backups::PENDING);
     if pending.exists() {
@@ -261,6 +303,7 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     let _brief = alfred::brief::Brief::start(hub.clone(), engine.clone());
     let _smart_charge = alfred::smart_charge::SmartCharge::start(hub.clone());
     let _smart_mow = alfred::smart_mow::SmartMow::start(hub.clone());
+    alfred::update::start_checker(hub.clone());
     alfred::savings::Savings::start(hub.clone(), engine.clone());
     let plugins = alfred::plugins::PluginManager::new(hub.clone());
     plugins.start().await;

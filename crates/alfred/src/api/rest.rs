@@ -100,6 +100,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/system", get(system))
         .route("/api/system/restart", post(restart))
         .route("/api/system/logs", get(system_logs))
+        .route("/api/system/update/check", post(update_check))
+        .route("/api/system/update/install", post(update_install))
         .route("/api/system/update", get(update_status).post(update_upload).layer(axum::extract::DefaultBodyLimit::max(crate::update::MAX_BYTES + 1024)))
         .route("/api/backup", get(backup))
         .route("/api/import/homeassistant", post(import_ha))
@@ -1114,6 +1116,20 @@ async fn update_upload(State(s): State<AppState>, _a: Admin, body: Bytes) -> Api
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")))?;
     Ok(Json(crate::update::status(&s.hub.config_dir)))
+}
+
+/// Check the signed release feed now.
+async fn update_check(State(s): State<AppState>, _a: Admin) -> Json<Value> {
+    crate::update::check().await;
+    Json(crate::update::status(&s.hub.config_dir))
+}
+
+/// Download, verify and stage the newest signed release.
+async fn update_install(State(s): State<AppState>, _a: Admin) -> ApiResult<Json<Value>> {
+    let v = crate::update::install(&s.hub.config_dir).await.map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")))?;
+    let mut st = crate::update::status(&s.hub.config_dir);
+    st["installing"] = json!(v);
+    Ok(Json(st))
 }
 
 #[derive(Deserialize)]

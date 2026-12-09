@@ -21,6 +21,8 @@ pub struct FileConfig {
     pub blueprints: BlueprintsConfig,
     /// Voice assistant (Wyoming STT/TTS, TTS cache, closed-vocabulary grammar).
     pub voice: VoiceFileConfig,
+    /// Signed release feed for one-tap updates (default: baked into release builds).
+    pub update: crate::update::Settings,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -77,7 +79,7 @@ pub struct RecorderFileConfig {
 
 impl Default for FileConfig {
     fn default() -> Self {
-        Self { http: HttpConfig::default(), recorder: RecorderFileConfig::default(), log: "info".into(), ui_dir: None, discovery: Default::default(), blueprints: Default::default(), voice: Default::default() }
+        Self { http: HttpConfig::default(), recorder: RecorderFileConfig::default(), log: "info".into(), ui_dir: None, discovery: Default::default(), blueprints: Default::default(), voice: Default::default(), update: Default::default() }
     }
 }
 

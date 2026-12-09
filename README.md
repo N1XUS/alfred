@@ -38,8 +38,9 @@ curl -fsSL https://github.com/N1XUS/alfred/releases/latest/download/install.sh |
 Downloads the build for the CPU (ARMv7 / ARM64 / x86_64), checks its SHA-256, creates the `alfred` user, installs the service and the no-sudo update helper, starts the hub and prints its address. Running it again upgrades in place (data in `/var/lib/alfred` is kept; a new version that does not come up is rolled back). Options after `sh -s --`: `--version X`, `--uninstall`, `--uninstall --purge`.
 
 Publishing a release (GitHub Releases):
-- `GITHUB_REPO=owner/repo scripts/release.sh` builds the installed musl targets into `dist/release/v<version>/`: `alfred-linux-<arch>.tar.gz`, `install.sh` (repo baked in), `SHA256SUMS`.
-- Add `PUBLISH=1` to create the `v<version>` release with `gh` and upload those assets; `SKIP_BUILD=1` repackages the existing binaries.
+- Once: `cargo run -p alfred -- release-keygen --out ~/.config/alfred/release.key > deploy/release-key.pub`. Keep the secret key offline and backed up (whoever has it can publish updates every hub installs); commit `deploy/release-key.pub`.
+- `GITHUB_REPO=owner/repo scripts/release.sh` builds the installed musl targets into `dist/release/v<version>/`: `alfred-linux-<arch>.tar.gz`, `install.sh` (repo baked in), `SHA256SUMS`, `release.json` + `release.json.sig` (signed manifest for in-app updates). The public key and the feed `https://github.com/<repo>/releases/latest/download` are baked into the builds; `SIGNING_KEY=path` picks the secret key (default `~/.config/alfred/release.key`); `UNSIGNED=1` skips signing (those builds cannot update from the app).
+- Add `PUBLISH=1` to create the `v<version>` release with `gh` and upload those assets; `SKIP_BUILD=1` repackages the existing binaries (they must have been built by this script, so the key and feed are baked in).
 - `scripts/test-get.sh` runs the installer end to end in Docker against a local server with GitHub's URL layout (install, upgrade, bad checksum, rollback, uninstall).
 
 ## Raspberry Pi 2 (from source)
@@ -56,6 +57,8 @@ ssh -t pi@raspberrypi 'sudo ./scripts/install.sh ./alfred'
 ```
 
 Updates after that need no sudo: `install.sh` also sets up a root update helper (`alfred-update.path` → `/usr/local/lib/alfred/apply-update.sh`). A build placed in `/var/lib/alfred/update/alfred` (by `scripts/deploy-pi.sh` over SSH, or uploaded in Settings → System → Update hub) is checked (Linux ELF for this CPU, `--version` run as the `alfred` user, never as root), installed, the hub restarted, and the previous build restored if `/api/health` does not answer within a minute. Result: `/usr/local/lib/alfred/update-status.json`, `journalctl -t alfred-update`.
+
+One-tap updates: release builds check `release.json` daily (and on Check now in Settings → System → Update hub). A newer version shows there and in Repairs; Update downloads this CPU's archive only if `release.json.sig` verifies against the baked-in Ed25519 key, the version is higher than the running one (no downgrades) and the archive's size and SHA-256 match the signed manifest, then stages the binary for the helper above. Override in `alfred.toml`: `[update] feed = "https://…"`, `public_key = "…"`, `check = false`.
 
 ```bash
 ALFRED_HOST=alfred@alfred.local ./scripts/deploy-pi.sh

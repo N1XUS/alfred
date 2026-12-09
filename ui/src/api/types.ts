@@ -757,6 +757,19 @@ export interface UpdateStatus {
   staged: boolean;
   version: string;
   last: { state: "installing" | "installed" | "unchanged" | "rejected" | "rolled_back" | "failed"; message: string; at: string; sha256: string } | null;
+  /** Signed release feed (one-tap updates). */
+  release: {
+    configured: boolean;
+    feed: string | null;
+    arch: string | null;
+    check: {
+      at: string;
+      available: { version: string; published: string | null; notes: string | null; size: number } | null;
+      error: string | null;
+    } | null;
+  };
+  /** Set by POST system/update/install: the version being installed. */
+  installing?: string;
 }
 
 export interface TlsStatus {
