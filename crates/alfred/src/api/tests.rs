@@ -312,6 +312,11 @@ async fn blueprints_api() {
     let (_, v) = call(&t, "POST", "/api/blueprints/validate", Some(&t.admin), Some(json!({ "domain": "automation", "path": "me/door_chime.yaml", "input": { "door": "binary_sensor.front" } })), None).await;
     assert_eq!(v["valid"], true, "{v}");
     assert_eq!(v["resolved"]["triggers"][0]["entity_id"], "binary_sensor.front");
+    // Saving names a door the home does not have: refused, with the reason.
+    let body = json!({ "alias": "Chime", "use_blueprint": { "path": "me/door_chime.yaml", "input": { "door": "binary_sensor.front" } } });
+    let (st, e) = call(&t, "POST", "/api/automations", Some(&t.admin), Some(body), None).await;
+    assert_eq!((st, e["message"].as_str()), (StatusCode::BAD_REQUEST, Some("trigger 1: there is no binary_sensor.front")));
+    t.state.hub.set_state("binary_sensor.front", "off", Default::default(), crate::core::Context::new());
     // Create an automation from it, then delete is refused while in use.
     let (st, a) = call(&t, "POST", "/api/automations", Some(&t.admin), Some(json!({ "alias": "Chime", "use_blueprint": { "path": "me/door_chime.yaml", "input": { "door": "binary_sensor.front" } } })), None).await;
     assert_eq!(st, StatusCode::OK, "{a}");

@@ -675,6 +675,7 @@ async fn list_automations(State(s): State<AppState>, _u: CurrentUser) -> Json<Va
 }
 
 async fn create_automation(State(s): State<AppState>, _a: Admin, Json(a): Json<Automation>) -> ApiResult<Json<Value>> {
+    crate::automation::check::saving(&s.engine, &a)?;
     Ok(Json(json!(s.engine.save(a)?)))
 }
 
@@ -684,6 +685,7 @@ async fn get_automation(State(s): State<AppState>, _u: CurrentUser, Path(id): Pa
 
 async fn put_automation(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Json(mut a): Json<Automation>) -> ApiResult<Json<Value>> {
     a.id = id;
+    crate::automation::check::saving(&s.engine, &a)?;
     Ok(Json(json!(s.engine.save(a)?)))
 }
 
@@ -711,11 +713,13 @@ async fn list_scripts(State(s): State<AppState>, _u: CurrentUser) -> Json<Value>
 }
 
 async fn save_script(State(s): State<AppState>, _a: Admin, Json(sc): Json<Script>) -> ApiResult<Json<Value>> {
+    crate::automation::check::saving_script(&s.engine, &sc)?;
     Ok(Json(json!(s.engine.save_script(sc)?)))
 }
 
 async fn put_script(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Json(mut sc): Json<Script>) -> ApiResult<Json<Value>> {
     sc.id = id;
+    crate::automation::check::saving_script(&s.engine, &sc)?;
     Ok(Json(json!(s.engine.save_script(sc)?)))
 }
 

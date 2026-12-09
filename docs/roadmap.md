@@ -136,6 +136,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 - ◐ Helpers: ✅ statistics, trend, filter, history_stats; ☐ generic hygrostat, template helpers in UI, visual schedule editor, YAML import of helper configs
 
 ## Stage 4 — automations & scripting
+- ✅ Save-time check against the home (2026-12-09): services, entities / devices / areas, service-vs-entity domain, supported features and option lists; editor, REST and assistant saves (`automation/check.rs`); imports exempt
 - ✅ Device triggers/conditions/actions (2026-12-09): catalog per entity domain (toggles, binary_sensor classes, numeric sensors, cover, lock, climate, media, vacuum, mower, alarm, tracker, button, event entities) + MQTT remote triggers; expanded to state / numeric_state / service steps; editor Device step; AI `device_automations`
 - ◐ Triggers: ✅ calendar (start/end + offset), zone, tag (NFC), conversation sentence; ☐ persistent_notification, geo_location; vosk grammar does not include conversation-trigger sentences yet
 - ✅ Script `fields:` with selector UI + run dialog

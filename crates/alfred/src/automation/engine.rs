@@ -39,7 +39,7 @@ struct AutoRuntime {
 type ScriptRuntime = (Script, Vec<JoinHandle<()>>);
 
 pub struct Engine {
-    hub: Arc<Hub>,
+    pub(crate) hub: Arc<Hub>,
     me: Weak<Engine>,
     autos: Mutex<HashMap<String, AutoRuntime>>,
     scripts: Mutex<HashMap<String, ScriptRuntime>>,

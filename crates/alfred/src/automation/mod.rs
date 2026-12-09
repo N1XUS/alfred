@@ -2,6 +2,7 @@
 
 pub mod actions;
 pub mod blueprint;
+pub mod check;
 pub mod conditions;
 pub mod device;
 pub mod engine;

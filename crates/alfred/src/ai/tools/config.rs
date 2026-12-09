@@ -118,6 +118,7 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             let a: Automation = parse_def(args, "automation")?;
             let resolved = engine.resolve(&a)?;
             crate::automation::model::validate(&resolved)?;
+            crate::automation::check::automation(hub, &resolved.triggers, &resolved.conditions, &resolved.actions)?;
             if b("dry_run") == Some(true) {
                 return Ok(json!({ "valid": true, "automation": resolved }));
             }
@@ -171,6 +172,7 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             let sc: Script = parse_def(args, "script")?;
             let resolved = engine.resolve_script(&sc)?;
             crate::automation::model::validate_actions(&resolved.sequence, "step")?;
+            crate::automation::check::script(hub, &resolved.sequence)?;
             if b("dry_run") == Some(true) {
                 return Ok(json!({ "valid": true, "script": resolved }));
             }

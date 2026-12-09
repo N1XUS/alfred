@@ -200,6 +200,13 @@ Recovery (Alfred extension, all off by default; UI: automation editor → Recove
 | POST | `/api/automations` | `Automation` (id optional) | `Automation` |
 | GET/PUT/DELETE | `/api/automations/:id` | `Automation` | `Automation` / `{}` |
 | POST | `/api/automations/:id/trigger` | – | `{}` |
+
+Saving (POST / PUT automations and scripts) checks the steps against the home; 400 with every problem in `message` (max 8), e.g. `action 1: climate.bathroom_radiator has no presets to pick from (climate.set_preset_mode will not work); action 3: there is no service climate.open_valve`:
+- every service exists (`homeassistant.turn_on/off/toggle` and `<domain>.toggle` count); entities, devices, areas, zones and scenes exist and are not disabled (near miss → "did you mean …?")
+- domain services only target their own domain (`light.turn_on` on `switch.x` → use `switch.turn_on` or `homeassistant.turn_on`)
+- the entity supports it: option lists (`hvac_mode`, `preset_mode`, `fan_mode`, `swing_mode`, select `option`, media `source`, light `effect`), cover position / tilt / stop, climate humidity / temperature / off, `min_temp`–`max_temp`, light dimming / colour, fan speed / oscillation
+- templated values are skipped; nested steps (choose, if, repeat, parallel, wait_for_trigger) are checked
+- not applied to HA imports, undo or built-in planners (an imported automation may name devices not added yet)
 | GET | `/api/automations/:id/traces` | – | `[{ "run_id","started","finished","trigger","steps":[{"path","result","error"}],"error" }]` |
 | GET/POST/PUT/DELETE | `/api/scripts[/:id]` | `{ "id","alias","icon","sequence":[actions],"fields"? }` | same pattern |
 | GET/POST/PUT/DELETE | `/api/scenes[/:id]` | `{ "id","name","icon","entities": { "light.x": { "state":"on","brightness":100 } } }` | same pattern |
