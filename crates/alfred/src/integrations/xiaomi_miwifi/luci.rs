@@ -19,7 +19,7 @@ use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 /// Public salt baked into the router's web UI (`CLIENT_PUBLIC_KEY` in hass-miwifi).
@@ -128,36 +128,7 @@ pub fn classify(status: u16, body: &Value) -> Result<(), LuciError> {
 
 // ------------------------------------------------------------- login limiter
 
-/// Failed-login budget per router, shared by every client in the process
-/// (entry reloads cannot reset it): at most `max` failed attempts per `window`.
-pub struct LoginGate {
-    fails: VecDeque<Instant>,
-    max: usize,
-    window: Duration,
-}
-
-impl LoginGate {
-    pub fn new(max: usize, window: Duration) -> Self {
-        Self { fails: VecDeque::new(), max, window }
-    }
-    /// Ok when an attempt is allowed now, else the wait.
-    pub fn try_attempt(&mut self, now: Instant) -> Result<(), Duration> {
-        while self.fails.front().is_some_and(|t| now.duration_since(*t) >= self.window) {
-            self.fails.pop_front();
-        }
-        if self.fails.len() >= self.max {
-            let oldest = *self.fails.front().expect("non-empty");
-            return Err(self.window.saturating_sub(now.duration_since(oldest)).max(Duration::from_secs(1)));
-        }
-        Ok(())
-    }
-    pub fn failed(&mut self, now: Instant) {
-        self.fails.push_back(now);
-    }
-    pub fn succeeded(&mut self) {
-        self.fails.clear();
-    }
-}
+pub use crate::integrations::router_presence::LoginGate;
 
 pub const LOGIN_MAX_FAILS: usize = 3;
 pub const LOGIN_WINDOW: Duration = Duration::from_secs(15 * 60);
@@ -351,57 +322,18 @@ impl Luci {
 
 // ------------------------------------------------------------------- parsing
 
-/// How a client is attached (`type` of `misystem/devicelist`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Conn {
-    Wired,
-    Wifi24,
-    Wifi5,
-    Guest,
-    Wifi5Game,
-    Unknown,
-}
+pub use crate::integrations::router_presence::{Client, Conn};
 
-impl Conn {
-    pub fn from_type(t: Option<i64>) -> Self {
-        match t {
-            Some(0) => Conn::Wired,
-            Some(1) => Conn::Wifi24,
-            Some(2) => Conn::Wifi5,
-            Some(3) => Conn::Guest,
-            Some(6) => Conn::Wifi5Game,
-            _ => Conn::Unknown,
-        }
+/// `type` of `misystem/devicelist` → attachment.
+pub fn conn_from_type(t: Option<i64>) -> Conn {
+    match t {
+        Some(0) => Conn::Wired,
+        Some(1) => Conn::Wifi24,
+        Some(2) => Conn::Wifi5,
+        Some(3) => Conn::Guest,
+        Some(6) => Conn::Wifi5Game,
+        _ => Conn::Unknown,
     }
-    pub fn label(self) -> &'static str {
-        match self {
-            Conn::Wired => "wired",
-            Conn::Wifi24 => "2.4 GHz",
-            Conn::Wifi5 => "5 GHz",
-            Conn::Guest => "guest Wi-Fi",
-            Conn::Wifi5Game => "5 GHz (game)",
-            Conn::Unknown => "unknown",
-        }
-    }
-    pub fn is_wifi(self) -> bool {
-        matches!(self, Conn::Wifi24 | Conn::Wifi5 | Conn::Guest | Conn::Wifi5Game)
-    }
-}
-
-/// One router client.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Client {
-    /// Lower-case `aa:bb:cc:dd:ee:ff`.
-    pub mac: String,
-    pub name: String,
-    pub ip: Option<String>,
-    pub online: bool,
-    pub conn: Conn,
-    pub signal: Option<i64>,
-    /// Seconds connected (the router's `online` counter), when reported.
-    pub connected_s: Option<u64>,
-    /// Mesh node / repeater itself.
-    pub is_ap: bool,
 }
 
 /// `misystem/devicelist` → clients (entries without a valid MAC are skipped).
@@ -419,10 +351,11 @@ pub fn parse_device_list(v: &Value) -> Result<Vec<Client>, LuciError> {
             name,
             ip,
             online: d.get("online").and_then(int).is_none_or(|o| o == 1),
-            conn: Conn::from_type(d.get("type").and_then(int)),
+            conn: conn_from_type(d.get("type").and_then(int)),
             signal: None,
             connected_s,
             is_ap: d.get("isap").and_then(int).is_some_and(|x| x != 0),
+            seen_at: None,
         });
     }
     Ok(out)
@@ -443,7 +376,7 @@ pub fn merge_wifi(clients: &mut [Client], wifi: &[(String, Option<i64>, Option<i
             c.signal = *sig;
             if c.conn == Conn::Unknown {
                 // hass-miwifi: wifiIndex 3 is the game band (type 6).
-                c.conn = Conn::from_type(idx.map(|i| if i == 3 { 6 } else { i }));
+                c.conn = conn_from_type(idx.map(|i| if i == 3 { 6 } else { i }));
             }
         }
     }

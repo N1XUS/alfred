@@ -3,9 +3,42 @@
 Who is home, from devices the house already sees. Feeds heating auto-away (`presence` in docs/heating.md), the learning engine (arrivals / departures, routines) and automations.
 
 - **Model**: `device_tracker.*` (one per phone: `home` / `not_home`) → `person.*` (home if any of its trackers is home) → `zone.home` (number of people home).
-- **Sources**: Xiaomi router (`xiaomi_miwifi`), `ping`, GPS / location reports (`device_tracker.see`), BLE (docs/bluetooth.md), Wi-Fi CSI room occupancy (docs/wifi-sensing.md).
+- **Sources**: routers — Xiaomi (`xiaomi_miwifi`), UniFi (`unifi`), FRITZ!Box (`fritz`), OpenWrt (`openwrt`) — `ping`, GPS / location reports (`device_tracker.see`), BLE (docs/bluetooth.md), Wi-Fi CSI room occupancy (docs/wifi-sensing.md).
 - **Grace period** (`consider_home`, default 180 s): a tracker stays `home` that long after its device drops off — sleeping phones leave Wi-Fi for minutes.
 - **Why**: every router / ping tracker carries `reason` ("connected now", "last seen 2 min ago (within the 3 min grace period)", "not seen for 40 min"); the `presence_status` tool explains each person.
+
+## Routers (shared)
+
+Every router integration works the same way (`integrations/router_presence.rs`); only the way it reads the client list differs.
+- Reads the connected-client list every 30 s over the LAN. Read-only: no router setting is ever changed. Nothing leaves the house.
+- Only devices you pick get a `device_tracker`; the rest stay in the on-demand list (`<domain>.list_clients`, likely phones first).
+- Services per router domain (admin-only, exposed as assistant tools): `list_clients` {filter}, `track` {mac or client name, name, consider_home}, `untrack` {mac | entity_id}, `status`.
+- Shared options: `track`, `consider_home` (180 s), `scan_interval` (30 s, min 15), `router_sensors` (`sensor.router_connected_clients`; `binary_sensor.router_internet` where the router reports it: Xiaomi, FRITZ!Box).
+- Safety: passwords, tokens and session cookies never appear in logs, errors or tool output. Wrong password → setup fails at once. Failed logins capped at 3 per 15 min per router across reloads, then backoff 5 → 15 → 60 min. Expired session → one silent re-login. Router unreachable → trackers keep their state 10 min, then `unavailable` ("maybe home" for heating).
+- Router keeps its own "last heard" time (UniFi): the grace period counts from that, not from the poll.
+
+## UniFi (`unifi`)
+
+UniFi OS consoles (UDM, UDM Pro/SE, UCG, UDR, Cloud Key Gen2+) and the self-hosted Network application.
+- Setup: console address (self-hosted: `host:8443`) + a **local** UniFi account (UniFi OS → Admins & Users → add admin → *Restrict to local access only*; view-only role is enough). Not the Ubiquiti cloud login; accounts with two-step sign-in are refused with a hint.
+- Or an **API key** (UniFi OS → Network → Settings → Control Plane → Integrations). No band / signal with a key.
+- `site` (default `default`), `verify_ssl` (default off: consoles use a self-signed certificate; on the LAN only).
+- Names: the name set in UniFi, else the device's host name. Band from `radio` (`ng` 2.4 GHz, `na` 5 GHz, `6e` assumed for 6 GHz), signal in dBm.
+- Protocol: `GET /` (200 without `<base href="/manage/">` = UniFi OS) → `POST /api/auth/login` (UniFi OS) or `/api/login` {username, password, rememberMe} → session cookie + `x-csrf-token` → `GET [/proxy/network]/api/s/<site>/stat/sta` (`{meta:{rc}, data:[{mac, name, hostname, ip, is_wired, radio, signal, last_seen, uptime}]}`). 401 / `api.err.LoginRequired` = expired; 403 = no rights (UniFi OS: also bad login); 429 = login limit (wait 5 min). API key: `X-API-KEY` on `/proxy/network/integration/v1/sites` and `…/sites/<id>/clients?offset&limit=200`. Source: aiounifi (Home Assistant's library).
+
+## FRITZ!Box (`fritz`)
+
+- Setup: address (`fritz.box`), FRITZ!Box password, user name only if the box uses user names (empty → the box's last-used user, `dslf-config` on old FRITZ!OS). TR-064 must be on: Home Network → Network → Network Settings → *Allow access for applications*. Found automatically over SSDP.
+- Best with a user that has *FRITZ!Box settings*: one host-list document per poll. Without it, hosts are read one by one (one request each, up to 256).
+- Names as shown in Home Network → Network. Connection: Wi-Fi / wired / guest (no band). Internet sensor from the DSL/cable link state.
+- Protocol: TR-064 SOAP on port 49000, HTTP digest auth. `Hosts:1` (`/upnp/control/hosts`): `X_AVM-DE_GetHostListPath` → XML `<List><Item><MACAddress>…<Active>1</Active><HostName>…<InterfaceType>802.11</InterfaceType>…`; fallback `GetHostNumberOfEntries` + `GetGenericHostEntry(NewIndex)` (fault 713 = past the end). Fault 606 = missing rights, 866–868 = confirm on the box. `DeviceInfo:1 GetInfo`, `WANCommonInterfaceConfig:1 GetCommonLinkProperties`, `LANConfigSecurity:1 X_AVM-DE_GetUserList`. Sources: AVM TR-064 Hosts PDF, fritzconnection.
+
+## OpenWrt (`openwrt`)
+
+- Setup: router address, user (`root`) + password, `https` if LuCI has a certificate. Needs `/ubus` (uhttpd-mod-ubus; LuCI installs it) and `rpcd-mod-iwinfo` (or hostapd's ubus objects).
+- Sees **Wi-Fi devices on this router's own radios only** (not wired devices, not other access points: add one entry per access point).
+- A non-root user needs LuCI's `luci-mod-status-index-wifi` ACL (and `luci-base-network-status` for names).
+- Protocol: JSON-RPC `POST /ubus`: `call [000…0, session, login, {username, password}]` → `result [0, {ubus_rpc_session}]` (`[6]` = wrong password); error -32002 = expired session or ACL. Stations: `iwinfo devices` → `iwinfo assoclist {device}`, else `list hostapd.*` → `get_clients` (band from `freq`). Names: `luci-rpc getHostHints`, else `getDHCPLeases`. Sources: rpcd, uhttpd, LuCI, python-ubus-rpc.
 
 ## Xiaomi router (`xiaomi_miwifi`)
 
@@ -59,7 +92,7 @@ One device by IP: ICMP echo (unprivileged socket, or raw with `CAP_NET_RAW` like
 
 - `presence_status` (read): each person — state, since, why, trackers with last seen / connection; trackers not linked to anyone.
 - `assign_tracker` (admin): link / unlink a tracker to a person; creates the person.
-- `xiaomi_miwifi.list_clients` (filter `all` | `online` | `untracked` | `phones`), `xiaomi_miwifi.track` {mac or client name, name, consider_home}, `xiaomi_miwifi.untrack` {mac | entity_id}, `xiaomi_miwifi.status` — admin-only services, exposed as tools.
+- `<router>.list_clients` (filter `all` | `online` | `untracked` | `phones`), `<router>.track` {mac or client name, name, consider_home}, `<router>.untrack` {mac | entity_id}, `<router>.status` for `xiaomi_miwifi`, `unifi`, `fritz`, `openwrt` — admin-only services, exposed as tools.
 
 ## Protocol notes (MiWiFi luci API)
 

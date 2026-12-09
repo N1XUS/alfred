@@ -1,9 +1,7 @@
 //! Xiaomi MiWiFi router presence (stock firmware, e.g. AX3000 / RA80,
-//! AX3000T / RD03): polls the router's connected-client list over its local
-//! luci HTTP API (see [`luci`]) and keeps one `device_tracker` per device the
-//! user chose to track (home / not_home with a `consider_home` grace period).
-//! Everything else is listed on demand by `xiaomi_miwifi.list_clients`, so the
-//! registry is not flooded with every TV and plug on the network.
+//! AX3000T / RD03): reads the router's connected-client list over its local
+//! luci HTTP API (see [`luci`]). Tracking, sensors and services are shared
+//! with the other routers in [`super::router_presence`].
 //!
 //! Setup: host (default 192.168.31.1) + router admin password. Docs: docs/presence.md.
 
@@ -11,49 +9,29 @@ pub mod luci;
 #[cfg(test)]
 mod tests;
 
-use super::tracker::{base_attrs, last_seen_attr, verdict, DEFAULT_CONSIDER_HOME_S};
-use super::tvcommon::{clean_host, norm_mac};
+use super::router_presence::{self as rp, Brand, Client, FetchError, Info, Router, Source};
+use super::tvcommon::clean_host;
 use super::{Integration, SetupCtx};
-use crate::core::registry::Device;
-use crate::core::{Attributes, Context, Hub, ServiceCall, STATE_UNAVAILABLE};
+use crate::core::Hub;
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
-use chrono::{DateTime, Duration as CDuration, Utc};
-use luci::{Client, Hash, Luci, LuciError, Mode};
-use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use luci::{Hash, Luci, LuciError, Mode};
+use serde_json::{json, Map, Value};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+pub use rp::{is_private_mac, parse_track_option, phone_hint, TrackCfg};
 
 pub const DOMAIN: &str = "xiaomi_miwifi";
 pub const DEFAULT_HOST: &str = "192.168.31.1";
-const DEFAULT_INTERVAL_S: f64 = 30.0;
-const MIN_INTERVAL_S: f64 = 15.0;
-/// Router unreachable this long → trackers turn `unavailable` (heating then
-/// treats them as "maybe home" instead of everyone leaving).
-const OUTAGE_S: i64 = 600;
-const WAN_EVERY: Duration = Duration::from_secs(300);
-/// Backoff after a rejected password (on top of the shared login budget).
-const AUTH_BACKOFF_S: [u64; 3] = [300, 900, 3600];
+
+const BRAND: Brand = Brand { domain: DOMAIN, label: "Xiaomi router", manufacturer: "Xiaomi", note: "" };
 
 /// Every `xiaomi_miwifi.*` service reveals or changes LAN client data: admin only.
 pub fn is_admin_only(_service: &str) -> bool {
     true
 }
 
-/// A device the user chose to track (persisted per entry).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct TrackCfg {
-    pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub consider_home: Option<f64>,
-}
-
-fn k_tracked(entry_id: &str) -> String {
-    format!("{DOMAIN}/{entry_id}/tracked")
-}
 fn k_hash(entry_id: &str) -> String {
     format!("{DOMAIN}/{entry_id}/hash")
 }
@@ -72,176 +50,63 @@ fn nonce_mac(hub: &Hub) -> String {
     m
 }
 
-/// Locally administered (randomized "private Wi-Fi address") MAC.
-pub fn is_private_mac(mac: &str) -> bool {
-    u8::from_str_radix(mac.get(0..2).unwrap_or("00"), 16).is_ok_and(|b| b & 0x02 != 0)
-}
-
-/// Is this client probably a phone? (score, reason) — score 0 = no.
-pub fn phone_hint(c: &Client) -> (u8, Option<String>) {
-    if c.is_ap || c.conn == luci::Conn::Wired {
-        return (0, None);
-    }
-    let n = c.name.to_ascii_lowercase();
-    const PHONES: &[(&str, &str)] = &[
-        ("iphone", "iPhone"),
-        ("android", "Android"),
-        ("galaxy", "Samsung Galaxy"),
-        ("sm-", "Samsung"),
-        ("pixel", "Google Pixel"),
-        ("oneplus", "OnePlus"),
-        ("redmi", "Redmi"),
-        ("poco", "POCO"),
-        ("xiaomi", "Xiaomi"),
-        ("huawei", "Huawei"),
-        ("honor", "Honor"),
-        ("oppo", "OPPO"),
-        ("vivo", "vivo"),
-        ("realme", "realme"),
-        ("nokia", "Nokia"),
-        ("moto", "Motorola"),
-        ("phone", "phone"),
-        ("telefon", "phone"),
-    ];
-    let kw = PHONES.iter().find(|(k, _)| n.contains(k)).map(|(_, l)| *l);
-    // Not phones even if the name matches loosely.
-    let not_phone = ["tv", "watch", "ipad", "macbook", "laptop", "printer", "vacuum", "plug", "esp", "shelly"].iter().any(|k| n.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == *k) || n.starts_with(k));
-    let private = is_private_mac(&c.mac) && c.conn.is_wifi();
-    match (kw, private, not_phone) {
-        (_, _, true) => (0, None),
-        (Some(l), true, _) => (3, Some(format!("name looks like a {l} and it uses a private Wi-Fi address"))),
-        (Some(l), false, _) => (2, Some(format!("name looks like a {l}"))),
-        (None, true, _) => (1, Some("uses a private (randomized) Wi-Fi address, typical of phones".into())),
-        _ => (0, None),
+impl From<LuciError> for FetchError {
+    fn from(e: LuciError) -> Self {
+        match e {
+            LuciError::Auth => FetchError::Auth(e.to_string()),
+            LuciError::RateLimited(s) => FetchError::RateLimited(s),
+            LuciError::Connection(m) => FetchError::Unreachable(m),
+            other => FetchError::Other(other.to_string()),
+        }
     }
 }
 
-struct Tracked {
-    cfg: TrackCfg,
-    entity_id: String,
-    last_seen: Option<DateTime<Utc>>,
-    last: Option<Client>,
-}
-
-#[derive(Default, Clone)]
-struct Info {
-    model: Option<String>,
-    hardware: Option<String>,
-    firmware: Option<String>,
-}
-
-pub struct Router {
+/// The MiWiFi luci API as a client-list source.
+pub struct Miwifi {
+    pub luci: Luci,
     hub: Arc<Hub>,
     entry_id: String,
     host: String,
-    luci: Luci,
-    consider_home: CDuration,
-    interval: Duration,
-    sensors: bool,
-    started: DateTime<Utc>,
-    tracked: Mutex<BTreeMap<String, Tracked>>,
-    clients: Mutex<Vec<Client>>,
-    last_poll: Mutex<Option<DateTime<Utc>>>,
-    last_ok: Mutex<Option<DateTime<Utc>>>,
-    last_error: Mutex<Option<String>>,
-    wan: Mutex<(Option<bool>, Option<Instant>)>,
-    info: Mutex<Info>,
-    count_entity: Mutex<Option<String>>,
-    wan_entity: Mutex<Option<String>>,
-    poll_lock: tokio::sync::Mutex<()>,
 }
 
-impl Router {
-    fn ch(&self, t: &Tracked) -> CDuration {
-        t.cfg.consider_home.map(|s| CDuration::seconds(s.max(0.0) as i64)).unwrap_or(self.consider_home)
-    }
-
-    fn render(&self, now: DateTime<Utc>) {
-        let items: Vec<(String, &'static str, Attributes)> = self
-            .tracked
-            .lock()
-            .iter()
-            .map(|(mac, t)| {
-                let ch = self.ch(t);
-                let v = verdict(t.last_seen, now, ch);
-                let mut a = base_attrs(&t.cfg.name, "router", &v, t.last_seen, ch);
-                a.insert("mac".into(), json!(mac));
-                if let Some(c) = &t.last {
-                    a.insert("ip".into(), json!(c.ip));
-                    a.insert("host_name".into(), json!(c.name));
-                    a.insert("connection".into(), json!(c.conn.label()));
-                    if let Some(s) = c.signal {
-                        a.insert("signal".into(), json!(s));
-                    }
-                }
-                a.insert("router".into(), json!(self.host));
-                (t.entity_id.clone(), v.state, a)
-            })
-            .collect();
-        for (id, st, a) in items {
-            self.hub.set_state(&id, st, a, Context::new());
-        }
-    }
-
-    /// Apply one successful poll.
-    fn apply(&self, clients: Vec<Client>, wan: Option<bool>, now: DateTime<Utc>) {
-        {
-            let mut tr = self.tracked.lock();
-            for (mac, t) in tr.iter_mut() {
-                if let Some(c) = clients.iter().find(|c| &c.mac == mac) {
-                    if c.online {
-                        t.last_seen = Some(now);
-                    }
-                    t.last = Some(c.clone());
-                }
+#[async_trait]
+impl Source for Miwifi {
+    async fn clients(&self) -> Result<Vec<Client>, FetchError> {
+        let had_hash = self.luci.hash();
+        let r = self.fetch().await;
+        // Remember the login hash the router accepted (auto mode).
+        if self.luci.hash() != had_hash {
+            if let Some(h) = self.luci.hash() {
+                let _ = self.hub.storage.set(&k_hash(&self.entry_id), &h);
             }
         }
-        if let Some(w) = wan {
-            let mut g = self.wan.lock();
-            g.0 = Some(w);
-            g.1 = Some(Instant::now());
-        }
-        *self.last_ok.lock() = Some(now);
-        *self.last_error.lock() = None;
-        let online = clients.iter().filter(|c| c.online && !c.is_ap).count();
-        *self.clients.lock() = clients;
-        self.render(now);
-        if let Some(id) = self.count_entity.lock().clone() {
-            let mut a = Attributes::new();
-            a.insert("friendly_name".into(), json!("Router connected clients"));
-            a.insert("icon".into(), json!("devices"));
-            a.insert("state_class".into(), json!("measurement"));
-            a.insert("unit_of_measurement".into(), json!("clients"));
-            self.hub.set_state(&id, &online.to_string(), a, Context::new());
-        }
-        if let (Some(id), Some(up)) = (self.wan_entity.lock().clone(), self.wan.lock().0) {
-            let mut a = Attributes::new();
-            a.insert("friendly_name".into(), json!("Router internet"));
-            a.insert("device_class".into(), json!("connectivity"));
-            self.hub.set_state(&id, if up { "on" } else { "off" }, a, Context::new());
-        }
+        r.map_err(FetchError::from)
     }
 
-    /// A failed poll: trackers keep their state through short outages, then turn unavailable.
-    fn fail(&self, err: &LuciError, now: DateTime<Utc>) {
-        let first = self.last_error.lock().replace(err.to_string()).is_none();
-        if first {
-            tracing::warn!("xiaomi_miwifi {}: {err}", self.host);
-        }
-        let since = self.last_ok.lock().unwrap_or(self.started);
-        let ids: Vec<String> = self.tracked.lock().values().map(|t| t.entity_id.clone()).chain(self.count_entity.lock().clone()).chain(self.wan_entity.lock().clone()).collect();
-        if (now - since).num_seconds() >= OUTAGE_S || matches!(err, LuciError::Auth) {
-            for id in &ids {
-                if let Some(s) = self.hub.states.get(id).filter(|s| s.state != STATE_UNAVAILABLE) {
-                    let mut a = s.attributes;
-                    a.insert("reason".into(), json!(format!("router not answering: {err}")));
-                    self.hub.set_state(id, STATE_UNAVAILABLE, a, Context::new());
-                }
+    async fn wan_up(&self) -> Option<bool> {
+        match self.luci.get(luci::P_WAN_INFO).await {
+            Ok(v) => luci::parse_wan_up(&v),
+            Err(e) => {
+                tracing::debug!("xiaomi_miwifi {}: wan_info: {e}", self.host);
+                None
             }
         }
     }
 
-    async fn fetch(&self) -> Result<(Vec<Client>, Option<bool>), LuciError> {
+    fn has_wan(&self) -> bool {
+        true
+    }
+
+    fn status(&self) -> Map<String, Value> {
+        let mut m = Map::new();
+        m.insert("login".into(), json!(if self.luci.logged_in() { "ok" } else { "logged_out" }));
+        m.insert("password_hash".into(), json!(self.luci.hash().map(Hash::as_str)));
+        m
+    }
+}
+
+impl Miwifi {
+    async fn fetch(&self) -> Result<Vec<Client>, LuciError> {
         let list = self.luci.get(luci::P_DEVICE_LIST).await?;
         let mut clients = luci::parse_device_list(&list)?;
         // Signal strength is a nice-to-have: older firmware may lack the call.
@@ -250,192 +115,8 @@ impl Router {
             Err(e @ (LuciError::Auth | LuciError::RateLimited(_))) => return Err(e),
             Err(e) => tracing::debug!("xiaomi_miwifi {}: wifi clients: {e}", self.host),
         }
-        let wan_due = self.sensors && self.wan.lock().1.is_none_or(|t| t.elapsed() >= WAN_EVERY);
-        let wan = if wan_due {
-            match self.luci.get(luci::P_WAN_INFO).await {
-                Ok(v) => luci::parse_wan_up(&v),
-                Err(e) => {
-                    tracing::debug!("xiaomi_miwifi {}: wan_info: {e}", self.host);
-                    None
-                }
-            }
-        } else {
-            None
-        };
-        Ok((clients, wan))
+        Ok(clients)
     }
-
-    /// One poll cycle (serialised with on-demand refreshes).
-    pub async fn poll(&self) -> Result<(), LuciError> {
-        let _g = self.poll_lock.lock().await;
-        let now = Utc::now();
-        *self.last_poll.lock() = Some(now);
-        let had_hash = self.luci.hash();
-        let r = self.fetch().await;
-        if self.luci.hash() != had_hash {
-            if let Some(h) = self.luci.hash() {
-                let _ = self.hub.storage.set(&k_hash(&self.entry_id), &h);
-            }
-        }
-        match r {
-            Ok((clients, wan)) => {
-                if self.last_error.lock().is_some() {
-                    tracing::info!("xiaomi_miwifi {}: router reachable again", self.host);
-                }
-                self.apply(clients, wan, Utc::now());
-                Ok(())
-            }
-            Err(e) => {
-                self.fail(&e, Utc::now());
-                Err(e)
-            }
-        }
-    }
-
-    fn save_tracked(&self) -> Result<()> {
-        let m: BTreeMap<String, TrackCfg> = self.tracked.lock().iter().map(|(k, t)| (k.clone(), t.cfg.clone())).collect();
-        self.hub.storage.set(&k_tracked(&self.entry_id), &m)
-    }
-
-    fn entity_for(&self, mac: &str, name: &str) -> String {
-        self.hub.register_entity(DOMAIN, Some(&format!("{}:{mac}", self.entry_id)), "device_tracker", name, None, None, None)
-    }
-
-    /// Resolve `mac` | client name | entity id to a MAC.
-    fn resolve_mac(&self, call: &ServiceCall) -> Result<String> {
-        if let Some(e) = call.get_str("entity_id").or_else(|| call.entity_ids.first().map(String::as_str)) {
-            if let Some((m, _)) = self.tracked.lock().iter().find(|(_, t)| t.entity_id == e) {
-                return Ok(m.clone());
-            }
-        }
-        let q = call.get_str("mac").or_else(|| call.get_str("device")).ok_or_else(|| anyhow!("mac required (see list_clients)"))?;
-        if let Some(m) = norm_mac(q) {
-            return Ok(m);
-        }
-        let ql = q.trim().to_lowercase();
-        let hits: Vec<String> = self.clients.lock().iter().filter(|c| c.name.to_lowercase() == ql).map(|c| c.mac.clone()).collect();
-        match hits.as_slice() {
-            [m] => Ok(m.clone()),
-            [] => bail!("no client named \"{q}\"; pass its MAC from list_clients"),
-            _ => bail!("several clients are named \"{q}\"; pass the MAC"),
-        }
-    }
-
-    pub fn track(&self, mac: &str, name: Option<&str>, consider_home: Option<f64>) -> Result<Value> {
-        let known = self.clients.lock().iter().find(|c| c.mac == mac).cloned();
-        let name = name.map(str::trim).filter(|n| !n.is_empty()).map(str::to_owned).or_else(|| known.as_ref().map(|c| c.name.clone())).unwrap_or_else(|| format!("Device {mac}"));
-        let entity_id = {
-            let tr = self.tracked.lock();
-            tr.get(mac).map(|t| t.entity_id.clone())
-        };
-        let entity_id = entity_id.unwrap_or_else(|| self.entity_for(mac, &name));
-        {
-            let mut tr = self.tracked.lock();
-            let prev_seen = tr.get(mac).and_then(|t| t.last_seen);
-            let last_seen = prev_seen.or_else(|| known.as_ref().filter(|c| c.online && self.last_ok.lock().is_some()).map(|_| self.last_ok.lock().unwrap_or_else(Utc::now)));
-            tr.insert(mac.to_owned(), Tracked { cfg: TrackCfg { name: name.clone(), consider_home }, entity_id: entity_id.clone(), last_seen, last: known });
-        }
-        self.save_tracked()?;
-        self.render(Utc::now());
-        let state = self.hub.states.get(&entity_id).map(|s| s.state).unwrap_or_default();
-        let mut out = json!({ "entity_id": entity_id, "name": name, "mac": mac, "state": state, "next": "Link it to a person with the assign_tracker tool (or the person integration), then heating auto-away can use it." });
-        if self.tracked.lock().get(mac).is_some_and(|t| t.last.is_none()) {
-            out["warning"] = json!("this MAC is not in the router's current client list: check it (phones may use a private Wi-Fi address)");
-        }
-        Ok(out)
-    }
-
-    pub fn untrack(&self, mac: &str) -> Result<Value> {
-        let t = self.tracked.lock().remove(mac).ok_or_else(|| anyhow!("{mac} is not tracked"))?;
-        self.save_tracked()?;
-        // Also drop it from the entry's `track` option so a reload does not bring it back.
-        let key = format!("config_entries/{}", self.entry_id);
-        if let Ok(Some(mut e)) = self.hub.storage.get::<super::ConfigEntry>(&key) {
-            if let Some(v) = e.options.get("track").cloned() {
-                let left: Vec<String> = crate::core::value_to_list(&v).into_iter().filter(|m| norm_mac(m.split('=').next().unwrap_or_default()).as_deref() != Some(mac)).collect();
-                e.options.insert("track".into(), json!(left.join(", ")));
-                let _ = self.hub.storage.set(&key, &e);
-            }
-        }
-        self.hub.states.remove(&t.entity_id, Context::new());
-        self.hub.registry.remove_entity(&t.entity_id);
-        Ok(json!({ "removed": t.entity_id, "mac": mac }))
-    }
-
-    pub fn status(&self) -> Value {
-        let info = self.info.lock().clone();
-        json!({
-            "host": self.host,
-            "model": info.model, "hardware": info.hardware, "firmware": info.firmware,
-            "login": if self.luci.logged_in() { "ok" } else { "logged_out" },
-            "password_hash": self.luci.hash().map(Hash::as_str),
-            "last_ok": self.last_ok.lock().map(|t| t.to_rfc3339()),
-            "last_error": self.last_error.lock().clone(),
-            "poll_interval_s": self.interval.as_secs(),
-            "consider_home_s": self.consider_home.num_seconds(),
-            "wan_up": self.wan.lock().0,
-        })
-    }
-
-    /// Client list for `list_clients` (polls first when the cache is stale).
-    pub async fn list_clients(&self, filter: &str) -> Result<Value> {
-        let stale = self.last_poll.lock().is_none_or(|t| (Utc::now() - t).num_seconds() > (self.interval.as_secs() as i64 * 2).max(30));
-        if stale {
-            if let Err(e) = self.poll().await {
-                if self.clients.lock().is_empty() {
-                    bail!("cannot read the router's client list: {e}");
-                }
-            }
-        }
-        let tracked: BTreeMap<String, String> = self.tracked.lock().iter().map(|(m, t)| (m.clone(), t.entity_id.clone())).collect();
-        let mut rows: Vec<(u8, Value)> = vec![];
-        for c in self.clients.lock().iter() {
-            let (score, why) = phone_hint(c);
-            let ent = tracked.get(&c.mac);
-            let keep = match filter {
-                "online" => c.online,
-                "untracked" => ent.is_none(),
-                "phones" => score > 0,
-                _ => true,
-            };
-            if !keep {
-                continue;
-            }
-            rows.push((
-                score,
-                json!({
-                    "mac": c.mac, "name": c.name, "ip": c.ip, "online": c.online, "connection": c.conn.label(),
-                    "signal": c.signal, "mesh_node": c.is_ap, "private_mac": is_private_mac(&c.mac),
-                    "tracked": ent.is_some(), "entity_id": ent, "likely_phone": score > 0, "why": why,
-                }),
-            ));
-        }
-        rows.sort_by_key(|a| std::cmp::Reverse(a.0));
-        let suggestions: Vec<Value> = rows.iter().filter(|(s, v)| *s > 0 && v["tracked"] == false).map(|(_, v)| json!({ "mac": v["mac"], "name": v["name"], "why": v["why"] })).collect();
-        let total = rows.len();
-        Ok(json!({
-            "router": self.status(),
-            "clients": rows.into_iter().take(200).map(|(_, v)| v).collect::<Vec<_>>(),
-            "total": total,
-            "suggested_to_track": suggestions,
-            "note": "Propose the likely phones to the user and track only the ones they confirm (xiaomi_miwifi.track). iPhones: keep 'Private Wi-Fi Address' fixed for the home network.",
-        }))
-    }
-}
-
-/// `track` option: comma separated MACs (optionally `mac=Name`).
-pub fn parse_track_option(v: Option<&Value>) -> Vec<(String, Option<String>)> {
-    v.map(crate::core::value_to_list)
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|item| {
-            let (m, n) = match item.split_once('=') {
-                Some((m, n)) => (m.trim().to_owned(), Some(n.trim().to_owned()).filter(|s| !s.is_empty())),
-                None => (item.trim().to_owned(), None),
-            };
-            Some((norm_mac(&m)?, n))
-        })
-        .collect()
 }
 
 pub struct XiaomiMiwifi;
@@ -455,60 +136,29 @@ impl Integration for XiaomiMiwifi {
         true
     }
     fn config_schema(&self) -> Value {
-        json!({
-            "type": "object",
-            "required": ["password"],
-            "properties": {
-                "host": { "type": "string", "title": "Router address", "default": DEFAULT_HOST, "examples": [DEFAULT_HOST] },
-                "password": { "type": "string", "title": "Router admin password (the one for the router's web page)", "format": "password" },
-                "track": { "type": "string", "title": "Devices to track (MAC addresses, comma separated; the assistant can pick them for you)", "examples": ["aa:bb:cc:dd:ee:ff"] },
-                "consider_home": { "type": "number", "title": "Keep a device home this long after it disappears (seconds)", "default": DEFAULT_CONSIDER_HOME_S, "minimum": 0 },
-                "scan_interval": { "type": "number", "title": "Poll interval (seconds)", "default": DEFAULT_INTERVAL_S, "minimum": MIN_INTERVAL_S },
-                "encryption": { "type": "string", "title": "Login hash (auto works for old and new firmware)", "enum": ["auto", "sha1", "sha256"], "default": "auto" },
-                "router_sensors": { "type": "boolean", "title": "Router sensors (connected clients, internet)", "default": true }
-            }
-        })
+        let mut props = Map::new();
+        props.insert("host".into(), json!({ "type": "string", "title": "Router address", "default": DEFAULT_HOST, "examples": [DEFAULT_HOST] }));
+        props.insert("password".into(), json!({ "type": "string", "title": "Router admin password (the one for the router's web page)", "format": "password" }));
+        rp::common_schema(&mut props);
+        props.insert("encryption".into(), json!({ "type": "string", "title": "Login hash (auto works for old and new firmware)", "enum": ["auto", "sha1", "sha256"], "default": "auto" }));
+        json!({ "type": "object", "required": ["password"], "properties": props })
     }
 
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
         let r = setup_router(ctx).await?;
-        ctx.spawn(async move {
-            let (mut fails, mut auth_fails) = (0u32, 0usize);
-            loop {
-                let delay = match r.poll().await {
-                    Ok(()) => {
-                        fails = 0;
-                        auth_fails = 0;
-                        r.interval
-                    }
-                    Err(LuciError::Auth) => {
-                        auth_fails += 1;
-                        Duration::from_secs(AUTH_BACKOFF_S[(auth_fails - 1).min(AUTH_BACKOFF_S.len() - 1)])
-                    }
-                    Err(LuciError::RateLimited(s)) => Duration::from_secs(s).max(r.interval),
-                    Err(_) => {
-                        fails = fails.saturating_add(1);
-                        (r.interval * 2u32.saturating_pow(fails.min(4))).min(Duration::from_secs(300))
-                    }
-                };
-                tokio::time::sleep(delay).await;
-            }
-        });
+        rp::spawn_poll_loop(ctx, r);
         Ok(())
     }
 }
 
 /// Everything but the poll loop (tests drive [`Router::poll`] themselves).
-pub(crate) async fn setup_router(ctx: &mut SetupCtx) -> Result<Arc<Router>> {
+pub(crate) async fn setup_router(ctx: &mut SetupCtx) -> Result<Arc<Router<Miwifi>>> {
     let host = clean_host(&ctx.opt_str("host").unwrap_or_else(|| DEFAULT_HOST.to_owned()))?;
     let password = ctx.opt_str("password").ok_or_else(|| anyhow!("the router admin password is required"))?;
     let hub = ctx.hub.clone();
     let entry_id = ctx.entry.entry_id.clone();
     let mode = Mode::parse(ctx.opt_str("encryption").as_deref());
     let known: Option<Hash> = hub.storage.get(&k_hash(&entry_id)).ok().flatten();
-    let interval = Duration::from_secs_f64(ctx.opt_f64("scan_interval").unwrap_or(DEFAULT_INTERVAL_S).max(MIN_INTERVAL_S));
-    let consider_home = CDuration::seconds(ctx.opt_f64("consider_home").unwrap_or(DEFAULT_CONSIDER_HOME_S).max(0.0) as i64);
-    let sensors = ctx.opt_bool("router_sensors").unwrap_or(true);
     let timeout = Duration::from_secs_f64(ctx.opt_f64("timeout").unwrap_or(10.0).clamp(1.0, 30.0));
     let luci = Luci::new(&host, &password, mode, known, &nonce_mac(&hub), timeout);
 
@@ -530,122 +180,6 @@ pub(crate) async fn setup_router(ctx: &mut SetupCtx) -> Result<Arc<Router>> {
         Err(e) => tracing::warn!("xiaomi_miwifi {host}: {e}; retrying in the background"),
     }
     tracing::info!("xiaomi_miwifi {host}: {} {}", info.hardware.as_deref().or(info.model.as_deref()).unwrap_or("router"), luci.hash().map(Hash::as_str).unwrap_or("login pending"));
-
-    let rt = Arc::new(Router {
-        hub: hub.clone(),
-        entry_id: entry_id.clone(),
-        host: host.clone(),
-        luci,
-        consider_home,
-        interval,
-        sensors,
-        started: Utc::now(),
-        tracked: Mutex::new(BTreeMap::new()),
-        clients: Mutex::new(vec![]),
-        last_poll: Mutex::new(None),
-        last_ok: Mutex::new(None),
-        last_error: Mutex::new(None),
-        wan: Mutex::new((None, None)),
-        info: Mutex::new(info.clone()),
-        count_entity: Mutex::new(None),
-        wan_entity: Mutex::new(None),
-        poll_lock: tokio::sync::Mutex::new(()),
-    });
-
-    // Tracked devices: stored list + the `track` option.
-    let mut cfgs: BTreeMap<String, TrackCfg> = hub.storage.get(&k_tracked(&entry_id)).ok().flatten().unwrap_or_default();
-    for (mac, name) in parse_track_option(ctx.entry.options.get("track")) {
-        let e = cfgs.entry(mac.clone()).or_insert_with(|| TrackCfg { name: format!("Device {mac}"), consider_home: None });
-        if let Some(n) = name {
-            e.name = n;
-        }
-    }
-    for (mac, cfg) in cfgs {
-        let id = ctx.add_entity(&mac, "device_tracker", &cfg.name, None, None, None);
-        // Restore last_seen across restarts so the grace period continues.
-        let last_seen = hub.states.get(&id).and_then(|s| last_seen_attr(&s.attributes));
-        rt.tracked.lock().insert(mac, Tracked { cfg, entity_id: id, last_seen, last: None });
-    }
-    let _ = rt.save_tracked();
-    if sensors {
-        let device = Device {
-            id: format!("{DOMAIN}_{}", crate::core::slugify(&host)),
-            name: ctx.entry.title.clone(),
-            manufacturer: Some("Xiaomi".into()),
-            model: info.hardware.clone().or(info.model.clone()),
-            sw_version: info.firmware.clone(),
-            identifiers: vec![format!("{DOMAIN}:{host}")],
-            ..Default::default()
-        };
-        *rt.count_entity.lock() = Some(ctx.add_entity("clients", "sensor", "Router connected clients", Some(device.clone()), None, None));
-        *rt.wan_entity.lock() = Some(ctx.add_entity("wan", "binary_sensor", "Router internet", Some(device), None, None));
-    }
-    rt.render(Utc::now());
-
-    register_services(ctx, &rt);
-    Ok(rt)
-}
-
-fn register_services(ctx: &mut SetupCtx, rt: &Arc<Router>) {
-    let r = rt.clone();
-    ctx.add_service(
-        DOMAIN,
-        "list_clients",
-        "List router clients",
-        "Devices connected to the Xiaomi router (name, MAC, IP, band, signal, tracked or not) with likely phones first and suggested_to_track. filter: all | online | untracked | phones. Admin only. Response: {router, clients, suggested_to_track}.",
-        json!({ "filter": { "description": "all | online | untracked | phones", "example": "phones" } }),
-        Arc::new(move |_hub: Arc<Hub>, call: ServiceCall| {
-            let r = r.clone();
-            Box::pin(async move { r.list_clients(call.get_str("filter").unwrap_or("all")).await })
-        }),
-    );
-    let r = rt.clone();
-    ctx.add_service(
-        DOMAIN,
-        "track",
-        "Track device",
-        "Create a device_tracker (home / not_home) for one router client. Confirm the device with the user first. Admin only.",
-        json!({
-            "mac": { "description": "MAC address (or exact client name) from list_clients", "example": "aa:bb:cc:dd:ee:ff", "required": true },
-            "name": { "description": "Tracker name", "example": "Anna's phone" },
-            "consider_home": { "description": "Grace period in seconds (default from the entry, 180)", "example": 300 }
-        }),
-        Arc::new(move |_hub: Arc<Hub>, call: ServiceCall| {
-            let r = r.clone();
-            Box::pin(async move {
-                let mac = r.resolve_mac(&call)?;
-                r.track(&mac, call.get_str("name"), call.get_f64("consider_home"))
-            })
-        }),
-    );
-    let r = rt.clone();
-    ctx.add_service(
-        DOMAIN,
-        "untrack",
-        "Stop tracking device",
-        "Remove a router device tracker (by mac or entity_id). Admin only.",
-        json!({
-            "mac": { "description": "MAC address", "example": "aa:bb:cc:dd:ee:ff" },
-            "entity_id": { "description": "device_tracker entity", "example": "device_tracker.anna_s_phone" }
-        }),
-        Arc::new(move |_hub: Arc<Hub>, call: ServiceCall| {
-            let r = r.clone();
-            Box::pin(async move {
-                let mac = r.resolve_mac(&call)?;
-                r.untrack(&mac)
-            })
-        }),
-    );
-    let r = rt.clone();
-    ctx.add_service(
-        DOMAIN,
-        "status",
-        "Router status",
-        "Router connection state: model, firmware, login, last successful poll, last error, WAN. Admin only.",
-        json!({}),
-        Arc::new(move |_hub: Arc<Hub>, _call: ServiceCall| {
-            let r = r.clone();
-            Box::pin(async move { Ok(r.status()) })
-        }),
-    );
+    let source = Miwifi { luci, hub, entry_id, host: host.clone() };
+    Ok(rp::build(ctx, BRAND, host, source, info))
 }

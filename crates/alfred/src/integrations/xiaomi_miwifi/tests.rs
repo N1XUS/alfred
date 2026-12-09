@@ -3,6 +3,10 @@
 
 use super::luci::*;
 use super::*;
+use crate::core::Context;
+use parking_lot::Mutex;
+use std::collections::BTreeMap;
+use std::time::Instant;
 use crate::core::storage::Storage;
 use crate::integrations::ConfigEntry;
 use axum::body::{to_bytes, Body};
@@ -110,7 +114,7 @@ fn phone_heuristics() {
     assert_eq!(phone_hint(&c[3]).0, 0, "mesh node");
     assert!(is_private_mac(IPHONE));
     assert!(!is_private_mac(GALAXY));
-    let tv = Client { mac: "02:00:00:00:00:09".into(), name: "Samsung TV".into(), ip: None, online: true, conn: Conn::Wifi5, signal: None, connected_s: None, is_ap: false };
+    let tv = Client { mac: "02:00:00:00:00:09".into(), name: "Samsung TV".into(), ip: None, online: true, conn: Conn::Wifi5, signal: None, connected_s: None, is_ap: false, seen_at: None };
     assert_eq!(phone_hint(&tv).0, 0);
 }
 
@@ -228,7 +232,7 @@ async fn auto_login_tracks_presence_and_relogs_in() {
     let rt = setup_router(&mut c).await.unwrap();
     // Auto mode: SHA-1 rejected, SHA-256 accepted and remembered.
     assert_eq!(m.lock().logins, vec![false, true]);
-    assert_eq!(rt.luci.hash(), Some(Hash::Sha256));
+    assert_eq!(rt.source.luci.hash(), Some(Hash::Sha256));
     assert_eq!(h.storage.get::<Hash>("xiaomi_miwifi/r1/hash").unwrap(), Some(Hash::Sha256));
     assert_eq!(rt.info.lock().hardware.as_deref(), Some("RA80"));
 
@@ -256,7 +260,7 @@ async fn auto_login_tracks_presence_and_relogs_in() {
     assert!(h.states.get(id).unwrap().attributes["reason"].as_str().unwrap().contains("not seen"));
 
     // Secrets never appear in debug output or the status.
-    let dbg = format!("{:?} {}", rt.luci, rt.status());
+    let dbg = format!("{:?} {}", rt.source.luci, rt.status());
     assert!(!dbg.contains(FAKE_PASS) && !dbg.contains("tok"), "{dbg}");
 }
 
@@ -342,7 +346,7 @@ async fn unreachable_router_still_sets_up() {
     let mut c = ctx(&h, json!({"host": format!("127.0.0.1:{port}"), "password": FAKE_PASS, "track": IPHONE, "timeout": 1}));
     let rt = setup_router(&mut c).await.unwrap();
     let err = rt.poll().await.unwrap_err();
-    assert!(matches!(err, LuciError::Connection(_)), "{err:?}");
+    assert!(matches!(err, FetchError::Unreachable(_)), "{err:?}");
     let id = h.states.domain("device_tracker")[0].entity_id.clone();
     assert_ne!(h.states.get(&id).unwrap().state, "unavailable", "short outage keeps the state");
     assert!(rt.status()["last_error"].as_str().unwrap().contains("unreachable"));

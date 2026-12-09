@@ -356,7 +356,7 @@ fn specs() -> Vec<Spec> {
         spec!("update_helper", "Update helper", Admin, false, false, "Update a helper's options (merged) or name by entry_id.", obj(json!({"entry_id": str_(), "name": str_(), "options": {"type": "object"}}), &["entry_id"])),
         // ---------------------------------------------------------------- presence
         spec!("assign_tracker", "Link tracker to person", Admin, false, false,
-            "Link a device_tracker (e.g. a phone tracked by xiaomi_miwifi.track or ping) to a person; creates person.<name> when it does not exist. remove: true unlinks. Heating auto-away and the learning engine then follow the person.",
+            "Link a device_tracker (e.g. a phone tracked by a router integration's track service (xiaomi_miwifi, unifi, fritz, openwrt) or ping) to a person; creates person.<name> when it does not exist. remove: true unlinks. Heating auto-away and the learning engine then follow the person.",
             obj(json!({"tracker": str_(), "person": str_(), "remove": {"type": "boolean"}}), &["tracker", "person"])),
         spec!("delete_helper", "Delete helper", Admin, false, true, "Delete a helper by entry_id.", obj(json!({"entry_id": str_()}), &["entry_id"])),
         // --------------------------------------------------------------- registry

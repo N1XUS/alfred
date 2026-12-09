@@ -1,7 +1,8 @@
 //! Presence tools: `presence_status` (who is home and why) and
 //! `assign_tracker` (link a device tracker to a person; creates the person
 //! when needed). Router-specific discovery lives in the integration's
-//! services (`xiaomi_miwifi.list_clients` / `track` / `untrack`).
+//! services (`<router>.list_clients` / `track` / `untrack` for xiaomi_miwifi,
+//! unifi, fritz and openwrt).
 
 use super::{str_arg, CallOpts, Grant, Toolbox};
 use crate::core::{slugify, value_to_list, Context, State};
@@ -79,7 +80,7 @@ async fn assign(t: &Arc<Toolbox>, grant: &Grant, args: &Value, ctx: &Context, op
         bail!("{tracker} is not a device_tracker / binary_sensor");
     }
     if t.hub.states.get(&tracker).is_none() {
-        bail!("{tracker} does not exist (track the device first, e.g. xiaomi_miwifi.track)");
+        bail!("{tracker} does not exist (track the device first, with the router integration's track service, e.g. unifi.track or fritz.track)");
     }
     let person = str_arg(args, "person").ok_or_else(|| anyhow!("person (name or person.* entity) required"))?;
     let remove = args.get("remove").and_then(Value::as_bool) == Some(true);

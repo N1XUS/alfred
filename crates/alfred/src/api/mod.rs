@@ -210,7 +210,7 @@ pub fn is_sensitive_service(domain: &str, service: &str) -> bool {
 /// may call them for admins without `allow_sensitive`).
 pub fn is_admin_only_service(domain: &str, service: &str) -> bool {
     (domain == crate::integrations::heating::DOMAIN && crate::integrations::heating::is_admin_only(service)) || (domain == crate::integrations::wifi_sensing::DOMAIN && crate::integrations::wifi_sensing::is_admin_only(service))
-        || (domain == crate::integrations::xiaomi_miwifi::DOMAIN && crate::integrations::xiaomi_miwifi::is_admin_only(service))
+        || crate::integrations::router_presence::is_router_domain(domain)
         // setup interview rebuilds the house plan; brief undo/pause/keep act on automations' work
         || (domain == "onboarding" && service != "get")
         || (domain == "brief" && matches!(service, "undo" | "pause" | "keep" | "set_evening" | "send_evening"))

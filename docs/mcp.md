@@ -129,7 +129,7 @@ Generated from the registry (`alfred mcp --list-tools`); a test keeps this list 
 | `list_helpers` | admin | Helper types (toggle, number, select, text, button, datetime, counter, timer, schedule, group, utility_meter, threshold, …) with their option schemas, plus existing helpers. |
 | `create_helper` | admin | Create a helper. type is a helper type from list_helpers (e.g. input_boolean, input_number, timer, group); options follow its schema. |
 | `update_helper` | admin | Update a helper's options (merged) or name by entry_id. |
-| `assign_tracker` | admin | Link a device_tracker (e.g. a phone tracked by xiaomi_miwifi.track or ping) to a person; creates person.<name> when it does not exist. remove: true unlinks. Heating auto-away and the learning engine then follow the person. |
+| `assign_tracker` | admin | Link a device_tracker (e.g. a phone tracked by a router integration's track service (xiaomi_miwifi, unifi, fritz, openwrt) or ping) to a person; creates person.<name> when it does not exist. remove: true unlinks. Heating auto-away and the learning engine then follow the person. |
 | `delete_helper` | admin | Delete a helper by entry_id. |
 | `manage_area` | admin | Create, update or delete an area. action: create {name, floor?, icon?} \| update {id, name?, floor?, icon?} \| delete {id}. |
 | `manage_floor` | admin | Create, update or delete a floor. action: create {name, level?} \| update {id, name?, level?} \| delete {id}. Assign areas with manage_area floor. |

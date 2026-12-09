@@ -80,6 +80,10 @@ pub mod tplink;
 pub mod wifi_common;
 pub mod wled;
 pub mod xiaomi_miio;
+pub mod router_presence; // shared by the router presence integrations below
+pub mod unifi;
+pub mod fritz;
+pub mod openwrt;
 pub mod xiaomi_miwifi; // router presence (always built: presence drives heating away)
 pub mod yeelight;
 // cameras
@@ -598,6 +602,9 @@ fn extra_builtin() -> Vec<Arc<dyn Integration>> {
         Arc::new(zone::Zone),
         Arc::new(zone::Person),
         Arc::new(xiaomi_miwifi::XiaomiMiwifi),
+        Arc::new(unifi::UnifiIntegration),
+        Arc::new(fritz::FritzIntegration),
+        Arc::new(openwrt::OpenwrtIntegration),
         Arc::new(ping::Ping),
         Arc::new(hue::Hue),
         Arc::new(shelly::Shelly),
