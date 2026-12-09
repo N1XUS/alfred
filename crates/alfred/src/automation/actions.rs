@@ -95,14 +95,31 @@ pub struct SavedRun {
     pub vars: Map<String, Value>,
 }
 
-/// Deletes the saved run when the delay ends or the run is cancelled, but
-/// keeps it when the hub is shutting down (that is what it is for).
-pub struct SavedGuard(pub Arc<Hub>, pub String);
+/// Deletes the saved run when the delay ends ([`SavedGuard::finish`]) or the
+/// run is cancelled, but keeps it when the run is dropped mid-delay because the
+/// hub is shutting down (that is what it is for).
+pub struct SavedGuard {
+    hub: Arc<Hub>,
+    key: String,
+    finished: bool,
+}
+
+impl SavedGuard {
+    pub fn new(hub: Arc<Hub>, key: String) -> Self {
+        Self { hub, key, finished: false }
+    }
+
+    /// The delay completed: the checkpoint is spent, even during shutdown
+    /// (otherwise the steps after it would run again after the restart).
+    pub fn finish(mut self) {
+        self.finished = true;
+    }
+}
 
 impl Drop for SavedGuard {
     fn drop(&mut self) {
-        if !self.0.is_shutting_down() {
-            let _ = self.0.storage.delete(&self.1);
+        if self.finished || !self.hub.is_shutting_down() {
+            let _ = self.hub.storage.delete(&self.key);
         }
     }
 }
@@ -340,14 +357,15 @@ impl Runner {
             self.step(p, json!({ "delay_s": d.as_secs_f64() }), None);
             // Top-level delay of a resumable run: save where to continue.
             let top = p.strip_prefix("action/").and_then(|i| i.parse::<usize>().ok());
-            let _saved = match (&self.checkpoint, top) {
+            let saved = match (&self.checkpoint, top) {
                 (Some(c), Some(i)) if d >= CHECKPOINT_MIN => {
                     let mut v = c.base.clone();
                     v.insert("index".into(), json!(i + 1));
-                    v.insert("resume_at".into(), json!(Utc::now() + chrono::Duration::from_std(d).unwrap_or_default()));
+                    let resume_at = chrono::Duration::from_std(d).ok().and_then(|d| Utc::now().checked_add_signed(d)).unwrap_or(DateTime::<Utc>::MAX_UTC);
+                    v.insert("resume_at".into(), json!(resume_at));
                     v.insert("vars".into(), Value::Object(vars.clone()));
                     match hub.storage.set(&c.key, &Value::Object(v)) {
-                        Ok(()) => Some(SavedGuard(hub.clone(), c.key.clone())),
+                        Ok(()) => Some(SavedGuard::new(hub.clone(), c.key.clone())),
                         Err(e) => {
                             tracing::warn!("saving run for resume: {e:#}");
                             None
@@ -357,6 +375,9 @@ impl Runner {
                 _ => None,
             };
             tokio::time::sleep(d).await;
+            if let Some(g) = saved {
+                g.finish();
+            }
             return Ok(Flow::Continue);
         }
 
@@ -670,5 +691,27 @@ pub fn as_list(v: Option<&Value>) -> Vec<Value> {
         None | Some(Value::Null) => vec![],
         Some(Value::Array(a)) => a.clone(),
         Some(other) => vec![other.clone()],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::storage::Storage;
+
+    #[test]
+    fn checkpoint_is_kept_only_when_the_delay_is_interrupted_by_shutdown() {
+        let (s, d) = Storage::temp();
+        let hub = Hub::new(s.clone(), d.path().to_owned()).unwrap();
+        s.set("automation_runs/a", &1).unwrap();
+        s.set("automation_runs/b", &1).unwrap();
+        hub.trigger_shutdown();
+        // Delay finished just as shutdown began: the steps after it ran (or are
+        // running), so the checkpoint must go or they run again after restart.
+        SavedGuard::new(hub.clone(), "automation_runs/a".into()).finish();
+        assert_eq!(s.get::<i32>("automation_runs/a").unwrap(), None);
+        // Dropped mid-delay by the shutdown: kept for resume.
+        drop(SavedGuard::new(hub.clone(), "automation_runs/b".into()));
+        assert_eq!(s.get::<i32>("automation_runs/b").unwrap(), Some(1));
     }
 }

@@ -61,6 +61,8 @@ fn stored_automation(a: &Automation) -> Automation {
         variables: Map::new(),
         trigger_variables: Map::new(),
         mode: Mode::default(),
+        max: None,
+        max_exceeded: None,
         ..a.clone()
     }
 }
@@ -409,6 +411,10 @@ impl Engine {
                     h.abort();
                 }
             }
+            Mode::Queued | Mode::Parallel if rt.runs.len() >= def.max_runs() => {
+                log_max_exceeded(&def, id);
+                return;
+            }
             _ => {}
         }
         let id2 = id.to_owned();
@@ -488,9 +494,9 @@ impl Engine {
             let key = format!("{K_RUNS}{}", ulid::Ulid::new());
             let hub = eng.hub.clone();
             let _ = hub.storage.set(&key, &saved);
-            let guard = SavedGuard(hub, key);
+            let guard = SavedGuard::new(hub, key);
             sleep_until(saved.resume_at).await;
-            drop(guard);
+            guard.finish();
             let trigger = saved.trigger.clone();
             eng.execute(&def.id.clone(), def, trigger, Context::new(), true, st2, Some(saved)).await;
         });
@@ -575,7 +581,9 @@ impl Engine {
             })
         };
         if let Some((d, running)) = updated {
-            let _ = hub.storage.set(&format!("{K_AUTO}{id}"), &stored_automation(&d));
+            // No disk sync per trigger: the next synced commit (at most a
+            // minute) or the clean shutdown writes it out.
+            let _ = hub.storage.set_lazy(&format!("{K_AUTO}{id}"), &stored_automation(&d));
             self.publish_entity(&d, running.max(1));
         }
         let source = trigger.get("description").and_then(Value::as_str).unwrap_or_else(|| trigger.get("platform").and_then(Value::as_str).unwrap_or("")).to_owned();
@@ -1138,6 +1146,27 @@ fn numeric_value(hub: &Arc<Hub>, s: &State, attribute: &Option<String>, tmpl: &O
     }
 }
 
+/// Aborts the task when dropped (a plain `JoinHandle` detaches it).
+struct AbortOnDrop(JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+fn log_max_exceeded(def: &Automation, id: &str) {
+    let level = def.max_exceeded.as_deref().unwrap_or("warning").to_ascii_lowercase();
+    let msg = format!("automation {id} ({}): already running {} times (max), trigger dropped", def.alias, def.max_runs());
+    match level.as_str() {
+        "silent" => {}
+        "notset" | "debug" => tracing::debug!("{msg}"),
+        "info" => tracing::info!("{msg}"),
+        "error" | "critical" | "fatal" => tracing::error!("{msg}"),
+        _ => tracing::warn!("{msg}"),
+    }
+}
+
 async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Vec<(usize, Trigger, Value)>, tvars: Map<String, Value>, mut rx: tokio::sync::broadcast::Receiver<std::sync::Arc<crate::core::Event>>) {
     // template trigger last values
     let mut tmpl_last: HashMap<usize, bool> = HashMap::new();
@@ -1146,7 +1175,9 @@ async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Ve
             tmpl_last.insert(*i, template::render_bool(&hub, value_template, &tvars).unwrap_or(false));
         }
     }
-    let mut pending_for: HashMap<(usize, String), JoinHandle<()>> = HashMap::new();
+    // `for:` timers die with this listener (automation edited, disabled or
+    // deleted) and when replaced: dropping an `AbortOnDrop` aborts the task.
+    let mut pending_for: HashMap<(usize, String), AbortOnDrop> = HashMap::new();
     while let Some(ev) = recv(&mut rx).await {
         let Some(engine) = eng.upgrade() else { return };
         for (idx, t, raw) in &triggers {
@@ -1175,9 +1206,7 @@ async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Ve
                         continue;
                     }
                     let key = (*idx, ch.entity_id.clone());
-                    if let Some(h) = pending_for.remove(&key) {
-                        h.abort();
-                    }
+                    pending_for.remove(&key);
                     if !list_match(from, oldv.as_deref()) || !list_match(to, newv.as_deref()) {
                         continue;
                     }
@@ -1207,7 +1236,7 @@ async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Ve
                                     }
                                 }
                             });
-                            pending_for.insert(key, h);
+                            pending_for.insert(key, AbortOnDrop(h));
                         }
                     }
                 }
@@ -1222,9 +1251,7 @@ async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Ve
                     let key = (*idx, ch.entity_id.clone());
                     let now_in = in_range(&hub, nv, above, below);
                     if !now_in {
-                        if let Some(h) = pending_for.remove(&key) {
-                            h.abort();
-                        }
+                        pending_for.remove(&key);
                         continue;
                     }
                     if was {
@@ -1247,7 +1274,7 @@ async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Ve
                                     }
                                 }
                             });
-                            pending_for.insert(key, h);
+                            pending_for.insert(key, AbortOnDrop(h));
                         }
                     }
                 }
@@ -1306,9 +1333,7 @@ async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Ve
                     let before = tmpl_last.insert(*idx, now).unwrap_or(false);
                     let key = (*idx, String::new());
                     if !now {
-                        if let Some(h) = pending_for.remove(&key) {
-                            h.abort();
-                        }
+                        pending_for.remove(&key);
                     }
                     if now && !before {
                         let vars = json!({ "platform": "template", "entity_id": changed, "description": "template" });
@@ -1318,7 +1343,7 @@ async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Ve
                                 let (d, eng2, hub2, id2, vt, tid2, ctx, tv) = (*d, eng.clone(), hub.clone(), id.clone(), value_template.clone(), tid.clone(), ev.context.clone(), tvars.clone());
                                 pending_for.insert(
                                     key,
-                                    tokio::spawn(async move {
+                                    AbortOnDrop(tokio::spawn(async move {
                                         tokio::time::sleep(d).await;
                                         if template::render_bool(&hub2, &vt, &tv).unwrap_or(false) {
                                             if let Some(e) = eng2.upgrade() {
@@ -1327,7 +1352,7 @@ async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Ve
                                                 e.trigger(&id2, v, ctx.child(), false);
                                             }
                                         }
-                                    }),
+                                    })),
                                 );
                             }
                         }
@@ -1402,29 +1427,53 @@ async fn time_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, at: Vec<Tim
     }
 }
 
+/// Longest single sleep of the clock-driven listeners: a wall-clock target is
+/// rechecked at least this often, so clock steps (NTP) and slew are followed.
+const CLOCK_RECHECK: Duration = Duration::from_secs(5 * 60);
+
+/// First whole second strictly after `after` matching the pattern (local time
+/// in `tz`), searching up to 25 h ahead.
+fn next_pattern_match((h, m, s): (&Pattern, &Pattern, &Pattern), tz: chrono_tz::Tz, after: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    let after = after.with_timezone(&tz);
+    let mut cand = after.with_nanosecond(0).unwrap_or(after) + chrono::Duration::seconds(1);
+    let limit = after + chrono::Duration::hours(25);
+    while cand < limit && !(h.matches(cand.hour()) && m.matches(cand.minute()) && s.matches(cand.second())) {
+        // Skip fast when the hour/minute doesn't match.
+        if !h.matches(cand.hour()) {
+            cand = (cand + chrono::Duration::hours(1)).with_minute(0).and_then(|c| c.with_second(0)).unwrap_or(cand + chrono::Duration::hours(1));
+        } else if !m.matches(cand.minute()) {
+            cand = (cand + chrono::Duration::minutes(1)).with_second(0).unwrap_or(cand + chrono::Duration::minutes(1));
+        } else {
+            cand += chrono::Duration::seconds(1);
+        }
+    }
+    (cand < limit).then(|| cand.with_timezone(&Utc))
+}
+
 async fn pattern_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, (h, m, s): (Pattern, Pattern, Pattern), tid: Value) {
+    // Last second fired: never fire it (or an earlier one) again, even if the
+    // wall clock is slewed or stepped back.
+    let mut fired: Option<DateTime<Utc>> = None;
     loop {
         let tz = hub.core_config().tz();
-        let now = Utc::now().with_timezone(&tz);
-        // Find next matching second within 24h.
-        let mut cand = now.with_nanosecond(0).unwrap_or(now) + chrono::Duration::seconds(1);
-        let limit = now + chrono::Duration::hours(25);
-        while cand < limit && !(h.matches(cand.hour()) && m.matches(cand.minute()) && s.matches(cand.second())) {
-            // Skip fast when the hour/minute doesn't match.
-            if !h.matches(cand.hour()) {
-                cand = (cand + chrono::Duration::hours(1)).with_minute(0).and_then(|c| c.with_second(0)).unwrap_or(cand + chrono::Duration::hours(1));
-            } else if !m.matches(cand.minute()) {
-                cand = (cand + chrono::Duration::minutes(1)).with_second(0).unwrap_or(cand + chrono::Duration::minutes(1));
-            } else {
-                cand += chrono::Duration::seconds(1);
-            }
-        }
-        if cand >= limit {
-            tokio::time::sleep(Duration::from_secs(3600)).await;
+        let now = Utc::now();
+        let from = fired.map_or(now, |f| f.max(now));
+        let Some(next) = next_pattern_match((&h, &m, &s), tz, from) else {
+            tokio::time::sleep(CLOCK_RECHECK).await;
+            continue;
+        };
+        // Sleep in bounded steps and recompute: the target is wall time.
+        if (next - now).to_std().is_ok_and(|d| d > CLOCK_RECHECK) {
+            tokio::time::sleep(CLOCK_RECHECK).await;
             continue;
         }
-        sleep_until(cand.with_timezone(&Utc)).await;
+        sleep_until(next).await;
+        // Clock stepped back while sleeping: not due yet.
+        if Utc::now() + chrono::Duration::seconds(1) < next {
+            continue;
+        }
         let Some(e) = eng.upgrade() else { return };
+        fired = Some(next);
         e.trigger(&id, json!({ "platform": "time_pattern", "now": Utc::now(), "id": tid, "description": "time pattern" }), Context::new(), false);
     }
 }
@@ -1434,12 +1483,12 @@ async fn sun_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, event: Strin
         let cfg = hub.core_config();
         let ev = if event == "sunrise" { crate::integrations::sun::SunEvent::Sunrise } else { crate::integrations::sun::SunEvent::Sunset };
         // Search from (now - offset) so negative offsets still find today's event.
-        let base = Utc::now() - offset;
-        let Some(next) = crate::integrations::sun::next_sun_event(cfg.latitude, cfg.longitude, ev, base) else {
+        // Offsets are bounded at parse time; checked anyway (a panic kills the hub).
+        let at = Utc::now().checked_sub_signed(offset).and_then(|base| crate::integrations::sun::next_sun_event(cfg.latitude, cfg.longitude, ev, base)).and_then(|n| n.checked_add_signed(offset));
+        let Some(at) = at else {
             tokio::time::sleep(Duration::from_secs(3600)).await;
             continue;
         };
-        let at = next + offset;
         let cap = Utc::now() + chrono::Duration::minutes(10);
         if at > cap {
             sleep_until(cap).await;
@@ -1783,6 +1832,73 @@ mod tests {
         h.bus.fire(Event::new("go", json!({}), Context::new()));
         tokio::time::sleep(Duration::from_millis(400)).await;
         assert_eq!(eng.traces("slow").len(), 1, "single mode must drop the overlapping run");
+    }
+
+    #[tokio::test]
+    async fn editing_an_automation_cancels_its_pending_for_timer() {
+        let (h, _d) = hub();
+        h.set_state("binary_sensor.door", "off", Default::default(), Context::new());
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        let def = |entity: &str| -> Automation {
+            serde_json::from_value(json!({"id": "open_long", "trigger": {"platform": "state", "entity_id": entity, "to": "on", "for": 0.3}, "action": [{"event": "open_long_fired"}]})).unwrap()
+        };
+        eng.save(def("binary_sensor.door")).unwrap();
+        let mut rx = h.bus.subscribe();
+        h.set_state("binary_sensor.door", "on", Default::default(), Context::new());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // Edited while the 0.3 s `for:` is pending: the old timer must not fire it.
+        eng.save(def("binary_sensor.window")).unwrap();
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert!(eng.traces("open_long").is_empty(), "old for: timer triggered the edited automation");
+        assert!(!std::iter::from_fn(|| rx.try_recv().ok()).any(|e| e.event_type == "open_long_fired"));
+        // Still works for the new trigger.
+        h.set_state("binary_sensor.window", "on", Default::default(), Context::new());
+        assert!(wait_for(|| eng.traces("open_long").len() == 1).await);
+    }
+
+    #[tokio::test]
+    async fn queued_and_parallel_runs_are_capped_by_max() {
+        let (h, _d) = hub();
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        eng.save(serde_json::from_value(json!({"id": "par", "mode": "parallel", "max": 2, "max_exceeded": "silent", "trigger": {"platform": "event", "event_type": "go"}, "action": [{"delay": 0.3}]})).unwrap()).unwrap();
+        eng.save(serde_json::from_value(json!({"id": "q", "mode": "queued", "max": 3, "trigger": {"platform": "event", "event_type": "go"}, "action": [{"delay": 0.05}]})).unwrap()).unwrap();
+        for _ in 0..6 {
+            h.bus.fire(Event::new("go", json!({}), Context::new()));
+        }
+        assert!(wait_for(|| eng.traces("q").len() == 3 && eng.traces("q").iter().all(|t| t.outcome == "finished")).await, "queued: {}", eng.traces("q").len());
+        assert!(wait_for(|| eng.traces("par").len() == 2 && eng.traces("par").iter().all(|t| t.outcome == "finished")).await);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(eng.traces("par").len(), 2, "parallel max 2");
+        assert_eq!(eng.traces("q").len(), 3, "queued max 3 (running + waiting)");
+        // Default max (10) and HA YAML round trip.
+        let a: Automation = serde_json::from_value(json!({"mode": "queued", "trigger": {"platform": "event", "event_type": "x"}})).unwrap();
+        assert_eq!(a.max_runs(), DEFAULT_MAX_RUNS as usize);
+        assert!(serde_json::to_value(&a).unwrap().get("max").is_none());
+        let mut bad = a.clone();
+        bad.max = Some(0);
+        assert!(validate(&bad).is_err());
+        bad.max = Some(1);
+        bad.max_exceeded = Some("loud".into());
+        assert!(validate(&bad).is_err());
+    }
+
+    #[test]
+    fn time_pattern_never_repeats_the_second_it_fired() {
+        let tz = chrono_tz::UTC;
+        let (h, m, s) = (Pattern::Any, Pattern::Every(5), Pattern::Exact(0));
+        let p = (&h, &m, &s);
+        let at = |hh: u32, mm: u32, ss: u32, ms: u32| Utc.with_ymd_and_hms(2026, 12, 9, hh, mm, ss).unwrap() + chrono::Duration::milliseconds(ms as i64);
+        assert_eq!(next_pattern_match(p, tz, at(12, 0, 0, 0)), Some(at(12, 5, 0, 0)));
+        // Woken a little early by clock slew (wall clock still at 11:59:59.9):
+        // searching from the fired second instead of `now` cannot return it again.
+        let fired = at(12, 0, 0, 0);
+        let now = at(11, 59, 59, 900);
+        assert_eq!(next_pattern_match(p, tz, now), Some(fired), "naive search repeats");
+        assert_eq!(next_pattern_match(p, tz, fired.max(now)), Some(at(12, 5, 0, 0)));
+        // Nothing within 25 h.
+        assert_eq!(next_pattern_match((&Pattern::Exact(30), &m, &s), tz, now), None);
     }
 
     #[tokio::test]

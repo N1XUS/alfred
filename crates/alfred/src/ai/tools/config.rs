@@ -245,7 +245,7 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             let ub = Some(UseBlueprint { path: path.clone(), input: obj_arg(args, "input") });
             let alias = s("alias").unwrap_or_default();
             if domain == "automation" {
-                let a = Automation { id: s("id").unwrap_or_default(), alias, description: String::new(), enabled: true, mode: Default::default(), triggers: vec![], conditions: vec![], actions: vec![], variables: Default::default(), trigger_variables: Default::default(), last_triggered: None, use_blueprint: ub, recovery: Default::default() };
+                let a = Automation { id: s("id").unwrap_or_default(), alias, description: String::new(), enabled: true, mode: Default::default(), max: None, max_exceeded: None, triggers: vec![], conditions: vec![], actions: vec![], variables: Default::default(), trigger_variables: Default::default(), last_triggered: None, use_blueprint: ub, recovery: Default::default() };
                 let r = engine.resolve(&a)?;
                 crate::automation::model::validate(&r)?;
                 if b("dry_run") == Some(true) {
