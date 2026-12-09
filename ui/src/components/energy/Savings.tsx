@@ -1,6 +1,7 @@
 // Energy page panel: what Alfred saved (heating against a plain thermostat, car charged in the cheapest
 // hours, watering skipped for rain …) per week / 30 days / year, and tips for saving more with an
-// estimate per month. A tip is one tap (a service call) or a request handed to Alfred in chat.
+// estimate per month. Energy wasted (heating with a window open, devices on in an empty house …) is
+// listed under the savings; waste that repeats becomes a tip whose one tap adds a rule. A tip is one tap (a service call) or a request handed to Alfred in chat.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
 import { clientEffect, For, Show } from "@rivetjs/runtime/dom";
@@ -8,7 +9,7 @@ import { Button } from "@rivetjs/ui/button";
 import { BarChart } from "@rivetjs/ui/chart";
 import { Segment } from "@rivetjs/ui/segment";
 import { toast } from "@rivetjs/ui/toast";
-import { Car, Droplets, Flame, Lightbulb, PiggyBank, Sparkles, X } from "lucide";
+import { Car, Droplets, Flame, Lightbulb, Moon, PiggyBank, Plug, Sparkles, ThermometerSun, Wind, X } from "lucide";
 import { api, errorMessage } from "../../api/client.ts";
 import { analyzeSavings, dismissTip, getSavings, type SavedAmount, type SavingsPeriod, type SavingsReport, type SavingsTip } from "../../api/savings.ts";
 import { isAdmin } from "../../api/store.ts";
@@ -23,6 +24,15 @@ const SPAN: Record<SavingsPeriod, string> = { week: "this week", month: "in the 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const domainIcon = (d: string): IconData => (d === "heating" ? Flame : d === "ev" ? Car : d === "irrigation" ? Droplets : Sparkles);
+
+const wasteIcon = (k: string): IconData =>
+  k === "window" ? Wind : k === "overshoot" ? ThermometerSun : k === "away_heat" ? Flame : k === "away_device" ? Plug : k === "night_light" ? Moon : Lightbulb;
+
+/** "45 min", "3.5 h". */
+function span(from: string, to: string): string {
+  const min = Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 60_000));
+  return min < 60 ? `${min} min` : `${formatNumber(min / 60, min < 600 ? 1 : 0)} h`;
+}
 
 /** "€3.30", "12 kr", "900 L". */
 export function money(value: number, unit: string, digits = 2): string {
@@ -173,6 +183,44 @@ export function Savings() {
                 valueFormatter={(v: number) => money(v, report()!.unit)}
                 aria-label={`Money saved per ${period() === "year" ? "month" : "day"}`}
               />
+            </div>
+          </Show>
+
+          <Show when={report()!.waste?.count > 0}>
+            <div class="mt-5 border-t border-separator/60 pt-4">
+              <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 class="text-sm font-medium">Wasted {SPAN[period()]}</h3>
+                <span class="text-sm tabular-nums text-danger">
+                  {money(report()!.waste.money, report()!.waste.unit)}
+                  <span class="ml-1.5 text-muted">· {formatNumber(report()!.waste.kwh, 1)} kWh</span>
+                </span>
+              </div>
+              <p class="text-xs text-muted">Energy used when it could have been off. Waste that keeps coming back shows up below as a rule to add.</p>
+              <ul class="mt-3 flex flex-col gap-2">
+                <For each={report()!.waste.by_kind} by={(k) => k.kind}>
+                  {(k) => (
+                    <li class="flex items-center gap-2.5 text-sm">
+                      <Icon icon={wasteIcon(k().kind)} size={16} class="shrink-0 text-muted" />
+                      <span class="min-w-0 flex-1">
+                        {k().label}
+                        <span class="ml-1.5 text-xs text-muted">{k().count === 1 ? "once" : `${k().count} times`}</span>
+                      </span>
+                      <span class="shrink-0 tabular-nums">{k().money >= 0.005 ? money(k().money, report()!.waste.unit) : k().kwh >= 0.01 ? `${formatNumber(k().kwh, 2)} kWh` : "–"}</span>
+                    </li>
+                  )}
+                </For>
+              </ul>
+              <ul class="mt-3 flex flex-col gap-1 border-l-2 border-separator/60 pl-3">
+                <For each={report()!.waste.recent} by={(e) => `${e.kind}|${e.name}|${e.start}`}>
+                  {(e) => (
+                    <li class="text-xs leading-snug text-muted">
+                      <span class="text-foreground">{e().name}</span> · {e().label.toLowerCase()} · {span(e().start, e().end)}
+                      {e().ongoing ? " · now" : ` · ${ago(e().end)}`}
+                      {e().estimated ? " (estimated)" : ""}
+                    </li>
+                  )}
+                </For>
+              </ul>
             </div>
           </Show>
 

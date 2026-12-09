@@ -781,6 +781,12 @@ impl Brief {
         if v["money"].as_f64().unwrap_or(0.0) >= 0.01 {
             out.push(v["text"].as_str().unwrap_or_default().replacen("Saved", "This week Alfred saved", 1).replace(" this week", ""));
         }
+        let wasted = v.pointer("/waste/money").and_then(Value::as_f64).unwrap_or(0.0);
+        if wasted >= 0.5 {
+            let unit = v.pointer("/waste/unit").and_then(Value::as_str).unwrap_or_default();
+            let top = v.pointer("/waste/by_kind").and_then(Value::as_array).and_then(|k| k.iter().max_by(|a, b| a["money"].as_f64().unwrap_or(0.0).total_cmp(&b["money"].as_f64().unwrap_or(0.0)))).and_then(|k| k["label"].as_str()).unwrap_or_default().to_lowercase();
+            out.push(format!("About {wasted:.2} {unit} went to waste, mostly {top}."));
+        }
         if let Some(t) = v["tips"].as_array().and_then(|t| t.iter().find(|t| t["monthly"].as_f64().is_some_and(|m| m >= 1.0))) {
             out.push(format!("Tip: {} (about {:.0} {} a month).", t["title"].as_str().unwrap_or_default(), t["monthly"].as_f64().unwrap_or(0.0), t["unit"].as_str().unwrap_or_default()));
         }

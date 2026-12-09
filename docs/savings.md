@@ -23,6 +23,23 @@ What Alfred saved per week / 30 days / year, and tips for saving more. Code: `cr
 - AI tips (`ai:<hash>`, `crate::savings::analyze`): admin presses "Find more with AI" (`savings.analyze`) → compact JSON summary to the configured AI provider (Settings → AI; a local model works too): 30 days of heating cost vs plain thermostat, per-room cost / target / outdoor means, other features' savings, tariff, grid kWh per hour of day and per tracked device (14 days), biggest power draws now (name + W), chargers, 7-day weather forecast (low / high, rain, wind, condition; daily or hourly folded into days), and the rule tips (not to repeat). No people, presence or addresses. Answer: ≤ 5 `{title, why, monthly|null, ask}`; malformed entries dropped. Kept in kv `savings/ai`, re-run weekly once asked. Action: ask Alfred (`ask`). Marked with a sparkle.
 - Dismiss: hidden 30 days (kv `savings/dismissed`).
 
+## Waste
+
+- Code: `crates/alfred/src/savings/waste.rs`. Every 2 min: what wastes energy right now:
+  - `window`: heated room still drawing power with its window open;
+  - `overshoot`: room still heating > 0.5° above its comfort band;
+  - `away_heat`: rooms heating while nobody home and heating not in away mode (one subject `heating`);
+  - `away_device`: switch `on` with ≥ 15 W on a power sensor of the same device, nobody home. Skipped: heating emitters, smart-charging / `*_charging` switches, names with fridge, freezer, router, modem, nas, server, aquarium, pump, alarm, camera, boiler, heat pump, charger;
+  - `away_light` / `night_light`: light on while nobody home / house sleeping; power from a same-device sensor, else 10 W (estimated).
+- Nobody home = `sensor.learned_house_state` `away`, or every `person.*` `not_home`; sleeping = learned `sleeping`.
+- Episode `{kind, subject, name, start, end, kwh, money, unit, estimated}` priced at heating's current price (else energy `price_per_kwh`). < 10 min dropped; sampling gap > 15 min ends it. kv `savings/waste`, kept 60 days.
+- Report `waste: {kwh, money, unit, count, by_kind:[{kind, label, kwh, money, count}], recent:[≤ 8 {kind, label, name, start, end, kwh, money, estimated, ongoing}]}` for the period.
+- Offer (tip `waste:<kind>:<subject>`, kind `waste`): same waste on ≥ 3 local days of the last 14; monthly = 14-day money × 30/14. Nothing switched off by itself:
+  - lights / devices: "Add rule" → admin `savings.add_rule {id}` saves automation `waste_<kind>_<subject>`: trigger learned house state → `away` / `sleeping` for 10 min (else every person → `not_home`, condition all `not_home`), action `switch.turn_off` / `light.turn_off`. Offer hidden afterwards (`rules` in the ledger).
+  - `away_heat`: heating's auto-away off → "Turn on away mode" (`heating.set_automation_enabled auto_away`); else ask Alfred.
+  - `window`, `overshoot`: ask Alfred (fix is in the heating setup).
+- UI: "Wasted …" block under the savings (per kind + last episodes, "now" while ongoing). Sunday evening brief: "About X went to waste, mostly …" when ≥ 0.5.
+
 ## Electricity price (shared tariff)
 
 - One tariff for heating, smart charging, the savings report and the energy cost: heating config `tariff` (`heating.get_tariff` / admin `heating.set_tariff`), set even without heating rooms.
@@ -32,7 +49,7 @@ What Alfred saved per week / 30 days / year, and tips for saving more. Code: `cr
 
 ## Access
 
-- Services: `savings.report {period: week|month|year}` (read, also `ai:{at}`), `savings.dismiss_tip {id, days?}`, admin-only `savings.analyze`. AI tool calls on `savings` are not announced in the brief.
+- Services: `savings.report {period: week|month|year}` (read, also `ai:{at}`), `savings.dismiss_tip {id, days?}`, admin-only `savings.analyze`, `savings.add_rule {id}`. AI tool calls on `savings` are not announced in the brief.
 - `GET /api/savings?period=` (any signed-in user).
 - Evening summary on Sundays: "This week Alfred saved …" + biggest tip ≥ 1/month (`docs/brief.md`).
 

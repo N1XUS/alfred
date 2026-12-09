@@ -18,6 +18,8 @@
 //!
 //! - AI tips from a summary of the home's data (`analyze`, on request then weekly).
 //!
+//! - waste that repeats (`waste`): a one-tap rule, or a request for Alfred.
+//!
 //! Dismissed tips stay hidden for 30 days (`savings/dismissed`).
 //!
 //! Services: `savings.report {period}` (week | month | year), `savings.dismiss_tip {id, days?}`,
@@ -440,6 +442,7 @@ pub fn sample(hub: &Hub, now: DateTime<Utc>) -> Result<()> {
 pub fn tips(hub: &Hub, now: DateTime<Utc>) -> Vec<Tip> {
     let unit = load(hub).iter().rev().find_map(|d| d.heating.as_ref().map(|h| h.unit.clone())).unwrap_or_else(|| "€".into());
     let mut out = rule_tips(hub, now);
+    out.extend(waste_tips(hub, now));
     out.extend(analyze::tips(hub, &unit));
     let hidden = dismissed(hub);
     out.retain(|t| hidden.get(&t.id).is_none_or(|until| *until <= now));
@@ -482,6 +485,18 @@ pub fn rule_tips(hub: &Hub, now: DateTime<Utc>) -> Vec<Tip> {
     out
 }
 
+/// Repeated waste as tips.
+pub fn waste_tips(hub: &Hub, now: DateTime<Utc>) -> Vec<Tip> {
+    let auto_away = waste::heating_auto_away();
+    waste::offers(&waste::load(hub), now, hub.core_config().tz())
+        .into_iter()
+        .map(|o| {
+            let (title, why, action) = waste::describe(&o, auto_away);
+            Tip { id: o.id.clone(), kind: "waste".into(), title, why, monthly: Some(o.monthly), unit: o.unit.clone(), action }
+        })
+        .collect()
+}
+
 /// Report plus tips for `period`.
 pub fn view(hub: &Hub, period: &str, now: DateTime<Utc>) -> Result<Value> {
     let n = period_days(period).ok_or_else(|| anyhow!("period must be week, month or year"))?;
@@ -492,6 +507,7 @@ pub fn view(hub: &Hub, period: &str, now: DateTime<Utc>) -> Result<Value> {
     v["tips"] = json!(tips);
     v["tips_monthly"] = json!(r2(monthly));
     v["ai"] = json!({"at": analyze::stored(hub).at});
+    v["waste"] = waste::summary(&waste::load(hub), now, n);
     Ok(v)
 }
 
@@ -507,8 +523,20 @@ pub struct Savings;
 
 impl Savings {
     /// Sample now and every 10 minutes; register the services.
-    pub fn start(hub: Arc<Hub>) {
+    pub fn start(hub: Arc<Hub>, engine: Arc<crate::automation::Engine>) {
         register_services(&hub);
+        register_rule_service(&hub, &engine);
+        let w2: Weak<Hub> = Arc::downgrade(&hub);
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(std::time::Duration::from_secs(waste::TICK_SECS));
+            loop {
+                tick.tick().await;
+                let Some(h) = w2.upgrade() else { break };
+                if let Err(e) = waste::sample(&h, Utc::now()) {
+                    tracing::warn!("savings waste: {e:#}");
+                }
+            }
+        });
         let weak: Weak<Hub> = Arc::downgrade(&hub);
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(std::time::Duration::from_secs(SAMPLE_SECS));
@@ -529,7 +557,7 @@ pub fn register_services(hub: &Arc<Hub>) {
         DOMAIN,
         "report",
         "Savings report",
-        "What Alfred saved over a week, 30 days or a year: {text, money, unit, saved:[{value, unit, money}], by_domain:[{domain, label, money, saved, count, text}] (heating = less than a plain thermostat holding every room at its target), days:[{date, money}], tips:[{id, kind, title, why, monthly (estimated money per month), unit, action:{label, service, data} | {label, ask}}], tips_monthly}. Use it when asked what Alfred saved or how to save more.",
+        "What Alfred saved over a week, 30 days or a year, and energy wasted (waste:{kwh, money, unit, count, by_kind:[{kind, label, kwh, money, count}], recent:[{kind, label, name, start, end, kwh, money, estimated, ongoing}]}: heating with a window open or past its target or in an empty house, devices and lights on while nobody is home or overnight): {text, money, unit, saved:[{value, unit, money}], by_domain:[{domain, label, money, saved, count, text}] (heating = less than a plain thermostat holding every room at its target), days:[{date, money}], tips:[{id, kind, title, why, monthly (estimated money per month), unit, action:{label, service, data} | {label, ask}}], tips_monthly}. Use it when asked what Alfred saved or how to save more.",
         json!({ "period": { "description": "week (default), month or year", "example": "month" } }),
         crate::service_fn!(|hub, call| view(&hub, call.get_str("period").unwrap_or("week"), Utc::now())),
     );
@@ -554,7 +582,27 @@ pub fn register_services(hub: &Arc<Hub>) {
     );
 }
 
+/// `savings.add_rule {id}`: add the automation a repeated-waste tip offers. Admin only.
+pub fn register_rule_service(hub: &Arc<Hub>, engine: &Arc<crate::automation::Engine>) {
+    let eng = Arc::downgrade(engine);
+    hub.register_service(
+        DOMAIN,
+        "add_rule",
+        "Add a rule against waste",
+        "Add the automation a repeated-waste tip offers (id waste:<kind>:<entity> from savings.report tips), e.g. switch a plug off when everyone leaves. Nothing is switched off until this is called. Response: {automation_id, alias, message}. Admin only.",
+        json!({ "id": { "description": "Tip id from savings.report", "required": true, "example": "waste:away_device:switch.dehumidifier" } }),
+        Arc::new(move |hub: Arc<Hub>, call: crate::core::ServiceCall| {
+            let eng = eng.clone();
+            Box::pin(async move {
+                let engine = eng.upgrade().ok_or_else(|| anyhow!("automations are not running"))?;
+                waste::add_rule(&hub, &engine, call.get_str("id").ok_or_else(|| anyhow!("id required"))?, Utc::now())
+            })
+        }),
+    );
+}
+
 pub mod analyze;
+pub mod waste;
 
 #[cfg(test)]
 mod tests;

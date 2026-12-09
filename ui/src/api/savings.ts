@@ -35,8 +35,19 @@ export interface SavingsReport {
   days: { date: string; money: number; has_data: boolean }[];
   tips: SavingsTip[];
   tips_monthly: number;
+  /** Energy wasted in the period (heating with a window open, lights left on while away …). */
+  waste: WasteSummary;
   /** Last AI analysis (`savings.analyze`), null before the first. */
   ai: { at: string | null };
+}
+
+export interface WasteSummary {
+  kwh: number;
+  money: number;
+  unit: string;
+  count: number;
+  by_kind: { kind: string; label: string; kwh: number; money: number; count: number }[];
+  recent: { kind: string; label: string; name: string; start: string; end: string; kwh: number; money: number; estimated: boolean; ongoing: boolean }[];
 }
 
 export async function getSavings(period: SavingsPeriod): Promise<SavingsReport> {
