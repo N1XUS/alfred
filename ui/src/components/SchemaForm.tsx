@@ -28,17 +28,30 @@ export function schemaDefaults(schema: JSONSchema | null, options: Dict = {}): D
   return out;
 }
 
+/** `x-visible: { field: [values] }`: whether the field is shown for these values (hidden fields are not validated). */
+function fieldVisible(schema: JSONSchema | null, key: string, values: Dict): boolean {
+  const rule = schema?.properties?.[key]?.["x-visible"] as Record<string, unknown[]> | undefined;
+  return (
+    !rule ||
+    Object.entries(rule).every(([f, vals]) => {
+      const v = values[f] ?? schema?.properties?.[f]?.default;
+      return vals.map(String).includes(String(v ?? ""));
+    })
+  );
+}
+
 /** Validate against the subset we render; returns field → message. */
 export function validateSchema(schema: JSONSchema | null, values: Dict): Record<string, string> {
   const errors: Record<string, string> = {};
   const props = schema?.properties ?? {};
   for (const k of schema?.required ?? []) {
+    if (!fieldVisible(schema, k, values)) continue;
     const v = values[k];
     if (v === undefined || v === null || v === "") errors[k] = "Required";
   }
   for (const [k, p] of Object.entries(props)) {
     const v = values[k];
-    if (v === undefined || v === "" || errors[k]) continue;
+    if (v === undefined || v === "" || errors[k] || !fieldVisible(schema, k, values)) continue;
     const t = typeOf(p);
     if (t === "integer" || t === "number") {
       if (typeof v !== "number" || Number.isNaN(v)) errors[k] = "Must be a number";
@@ -70,13 +83,7 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
   return (
     <div class="flex flex-col gap-4">
       {entries.map(([key, p]) => {
-        const rule = p["x-visible"] as Record<string, unknown[]> | undefined;
-        const visible = () =>
-          !rule ||
-          Object.entries(rule).every(([f, vals]) => {
-            const v = props.values()[f] ?? props.schema?.properties?.[f]?.default;
-            return vals.map(String).includes(String(v ?? ""));
-          });
+        const visible = () => fieldVisible(props.schema, key, props.values());
         return <div class={visible() ? "contents" : "hidden"}>{renderField(key, p)}</div>;
       })}
     </div>
@@ -125,7 +132,9 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
             value={() => (Array.isArray(props.values()[key]) ? (props.values()[key] as unknown[]).map(String) : [])}
             onChange={(v: string[]) => set(key, v.length ? v : undefined)}
           />
-          {p.format === "areas" && !areas().length ? (
+          {err() ? (
+            <p class="text-xs text-danger">{err()}</p>
+          ) : p.format === "areas" && !areas().length ? (
             <p class="text-xs text-muted">No areas defined yet.</p>
           ) : p.description ? (
             <p class="text-xs text-muted">{p.description}</p>
@@ -137,7 +146,7 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
       return (
         <div class="flex flex-col gap-1">
           <Switch isSelected={() => !!props.values()[key]} onChange={(v: boolean) => set(key, v)} label={label} />
-          {p.description && <p class="text-xs text-muted">{p.description}</p>}
+          {err() ? <p class="text-xs text-danger">{err()}</p> : p.description ? <p class="text-xs text-muted">{p.description}</p> : null}
         </div>
       );
     }
@@ -155,7 +164,7 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
               set(key, v === "" ? undefined : orig);
             }}
           />
-          {p.description && <p class="text-xs text-muted">{p.description}</p>}
+          {err() ? <p class="text-xs text-danger">{err()}</p> : p.description ? <p class="text-xs text-muted">{p.description}</p> : null}
         </div>
       );
     }
