@@ -31,12 +31,17 @@ export function VoiceButton(props: {
   const busy = signal(false);
   const level = signal(0);
   let run: VoiceRun | null = null;
+  /** Unmounted: a run that was still waiting for the microphone must stop as soon as it starts. */
+  let disposed = false;
 
   clientEffect(() => {
     const s = micSupport();
     supported.set(s.ok);
     reason.set(s.reason ?? "");
-    return () => run?.cancel();
+    return () => {
+      disposed = true;
+      run?.cancel();
+    };
   });
 
   const start = async () => {
@@ -66,6 +71,10 @@ export function VoiceButton(props: {
           }
         },
       });
+      if (disposed) {
+        run.cancel();
+        return;
+      }
       props.recording.set(true);
       const r = await run.done;
       run = null;
@@ -79,7 +88,7 @@ export function VoiceButton(props: {
         toast.warning("Didn't catch that", { description: "No speech was recognised. Try again a little closer to the microphone." });
       }
     } catch (err) {
-      toast.danger("Microphone", { description: (err as Error).message, timeout: 7000 });
+      if (!disposed) toast.danger("Microphone", { description: (err as Error).message, timeout: 7000 });
     } finally {
       props.recording.set(false);
       level.set(0);
