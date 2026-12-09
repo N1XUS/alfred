@@ -245,13 +245,14 @@ fn restart() -> ! {
 }
 
 fn release_keygen(out: &std::path::Path) -> Result<()> {
-    use std::io::Write as _;
+    use std::io::{IsTerminal as _, Write as _};
     use std::os::unix::fs::OpenOptionsExt as _;
     let (secret, public) = alfred::update::keygen();
     let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(out).with_context(|| format!("{} (refusing to overwrite an existing key)", out.display()))?;
     writeln!(f, "{secret}")?;
     println!("{public}");
-    eprintln!("Secret key written to {} (keep it offline and backed up; anyone with it can publish updates). Public key above.", out.display());
+    let where_public = if std::io::stdout().is_terminal() { "printed above" } else { "written to standard output" };
+    eprintln!("Secret key written to {} (keep it offline and backed up; anyone with it can publish updates). Public key {where_public}.", out.display());
     Ok(())
 }
 
