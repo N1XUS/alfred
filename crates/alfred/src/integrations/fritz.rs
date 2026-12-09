@@ -159,8 +159,21 @@ pub struct Fritz {
     user: Mutex<String>,
     password: String,
     challenge: Mutex<Option<(DigestChallenge, u32)>>,
-    /// The host-list document works (false after a rights error: read hosts one by one).
+    /// The host-list document works (false after the box said the action is
+    /// unsupported or not allowed: read hosts one by one).
     use_list: AtomicBool,
+    /// When the list path was given up (retried every [`LIST_RETRY`]).
+    list_off_at: Mutex<Option<std::time::Instant>>,
+}
+
+/// After a downgrade to one-by-one reads, try the host-list document again this often
+/// (the user may have granted the rights since).
+const LIST_RETRY: Duration = Duration::from_secs(3600);
+
+/// SOAP faults that mean the host-list action is not available to this user /
+/// firmware: 401 invalid action, 602 optional action not implemented, 606 not authorized.
+fn list_unsupported(e: &SoapError) -> bool {
+    matches!(e, SoapError::Fault(401 | 602 | 606))
 }
 
 impl std::fmt::Debug for Fritz {
@@ -182,7 +195,7 @@ fn net_err(e: reqwest::Error) -> FetchError {
 impl Fritz {
     pub fn new(base: &str, user: &str, password: &str, timeout: Duration) -> Self {
         let http = reqwest::Client::builder().timeout(timeout).connect_timeout(timeout.min(Duration::from_secs(5))).build().unwrap_or_default();
-        Self { http, base: base.trim_end_matches('/').to_owned(), user: Mutex::new(user.to_owned()), password: password.to_owned(), challenge: Mutex::new(None), use_list: AtomicBool::new(true) }
+        Self { http, base: base.trim_end_matches('/').to_owned(), user: Mutex::new(user.to_owned()), password: password.to_owned(), challenge: Mutex::new(None), use_list: AtomicBool::new(true), list_off_at: Mutex::new(None) }
     }
 
     /// Send a request, answering the digest challenge (cached; renewed once on 401).
@@ -298,15 +311,26 @@ impl Fritz {
 #[async_trait]
 impl Source for Fritz {
     async fn clients(&self) -> Result<Vec<Client>, FetchError> {
-        if self.use_list.load(Ordering::Relaxed) {
+        let retry = self.list_off_at.lock().is_some_and(|t| t.elapsed() >= LIST_RETRY);
+        if self.use_list.load(Ordering::Relaxed) || retry {
             match self.host_list().await {
-                Ok(c) => return Ok(c),
+                Ok(c) => {
+                    if !self.use_list.swap(true, Ordering::Relaxed) {
+                        tracing::info!("fritz {}: host list document available again", self.base);
+                    }
+                    *self.list_off_at.lock() = None;
+                    return Ok(c);
+                }
                 Err(SoapError::Fetch(e @ (FetchError::Unreachable(_) | FetchError::RateLimited(_)))) => return Err(e),
                 Err(SoapError::Fetch(FetchError::Auth(m))) if m.contains("username or password") => return Err(FetchError::Auth(m)),
-                Err(e) => {
-                    tracing::info!("fritz {}: host list document not available ({e:?}); reading hosts one by one", self.base);
-                    self.use_list.store(false, Ordering::Relaxed);
+                Err(e) if list_unsupported(&e) => {
+                    if self.use_list.swap(false, Ordering::Relaxed) {
+                        tracing::info!("fritz {}: host list document not available ({e:?}); reading hosts one by one", self.base);
+                    }
+                    *self.list_off_at.lock() = Some(std::time::Instant::now());
                 }
+                // A glitch (busy box, odd answer): one-by-one this time, the document again next poll.
+                Err(e) => tracing::debug!("fritz {}: host list failed ({e:?}); one by one this poll", self.base),
             }
         }
         self.hosts_one_by_one().await
@@ -411,6 +435,8 @@ mod tests {
         hosts: Vec<(String, String, bool, &'static str)>,
         auth_fails: u32,
         requests: Vec<String>,
+        /// The host-list document fails (HTTP 500) this many more times.
+        list_glitches: u32,
     }
     type M = Arc<Mutex<Mock>>;
 
@@ -454,6 +480,10 @@ mod tests {
         match (path.as_str(), action.as_str()) {
             ("/upnp/control/hosts", "X_AVM-DE_GetHostListPath") if s.rights => soap_reply(&action, "<NewX_AVM-DE_HostListPath>/devicehostlist.lua?sid=abc</NewX_AVM-DE_HostListPath>"),
             ("/upnp/control/hosts", "X_AVM-DE_GetHostListPath") => fault(606),
+            ("/devicehostlist.lua", _) if s.list_glitches > 0 => {
+                s.list_glitches -= 1;
+                (StatusCode::INTERNAL_SERVER_ERROR, "busy").into_response()
+            }
             ("/devicehostlist.lua", _) => format!("<List>{}</List>", s.hosts.iter().enumerate().map(|(i, x)| item(i, x)).collect::<String>()).into_response(),
             ("/upnp/control/hosts", "GetHostNumberOfEntries") => soap_reply(&action, &format!("<NewHostNumberOfEntries>{}</NewHostNumberOfEntries>", s.hosts.len())),
             ("/upnp/control/hosts", "GetGenericHostEntry") => {
@@ -471,7 +501,7 @@ mod tests {
 
     async fn start(rights: bool) -> (M, String) {
         let hosts = vec![(PHONE.to_owned(), "Annas-iPhone".to_owned(), true, "802.11"), (TV.to_owned(), "LG &amp; TV".to_owned(), false, "Ethernet")];
-        let m = Arc::new(Mutex::new(Mock { rights, hosts, auth_fails: 0, requests: vec![] }));
+        let m = Arc::new(Mutex::new(Mock { rights, hosts, auth_fails: 0, requests: vec![], list_glitches: 0 }));
         let host = serve(axum::Router::new().fallback(handle).with_state(m.clone())).await;
         (m, host)
     }
@@ -529,6 +559,23 @@ mod tests {
         assert_eq!(r["total"], 2);
         assert_eq!(r["clients"].as_array().unwrap().iter().find(|c| c["mac"] == TV).unwrap()["name"], "LG & TV");
         assert!(m.lock().requests.iter().filter(|r| r.as_str() == "GetGenericHostEntry").count() >= 2);
+    }
+
+    #[tokio::test]
+    async fn host_list_glitch_does_not_downgrade_for_good() {
+        let (m, host) = start(true).await;
+        let (h, _d) = hub();
+        let mut c = ctx(&h, DOMAIN, json!({"host": host, "username": USER, "password": PASS, "track": format!("{PHONE}=Anna"), "router_sensors": false}));
+        let rt = setup_router(&mut c).await.unwrap();
+        m.lock().list_glitches = 1;
+        rt.poll().await.unwrap();
+        assert_eq!(h.states.get("device_tracker.anna").map(|s| s.state).as_deref(), Some("home"));
+        assert_eq!(rt.status()["host_list"], "document", "a transient failure keeps the document path");
+        let before = m.lock().requests.iter().filter(|r| r.as_str() == "GetGenericHostEntry").count();
+        assert!(before >= 2, "fell back to one-by-one for that poll");
+        rt.poll().await.unwrap();
+        let after = m.lock().requests.iter().filter(|r| r.as_str() == "GetGenericHostEntry").count();
+        assert_eq!(after, before, "next poll uses the document again");
     }
 
     #[tokio::test]

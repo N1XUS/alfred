@@ -204,10 +204,32 @@ impl Openwrt {
         Err(Ubus::Denied)
     }
 
+    /// `list` with the session, with the same re-login as [`Self::call`].
+    /// uhttpd filters `list` by the session's ACL, so an expired session can
+    /// answer an empty list instead of "access denied": an empty answer is
+    /// only trusted after a fresh login.
     async fn list(&self, pattern: &str) -> Result<Vec<String>, Ubus> {
-        let sid = self.sid.lock().clone().unwrap_or_default();
-        let v = self.rpc("list", json!([sid, pattern])).await?;
-        Ok(v.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default())
+        let mut fresh = false;
+        for attempt in 0..2 {
+            if self.sid.lock().is_none() {
+                self.login().await.map_err(Ubus::Fetch)?;
+                fresh = true;
+            }
+            let sid = self.sid.lock().clone().unwrap_or_default();
+            match self.rpc("list", json!([sid, pattern])).await {
+                Err(Ubus::Denied) if attempt == 0 => *self.sid.lock() = None,
+                Ok(v) => {
+                    let keys: Vec<String> = v.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
+                    if keys.is_empty() && !fresh && attempt == 0 {
+                        *self.sid.lock() = None;
+                        continue;
+                    }
+                    return Ok(keys);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Err(Ubus::Denied)
     }
 
     async fn via_iwinfo(&self) -> Result<Vec<Client>, Ubus> {
@@ -349,6 +371,8 @@ mod tests {
         sid: Option<String>,
         logins: Vec<bool>,
         stations: Vec<&'static str>,
+        /// Like uhttpd: `list` with an expired session answers `{}` (ACL-filtered) instead of an error.
+        list_filters: bool,
     }
     type M = Arc<Mutex<Mock>>;
 
@@ -360,7 +384,7 @@ mod tests {
         let mut s = m.lock();
         if req["method"] == "list" {
             if p[0].as_str() != s.sid.as_deref() {
-                return err(-32002);
+                return if s.list_filters { Json(json!({"jsonrpc": "2.0", "id": id, "result": {}})) } else { err(-32002) };
             }
             return Json(json!({"jsonrpc": "2.0", "id": id, "result": {"hostapd.phy0-ap0": {"get_clients": {}}}}));
         }
@@ -391,7 +415,7 @@ mod tests {
     }
 
     async fn start(iwinfo: bool) -> (M, String) {
-        let m = Arc::new(Mutex::new(Mock { iwinfo, sid: None, logins: vec![], stations: vec![PHONE, LAPTOP] }));
+        let m = Arc::new(Mutex::new(Mock { iwinfo, sid: None, logins: vec![], stations: vec![PHONE, LAPTOP], list_filters: false }));
         let host = serve(axum::Router::new().route("/ubus", axum::routing::post(handle)).with_state(m.clone())).await;
         (m, host)
     }
@@ -439,6 +463,20 @@ mod tests {
         assert_eq!(rt.status()["stations_via"], "hostapd");
         let id = h.states.domain("device_tracker")[0].entity_id.clone();
         assert_eq!(h.states.get(&id).unwrap().attributes["connection"], "5 GHz");
+        // Expired session: `list` re-logs in (denied or ACL-filtered empty answer) instead of
+        // reporting "nobody connected" as a fresh success.
+        for filters in [false, true] {
+            let before = m.lock().logins.len();
+            {
+                let mut s = m.lock();
+                s.sid = Some("expired".into());
+                s.list_filters = filters;
+            }
+            rt.poll().await.unwrap();
+            assert_eq!(m.lock().logins.len(), before + 1, "one re-login (list_filters={filters})");
+            assert_eq!(h.states.get(&id).unwrap().state, "home");
+            assert_eq!(rt.list_clients("all").await.unwrap()["total"], 2);
+        }
         m.lock().stations.clear();
         let r = rt.list_clients("all").await.unwrap();
         assert_eq!(r["total"], 2, "cached list until the next poll");
