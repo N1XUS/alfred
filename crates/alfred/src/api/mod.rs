@@ -217,12 +217,26 @@ pub fn is_admin_only_service(domain: &str, service: &str) -> bool {
         || (domain == crate::smart_charge::DOMAIN && crate::smart_charge::is_admin_only(service))
         || (domain == crate::smart_mow::DOMAIN && crate::smart_mow::is_admin_only(service))
         || (domain == crate::savings::DOMAIN && matches!(service, "analyze" | "add_rule"))
+        // cloud calls return device local keys
+        || (domain == crate::integrations::tuya::DOMAIN && crate::integrations::tuya::is_admin_only(service))
+        // rewrites Zigbee2MQTT's configuration.yaml (MQTT server and credentials, frontend auth)
+        || (domain == "zigbee2mqtt" && service == "set_options")
 }
 
 /// Non-admins may not call sensitive or admin-only services.
 pub fn check_service_allowed(user: &User, domain: &str, service: &str) -> Result<(), ApiError> {
     if (is_sensitive_service(domain, service) || is_admin_only_service(domain, service)) && !user.is_admin && !(domain == "ai" && service == "ask") {
         return Err(ApiError(StatusCode::FORBIDDEN, format!("{domain}.{service} requires an admin")));
+    }
+    Ok(())
+}
+
+/// Firing events is for admins: automations and the UI trust the bus (a forged
+/// `state_changed` / `automation_triggered` would pass for a real one). Users may
+/// only report a scanned tag (mobile apps).
+pub fn check_fire_allowed(user: &User, event_type: &str) -> Result<(), ApiError> {
+    if !user.is_admin && event_type != crate::automation::engine::EVENT_TAG_SCANNED {
+        return Err(ApiError(StatusCode::FORBIDDEN, format!("firing {event_type} requires an admin")));
     }
     Ok(())
 }
@@ -254,12 +268,145 @@ pub fn redact_options(options: &mut serde_json::Map<String, serde_json::Value>, 
     for (k, v) in options.iter_mut() {
         if !v.is_null() && is_secret_option(k, schema) {
             *v = serde_json::Value::String(REDACTED.into());
+        } else {
+            redact_nested(v);
+        }
+    }
+}
+
+/// JSON / YAML text holding a list or map (e.g. a textarea of devices), parsed.
+fn parse_structured(s: &str) -> Option<serde_json::Value> {
+    let t = s.trim();
+    let v: serde_json::Value = if t.starts_with('[') || t.starts_with('{') {
+        serde_json::from_str(t).ok()?
+    } else if t.contains('\n') {
+        serde_yaml::from_str(t).ok()?
+    } else {
+        return None;
+    };
+    (v.is_array() || v.is_object()).then_some(v)
+}
+
+/// Redact secret-named scalars ([`is_secret_key`]) inside nested objects and
+/// arrays, and inside JSON / YAML text holding them (re-emitted as JSON).
+/// Returns whether anything was redacted.
+fn redact_nested(v: &mut serde_json::Value) -> bool {
+    use serde_json::Value;
+    match v {
+        Value::Object(m) => {
+            let mut changed = false;
+            for (k, c) in m.iter_mut() {
+                if is_secret_key(k) && matches!(c, Value::String(_) | Value::Number(_)) {
+                    if c.as_str() != Some(REDACTED) {
+                        *c = Value::String(REDACTED.into());
+                        changed = true;
+                    }
+                } else {
+                    changed |= redact_nested(c);
+                }
+            }
+            changed
+        }
+        Value::Array(a) => a.iter_mut().fold(false, |ch, c| redact_nested(c) | ch),
+        Value::String(s) => {
+            let Some(mut p) = parse_structured(s) else { return false };
+            if !redact_nested(&mut p) {
+                return false;
+            }
+            *v = Value::String(serde_json::to_string_pretty(&p).unwrap_or_default());
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Keys identifying a list element (a device, a host) when matching an edited
+/// list against the stored one.
+const ID_KEYS: [&str; 7] = ["device_id", "id", "unique_id", "entity_id", "mac", "host", "name"];
+
+fn match_element<'a>(new: &serde_json::Value, old: &'a [serde_json::Value], idx: usize) -> Option<&'a serde_json::Value> {
+    if let Some(n) = new.as_object() {
+        for k in ID_KEYS {
+            if let Some(id) = n.get(k).filter(|v| v.is_string() || v.is_number()) {
+                return old.iter().find(|o| o.get(k) == Some(id));
+            }
+        }
+    }
+    old.get(idx)
+}
+
+/// Put stored secrets back where `new` holds [`REDACTED`] inside nested
+/// objects, arrays and JSON / YAML text (the counterpart of [`redact_nested`]).
+fn restore_nested(new: &mut serde_json::Value, old: &serde_json::Value) {
+    use serde_json::Value;
+    match new {
+        Value::Object(n) => {
+            let Some(o) = old.as_object() else { return };
+            for (k, nv) in n.iter_mut() {
+                let Some(ov) = o.get(k) else { continue };
+                if nv.as_str() == Some(REDACTED) && is_secret_key(k) {
+                    *nv = ov.clone();
+                } else {
+                    restore_nested(nv, ov);
+                }
+            }
+        }
+        Value::Array(n) => {
+            let parsed;
+            let o = match old {
+                Value::Array(o) => o,
+                Value::String(s) => match parse_structured(s) {
+                    Some(Value::Array(a)) => {
+                        parsed = a;
+                        &parsed
+                    }
+                    _ => return,
+                },
+                _ => return,
+            };
+            for (i, nv) in n.iter_mut().enumerate() {
+                if let Some(ov) = match_element(nv, o, i) {
+                    restore_nested(nv, ov);
+                }
+            }
+        }
+        Value::String(s) if s.contains(REDACTED) => {
+            // Text unchanged since it was shown: keep the stored text verbatim.
+            let mut shown = old.clone();
+            if redact_nested(&mut shown) && shown.as_str() == Some(s.as_str()) {
+                *new = old.clone();
+                return;
+            }
+            let Some(mut p) = parse_structured(s) else { return };
+            let o = match old {
+                Value::String(os) => parse_structured(os),
+                v @ (Value::Array(_) | Value::Object(_)) => Some(v.clone()),
+                _ => None,
+            };
+            if let Some(o) = o {
+                restore_nested(&mut p, &o);
+                *new = Value::String(serde_json::to_string_pretty(&p).unwrap_or_default());
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Restore nested secrets ([`REDACTED`] inside list / map / text options) from
+/// the stored options. Top-level secrets: see [`keep_secrets`].
+pub fn keep_nested_secrets(new: &mut serde_json::Map<String, serde_json::Value>, old: &serde_json::Map<String, serde_json::Value>) {
+    for (k, v) in new.iter_mut() {
+        if let Some(ov) = old.get(k) {
+            if v.as_str() != Some(REDACTED) {
+                restore_nested(v, ov);
+            }
         }
     }
 }
 
 /// Reconfigure without re-entering secrets: a secret option that is missing
 /// or [`REDACTED`] in `new` keeps its stored value; an explicit `null` clears it.
+/// Nested secrets (e.g. `local_key` in a device list) are restored too.
 pub fn keep_secrets(new: &mut serde_json::Map<String, serde_json::Value>, old: &serde_json::Map<String, serde_json::Value>, schema: Option<&serde_json::Value>) {
     for (k, v) in old {
         if !is_secret_option(k, schema) {
@@ -279,6 +426,7 @@ pub fn keep_secrets(new: &mut serde_json::Map<String, serde_json::Value>, old: &
         }
     }
     new.retain(|_, v| !(v.is_null() || v.as_str() == Some(REDACTED)));
+    keep_nested_secrets(new, old);
 }
 
 impl FromRequestParts<AppState> for CurrentUser {

@@ -54,7 +54,7 @@ fn status(t: &Toolbox, grant: &Grant, args: &Value) -> Value {
         if !grant.allows(hub, &p.entity_id) || want.as_ref().is_some_and(|w| *w != slugify(&p.name()) && *w != p.entity_id.trim_start_matches("person.") && *w != p.name().to_lowercase()) {
             continue;
         }
-        let trackers: Vec<State> = ids.iter().filter_map(|i| hub.states.get(i)).collect();
+        let trackers: Vec<State> = ids.iter().filter(|i| grant.allows(hub, i)).filter_map(|i| hub.states.get(i)).collect();
         persons.push(json!({
             "entity_id": p.entity_id, "name": p.name(), "state": p.state, "since": p.last_changed.to_rfc3339(),
             "why": person_why(&p, &trackers), "source": p.attributes.get("source"),
@@ -62,7 +62,7 @@ fn status(t: &Toolbox, grant: &Grant, args: &Value) -> Value {
         }));
     }
     let unassigned: Vec<Value> = hub.states.domain("device_tracker").iter().filter(|s| !linked.contains(&s.entity_id) && grant.allows(hub, &s.entity_id)).map(tracker_json).collect();
-    let home = hub.states.get("zone.home").map(|z| z.state);
+    let home = hub.states.get("zone.home").filter(|z| grant.allows(hub, &z.entity_id)).map(|z| z.state);
     json!({
         "people_home": home,
         "persons": persons,

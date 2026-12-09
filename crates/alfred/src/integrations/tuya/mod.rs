@@ -36,6 +36,13 @@ const HEARTBEAT: Duration = Duration::from_secs(10);
 const CMD_TIMEOUT: Duration = Duration::from_secs(10);
 /// Same key the integration manager uses for entries.
 const K_ENTRY: &str = "config_entries/";
+pub const DOMAIN: &str = "tuya";
+
+/// Cloud services return device local keys (and sign requests with the
+/// project secret): admins only.
+pub fn is_admin_only(service: &str) -> bool {
+    matches!(service, "cloud_import" | "refresh_keys")
+}
 
 // ------------------------------------------------------------------ device config
 
@@ -684,7 +691,12 @@ fn register_services(ctx: &mut SetupCtx, inner: Arc<Inner>) {
         }),
         inner_fn!(i, |hub, call| {
             let mut opts: Map<String, Value> = hub.storage.get::<ConfigEntry>(&format!("{K_ENTRY}{}", i.entry_id))?.map(|e| e.options).unwrap_or_default();
-            for (src, dst) in [("client_id", "cloud_client_id"), ("client_secret", "cloud_client_secret"), ("region", "cloud_region"), ("device_id", "cloud_device_id"), ("base_url", "cloud_base_url")] {
+            // No base URL from call data: the request is signed with the project
+            // secret, so it only goes to the region's endpoint (or the entry's).
+            if call.data.get("region").is_some_and(Value::is_string) {
+                opts.remove("cloud_base_url");
+            }
+            for (src, dst) in [("client_id", "cloud_client_id"), ("client_secret", "cloud_client_secret"), ("region", "cloud_region"), ("device_id", "cloud_device_id")] {
                 if let Some(v) = call.data.get(src).filter(|v| v.is_string()) {
                     opts.insert(dst.into(), v.clone());
                 }

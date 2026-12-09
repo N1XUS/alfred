@@ -248,9 +248,11 @@ impl PluginManager {
         self.hub.storage.get(&format!("{K_OPTS}{id}")).ok().flatten().unwrap_or_default()
     }
 
-    /// Save options and restart the plugin so they take effect.
-    pub async fn set_options(self: &Arc<Self>, id: &str, opts: Map<String, Value>) -> Result<()> {
+    /// Save options and restart the plugin so they take effect. Secrets shown
+    /// redacted and sent back (or left out) keep their stored values.
+    pub async fn set_options(self: &Arc<Self>, id: &str, mut opts: Map<String, Value>) -> Result<()> {
         let schema = self.plugins.lock().get(id).ok_or_else(|| anyhow!("plugin not found"))?.manifest.config_schema.clone();
+        crate::api::keep_secrets(&mut opts, &self.options(id), schema.as_ref());
         if let Some(s) = &schema {
             crate::integrations::validate_options(s, &opts)?;
         }

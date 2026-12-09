@@ -35,7 +35,21 @@ async fn unignore(State(s): State<AppState>, _a: Admin, Path(id): Path<String>) 
 }
 
 /// Pre-filled config flow; the client shows the integration form and submits
-/// it through the normal entry endpoints. Nothing is created here.
+/// it through the normal entry endpoints. Nothing is created here. Stored
+/// secrets (an existing entry's or plugin's) come back redacted; saving keeps them.
 async fn flow(State(s): State<AppState>, _a: Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    Ok(Json(json!(s.discovery.flow(&id)?)))
+    let mut f = s.discovery.flow(&id)?;
+    redact_flow(&s, &mut f);
+    Ok(Json(json!(f)))
+}
+
+fn redact_flow(s: &AppState, f: &mut crate::discovery::Flow) {
+    let schema = if f.kind == "plugin" {
+        s.plugins.info(&f.domain).and_then(|p| p.config_schema)
+    } else if f.entry_id.is_some() {
+        s.integrations.get(&f.domain).map(|i| i.config_schema())
+    } else {
+        return; // a new entry: only discovered values, and create has nothing to keep
+    };
+    super::redact_options(&mut f.options, schema.as_ref());
 }

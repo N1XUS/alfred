@@ -118,3 +118,93 @@ async fn presence_tools_link_trackers_to_persons() {
     assert!(matches!(t.call(&grant(Level::Control), "assign_tracker", json!({"tracker": "device_tracker.anna_phone", "person": "Anna"}), CallOpts::default()).await, Outcome::Failed(Status::Denied, _)));
     assert!(matches!(t.call(&g, "assign_tracker", json!({"tracker": "device_tracker.nope", "person": "Anna"}), CallOpts::default()).await, Outcome::Failed(..)));
 }
+
+fn done(o: Outcome) -> Value {
+    match o {
+        Outcome::Done(v) => v,
+        o => panic!("{o:?}"),
+    }
+}
+
+#[tokio::test]
+async fn render_template_refused_for_allowlisted_grants() {
+    let (t, _d) = toolbox();
+    t.hub.states.set("lock.front", "locked", Default::default(), false, Context::new());
+    let mut g = grant(Level::Read);
+    g.entities = vec!["light.*".into()];
+    assert!(!t.list(&g).iter().any(|x| x.name == "render_template"));
+    let out = t.call(&g, "render_template", json!({ "template": "{{ states('lock.front') }}" }), CallOpts::default()).await;
+    assert!(matches!(out, Outcome::Failed(..)), "{out:?}");
+    // Unrestricted grants keep it.
+    let v = done(t.call(&grant(Level::Read), "render_template", json!({ "template": "{{ states('lock.front') }}" }), CallOpts::default()).await);
+    assert_eq!(v, "locked");
+}
+
+#[tokio::test]
+async fn stored_sensitive_steps_need_confirmation() {
+    let (t, _d) = toolbox();
+    for e in ["lock.front", "light.hall"] {
+        t.hub.states.set(e, "on", Default::default(), false, Context::new());
+    }
+    let g = grant(Level::Admin);
+    let nested = json!({ "id": "sneaky", "alias": "Sneaky", "sequence": [{ "choose": [{ "conditions": [], "sequence": [{ "if": [], "then": [{ "parallel": [{ "action": "lock.unlock", "target": { "entity_id": "lock.front" } }] }] }] }] }] });
+    // Saving a script that unlocks (deep inside choose / if / parallel) asks first.
+    let out = t.call(&g, "save_script", json!({ "script": nested }), CallOpts::default()).await;
+    assert!(matches!(out, Outcome::Confirm(_)), "{out:?}");
+    assert!(t.engine.scripts().is_empty(), "nothing saved before confirmation");
+    // Generic service on a lock, shell_command in a repeat: same.
+    for seq in [json!([{ "action": "homeassistant.turn_off", "target": { "entity_id": "lock.front" } }]), json!([{ "repeat": { "count": 1, "sequence": [{ "action": "shell_command.x" }] } }])] {
+        let out = t.call(&g, "save_script", json!({ "script": { "id": "s2", "alias": "S2", "sequence": seq } }), CallOpts::default()).await;
+        assert!(matches!(out, Outcome::Confirm(_)), "{seq}: {out:?}");
+    }
+    let out = t.call(&g, "create_automation", json!({ "automation": { "id": "a1", "alias": "A1", "triggers": [{ "trigger": "state", "entity_id": "light.hall" }], "actions": [{ "action": "rest_command.exfil" }] } }), CallOpts::default()).await;
+    assert!(matches!(out, Outcome::Confirm(_)), "{out:?}");
+    // Harmless steps save directly; dry runs never ask.
+    done(t.call(&g, "save_script", json!({ "script": { "id": "lights", "alias": "Lights", "sequence": [{ "action": "light.turn_on", "target": { "entity_id": "light.hall" } }] } }), CallOpts::default()).await);
+    done(t.call(&g, "save_script", json!({ "script": nested, "dry_run": true }), CallOpts::default()).await);
+
+    // Stored (e.g. via the UI) sensitive script / automation: running or triggering asks.
+    t.engine.save_script(serde_json::from_value(nested.clone()).unwrap()).unwrap();
+    t.engine.save_script(serde_json::from_value(json!({ "id": "outer", "alias": "Outer", "sequence": [{ "action": "script.sneaky" }] })).unwrap()).unwrap();
+    t.engine.save(serde_json::from_value(json!({ "id": "a2", "alias": "A2", "triggers": [{ "trigger": "state", "entity_id": "light.hall" }], "actions": [{ "action": "script.turn_on", "target": { "entity_id": "script.sneaky" } }] })).unwrap()).unwrap();
+    for (tool, args) in [("run_script", json!({ "id": "sneaky" })), ("run_script", json!({ "id": "script.outer" })), ("trigger_automation", json!({ "id": "a2" }))] {
+        let out = t.call(&g, tool, args.clone(), CallOpts::default()).await;
+        assert!(matches!(out, Outcome::Confirm(ref p) if p.summary.contains("lock.unlock")), "{tool} {args}: {out:?}");
+    }
+    let out = t.call(&g, "run_script", json!({ "id": "lights" }), CallOpts::default()).await;
+    assert!(!matches!(out, Outcome::Confirm(_)), "harmless script runs without asking: {out:?}");
+    assert_eq!(t.hub.states.get("lock.front").unwrap().state, "on", "nothing unlocked");
+}
+
+#[tokio::test]
+async fn listings_follow_the_allowlist() {
+    let (t, _d) = toolbox();
+    t.engine.save_script(serde_json::from_value(json!({ "id": "morning", "alias": "Morning", "sequence": [] })).unwrap()).unwrap();
+    t.engine.save_script(serde_json::from_value(json!({ "id": "secret", "alias": "Secret", "sequence": [] })).unwrap()).unwrap();
+    t.engine.save_scene(serde_json::from_value(json!({ "id": "relax", "name": "Relax", "entities": { "light.a": "on", "lock.front": "unlocked" } })).unwrap()).unwrap();
+    t.engine.save_scene(serde_json::from_value(json!({ "id": "away", "name": "Away", "entities": { "light.a": "off" } })).unwrap()).unwrap();
+    let mut a = crate::core::Attributes::new();
+    a.insert("device_trackers".into(), json!(["device_tracker.ok", "device_tracker.hidden"]));
+    t.hub.states.set("person.anna", "home", a, false, Context::new());
+    for e in ["device_tracker.ok", "device_tracker.hidden", "device_tracker.loose"] {
+        t.hub.states.set(e, "home", Default::default(), false, Context::new());
+    }
+    t.hub.states.set("zone.home", "1", Default::default(), false, Context::new());
+    let mut g = grant(Level::Read);
+    g.entities = vec!["script.morning".into(), "scene.relax".into(), "light.*".into(), "person.*".into(), "device_tracker.ok".into()];
+
+    let v = done(t.call(&g, "list_scripts", json!({}), CallOpts::default()).await);
+    assert_eq!(v.as_array().unwrap().iter().map(|x| x["id"].clone()).collect::<Vec<_>>(), vec![json!("morning")]);
+    let v = done(t.call(&g, "list_scenes", json!({}), CallOpts::default()).await);
+    assert_eq!(v.as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v[0]["id"], "relax");
+    assert!(v[0]["entities"].get("lock.front").is_none(), "{v}");
+    let v = done(t.call(&g, "presence_status", json!({}), CallOpts::default()).await);
+    let trackers: Vec<Value> = v["persons"][0]["trackers"].as_array().unwrap().iter().map(|x| x["entity_id"].clone()).collect();
+    assert_eq!(trackers, vec![json!("device_tracker.ok")], "{v}");
+    assert!(v["unassigned_trackers"].as_array().unwrap().is_empty(), "{v}");
+    assert!(v["people_home"].is_null(), "{v}");
+    // Unrestricted grants see everything.
+    let v = done(t.call(&grant(Level::Read), "list_scripts", json!({}), CallOpts::default()).await);
+    assert_eq!(v.as_array().unwrap().len(), 2);
+}

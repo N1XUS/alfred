@@ -115,7 +115,7 @@ AI SSE stream errors: `event: error`, data `{ "message" }`.
 | DELETE | `/api/states/:entity_id` (admin) | – | `{}` |
 | GET | `/api/services` | – | `[ServiceDesc]` |
 | POST | `/api/services/:domain/:service` | `{ "entity_id"?: string\|[string], "area_id"?: string\|[string], ...data }` | `{ "changed_states": [State], "response": any }`; 403 for non-admins on sensitive services (below) |
-| POST | `/api/events/:event_type` | data object | `{}` |
+| POST | `/api/events/:event_type` (admin; users: `tag_scanned` only) | data object | `{}`; 403 otherwise (forged `state_changed` etc.) |
 | GET | `/api/history?entity_id=a,b&start=ISO&end=ISO` | – | `{ "<entity_id>": [ { "state","attributes","last_changed" } ] }` |
 | GET | `/api/logbook?start=ISO&end=ISO&entity_id=` | – | `[{ "when","entity_id","name","message","domain","context_user_id" }]` |
 | POST | `/api/template` | `{ "template","variables"? }` | `{ "result": string }`; limits: 2 M instructions (fuel), 256 KiB output, 5 s |
@@ -270,6 +270,8 @@ Blueprint = { "domain": "automation"|"script", "path", "name", "description", "a
 
 **Sensitive services** (REST + WS `call_service`: admin only; AI: only with `ai.allow_sensitive` and an admin caller): `rest.*`, `rest_command.*`, `shell_command.*`, `command_line.*`, `python_script.*`, `mqtt.publish`, `mqtt.dump`, `scene.create`, `ai.*` (except `ai.ask`), `system.*`, `homeassistant.restart|stop|reload_*`.
 
+**Admin-only services** (not "sensitive"; AI admins may call them unconfirmed), among others: `tuya.cloud_import`, `tuya.refresh_keys` (return local keys; cloud URL only from the region / entry, never from call data), `zigbee2mqtt.set_options` (rewrites Z2M config).
+
 `rest.call` refuses loopback / unspecified / link-local targets (127.0.0.0/8, ::1, 0.0.0.0, 169.254.0.0/16, fe80::/10), also via DNS or redirects, unless `"allow_local": true`. LAN addresses are allowed.
 
 ### Integrations & plugins
@@ -306,7 +308,10 @@ OAuth2 integrations list `"oauth2": { "console_url","credentials": bool,"device"
 
 `ConfigEntry = { "entry_id","domain","title","options":{},"state":"loaded"\|"failed"\|"not_loaded","error"? }`
 
-Integration secrets are write-only: `options` values of secret fields (schema properties with `format: "password"`; keys outside the schema named like `password`, `token`, `secret`, `api_key`, `*_key`, `psk`, `auth`) are `"********"` in every integration response, admins included (`GET /api/plugins`: non-admins only). Reconfigure (`PUT /api/integrations/entries/:id`) keeps a stored secret when its key is omitted or `"********"`; `null` clears it.
+Integration secrets are write-only: `options` values of secret fields (schema properties with `format: "password"`; keys outside the schema named like `password`, `token`, `secret`, `api_key`, `*_key`, `psk`, `auth`) are `"********"` in every integration, plugin and discovery-flow response, admins included.
+- Nested too: secret-named keys inside list / object options (Tuya `devices` / `cloud_devices` → `local_key`, `key`) and inside JSON / YAML text options (re-emitted as JSON).
+- Reconfigure (`PUT /api/integrations/entries/:id`, `PUT /api/plugins/:id/options`) keeps a stored secret when its key is omitted or `"********"`; `null` clears it.
+- Nested `"********"` restored from the stored value: list elements matched by `device_id` / `id` / `unique_id` / `entity_id` / `mac` / `host` / `name`, else by position; untouched text kept verbatim.
 
 - `GET /api/plugins/registry?refresh=1`: refresh (fetch all registries) for admins only; non-admins always get the cached listing, without `errors`.
 - Plugin store: archive/registry downloads must be https (http only to localhost) on every redirect hop; archives capped at 256 MiB extracted / 20 000 entries; git sources must be `https://` or ssh (`http://` only for localhost; `git://` refused).
@@ -407,6 +412,11 @@ S→C {"type":"auth_ok"} | {"type":"auth_invalid","message":"..."}
 Token also accepted as `?access_token=` query (browser) — first frame then skipped and server sends `auth_ok` directly.
 
 Limits per connection: 256 subscriptions (`too_many_subscriptions`); reusing a subscription `id` replaces (stops) the previous one; 32 concurrent `call_service` (`too_many_calls`). `call_service` of a sensitive service by a non-admin → `unauthorized`. `render_template` has the `/api/template` limits.
+
+Non-admins (WS):
+- `fire_event` → `unauthorized` except `tag_scanned` (as `POST /api/events`).
+- `subscribe_events` limited to: `state_changed`, `call_service`, `automation_triggered`, `automation_reloaded`, `script_started`, `scene_reloaded`, `component_loaded`, `core_config_updated`, `service_registered`, `service_removed`, `themes_updated`, `panels_updated`, `lovelace_updated`, `*_registry_updated` (area, device, entity, floor, label, category, repairs_issue), `persistent_notifications_updated`, `homeassistant_started`, `homeassistant_stop`, `house_updated`, `heating_updated`, `mcp_confirmation_created`, `mcp_confirmation_resolved`. Other type → `unauthorized`; no `event_type` → only these.
+- `call_service` events: secret fields in the data (`code`, `*_code`, `pin`, `password`, `token`, `*_key`, …) are `"********"`.
 
 Commands (every command carries an integer `id`, response echoes it):
 
