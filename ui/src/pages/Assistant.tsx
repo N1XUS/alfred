@@ -18,7 +18,7 @@ import { Bot, History, Mic, MicOff, Plus, Sparkles, WifiOff } from "lucide";
 import { api, errorMessage, rawRequest } from "../api/client.ts";
 import type { ConversationSummary, ToolCall } from "../api/types.ts";
 import { relativeTime } from "../lib/format.ts";
-import { href } from "../router.ts";
+import { href, navigate, route } from "../router.ts";
 import { VoiceButton, type VoiceReply } from "../components/VoiceButton.tsx";
 import { AiChips } from "../components/AiChips.tsx";
 import { hintsFromTools } from "../api/mcp.ts";
@@ -101,6 +101,8 @@ export function Assistant(props: { conversationId: string | null }) {
   const offline = signal<boolean | null>(null);
   let abort: AbortController | null = null;
   let recognition: SpeechRec | null = null;
+  /** Bumped whenever the shown conversation changes, so late replies / loads of the previous one are dropped. */
+  let session = 0;
 
   const loadList = async () => {
     try {
@@ -118,32 +120,21 @@ export function Assistant(props: { conversationId: string | null }) {
       .then((c) => offline.set(c.provider === "none"))
       .catch(() => offline.set(null));
     const id = untrack(conversationId);
-    if (id) {
-      api
-        .conversation(id)
-        .then((c) =>
-          messages.set(
-            c.messages.map((m) => ({
-              id: mid(),
-              role: m.role,
-              text: m.text,
-              tools: m.tool_calls ?? [],
-              local: (m as { local?: boolean }).local === true || undefined,
-              attachments: m.attachments,
-            })),
-          ),
-        )
-        .catch((err) =>
-          toast.danger("Could not load conversation", {
-            description: errorMessage(err),
-          }),
-        )
-        .finally(() => loadingConversation.set(false));
-    }
+    if (id) loadConversation(id);
     return () => {
       abort?.abort();
       recognition?.stop();
     };
+  });
+
+  // The page stays mounted across `/assistant/<id>` URLs: follow the URL when it names another conversation
+  // (a link in the history list, back / forward). URLs this page writes itself already match `conversationId`.
+  clientEffect(() => {
+    const r = route();
+    if (r.segments[0] !== "assistant") return;
+    const id = r.segments[1] ?? null;
+    if (id === untrack(conversationId)) return;
+    untrack(() => showConversation(id));
   });
 
   // Keep the newest message in view while streaming.
@@ -152,6 +143,50 @@ export function Assistant(props: { conversationId: string | null }) {
     const el = scroller();
     if (el) requestAnimationFrame(() => el.scrollTo({ top: el.scrollHeight, behavior: "smooth" }));
   });
+
+  function loadConversation(id: string) {
+    const my = session;
+    loadingConversation.set(true);
+    api
+      .conversation(id)
+      .then((c) => {
+        if (my !== session) return;
+        messages.set(
+          c.messages.map((m) => ({
+            id: mid(),
+            role: m.role,
+            text: m.text,
+            tools: m.tool_calls ?? [],
+            local: (m as { local?: boolean }).local === true || undefined,
+            attachments: m.attachments,
+          })),
+        );
+      })
+      .catch((err) => {
+        if (my !== session) return;
+        toast.danger("Could not load conversation", {
+          description: errorMessage(err),
+        });
+      })
+      .finally(() => {
+        if (my === session) loadingConversation.set(false);
+      });
+  }
+
+  /** Switch the page to another conversation (null = a new one) without touching the URL. */
+  function showConversation(id: string | null) {
+    session++;
+    abort?.abort();
+    abort = null;
+    conversationId.set(id);
+    messages.set([]);
+    status.set("ready");
+    listOpen.set(false);
+    loadingConversation.set(false);
+    if (id) loadConversation(id);
+  }
+
+  const conversationPath = (id: string) => `/assistant/${encodeURIComponent(id)}`;
 
   const patchLast = (fn: (m: Msg) => Msg) => messages.update((l) => (l.length ? [...l.slice(0, -1), fn(l[l.length - 1])] : l));
 
@@ -168,7 +203,9 @@ export function Assistant(props: { conversationId: string | null }) {
       { id: mid(), role: "assistant", text: "", tools: [], streaming: true },
     ]);
     status.set("submitted");
-    abort = new AbortController();
+    const my = session;
+    const ctrl = new AbortController();
+    abort = ctrl;
     try {
       const res = await rawRequest("ai/conversation/stream", {
         method: "POST",
@@ -177,10 +214,12 @@ export function Assistant(props: { conversationId: string | null }) {
           ...(files.payload.length ? { attachments: files.payload } : {}),
           ...(conversationId() ? { conversation_id: conversationId() } : {}),
         },
-        signal: abort.signal,
+        signal: ctrl.signal,
       });
+      if (my !== session) return;
       status.set("streaming");
       await readSse(res, (event, data) => {
+        if (my !== session) return;
         let payload: any;
         try {
           payload = JSON.parse(data);
@@ -207,15 +246,18 @@ export function Assistant(props: { conversationId: string | null }) {
           if (payload.local === true && offline() !== true) offline.set(true);
           if (payload.conversation_id && payload.conversation_id !== conversationId()) {
             conversationId.set(payload.conversation_id);
-            // Update the URL without re-creating the page.
-            history.replaceState(null, "", location.pathname + location.search + href(`/assistant/${encodeURIComponent(payload.conversation_id)}`));
+            // Same page across `/assistant/<id>` URLs (pages/index.tsx): this does not re-create it.
+            navigate(conversationPath(payload.conversation_id), { replace: true });
           }
         }
       });
+      if (my !== session) return;
       patchLast((m) => ({ ...m, streaming: false }));
       status.set("ready");
       void loadList();
     } catch (err) {
+      // Switched to another conversation meanwhile: its messages are not this reply's.
+      if (my !== session) return;
       const aborted = (err as Error).name === "AbortError";
       patchLast((m) => ({
         ...m,
@@ -229,7 +271,7 @@ export function Assistant(props: { conversationId: string | null }) {
           description: errorMessage(err),
         });
     }
-    abort = null;
+    if (abort === ctrl) abort = null;
   };
 
   const stop = () => abort?.abort();
@@ -283,18 +325,14 @@ export function Assistant(props: { conversationId: string | null }) {
     }));
     if (r.conversationId && r.conversationId !== conversationId()) {
       conversationId.set(r.conversationId);
-      history.replaceState(null, "", location.pathname + location.search + href(`/assistant/${encodeURIComponent(r.conversationId)}`));
+      navigate(conversationPath(r.conversationId), { replace: true });
     }
     void loadList();
   };
 
   const newChat = () => {
-    abort?.abort();
-    conversationId.set(null);
-    messages.set([]);
-    status.set("ready");
-    listOpen.set(false);
-    history.replaceState(null, "", location.pathname + location.search + href("/assistant"));
+    showConversation(null);
+    navigate("/assistant", { replace: true });
   };
 
   const empty = computed(() => !messages().length && !loadingConversation());

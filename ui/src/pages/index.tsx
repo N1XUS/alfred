@@ -110,6 +110,12 @@ const NotFound = lazyComponent(
 );
 
 const path = computed(() => route().path);
+/** What re-creates the page: the path, except that every `/assistant/<id>` shares one page (the assistant switches
+ * conversations itself, so the URL can follow a new conversation without cutting off its reply stream). */
+const mountKey = computed(() => {
+  const p = path();
+  return p === "/assistant" || p.startsWith("/assistant/") ? "/assistant" : p;
+});
 
 export const pageTitle = computed(() => {
   const [a, b] = route().segments;
@@ -212,8 +218,10 @@ export function Pages() {
   return (
     <>
       {() => {
-        const p = path();
-        return untrack(() => (
+        mountKey();
+        return untrack(() => {
+          const p = path();
+          return (
           <ErrorBoundary
             fallback={(err, reset) =>
               isChunkLoadError(err) ? (
@@ -225,7 +233,8 @@ export function Pages() {
           >
             {render(p)}
           </ErrorBoundary>
-        ));
+          );
+        });
       }}
     </>
   );
