@@ -256,8 +256,13 @@ export function stop(): void {
   if (pingTimer) clearInterval(pingTimer);
   pingTimer = null;
   const s = ws;
+  // Clearing `ws` first makes the socket's onclose a no-op, so settle its work here.
   ws = null;
   s?.close();
+  for (const p of pending.values()) p.reject(new Error("Connection closed"));
+  pending.clear();
+  // Keep "auth_failed" (the shell shows "Signed out"); otherwise the socket is simply off.
+  if (connection() !== "auth_failed") connection.set("idle");
 }
 
 /** Reconnect right away (e.g. the tab became visible again or the network came back). */
