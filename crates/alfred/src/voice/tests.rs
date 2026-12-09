@@ -433,3 +433,65 @@ async fn esphome_satellite_round_trip() {
 
     h.hub.call_service("assist_satellite", "announce", Target::entities([sat]), json!({ "message": "Dinner is ready" }).as_object().cloned().unwrap(), Context::new()).await.unwrap();
 }
+
+/// A satellite that disconnects mid-utterance must not have the partial
+/// utterance executed: its pipeline run is aborted with the connection.
+#[tokio::test]
+async fn esphome_satellite_disconnect_aborts_run() {
+    use crate::integrations::esphome::frame::{Codec, FrameReader, FrameWriter};
+    use crate::integrations::esphome::proto::{self as p, enc, id};
+
+    let h = hub().await;
+    let mut f = Fake::new();
+    f.asr = Some(("faster-whisper", "turn on the kitchen light"));
+    add(&h, f.start().await).await;
+
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    let (gone_tx, gone) = tokio::sync::oneshot::channel::<()>();
+    tokio::spawn(async move {
+        let (s, _) = l.accept().await.unwrap();
+        let (rh, wh) = s.into_split();
+        let mut r = FrameReader::new(rh, Codec::Plain);
+        let mut w = FrameWriter::new(wh, Codec::Plain);
+        while let Ok((t, _)) = r.recv().await {
+            match t {
+                id::HELLO_REQUEST => w.send(id::HELLO_RESPONSE, &enc(&p::HelloResponse { api_version_major: 1, api_version_minor: 10, server_info: "fake".into(), name: "sat".into() })).await.unwrap(),
+                id::CONNECT_REQUEST => w.send(id::CONNECT_RESPONSE, &enc(&p::ConnectResponse { invalid_password: false })).await.unwrap(),
+                id::DEVICE_INFO_REQUEST => {
+                    let flags = p::va_feature::VOICE_ASSISTANT | p::va_feature::API_AUDIO;
+                    let dev = p::DeviceInfoResponse { name: "sat".into(), friendly_name: "Hall".into(), mac_address: "11:22:33:44:55:77".into(), voice_assistant_feature_flags: flags, ..Default::default() };
+                    w.send(id::DEVICE_INFO_RESPONSE, &enc(&dev)).await.unwrap();
+                }
+                id::LIST_ENTITIES_REQUEST => w.send(id::LIST_DONE, &[]).await.unwrap(),
+                id::SUBSCRIBE_VOICE_ASSISTANT_REQUEST => {
+                    w.send(id::VOICE_ASSISTANT_REQUEST, &enc(&p::VoiceAssistantRequest { start: true, flags: p::VA_REQUEST_USE_VAD, ..Default::default() })).await.unwrap();
+                }
+                id::VOICE_ASSISTANT_RESPONSE => {
+                    // Half an utterance, then the satellite drops off the network.
+                    for c in utterance().into_iter().take(20) {
+                        w.send(id::VOICE_ASSISTANT_AUDIO, &enc(&p::VoiceAssistantAudio { data: c, end: false })).await.unwrap();
+                    }
+                    break;
+                }
+                id::PING_REQUEST => w.send(id::PING_RESPONSE, &[]).await.unwrap(),
+                _ => {}
+            }
+        }
+        drop((r, w));
+        let _ = gone_tx.send(());
+    });
+    let opts = json!({ "host": "127.0.0.1", "port": port }).as_object().cloned().unwrap();
+    h.im.create_entry("esphome", "sat", opts).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(10), gone).await.unwrap().unwrap();
+    let sat = "assist_satellite.hall_assist_satellite";
+    for _ in 0..100 {
+        if h.hub.states.get(sat).is_some_and(|s| s.state == "unavailable") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(h.hub.states.get(sat).unwrap().state, "unavailable");
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    assert_eq!(h.hub.states.get("light.kitchen_light").unwrap().state, "off", "partial utterance not executed");
+}
