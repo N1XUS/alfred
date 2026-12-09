@@ -134,6 +134,15 @@ impl Hub {
         self.shutdown_tx.subscribe()
     }
 
+    /// Resolves once shutdown has started. Owned, so it can end long-lived
+    /// streams (`StreamExt::take_until`) that would otherwise hold the server open.
+    pub fn shutdown_wait(&self) -> impl std::future::Future<Output = ()> + Send + 'static {
+        let mut sd = self.shutdown_signal();
+        async move {
+            let _ = sd.wait_for(|v| *v).await;
+        }
+    }
+
     /// Shutdown has started (tasks being dropped now are not cancelled by a user).
     pub fn is_shutting_down(&self) -> bool {
         *self.shutdown_tx.borrow()

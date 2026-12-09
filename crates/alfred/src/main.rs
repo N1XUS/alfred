@@ -403,7 +403,12 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
             Err(e) => tracing::warn!("https disabled: {e:#}"),
         }
     }
-    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(shutdown).await?;
+    // Graceful shutdown waits for every open response; a stuck long-lived body
+    // (stream, slow client) must not stall restart/update/restore or the final
+    // disk sync below, so in-flight requests get a bounded grace period.
+    let graceful = hub.shutdown_wait();
+    let server = std::future::IntoFuture::into_future(axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(graceful));
+    serve_until(server, shutdown, SHUTDOWN_GRACE).await?;
 
     remote.stop();
     discovery.shutdown();
@@ -420,6 +425,29 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     alfred::keepalive::started_ok();
     tracing::info!("bye");
     Ok(())
+}
+
+/// How long in-flight HTTP requests may keep running after shutdown starts.
+const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Run `server` until `shutdown` resolves, then give it at most `grace` to
+/// finish its in-flight requests before returning regardless.
+async fn serve_until<S, D>(server: S, shutdown: D, grace: std::time::Duration) -> std::io::Result<()>
+where
+    S: std::future::Future<Output = std::io::Result<()>>,
+    D: std::future::Future<Output = ()>,
+{
+    tokio::pin!(server);
+    tokio::select! {
+        r = &mut server => r,
+        _ = shutdown => match tokio::time::timeout(grace, &mut server).await {
+            Ok(r) => r,
+            Err(_) => {
+                tracing::warn!("open connections still busy after {}s; shutting down anyway", grace.as_secs());
+                Ok(())
+            }
+        },
+    }
 }
 
 async fn start_https(config_dir: &std::path::Path, http: &alfred::config::HttpConfig, app: axum::Router, mut sd: tokio::sync::watch::Receiver<bool>) -> Result<SocketAddr> {
@@ -462,4 +490,37 @@ async fn terminate() {
 #[cfg(not(unix))]
 async fn terminate() {
     std::future::pending::<()>().await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[tokio::test(start_paused = true)]
+    async fn shutdown_does_not_wait_forever_for_open_streams() {
+        let start = tokio::time::Instant::now();
+        // A server whose graceful shutdown never finishes (an endless response body).
+        let server = std::future::pending::<std::io::Result<()>>();
+        let shutdown = tokio::time::sleep(Duration::from_secs(1));
+        serve_until(server, shutdown, Duration::from_secs(5)).await.unwrap();
+        assert_eq!(start.elapsed(), Duration::from_secs(6));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn shutdown_returns_as_soon_as_server_drains() {
+        let start = tokio::time::Instant::now();
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let server = async move {
+            let _ = rx.await;
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            Ok(())
+        };
+        let shutdown = async move {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let _ = tx.send(());
+        };
+        serve_until(server, shutdown, Duration::from_secs(5)).await.unwrap();
+        assert_eq!(start.elapsed(), Duration::from_millis(1200));
+    }
 }
