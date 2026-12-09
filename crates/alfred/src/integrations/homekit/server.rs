@@ -143,6 +143,19 @@ pub struct Conn {
     subs: HashSet<(u64, u64)>,
 }
 
+/// Idle limit for connections that have not completed pair-verify.
+pub const IDLE_BEFORE_VERIFY: std::time::Duration = std::time::Duration::from_secs(30);
+
+impl Drop for Conn {
+    fn drop(&mut self) {
+        self.bridge.sessions.lock().remove(&self.id);
+        let mut owner = self.bridge.setup_owner.lock();
+        if *owner == Some(self.id) {
+            *owner = None;
+        }
+    }
+}
+
 impl Conn {
     pub fn new(bridge: Arc<Bridge>) -> Self {
         let id = bridge.next_conn.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -156,10 +169,20 @@ impl Conn {
         let mut raw: Vec<u8> = Vec::new();
         let mut plain: Vec<u8> = Vec::new();
         let mut tmp = vec![0u8; 4096];
+        // Until pair-verify succeeds a silent client is dropped after IDLE_BEFORE_VERIFY
+        // (a stalled pair-setup would otherwise hold `setup_owner` and block everyone).
+        let limit = std::time::Duration::from_millis(self.bridge.idle_before_verify_ms.load(std::sync::atomic::Ordering::Relaxed));
+        let idle = tokio::time::sleep(limit);
+        tokio::pin!(idle);
         loop {
             tokio::select! {
+                () = &mut idle, if self.session.is_none() => {
+                    tracing::debug!("homekit {}: closing idle unverified connection", self.bridge.name);
+                    break;
+                }
                 r = rd.read(&mut tmp) => {
                     let n = match r { Ok(0) | Err(_) => break, Ok(n) => n };
+                    idle.as_mut().reset(tokio::time::Instant::now() + limit);
                     if let Some(s) = self.session.as_mut() {
                         raw.extend_from_slice(&tmp[..n]);
                         match s.read.decrypt(&mut raw) {
@@ -217,11 +240,7 @@ impl Conn {
     }
 
     fn close(self) {
-        self.bridge.sessions.lock().remove(&self.id);
-        let mut owner = self.bridge.setup_owner.lock();
-        if *owner == Some(self.id) {
-            *owner = None;
-        }
+        // Cleanup is in Drop, so an aborted connection task releases too.
     }
 
     async fn send(&mut self, wr: &mut tokio::net::tcp::OwnedWriteHalf, data: Vec<u8>) -> std::io::Result<()> {
@@ -247,12 +266,15 @@ impl Conn {
                         _ => *owner = Some(self.id),
                     }
                 }
-                let SetupOutcome::Reply { body, paired } = {
+                let SetupOutcome::Reply { body, paired, changed } = {
                     let mut p = b.persist.lock();
                     pairing::pair_setup(&mut p, &mut self.setup, &req.body)
                 };
                 if self.setup.is_none() {
                     *b.setup_owner.lock() = None;
+                }
+                if changed && !paired {
+                    b.save();
                 }
                 if paired {
                     b.save();

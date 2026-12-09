@@ -16,6 +16,10 @@ use std::collections::BTreeMap;
 
 pub const MAX_PAIRINGS: usize = 16;
 
+/// Failed pair-setup attempts (wrong code) after which the accessory answers
+/// MaxTries until the pairing is reset (HAP spec §5.6.1).
+pub const MAX_SETUP_TRIES: u32 = 100;
+
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 pub struct Controller {
     /// Ed25519 long-term public key (hex).
@@ -45,6 +49,9 @@ pub struct Persist {
     pub aids: BTreeMap<String, u64>,
     #[serde(default = "two")]
     pub next_aid: u64,
+    /// Failed pair-setup proofs since the last reset / successful pairing.
+    #[serde(default)]
+    pub failed_setups: u32,
 }
 
 fn one() -> u32 {
@@ -83,6 +90,7 @@ impl Persist {
             pairings: BTreeMap::new(),
             aids: BTreeMap::new(),
             next_aid: 2,
+            failed_setups: 0,
         }
     }
 
@@ -109,6 +117,7 @@ impl Persist {
         self.setup_code = fresh.setup_code;
         self.setup_id = fresh.setup_id;
         self.pairings.clear();
+        self.failed_setups = 0;
     }
 
     /// `X-HM://` setup payload for the QR code (HAP spec §5.6.2 / HAP-NodeJS).
@@ -145,8 +154,9 @@ pub struct SetupSession {
 }
 
 pub enum SetupOutcome {
-    /// Reply; `paired` = a controller was added (persist + update mDNS).
-    Reply { body: Vec<u8>, paired: bool },
+    /// Reply; `paired` = a controller was added (persist + update mDNS);
+    /// `changed` = [`Persist`] changed otherwise (failure counter): persist.
+    Reply { body: Vec<u8>, paired: bool, changed: bool },
 }
 
 /// One pair-setup step. `sess` carries state between M1/M3/M5 of a connection.
@@ -155,12 +165,15 @@ pub fn pair_setup(p: &mut Persist, sess: &mut Option<SetupSession>, body: &[u8])
 }
 
 pub fn pair_setup_with(p: &mut Persist, sess: &mut Option<SetupSession>, body: &[u8], salt: [u8; 16], b: [u8; 32]) -> SetupOutcome {
-    let reply = |body| SetupOutcome::Reply { body, paired: false };
+    let reply = |body| SetupOutcome::Reply { body, paired: false, changed: false };
     let Ok(req) = Tlv::parse(body) else { return reply(err(2, tlv::ERR_UNKNOWN)) };
     match req.byte(tlv::STATE) {
         Some(1) => {
             if p.is_paired() {
                 return reply(err(2, tlv::ERR_UNAVAILABLE));
+            }
+            if p.failed_setups >= MAX_SETUP_TRIES {
+                return reply(err(2, tlv::ERR_MAX_TRIES));
             }
             let server = srp::Server::<Sha512>::new(srp::Group::hap(), "Pair-Setup", &p.setup_code, &salt, &b);
             let pk = server.public_key();
@@ -178,7 +191,8 @@ pub fn pair_setup_with(p: &mut Persist, sess: &mut Option<SetupSession>, body: &
                 }
                 None => {
                     *sess = None;
-                    reply(err(4, tlv::ERR_AUTHENTICATION))
+                    p.failed_setups = p.failed_setups.saturating_add(1);
+                    SetupOutcome::Reply { body: err(4, tlv::ERR_AUTHENTICATION), paired: false, changed: true }
                 }
             }
         }
@@ -200,6 +214,7 @@ pub fn pair_setup_with(p: &mut Persist, sess: &mut Option<SetupSession>, body: &
             }
             let Ok(id) = std::str::from_utf8(id) else { return reply(err(6, tlv::ERR_UNKNOWN)) };
             p.pairings.insert(id.to_owned(), Controller { ltpk: hex::encode(ltpk), admin: true });
+            p.failed_setups = 0;
             let sk = p.signing_key();
             let our_pk = sk.verifying_key().to_bytes();
             let ax = hkdf(&k, b"Pair-Setup-Accessory-Sign-Salt", b"Pair-Setup-Accessory-Sign-Info");
@@ -207,7 +222,7 @@ pub fn pair_setup_with(p: &mut Persist, sess: &mut Option<SetupSession>, body: &
             let sig = sk.sign(&info).to_bytes();
             let sub = tlv::encode(&[(tlv::IDENTIFIER, p.pairing_id.as_bytes()), (tlv::PUBLIC_KEY, &our_pk), (tlv::SIGNATURE, &sig)]);
             let enc = seal(&enc_key, b"PS-Msg06", &sub);
-            SetupOutcome::Reply { body: tlv::encode(&[(tlv::STATE, &[6]), (tlv::ENCRYPTED_DATA, &enc)]), paired: true }
+            SetupOutcome::Reply { body: tlv::encode(&[(tlv::STATE, &[6]), (tlv::ENCRYPTED_DATA, &enc)]), paired: true, changed: true }
         }
         _ => reply(err(2, tlv::ERR_UNKNOWN)),
     }

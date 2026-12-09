@@ -51,6 +51,8 @@ pub struct Bridge {
     pub kicks: broadcast::Sender<String>,
     /// Connection currently running pair-setup (HAP allows one at a time).
     pub setup_owner: Mutex<Option<u64>>,
+    /// Idle limit (ms) for connections before pair-verify (see `server::IDLE_BEFORE_VERIFY`).
+    pub idle_before_verify_ms: AtomicU64,
     pub next_conn: AtomicU64,
     pub sessions: Mutex<BTreeMap<u64, String>>,
     advert: Mutex<Option<super::advertise::Advert>>,
@@ -88,6 +90,7 @@ impl Bridge {
             events,
             kicks,
             setup_owner: Mutex::new(None),
+            idle_before_verify_ms: AtomicU64::new(super::server::IDLE_BEFORE_VERIFY.as_millis() as u64),
             next_conn: AtomicU64::new(1),
             sessions: Mutex::new(BTreeMap::new()),
             advert: Mutex::new(None),

@@ -288,6 +288,40 @@ async fn start(hub: &Arc<Hub>, entry: &str, entity: Option<String>) -> (Arc<Brid
 }
 
 #[tokio::test]
+async fn pair_setup_max_tries_and_stalled_setup_released() {
+    let (hub, _d) = test_hub().await;
+    let (bridge, port, server) = start(&hub, "e_tries", None).await;
+    let code = bridge.persist.lock().setup_code.clone();
+    let ios = Controller::new("11111111-2222-3333-4444-555555555555", 7);
+    // Wrong codes are counted and persisted.
+    let mut c = Client::connect(port).await;
+    assert_eq!(c.pair_setup("000-11-222", &ios).await, Err(tlv::ERR_AUTHENTICATION));
+    assert_eq!(bridge.persist.lock().failed_setups, 1);
+    let stored: Persist = hub.storage.get(&super::bridge::storage_key("e_tries")).unwrap().unwrap();
+    assert_eq!(stored.failed_setups, 1);
+    // At the limit even the right code gets MaxTries, until a reset.
+    bridge.persist.lock().failed_setups = pairing::MAX_SETUP_TRIES - 1;
+    assert_eq!(c.pair_setup("000-11-222", &ios).await, Err(tlv::ERR_AUTHENTICATION));
+    assert_eq!(c.pair_setup(&code, &ios).await, Err(tlv::ERR_MAX_TRIES));
+    bridge.reset_pairing();
+    let code = bridge.persist.lock().setup_code.clone();
+    assert_eq!(bridge.persist.lock().failed_setups, 0);
+
+    // A client stalling after M1 holds pair-setup only until the idle limit.
+    bridge.idle_before_verify_ms.store(300, std::sync::atomic::Ordering::Relaxed);
+    let mut stall = Client::connect(port).await;
+    let m2 = stall.tlv("/pair-setup", &[(tlv::STATE, &[1]), (tlv::METHOD, &[0])]).await;
+    assert!(m2.byte(tlv::ERROR).is_none());
+    let mut other = Client::connect(port).await;
+    assert_eq!(other.pair_setup(&code, &ios).await, Err(tlv::ERR_BUSY));
+    tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+    assert!(bridge.setup_owner.lock().is_none(), "idle connection dropped, setup released");
+    let mut again = Client::connect(port).await;
+    assert!(again.pair_setup(&code, &ios).await.is_ok());
+    server.abort();
+}
+
+#[tokio::test]
 async fn full_pair_setup_verify_session_and_events() {
     let (hub, _d) = test_hub().await;
     let (bridge, port, server) = start(&hub, "e1", None).await;
