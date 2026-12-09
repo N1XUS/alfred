@@ -558,6 +558,32 @@ export interface SystemInfo {
   automations: number;
   plugins: number;
   db_size_bytes: number;
+  keepalive?: KeepaliveStatus;
+  disk_writes?: DiskWrites;
+}
+
+export interface SafeMode {
+  reason: string;
+  failed_starts: number;
+  forced: boolean;
+  /** Crash note with the last log lines (admins only). */
+  crash?: string;
+}
+
+export interface KeepaliveStatus {
+  safe_mode: SafeMode | null;
+  /** systemd watchdog is restarting the hub if it stops responding. */
+  watchdog: boolean;
+  stalled: boolean;
+}
+
+export interface DiskWrites {
+  since_s: number;
+  commits: number;
+  synced: number;
+  commits_per_hour: number;
+  synced_per_hour: number;
+  top_settings: { area: string; writes: number; per_hour: number }[];
 }
 
 // ---------- WebSocket ----------

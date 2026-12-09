@@ -45,9 +45,35 @@ import {
 } from "lucide";
 import type { IconData } from "../lib/icons.ts";
 import { api, downloadBackup, errorMessage } from "../api/client.ts";
-import { areas, attempt, config, displayName, isAdmin, refreshAreas, user } from "../api/store.ts";
-import type { AiConfig, AiModel, AiProvider, Area, RemoteStatus, SystemInfo, TokenInfo, User } from "../api/types.ts";
-import { Empty, lazyOptions, LoadError, Loading, PageHeader, Panel, FIELD } from "../components/common.tsx";
+import {
+  areas,
+  attempt,
+  config,
+  displayName,
+  isAdmin,
+  refreshAreas,
+  user,
+} from "../api/store.ts";
+import type {
+  AiConfig,
+  AiModel,
+  AiProvider,
+  Area,
+  RemoteStatus,
+  SafeMode,
+  SystemInfo,
+  TokenInfo,
+  User,
+} from "../api/types.ts";
+import {
+  Empty,
+  lazyOptions,
+  LoadError,
+  Loading,
+  PageHeader,
+  Panel,
+  FIELD,
+} from "../components/common.tsx";
 import { chunkLoaded } from "../lib/chunks.ts";
 import { confirm } from "../components/confirm.tsx";
 import { HttpsPanel } from "../components/HttpsPanel.tsx";
@@ -59,25 +85,64 @@ import { SecuritySection } from "../components/SecuritySection.tsx";
 import { LocateButton } from "../components/LocateButton.tsx";
 import { TimeZonePicker } from "../components/TimeZonePicker.tsx";
 import { areaIcon } from "../lib/icons.ts";
-import { bytes, dateTime, duration, relativeTime, timeOnly } from "../lib/format.ts";
+import {
+  bytes,
+  dateTime,
+  duration,
+  relativeTime,
+  timeOnly,
+} from "../lib/format.ts";
 import { setTheme, theme } from "../lib/theme.ts";
 import { navigate } from "../router.ts";
 
-type SectionId = "general" | "areas" | "users" | "tokens" | "security" | "ai" | "voice" | "remote" | "import" | "system";
-const GROUPS: { label: string; items: { id: SectionId; label: string; hint: string; icon: IconData }[] }[] = [
+type SectionId =
+  | "general"
+  | "areas"
+  | "users"
+  | "tokens"
+  | "security"
+  | "ai"
+  | "voice"
+  | "remote"
+  | "import"
+  | "system";
+const GROUPS: {
+  label: string;
+  items: { id: SectionId; label: string; hint: string; icon: IconData }[];
+}[] = [
   {
     label: "Home",
     items: [
-      { id: "general", label: "General", hint: "Name, location, units, theme", icon: House },
-      { id: "areas", label: "Areas", hint: "Rooms and floors", icon: MapPinned },
+      {
+        id: "general",
+        label: "General",
+        hint: "Name, location, units, theme",
+        icon: House,
+      },
+      {
+        id: "areas",
+        label: "Areas",
+        hint: "Rooms and floors",
+        icon: MapPinned,
+      },
     ],
   },
   {
     label: "People",
     items: [
       { id: "users", label: "Users", hint: "Who can sign in", icon: Users },
-      { id: "tokens", label: "Account & tokens", hint: "Password, access tokens", icon: KeyRound },
-      { id: "security", label: "Security", hint: "Two-factor, failed sign-ins", icon: ShieldCheck },
+      {
+        id: "tokens",
+        label: "Account & tokens",
+        hint: "Password, access tokens",
+        icon: KeyRound,
+      },
+      {
+        id: "security",
+        label: "Security",
+        hint: "Two-factor, failed sign-ins",
+        icon: ShieldCheck,
+      },
     ],
   },
   {
@@ -90,9 +155,24 @@ const GROUPS: { label: string; items: { id: SectionId; label: string; hint: stri
   {
     label: "System",
     items: [
-      { id: "remote", label: "Remote access", hint: "Phones, HTTPS", icon: Globe },
-      { id: "import", label: "Import", hint: "From Home Assistant", icon: FileInput },
-      { id: "system", label: "System", hint: "Updates, backups, restart", icon: Server },
+      {
+        id: "remote",
+        label: "Remote access",
+        hint: "Phones, HTTPS",
+        icon: Globe,
+      },
+      {
+        id: "import",
+        label: "Import",
+        hint: "From Home Assistant",
+        icon: FileInput,
+      },
+      {
+        id: "system",
+        label: "System",
+        hint: "Updates, backups, restart",
+        icon: Server,
+      },
     ],
   },
 ];
@@ -111,15 +191,25 @@ const ImportSection = lazyComponent(
 );
 
 export function Settings(props: { tab?: string }) {
-  const valid = (k?: string): k is SectionId => SECTIONS.some((t) => t.id === k);
-  const tab = signal<SectionId>(untrack(() => (valid(props.tab) ? props.tab : "general")));
+  const valid = (k?: string): k is SectionId =>
+    SECTIONS.some((t) => t.id === k);
+  const tab = signal<SectionId>(
+    untrack(() => (valid(props.tab) ? props.tab : "general")),
+  );
   // On phones, /settings without a section shows the section list; picking one drills in.
   const picked = signal(untrack(() => valid(props.tab)));
-  const current = computed(() => SECTIONS.find((t) => t.id === tab()) ?? SECTIONS[0]);
+  const current = computed(
+    () => SECTIONS.find((t) => t.id === tab()) ?? SECTIONS[0],
+  );
   // Keep the URL in step with the section without re-creating the page.
   clientEffect(() => {
     const target = picked() ? `#/settings/${tab()}` : "#/settings";
-    if (location.hash !== target) history.replaceState(null, "", location.pathname + location.search + target);
+    if (location.hash !== target)
+      history.replaceState(
+        null,
+        "",
+        location.pathname + location.search + target,
+      );
   });
   const pick = (id: SectionId) => {
     tab.set(id);
@@ -132,20 +222,31 @@ export function Settings(props: { tab?: string }) {
         <PageHeader title="Settings" />
       </div>
       <div class="md:grid md:grid-cols-[13.5rem_minmax(0,1fr)] md:gap-8">
-        <nav aria-label="Settings sections" class={["md:sticky md:top-4 md:self-start", picked() && "max-md:hidden"]}>
+        <nav
+          aria-label="Settings sections"
+          class={[
+            "md:sticky md:top-4 md:self-start",
+            picked() && "max-md:hidden",
+          ]}
+        >
           {GROUPS.map((g) => (
             <div class="mb-5 md:mb-4">
-              <p class="mb-1.5 px-3 text-xs font-medium uppercase tracking-wide text-muted">{g.label}</p>
+              <p class="mb-1.5 px-3 text-xs font-medium uppercase tracking-wide text-muted">
+                {g.label}
+              </p>
               <ul class="overflow-hidden rounded-2xl bg-surface shadow-sm ring-1 ring-black/5 max-md:divide-y max-md:divide-separator md:rounded-none md:bg-transparent md:shadow-none md:ring-0 dark:ring-white/10">
                 {g.items.map((t) => (
                   <li>
                     <button
                       type="button"
-                      aria-current={tab() === t.id && picked() ? "page" : undefined}
+                      aria-current={
+                        tab() === t.id && picked() ? "page" : undefined
+                      }
                       class={[
                         "flex w-full items-center gap-3 px-3 py-3 text-left transition-colors md:rounded-xl md:py-2",
                         "hover:bg-default focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus",
-                        tab() === t.id && "md:bg-accent-soft md:text-accent md:font-medium",
+                        tab() === t.id &&
+                          "md:bg-accent-soft md:text-accent md:font-medium",
                       ]}
                       onClick={() => pick(t.id)}
                     >
@@ -154,9 +255,15 @@ export function Settings(props: { tab?: string }) {
                       </span>
                       <span class="min-w-0 flex-1">
                         <span class="block truncate text-sm">{t.label}</span>
-                        <span class="block truncate text-xs text-muted md:hidden">{t.hint}</span>
+                        <span class="block truncate text-xs text-muted md:hidden">
+                          {t.hint}
+                        </span>
                       </span>
-                      <Icon icon={ChevronRight} size={16} class="text-muted md:hidden" />
+                      <Icon
+                        icon={ChevronRight}
+                        size={16}
+                        class="text-muted md:hidden"
+                      />
                     </button>
                   </li>
                 ))}
@@ -166,12 +273,19 @@ export function Settings(props: { tab?: string }) {
         </nav>
         <section class={["min-w-0", !picked() && "max-md:hidden"]}>
           <div class="mb-4 flex items-center gap-1 md:hidden">
-            <Button variant="ghost" size="sm" class="-ml-2" onPress={() => picked.set(false)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="-ml-2"
+              onPress={() => picked.set(false)}
+            >
               <Icon icon={ChevronLeft} size={18} />
               Settings
             </Button>
           </div>
-          <h2 class="mb-5 text-3xl font-semibold tracking-[-0.035em] md:mb-4 md:text-2xl md:tracking-tight">{current().label}</h2>
+          <h2 class="mb-5 text-3xl font-semibold tracking-[-0.035em] md:mb-4 md:text-2xl md:tracking-tight">
+            {current().label}
+          </h2>
           {() => {
             const t = tab();
             return untrack(() => {
@@ -211,7 +325,9 @@ function AdminOnly() {
       <Alert.Indicator />
       <Alert.Content>
         <Alert.Title>Administrator only</Alert.Title>
-        <Alert.Description>Ask an administrator to change these settings.</Alert.Description>
+        <Alert.Description>
+          Ask an administrator to change these settings.
+        </Alert.Description>
       </Alert.Content>
     </Alert>
   );
@@ -238,7 +354,14 @@ function GeneralSection() {
   const save = async () => {
     const la = Number(lat());
     const lo = Number(lon());
-    if (!Number.isFinite(la) || la < -90 || la > 90 || !Number.isFinite(lo) || lo < -180 || lo > 180) {
+    if (
+      !Number.isFinite(la) ||
+      la < -90 ||
+      la > 90 ||
+      !Number.isFinite(lo) ||
+      lo < -180 ||
+      lo > 180
+    ) {
       toast.danger("Latitude / longitude are out of range");
       return;
     }
@@ -267,11 +390,31 @@ function GeneralSection() {
         {!isAdmin() && <AdminOnly />}
         <div class="grid gap-4 sm:grid-cols-2">
           <div class="sm:col-span-2">
-            <TextField variant={FIELD} label="Name" value={name} placeholder="Home" />
+            <TextField
+              variant={FIELD}
+              label="Name"
+              value={name}
+              placeholder="Home"
+            />
           </div>
-          <TextField variant={FIELD} label="Latitude" value={lat} inputMode="decimal" />
-          <TextField variant={FIELD} label="Longitude" value={lon} inputMode="decimal" />
-          <TextField variant={FIELD} label="Elevation (m)" value={elevation} inputMode="numeric" />
+          <TextField
+            variant={FIELD}
+            label="Latitude"
+            value={lat}
+            inputMode="decimal"
+          />
+          <TextField
+            variant={FIELD}
+            label="Longitude"
+            value={lon}
+            inputMode="decimal"
+          />
+          <TextField
+            variant={FIELD}
+            label="Elevation (m)"
+            value={elevation}
+            inputMode="numeric"
+          />
           <div class="flex items-end">
             <LocateButton lat={lat} lon={lon} />
           </div>
@@ -286,7 +429,12 @@ function GeneralSection() {
           />
         </div>
         <div class="mt-5">
-          <Button variant="primary" isPending={saving()} isDisabled={!isAdmin()} onPress={save}>
+          <Button
+            variant="primary"
+            isPending={saving()}
+            isDisabled={!isAdmin()}
+            onPress={save}
+          >
             <Icon icon={Save} size={16} />
             Save
           </Button>
@@ -306,10 +454,14 @@ function GeneralSection() {
           <h2 class="mb-3 font-semibold">Your account</h2>
           <div class="flex items-center gap-3">
             <Avatar size="md">
-              <Avatar.Fallback>{(displayName() || "?").slice(0, 2).toUpperCase()}</Avatar.Fallback>
+              <Avatar.Fallback>
+                {(displayName() || "?").slice(0, 2).toUpperCase()}
+              </Avatar.Fallback>
             </Avatar>
             <div class="min-w-0">
-              <p class="truncate font-medium">{displayName() || user()?.username}</p>
+              <p class="truncate font-medium">
+                {displayName() || user()?.username}
+              </p>
               <p class="truncate text-xs text-muted">
                 @{user()?.username}
                 {user()?.is_admin ? " · Administrator" : ""}
@@ -349,7 +501,9 @@ function AreasSection() {
     editing.set(a);
     name.set(a?.name ?? "");
     icon.set(a?.icon ?? "");
-    floor.set(a?.floor !== null && a?.floor !== undefined ? String(a.floor) : "");
+    floor.set(
+      a?.floor !== null && a?.floor !== undefined ? String(a.floor) : "",
+    );
     open.set(true);
   };
 
@@ -362,7 +516,11 @@ function AreasSection() {
       floor: floor().trim() || null,
     };
     const a = editing();
-    const ok = await attempt(() => (a ? api.updateArea(a.id, body) : api.createArea(body)), "Could not save area", a ? "Area updated" : "Area created");
+    const ok = await attempt(
+      () => (a ? api.updateArea(a.id, body) : api.createArea(body)),
+      "Could not save area",
+      a ? "Area updated" : "Area created",
+    );
     saving.set(false);
     if (!ok) return;
     open.set(false);
@@ -377,14 +535,20 @@ function AreasSection() {
       danger: true,
     });
     if (!yes) return;
-    const ok = await attempt(() => api.deleteArea(a.id), "Could not delete area", "Area deleted");
+    const ok = await attempt(
+      () => api.deleteArea(a.id),
+      "Could not delete area",
+      "Area deleted",
+    );
     if (ok) await refreshAreas().catch(() => {});
   };
 
   return (
     <div>
       <div class="mb-4 flex items-center justify-between gap-2">
-        <p class="text-sm text-muted">Areas group devices on the overview and let you target a whole room.</p>
+        <p class="text-sm text-muted">
+          Areas group devices on the overview and let you target a whole room.
+        </p>
         {isAdmin() && (
           <Button variant="primary" size="sm" onPress={() => edit(null)}>
             <Icon icon={Plus} size={14} />
@@ -394,7 +558,11 @@ function AreasSection() {
       </div>
       {() =>
         !areas().length ? (
-          <Empty icon={areaIcon("room")} title="No areas" description="Add rooms like Kitchen or Bedroom, then assign devices to them." />
+          <Empty
+            icon={areaIcon("room")}
+            title="No areas"
+            description="Add rooms like Kitchen or Bedroom, then assign devices to them."
+          />
         ) : (
           <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <For each={sorted()} by={(a) => a.id}>
@@ -406,18 +574,34 @@ function AreasSection() {
                   <div class="min-w-0 flex-1">
                     <p class="truncate font-medium">{a().name}</p>
                     <p class="truncate text-xs text-muted">
-                      {a().floor !== null && a().floor !== undefined && a().floor !== "" ? `Floor ${a().floor}` : a().id}
+                      {a().floor !== null &&
+                      a().floor !== undefined &&
+                      a().floor !== ""
+                        ? `Floor ${a().floor}`
+                        : a().id}
                     </p>
                   </div>
                   {isAdmin() && (
                     <>
                       <Tip label="Edit area">
-                        <Button isIconOnly size="sm" variant="ghost" aria-label={`Edit ${a().name}`} onPress={() => edit(a())}>
+                        <Button
+                          isIconOnly
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Edit ${a().name}`}
+                          onPress={() => edit(a())}
+                        >
                           <Icon icon={Pencil} size={14} />
                         </Button>
                       </Tip>
                       <Tip label="Delete area">
-                        <Button isIconOnly size="sm" variant="ghost" aria-label={`Delete ${a().name}`} onPress={() => remove(a())}>
+                        <Button
+                          isIconOnly
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Delete ${a().name}`}
+                          onPress={() => remove(a())}
+                        >
                           <Icon icon={Trash2} size={14} />
                         </Button>
                       </Tip>
@@ -441,9 +625,26 @@ function AreasSection() {
               void save();
             }}
           >
-            <TextField variant={FIELD} label="Name" value={name} isRequired placeholder="Kitchen" />
-            <TextField variant={FIELD} label="Icon (optional)" value={icon} placeholder="cooking-pot" description="A lucide icon name." />
-            <TextField variant={FIELD} label="Floor (optional)" value={floor} placeholder="0" />
+            <TextField
+              variant={FIELD}
+              label="Name"
+              value={name}
+              isRequired
+              placeholder="Kitchen"
+            />
+            <TextField
+              variant={FIELD}
+              label="Icon (optional)"
+              value={icon}
+              placeholder="cooking-pot"
+              description="A lucide icon name."
+            />
+            <TextField
+              variant={FIELD}
+              label="Floor (optional)"
+              value={floor}
+              placeholder="0"
+            />
             <button type="submit" class="hidden" />
           </form>
         </Modal.Body>
@@ -487,7 +688,10 @@ function UsersSection() {
   });
 
   const create = async () => {
-    if (!username().trim() || password().length < 8) return toast.danger("Username and a password of at least 8 characters are required");
+    if (!username().trim() || password().length < 8)
+      return toast.danger(
+        "Username and a password of at least 8 characters are required",
+      );
     saving.set(true);
     const u = await attempt(
       () =>
@@ -530,10 +734,12 @@ function UsersSection() {
     const u = editing();
     if (!u) return;
     const body: { name?: string; is_admin?: boolean; password?: string } = {};
-    if (editName().trim() && editName().trim() !== u.name) body.name = editName().trim();
+    if (editName().trim() && editName().trim() !== u.name)
+      body.name = editName().trim();
     if (editAdmin() !== u.is_admin) body.is_admin = editAdmin();
     if (editPassword()) {
-      if (editPassword().length < 8) return toast.danger("The new password needs at least 8 characters");
+      if (editPassword().length < 8)
+        return toast.danger("The new password needs at least 8 characters");
       body.password = editPassword();
     }
     if (!Object.keys(body).length) {
@@ -541,10 +747,16 @@ function UsersSection() {
       return;
     }
     editSaving.set(true);
-    const updated = await attempt(() => api.updateUser(u.id, body), "Could not update user", body.password ? "User updated, password reset" : "User updated");
+    const updated = await attempt(
+      () => api.updateUser(u.id, body),
+      "Could not update user",
+      body.password ? "User updated, password reset" : "User updated",
+    );
     editSaving.set(false);
     if (!updated) return;
-    list.update((l) => (l ?? []).map((x) => (x.id === updated.id ? updated : x)));
+    list.update((l) =>
+      (l ?? []).map((x) => (x.id === updated.id ? updated : x)),
+    );
     if (updated.id === user()?.id) user.set(updated);
     editOpen.set(false);
   };
@@ -559,7 +771,11 @@ function UsersSection() {
       danger: true,
     });
     if (!yes) return;
-    const ok = await attempt(() => api.resetUserMfa(u.id), "Could not turn off two-factor", "Two-factor sign-in turned off");
+    const ok = await attempt(
+      () => api.resetUserMfa(u.id),
+      "Could not turn off two-factor",
+      "Two-factor sign-in turned off",
+    );
     if (!ok) return;
     const updated = { ...u, mfa: false };
     editing.set(updated);
@@ -574,7 +790,11 @@ function UsersSection() {
       danger: true,
     });
     if (!yes) return;
-    const ok = await attempt(() => api.deleteUser(u.id), "Could not delete user", "User deleted");
+    const ok = await attempt(
+      () => api.deleteUser(u.id),
+      "Could not delete user",
+      "User deleted",
+    );
     if (ok) list.update((l) => (l ?? []).filter((x) => x.id !== u.id));
   };
 
@@ -600,18 +820,29 @@ function UsersSection() {
               {(u) => (
                 <li class="flex items-center gap-3 px-4 py-3">
                   <Avatar size="sm">
-                    <Avatar.Fallback>{(u().name || u().username).slice(0, 2).toUpperCase()}</Avatar.Fallback>
+                    <Avatar.Fallback>
+                      {(u().name || u().username).slice(0, 2).toUpperCase()}
+                    </Avatar.Fallback>
                   </Avatar>
                   <div class="min-w-0 flex-1">
                     <p class="truncate font-medium">
                       {u().name || u().username}
-                      {u().id === user()?.id && <span class="ml-1 text-xs font-normal text-muted">(you)</span>}
+                      {u().id === user()?.id && (
+                        <span class="ml-1 text-xs font-normal text-muted">
+                          (you)
+                        </span>
+                      )}
                     </p>
                     <p class="truncate text-xs text-muted">@{u().username}</p>
                   </div>
                   {u().mfa && (
                     <Tip label="Two-factor sign-in on">
-                      <Icon icon={ShieldCheck} size={16} class="text-success" title="Two-factor sign-in on" />
+                      <Icon
+                        icon={ShieldCheck}
+                        size={16}
+                        class="text-success"
+                        title="Two-factor sign-in on"
+                      />
                     </Tip>
                   )}
                   {u().is_admin && (
@@ -620,7 +851,13 @@ function UsersSection() {
                     </Chip>
                   )}
                   <Tip label="Edit user">
-                    <Button isIconOnly size="sm" variant="ghost" aria-label={`Edit ${u().username}`} onPress={() => startEdit(u())}>
+                    <Button
+                      isIconOnly
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Edit ${u().username}`}
+                      onPress={() => startEdit(u())}
+                    >
                       <Icon icon={Pencil} size={14} />
                     </Button>
                   </Tip>
@@ -654,11 +891,21 @@ function UsersSection() {
               void saveEdit();
             }}
           >
-            <TextField variant={FIELD} label="Display name" value={editName} autoComplete="off" />
+            <TextField
+              variant={FIELD}
+              label="Display name"
+              value={editName}
+              autoComplete="off"
+            />
             <Switch isSelected={editAdmin} label="Administrator" />
-            {editing()?.id === user()?.id && editing()?.is_admin && !editAdmin() && (
-              <p class="-mt-2 text-xs text-warning">You will lose access to admin settings. The hub refuses this if you are the last admin.</p>
-            )}
+            {editing()?.id === user()?.id &&
+              editing()?.is_admin &&
+              !editAdmin() && (
+                <p class="-mt-2 text-xs text-warning">
+                  You will lose access to admin settings. The hub refuses this
+                  if you are the last admin.
+                </p>
+              )}
             <TextField
               variant={FIELD}
               label="New password"
@@ -701,8 +948,19 @@ function UsersSection() {
               void create();
             }}
           >
-            <TextField variant={FIELD} label="Display name" value={name} autoComplete="off" />
-            <TextField variant={FIELD} label="Username" value={username} isRequired autoComplete="off" />
+            <TextField
+              variant={FIELD}
+              label="Display name"
+              value={name}
+              autoComplete="off"
+            />
+            <TextField
+              variant={FIELD}
+              label="Username"
+              value={username}
+              isRequired
+              autoComplete="off"
+            />
             <TextField
               variant={FIELD}
               label="Password"
@@ -775,7 +1033,11 @@ function TokensSection() {
     });
     if (!yes) return;
     revokingAll.set(true);
-    const ok = await attempt(() => api.revokeAllTokens(), "Could not sign out other sessions", "Other sessions signed out");
+    const ok = await attempt(
+      () => api.revokeAllTokens(),
+      "Could not sign out other sessions",
+      "Other sessions signed out",
+    );
     revokingAll.set(false);
     if (ok) void load();
   };
@@ -783,12 +1045,19 @@ function TokensSection() {
   const revoke = async (t: TokenInfo) => {
     const yes = await confirm({
       title: `Revoke “${t.name}”?`,
-      body: t.kind === "session" ? "That device is signed out." : "Anything using this token stops working.",
+      body:
+        t.kind === "session"
+          ? "That device is signed out."
+          : "Anything using this token stops working.",
       confirmLabel: "Revoke",
       danger: true,
     });
     if (!yes) return;
-    const ok = await attempt(() => api.deleteToken(t.id), "Could not revoke token", "Token revoked");
+    const ok = await attempt(
+      () => api.deleteToken(t.id),
+      "Could not revoke token",
+      "Token revoked",
+    );
     if (ok) list.update((l) => (l ?? []).filter((x) => x.id !== t.id));
   };
 
@@ -808,10 +1077,16 @@ function TokensSection() {
           <div class="min-w-[14rem] flex-1">
             <h2 class="mb-1 font-semibold">Sessions</h2>
             <p class="text-sm text-muted">
-              Signed in somewhere you no longer use? Sign out everywhere else. Changing a password also signs out other devices and revokes long-lived tokens.
+              Signed in somewhere you no longer use? Sign out everywhere else.
+              Changing a password also signs out other devices and revokes
+              long-lived tokens.
             </p>
           </div>
-          <Button variant="danger-soft" isPending={revokingAll()} onPress={revokeAll}>
+          <Button
+            variant="danger-soft"
+            isPending={revokingAll()}
+            onPress={revokeAll}
+          >
             <Icon icon={LogOut} size={16} />
             Sign out other sessions
           </Button>
@@ -819,7 +1094,10 @@ function TokensSection() {
       </Panel>
       <Panel>
         <h2 class="mb-1 font-semibold">Long-lived access tokens</h2>
-        <p class="mb-3 text-sm text-muted">For scripts and other apps. A token is shown once, right after you create it.</p>
+        <p class="mb-3 text-sm text-muted">
+          For scripts and other apps. A token is shown once, right after you
+          create it.
+        </p>
         <form
           class="flex flex-col gap-2 sm:flex-row sm:items-end"
           onSubmit={(e) => {
@@ -828,9 +1106,20 @@ function TokensSection() {
           }}
         >
           <div class="flex-1">
-            <TextField variant={FIELD} label="Token name" value={newName} placeholder="e.g. Grafana" autoComplete="off" />
+            <TextField
+              variant={FIELD}
+              label="Token name"
+              value={newName}
+              placeholder="e.g. Grafana"
+              autoComplete="off"
+            />
           </div>
-          <Button type="submit" variant="primary" isPending={creating()} isDisabled={!newName().trim()}>
+          <Button
+            type="submit"
+            variant="primary"
+            isPending={creating()}
+            isDisabled={!newName().trim()}
+          >
             <Icon icon={KeyRound} size={16} />
             Create token
           </Button>
@@ -848,18 +1137,31 @@ function TokensSection() {
             <For each={list()!} by={(t) => t.id}>
               {(t) => (
                 <li class="flex items-center gap-3 px-4 py-3">
-                  <Icon icon={t().kind === "session" ? Smartphone : KeyRound} size={18} class="shrink-0 text-muted" />
+                  <Icon
+                    icon={t().kind === "session" ? Smartphone : KeyRound}
+                    size={18}
+                    class="shrink-0 text-muted"
+                  />
                   <div class="min-w-0 flex-1">
                     <p class="truncate text-sm font-medium">{t().name}</p>
                     <p class="truncate text-xs text-muted">
-                      Created {dateTime(t().created_at)} · {t().last_used_at ? `used ${relativeTime(t().last_used_at)}` : "never used"}
+                      Created {dateTime(t().created_at)} ·{" "}
+                      {t().last_used_at
+                        ? `used ${relativeTime(t().last_used_at)}`
+                        : "never used"}
                     </p>
                   </div>
                   <Chip size="sm" variant="soft">
                     {t().kind === "session" ? "Session" : "Long-lived"}
                   </Chip>
                   <Tip label="Revoke token">
-                    <Button isIconOnly size="sm" variant="ghost" aria-label={`Revoke ${t().name}`} onPress={() => revoke(t())}>
+                    <Button
+                      isIconOnly
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Revoke ${t().name}`}
+                      onPress={() => revoke(t())}
+                    >
                       <Icon icon={Trash2} size={14} />
                     </Button>
                   </Tip>
@@ -877,10 +1179,14 @@ function TokensSection() {
           <Alert status="warning" class="mb-3">
             <Alert.Indicator />
             <Alert.Content>
-              <Alert.Description>Copy it now. You will not be able to see it again.</Alert.Description>
+              <Alert.Description>
+                Copy it now. You will not be able to see it again.
+              </Alert.Description>
             </Alert.Content>
           </Alert>
-          <code class="block select-all break-all rounded-xl bg-surface-secondary p-3 font-mono text-xs">{created()?.token ?? ""}</code>
+          <code class="block select-all break-all rounded-xl bg-surface-secondary p-3 font-mono text-xs">
+            {created()?.token ?? ""}
+          </code>
         </Modal.Body>
         <Modal.Footer>
           <Button variant="secondary" onPress={copy}>
@@ -955,7 +1261,11 @@ function AiSection() {
     const all = models() ?? [];
     const q = model().trim().toLowerCase();
     if (!q || all.some((m) => m.id === model())) return all;
-    return all.filter((m) => m.id.toLowerCase().includes(q) || (m.name ?? "").toLowerCase().includes(q));
+    return all.filter(
+      (m) =>
+        m.id.toLowerCase().includes(q) ||
+        (m.name ?? "").toLowerCase().includes(q),
+    );
   });
 
   const load = async () => {
@@ -991,10 +1301,18 @@ function AiSection() {
       allow_sensitive: allowControl() && allowSensitive(),
       system_prompt_extra: extra(),
       // Only send an effort the chosen model supports; otherwise fall back to the model default.
-      effort: provider() === "anthropic" && (!models() || efforts().includes(effort())) ? effort() : "",
+      effort:
+        provider() === "anthropic" &&
+        (!models() || efforts().includes(effort()))
+          ? effort()
+          : "",
       ...(apiKey() ? { api_key: apiKey() } : {}),
     };
-    const c = await attempt(() => api.saveAiConfig(body), "Could not save AI settings", "AI settings saved");
+    const c = await attempt(
+      () => api.saveAiConfig(body),
+      "Could not save AI settings",
+      "AI settings saved",
+    );
     saving.set(false);
     if (c) {
       cfg.set(c);
@@ -1017,11 +1335,18 @@ function AiSection() {
               <div class="flex flex-col gap-4">
                 <Pick
                   label="Provider"
-                  items={PROVIDERS.map((p) => ({ value: p.value, label: p.label }))}
+                  items={PROVIDERS.map((p) => ({
+                    value: p.value,
+                    label: p.label,
+                  }))}
                   value={provider}
                   onChange={() => {
                     const p = PROVIDERS.find((x) => x.value === provider());
-                    if (p && (!model() || PROVIDERS.some((x) => x.model === model()))) model.set(p.model);
+                    if (
+                      p &&
+                      (!model() || PROVIDERS.some((x) => x.model === model()))
+                    )
+                      model.set(p.model);
                     void loadModels();
                   }}
                 />
@@ -1030,13 +1355,16 @@ function AiSection() {
                     <ComboBox
                       variant={FIELD}
                       label="Model"
-                      placeholder={PROVIDERS.find((p) => p.value === provider())?.model}
+                      placeholder={
+                        PROVIDERS.find((p) => p.value === provider())?.model
+                      }
                       inputValue={model}
                       items={shownModels()}
                       allowsCustomValue
                       menuTrigger="focus"
                       onInputChange={() => {
-                        if (effort() && !efforts().includes(effort())) effort.set("");
+                        if (effort() && !efforts().includes(effort()))
+                          effort.set("");
                       }}
                       description={
                         modelsLoading()
@@ -1053,8 +1381,14 @@ function AiSection() {
                       {(m: AiModel) => (
                         <ComboBox.Item id={m.id} textValue={m.id}>
                           <div class="flex min-w-0 flex-col">
-                            <span class="truncate">{m.name && m.name !== m.id ? m.name : m.id}</span>
-                            {m.name && m.name !== m.id && <span class="truncate text-xs text-muted">{m.id}</span>}
+                            <span class="truncate">
+                              {m.name && m.name !== m.id ? m.name : m.id}
+                            </span>
+                            {m.name && m.name !== m.id && (
+                              <span class="truncate text-xs text-muted">
+                                {m.id}
+                              </span>
+                            )}
                           </div>
                         </ComboBox.Item>
                       )}
@@ -1068,7 +1402,10 @@ function AiSection() {
                             { value: "", label: "Model default" },
                             ...efforts().map((e) => ({
                               value: e,
-                              label: e === "xhigh" ? "Extra high" : e[0].toUpperCase() + e.slice(1),
+                              label:
+                                e === "xhigh"
+                                  ? "Extra high"
+                                  : e[0].toUpperCase() + e.slice(1),
                             })),
                           ]}
                           value={effort}
@@ -1080,7 +1417,11 @@ function AiSection() {
                         variant={FIELD}
                         label="Base URL"
                         value={baseUrl}
-                        placeholder={provider() === "ollama" ? "http://localhost:11434" : "https://api.openai.com/v1"}
+                        placeholder={
+                          provider() === "ollama"
+                            ? "http://localhost:11434"
+                            : "https://api.openai.com/v1"
+                        }
                         description="Leave empty for the provider's default."
                       />
                     )}
@@ -1091,24 +1432,41 @@ function AiSection() {
                         type="password"
                         value={apiKey}
                         autoComplete="off"
-                        placeholder={cfg()?.api_key_set ? "•••••••• (saved, leave empty to keep)" : "Paste your key"}
-                        description={cfg()?.api_key_set ? "A key is stored on the hub. It is never sent back to the browser." : "Stored on the hub only."}
+                        placeholder={
+                          cfg()?.api_key_set
+                            ? "•••••••• (saved, leave empty to keep)"
+                            : "Paste your key"
+                        }
+                        description={
+                          cfg()?.api_key_set
+                            ? "A key is stored on the hub. It is never sent back to the browser."
+                            : "Stored on the hub only."
+                        }
                       />
                     )}
-                    <Switch isSelected={allowControl} label="Allow the assistant to control devices" />
+                    <Switch
+                      isSelected={allowControl}
+                      label="Allow the assistant to control devices"
+                    />
                     {allowControl() && (
                       <div class="flex flex-col gap-2 rounded-xl border border-separator p-3">
-                        <Switch isSelected={allowSensitive} label="Allow sensitive actions" />
+                        <Switch
+                          isSelected={allowSensitive}
+                          label="Allow sensitive actions"
+                        />
                         <p class="text-xs text-muted">
-                          Off by default. Turning it on lets the assistant unlock doors, disarm alarms, open covers, send notifications and call web requests.
+                          Off by default. Turning it on lets the assistant
+                          unlock doors, disarm alarms, open covers, send
+                          notifications and call web requests.
                         </p>
                         {allowSensitive() && (
                           <Alert status="warning">
                             <Alert.Indicator />
                             <Alert.Content>
                               <Alert.Description>
-                                Anyone who can talk to the assistant can then unlock doors, disarm alarms, open covers, send notifications and call web
-                                requests.
+                                Anyone who can talk to the assistant can then
+                                unlock doors, disarm alarms, open covers, send
+                                notifications and call web requests.
                               </Alert.Description>
                             </Alert.Content>
                           </Alert>
@@ -1117,7 +1475,9 @@ function AiSection() {
                     )}
                     {isAdmin() && (
                       <div class="flex flex-col gap-1">
-                        <span class="text-sm font-medium">Extra instructions</span>
+                        <span class="text-sm font-medium">
+                          Extra instructions
+                        </span>
                         <TextArea
                           variant={FIELD}
                           aria-label="Extra instructions"
@@ -1131,7 +1491,12 @@ function AiSection() {
                   </>
                 )}
                 <div>
-                  <Button variant="primary" isPending={saving()} isDisabled={!isAdmin()} onPress={save}>
+                  <Button
+                    variant="primary"
+                    isPending={saving()}
+                    isDisabled={!isAdmin()}
+                    onPress={save}
+                  >
                     <Icon icon={Save} size={16} />
                     Save
                   </Button>
@@ -1147,7 +1512,10 @@ function AiSection() {
 
 // ---------------- remote access ----------------
 
-const REMOTE_STATUS: Record<RemoteStatus["status"], { label: string; color: "success" | "warning" | "danger" | "default" }> = {
+const REMOTE_STATUS: Record<
+  RemoteStatus["status"],
+  { label: string; color: "success" | "warning" | "danger" | "default" }
+> = {
   connected: { label: "Connected", color: "success" },
   connecting: { label: "Connecting", color: "warning" },
   disconnected: { label: "Disconnected", color: "danger" },
@@ -1167,7 +1535,9 @@ function RemoteSection() {
   const pairUrl = signal("");
   const pairOpen = signal(false);
   const pairLan = signal(false);
-  const relayConnected = computed(() => status()?.status === "connected" && !!status()?.public_url);
+  const relayConnected = computed(
+    () => status()?.status === "connected" && !!status()?.public_url,
+  );
 
   const load = async (init = false) => {
     error.set("");
@@ -1217,12 +1587,17 @@ function RemoteSection() {
     pairLan.set(lan);
     if (lan && /^(localhost|127\.|\[::1\])/.test(location.hostname)) {
       toast.warning("This page is open on localhost", {
-        description: "A phone cannot reach that address. Open Alfred via the hub's network IP and pair from there.",
+        description:
+          "A phone cannot reach that address. Open Alfred via the hub's network IP and pair from there.",
         timeout: 9000,
       });
     }
     const r = await attempt(
-      () => api.pair(pairName().trim() || "Phone", lan ? location.origin + location.pathname : undefined),
+      () =>
+        api.pair(
+          pairName().trim() || "Phone",
+          lan ? location.origin + location.pathname : undefined,
+        ),
       "Could not create a pairing link",
     );
     pairing.set(false);
@@ -1231,7 +1606,10 @@ function RemoteSection() {
     pairOpen.set(true);
   };
 
-  const st = computed(() => REMOTE_STATUS[status()?.status ?? "disabled"] ?? REMOTE_STATUS.disabled);
+  const st = computed(
+    () =>
+      REMOTE_STATUS[status()?.status ?? "disabled"] ?? REMOTE_STATUS.disabled,
+  );
 
   return (
     <div>
@@ -1248,13 +1626,23 @@ function RemoteSection() {
                 <div class="mb-4 flex items-center justify-between gap-2">
                   <h2 class="font-semibold">Relay</h2>
                   <Chip size="sm" variant="soft" color={st().color}>
-                    <Status color={st().color} size="sm" pulse={status()?.status === "connecting"} />
+                    <Status
+                      color={st().color}
+                      size="sm"
+                      pulse={status()?.status === "connecting"}
+                    />
                     {st().label}
                   </Chip>
                 </div>
                 <div class="flex flex-col gap-4">
                   <Switch isSelected={enabled} label="Enable remote access" />
-                  <TextField variant={FIELD} label="Relay URL" value={relay} placeholder="https://relay.example.com" type="url" />
+                  <TextField
+                    variant={FIELD}
+                    label="Relay URL"
+                    value={relay}
+                    placeholder="https://relay.example.com"
+                    type="url"
+                  />
                   {isAdmin() && (
                     <div class="flex flex-col gap-2">
                       <TextField
@@ -1264,10 +1652,20 @@ function RemoteSection() {
                         value={regToken}
                         autoComplete="off"
                         isDisabled={clearRegToken()}
-                        placeholder={status()?.registration_token_set ? "•••••••• (saved, leave empty to keep)" : "Only if the relay requires one"}
+                        placeholder={
+                          status()?.registration_token_set
+                            ? "•••••••• (saved, leave empty to keep)"
+                            : "Only if the relay requires one"
+                        }
                         description="Some relays only accept hubs that present a registration token."
                       />
-                      {status()?.registration_token_set && <Switch size="sm" isSelected={clearRegToken} label="Remove the saved token" />}
+                      {status()?.registration_token_set && (
+                        <Switch
+                          size="sm"
+                          isSelected={clearRegToken}
+                          label="Remove the saved token"
+                        />
+                      )}
                     </div>
                   )}
                   {status()?.shared_origin && (
@@ -1276,8 +1674,10 @@ function RemoteSection() {
                       <Alert.Content>
                         <Alert.Title>Shared origin</Alert.Title>
                         <Alert.Description>
-                          This relay serves several hubs on one web origin (<code class="font-mono">/h/&lt;hub_id&gt;/</code>), so their pages share browser
-                          storage and cookies. Prefer a relay with per-hub subdomains.
+                          This relay serves several hubs on one web origin (
+                          <code class="font-mono">/h/&lt;hub_id&gt;/</code>), so
+                          their pages share browser storage and cookies. Prefer
+                          a relay with per-hub subdomains.
                         </Alert.Description>
                       </Alert.Content>
                     </Alert>
@@ -1285,13 +1685,20 @@ function RemoteSection() {
                   <DescriptionList class="text-sm">
                     <DescriptionList.Item>
                       <DescriptionList.Term>Hub ID</DescriptionList.Term>
-                      <DescriptionList.Details class="font-mono text-xs">{status()?.hub_id ?? "–"}</DescriptionList.Details>
+                      <DescriptionList.Details class="font-mono text-xs">
+                        {status()?.hub_id ?? "–"}
+                      </DescriptionList.Details>
                     </DescriptionList.Item>
                     <DescriptionList.Item>
                       <DescriptionList.Term>Public URL</DescriptionList.Term>
                       <DescriptionList.Details class="break-all font-mono text-xs">
                         {status()?.public_url ? (
-                          <a class="text-accent hover:underline" href={status()!.public_url!} target="_blank" rel="noopener noreferrer">
+                          <a
+                            class="text-accent hover:underline"
+                            href={status()!.public_url!}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
                             {status()!.public_url}
                           </a>
                         ) : (
@@ -1300,9 +1707,18 @@ function RemoteSection() {
                       </DescriptionList.Details>
                     </DescriptionList.Item>
                   </DescriptionList>
-                  {status()?.last_error && <p class="rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger-soft-foreground">{status()!.last_error}</p>}
+                  {status()?.last_error && (
+                    <p class="rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger-soft-foreground">
+                      {status()!.last_error}
+                    </p>
+                  )}
                   <div>
-                    <Button variant="primary" isPending={saving()} isDisabled={!isAdmin()} onPress={save}>
+                    <Button
+                      variant="primary"
+                      isPending={saving()}
+                      isDisabled={!isAdmin()}
+                      onPress={save}
+                    >
                       <Icon icon={Save} size={16} />
                       Save
                     </Button>
@@ -1312,12 +1728,19 @@ function RemoteSection() {
               <Panel>
                 <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
                   <h2 class="font-semibold">Pair a phone</h2>
-                  <Chip size="sm" variant="soft" color={relayConnected() ? "success" : "warning"}>
-                    {relayConnected() ? "Via relay: works anywhere" : "LAN pairing: works on this network only"}
+                  <Chip
+                    size="sm"
+                    variant="soft"
+                    color={relayConnected() ? "success" : "warning"}
+                  >
+                    {relayConnected()
+                      ? "Via relay: works anywhere"
+                      : "LAN pairing: works on this network only"}
                   </Chip>
                 </div>
                 <p class="mb-4 text-sm text-muted">
-                  Creates a token for the device and shows a QR code. Scan it with the phone's camera to open Alfred signed in.
+                  Creates a token for the device and shows a QR code. Scan it
+                  with the phone's camera to open Alfred signed in.
                 </p>
                 <form
                   class="flex flex-col gap-2 sm:flex-row sm:items-end"
@@ -1327,7 +1750,12 @@ function RemoteSection() {
                   }}
                 >
                   <div class="flex-1">
-                    <TextField variant={FIELD} label="Device name" value={pairName} autoComplete="off" />
+                    <TextField
+                      variant={FIELD}
+                      label="Device name"
+                      value={pairName}
+                      autoComplete="off"
+                    />
                   </div>
                   <Button type="submit" variant="primary" isPending={pairing()}>
                     <Icon icon={Smartphone} size={16} />
@@ -1336,8 +1764,11 @@ function RemoteSection() {
                 </form>
                 {!relayConnected() && (
                   <p class="mt-2 text-xs text-muted">
-                    The relay is not connected, so the code points at this hub's address as you opened it here. The phone must be on the same network and able
-                    to reach that address (not <code class="font-mono">localhost</code>). Connect the relay for access from anywhere.
+                    The relay is not connected, so the code points at this hub's
+                    address as you opened it here. The phone must be on the same
+                    network and able to reach that address (not{" "}
+                    <code class="font-mono">localhost</code>). Connect the relay
+                    for access from anywhere.
                   </p>
                 )}
               </Panel>
@@ -1352,16 +1783,23 @@ function RemoteSection() {
         <Modal.Body>
           <div class="flex flex-col items-center gap-3">
             <div class="rounded-2xl bg-white p-3">
-              <QRCode value={() => pairUrl()} size={220} aria-label="Pairing QR code" />
+              <QRCode
+                value={() => pairUrl()}
+                size={220}
+                aria-label="Pairing QR code"
+              />
             </div>
             {pairLan() && (
               <Chip size="sm" variant="soft" color="warning">
                 Works on this network only
               </Chip>
             )}
-            <p class="break-all text-center font-mono text-[11px] text-muted">{pairUrl().split("#")[0]}</p>
+            <p class="break-all text-center font-mono text-[11px] text-muted">
+              {pairUrl().split("#")[0]}
+            </p>
             <p class="text-center text-xs text-muted">
-              The code contains a sign-in token. Close this dialog once the phone is paired; revoke it any time under Tokens.
+              The code contains a sign-in token. Close this dialog once the
+              phone is paired; revoke it any time under Tokens.
             </p>
           </div>
         </Modal.Body>
@@ -1395,7 +1833,9 @@ interface LogLine {
 function normalizeLogs(raw: unknown): LogLine[] {
   const arr = Array.isArray(raw)
     ? raw
-    : raw && typeof raw === "object" && Array.isArray((raw as { lines?: unknown[] }).lines)
+    : raw &&
+        typeof raw === "object" &&
+        Array.isArray((raw as { lines?: unknown[] }).lines)
       ? (raw as { lines: unknown[] }).lines
       : [];
   return arr.map((l) =>
@@ -1406,6 +1846,56 @@ function normalizeLogs(raw: unknown): LogLine[] {
           level: (l as LogLine).level,
           message: String((l as LogLine).message ?? JSON.stringify(l)),
         },
+  );
+}
+
+function SafeModePanel(props: {
+  mode: SafeMode;
+  restarting: boolean;
+  onStart: () => void;
+}) {
+  const m = props.mode;
+  return (
+    <Alert status="danger">
+      <Alert.Content>
+        <Alert.Title>Alfred is in safe mode</Alert.Title>
+        <Alert.Description>
+          <p>{m.reason}</p>
+          <p class="mt-1">
+            Devices, automations and plugins are off. Backups, updates and
+            remote access still work.
+          </p>
+          {m.crash && (
+            <details class="mt-2">
+              <summary class="cursor-pointer">Crash note</summary>
+              <pre class="mt-2 max-h-64 overflow-auto whitespace-pre-wrap text-xs">
+                {m.crash}
+              </pre>
+            </details>
+          )}
+          {m.forced ? (
+            <p class="mt-1">
+              To leave it, remove ALFRED_SAFE_MODE from the service settings and
+              restart.
+            </p>
+          ) : (
+            isAdmin() && (
+              <div class="mt-3">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  isPending={props.restarting}
+                  onPress={props.onStart}
+                >
+                  <Icon icon={Power} size={14} />
+                  Start normally
+                </Button>
+              </div>
+            )
+          )}
+        </Alert.Description>
+      </Alert.Content>
+    </Alert>
   );
 }
 
@@ -1452,7 +1942,23 @@ function SystemSection() {
     });
     if (!yes) return;
     restarting.set(true);
-    const ok = await attempt(() => api.restart(), "Could not restart", "Restarting…");
+    const ok = await attempt(
+      () => api.restart(),
+      "Could not restart",
+      "Restarting…",
+    );
+    if (!ok) restarting.set(false);
+    else setTimeout(() => restarting.set(false), 8000);
+  };
+
+  // Leaving safe mode is a clean restart: a clean stop resets the failed-start count.
+  const startNormally = async () => {
+    restarting.set(true);
+    const ok = await attempt(
+      () => api.restart(),
+      "Could not restart",
+      "Starting normally…",
+    );
     if (!ok) restarting.set(false);
     else setTimeout(() => restarting.set(false), 8000);
   };
@@ -1469,18 +1975,47 @@ function SystemSection() {
       ["Automations", String(i.automations)],
       ["Plugins", String(i.plugins)],
       ["Database", bytes(i.db_size_bytes)],
+      ...(i.disk_writes
+        ? [
+            [
+              "Disk syncs",
+              i.disk_writes.since_s < 600
+                ? `${i.disk_writes.synced} since start`
+                : `${i.disk_writes.synced_per_hour} per hour`,
+            ],
+          ]
+        : []),
+      ...(i.keepalive
+        ? [["Watchdog", i.keepalive.watchdog ? "On" : "Off (needs systemd)"]]
+        : []),
     ];
   });
 
   return (
     <div class="grid gap-5 lg:grid-cols-[1fr_1.4fr] [&>*]:min-w-0">
       <div class="flex flex-col gap-5">
+        {() => {
+          const sm = info()?.keepalive?.safe_mode;
+          return sm ? (
+            <SafeModePanel
+              mode={sm}
+              restarting={restarting()}
+              onStart={startNormally}
+            />
+          ) : null;
+        }}
         {isAdmin() && <RepairsPanel />}
         <Panel>
           <div class="mb-3 flex items-center justify-between">
             <h2 class="font-semibold">System</h2>
             <Tip label="Refresh">
-              <Button isIconOnly size="sm" variant="ghost" aria-label="Refresh" onPress={load}>
+              <Button
+                isIconOnly
+                size="sm"
+                variant="ghost"
+                aria-label="Refresh"
+                onPress={load}
+              >
                 <Icon icon={RefreshCw} size={14} />
               </Button>
             </Tip>
@@ -1495,7 +2030,9 @@ function SystemSection() {
                 {rows().map(([k, v]) => (
                   <DescriptionList.Item>
                     <DescriptionList.Term>{k}</DescriptionList.Term>
-                    <DescriptionList.Details class="tabular-nums">{v}</DescriptionList.Details>
+                    <DescriptionList.Details class="tabular-nums">
+                      {v}
+                    </DescriptionList.Details>
                   </DescriptionList.Item>
                 ))}
               </DescriptionList>
@@ -1504,14 +2041,24 @@ function SystemSection() {
         </Panel>
         <Panel>
           <h2 class="mb-1 font-semibold">Maintenance</h2>
-          <p class="mb-3 text-sm text-muted">Download a fresh backup archive, or restart the hub process.</p>
+          <p class="mb-3 text-sm text-muted">
+            Download a fresh backup archive, or restart the hub process.
+          </p>
           <div class="flex flex-wrap gap-2">
-            <Button variant="secondary" isPending={downloading()} onPress={backup}>
+            <Button
+              variant="secondary"
+              isPending={downloading()}
+              onPress={backup}
+            >
               <Icon icon={Download} size={16} />
               Download backup
             </Button>
             {isAdmin() && (
-              <Button variant="danger-soft" isPending={restarting()} onPress={restart}>
+              <Button
+                variant="danger-soft"
+                isPending={restarting()}
+                onPress={restart}
+              >
                 <Icon icon={Power} size={16} />
                 Restart hub
               </Button>
@@ -1540,7 +2087,15 @@ function SystemSection() {
               <CodeBlock.Code
                 language="log"
                 code={logs()!
-                  .map((l) => [l.time ? timeOnly(l.time) : "", l.level ? l.level.toUpperCase().padEnd(5) : "", l.message].filter(Boolean).join("  "))
+                  .map((l) =>
+                    [
+                      l.time ? timeOnly(l.time) : "",
+                      l.level ? l.level.toUpperCase().padEnd(5) : "",
+                      l.message,
+                    ]
+                      .filter(Boolean)
+                      .join("  "),
+                  )
                   .join("\n")}
               />
             </CodeBlock>

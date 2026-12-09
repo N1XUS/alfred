@@ -12,6 +12,7 @@ pub mod discovery;
 pub mod energy;
 pub mod house;
 pub mod integrations;
+pub mod keepalive;
 pub mod intents;
 pub mod learning;
 pub mod logbuf;

@@ -200,6 +200,9 @@ pub fn disk_space(_path: &std::path::Path) -> Option<(u64, u64)> {
 }
 
 fn system_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
+    if let Some(sm) = crate::keepalive::safe_mode() {
+        out.push(Issue::new("system:safe_mode", Severity::Error, "Alfred is in safe mode", format!("{} Devices, automations and plugins are off until then.", sm.reason)).fix(link("#/settings/system", "Open")));
+    }
     if now.year() < 2025 {
         out.push(Issue::new("system:clock", Severity::Error, "The clock is not set", format!("The hub thinks it is {}. Schedules, sun times and history are wrong until it syncs time (check the network / NTP).", now.format("%Y-%m-%d %H:%M"))));
     }
@@ -290,7 +293,7 @@ pub fn collect(hub: &Hub, engine: Option<&Engine>, im: Option<&IntegrationManage
 pub fn ignore(hub: &Hub, engine: Option<&Engine>, im: Option<&IntegrationManager>, auth: Option<&Auth>, id: &str) -> Result<()> {
     let r = collect(hub, engine, im, auth);
     let Some(i) = r.issues.iter().find(|i| i.id == id) else { anyhow::bail!("issue not found") };
-    ensure!(i.severity != Severity::Error || !id.starts_with("system:clock"), "this issue cannot be ignored");
+    ensure!(i.severity != Severity::Error || !(id.starts_with("system:clock") || id == "system:safe_mode"), "this issue cannot be ignored");
     let mut ignored: HashMap<String, String> = hub.storage.get(K_IGNORED)?.unwrap_or_default();
     ignored.insert(i.id.clone(), i.fingerprint());
     hub.storage.set(K_IGNORED, &ignored)?;

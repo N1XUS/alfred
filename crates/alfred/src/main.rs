@@ -148,6 +148,7 @@ fn main() -> Result<()> {
 
     match cli.cmd.unwrap_or(Cmd::Run) {
         Cmd::Run => {
+            alfred::keepalive::install_panic_hook(&cli.config);
             rt.block_on(run(cli.config, cfg))?;
             rt.shutdown_timeout(std::time::Duration::from_secs(2));
             if alfred::RESTART.load(Ordering::SeqCst) {
@@ -278,6 +279,8 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
         }
         let _ = std::fs::remove_file(&pending);
     }
+    // Counts this start; after repeated starts that did not last, start without integrations.
+    let safe = alfred::keepalive::begin(&dir, std::env::var("ALFRED_SAFE_MODE").is_ok_and(|v| v == "1")).is_some();
     let storage = Storage::open(&dir.join("alfred.redb")).context("opening database")?;
     let first_boot = storage.get::<bool>("core/initialized")?.is_none();
     let hub = Hub::new(storage.clone(), dir.clone())?;
@@ -292,22 +295,31 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     alfred::core::backups::spawn(hub.clone());
 
     let integrations = alfred::integrations::IntegrationManager::new(hub.clone());
-    integrations.start(first_boot).await;
+    // Safe mode: the UI, backups, updates and remote access only; nothing that talks to devices.
+    if !safe {
+        integrations.start(first_boot).await;
+    }
     // After integrations so the current schedule blocks can be applied right away.
-    let _climate_schedules = alfred::core::climate_schedule::ClimateScheduler::start(hub.clone()).await;
+    let _climate_schedules = if safe { None } else { Some(alfred::core::climate_schedule::ClimateScheduler::start(hub.clone()).await) };
     alfred::house::register_services(&hub);
     alfred::onboarding::register_services(&hub);
     alfred::moves::register_services(&hub);
     let engine = alfred::automation::Engine::new(hub.clone());
-    engine.start().await?;
-    let _learning = alfred::learning::Learning::start(hub.clone(), engine.clone()).await;
-    let _brief = alfred::brief::Brief::start(hub.clone(), engine.clone());
-    let _smart_charge = alfred::smart_charge::SmartCharge::start(hub.clone());
-    let _smart_mow = alfred::smart_mow::SmartMow::start(hub.clone());
+    let mut _planners = None;
+    if !safe {
+        engine.start().await?;
+        let learning = alfred::learning::Learning::start(hub.clone(), engine.clone()).await;
+        let brief = alfred::brief::Brief::start(hub.clone(), engine.clone());
+        let charge = alfred::smart_charge::SmartCharge::start(hub.clone());
+        let mow = alfred::smart_mow::SmartMow::start(hub.clone());
+        alfred::savings::Savings::start(hub.clone(), engine.clone());
+        _planners = Some((learning, brief, charge, mow));
+    }
     alfred::update::start_checker(hub.clone());
-    alfred::savings::Savings::start(hub.clone(), engine.clone());
     let plugins = alfred::plugins::PluginManager::new(hub.clone());
-    plugins.start().await;
+    if !safe {
+        plugins.start().await;
+    }
     let ai = alfred::ai::Assistant::new(hub.clone(), engine.clone());
     {
         // Setup interview: free-form descriptions go to the AI provider when one is set up.
@@ -340,7 +352,9 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     alfred::voice::Voice::init(&hub, ai.clone(), cfg.http.port, &cfg.voice);
     // After integrations + plugins: their matchers feed the shared watchers.
     let discovery = alfred::discovery::Discovery::new(hub.clone(), integrations.clone(), plugins.clone(), cfg.discovery.clone());
-    discovery.start();
+    if !safe {
+        discovery.start();
+    }
     let auth = Arc::new(alfred::auth::Auth::new(storage.clone()));
     if let Some(code) = auth.onboarding_setup_code() {
         // Required to create the first admin from another machine (loopback needs none).
@@ -358,6 +372,15 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     let listener = bind(&cfg.http.bind, cfg.http.port).await?;
     let addr = listener.local_addr()?;
     tracing::info!("listening on http://{addr}");
+    {
+        // Heartbeat touches the state and storage locks a stuck hub would block on.
+        let h = hub.clone();
+        alfred::keepalive::start(&dir, Arc::new(move || {
+            let _ = h.states.len();
+            let _ = h.storage.get::<bool>("core/initialized");
+        }));
+        alfred::keepalive::ready();
+    }
 
     hub.bus.fire(Event::new(EVENT_STARTED, json!({}), Context::new()));
 
@@ -370,6 +393,7 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
             _ = sd.wait_for(|v| *v) => {}
         }
         tracing::info!("shutting down");
+        alfred::keepalive::stopping();
         hub2.trigger_shutdown();
     };
     // Local HTTPS next to HTTP (secure-context features: microphone, location). Optional: a failure only logs.
@@ -388,6 +412,12 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     hub.snapshot_states();
     // Give the recorder a moment to flush.
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    // History batches skip the disk sync; write them out before exiting.
+    if let Err(e) = hub.storage.sync() {
+        tracing::warn!("final database sync failed: {e:#}");
+    }
+    // A clean stop is not a failed start.
+    alfred::keepalive::started_ok();
     tracing::info!("bye");
     Ok(())
 }

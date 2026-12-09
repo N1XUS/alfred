@@ -60,6 +60,11 @@ Updates after that need no sudo: `install.sh` also sets up a root update helper 
 
 One-tap updates: release builds check `release.json` daily (and on Check now in Settings → System → Update hub). A newer version shows there and in Repairs; Update downloads this CPU's archive only if `release.json.sig` verifies against the baked-in Ed25519 key, the version is higher than the running one (no downgrades) and the archive's size and SHA-256 match the signed manifest, then stages the binary for the helper above. Override in `alfred.toml`: `[update] feed = "https://…"`, `public_key = "…"`, `check = false`.
 
+Staying up unattended:
+- Watchdog: the hub turns on the systemd watchdog itself (`WATCHDOG_USEC=` over `$NOTIFY_SOCKET`; the unit only allows it with `NotifyAccess=main`) and pings it while a heartbeat that touches the state and database locks keeps answering. Stuck for over a minute → it writes `last-crash.txt` and stops pinging; systemd restarts it 90 s later. Older units and older builds simply run without it.
+- Safe mode: a start counts as failed until the hub has been up 5 minutes or stops cleanly (`boot-attempts.json`, per build). After 3 failed starts of the same build, the next one skips integrations, plugins, automations and the planners; the UI, backups, updates and remote access stay up. Settings → System and Repairs show why, with the crash note (panic or stall + last log lines); Start normally restarts it. `/api/health` says `safe_mode`, so the update helper rolls back a build that only starts that way. `ALFRED_SAFE_MODE=1` forces it.
+- SD card: history, logbook and statistics batches commit without a disk sync and reach the disk with the next synced commit (settings changes, at least every 60 s, clean shutdown). A power cut loses at most a minute of history; the database stays consistent. Settings → System shows disk syncs per hour.
+
 ```bash
 ALFRED_HOST=alfred@alfred.local ./scripts/deploy-pi.sh
 ```

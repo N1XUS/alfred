@@ -114,7 +114,9 @@ fn ctx(u: &CurrentUser) -> Context {
 // ------------------------------------------------------------------ auth
 
 async fn health(State(s): State<AppState>) -> Json<Value> {
-    Json(json!({ "status": "ok", "version": s.hub.version }))
+    // Not "ok" in safe mode, so the update helper rolls back a build that only starts that way.
+    let status = if crate::keepalive::is_safe_mode() { "safe_mode" } else { "ok" };
+    Json(json!({ "status": status, "version": s.hub.version }))
 }
 
 async fn onboarding_status(State(s): State<AppState>, ip: ClientIp) -> Json<Value> {
@@ -1084,10 +1086,16 @@ async fn system(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
         "plugins": s.plugins.list().len(),
         "db_size_bytes": s.hub.storage.size_bytes(),
         "config_dir": s.hub.config_dir,
+        "keepalive": crate::keepalive::status(),
+        "disk_writes": s.hub.storage.writes(),
     });
     if !u.0.is_admin {
         if let Some(o) = v.as_object_mut() {
             o.remove("config_dir");
+        }
+        // The crash note carries log lines.
+        if let Some(sm) = v.pointer_mut("/keepalive/safe_mode").and_then(Value::as_object_mut) {
+            sm.remove("crash");
         }
     }
     Json(v)

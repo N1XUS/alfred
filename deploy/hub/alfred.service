@@ -2,6 +2,8 @@
 Description=Alfred home automation hub
 After=network-online.target
 Wants=network-online.target
+# Never give up restarting an appliance (safe mode stops a crash loop instead).
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -17,6 +19,10 @@ Restart=always
 RestartSec=3
 # Exit code 10 = restart requested from the UI.
 SuccessExitStatus=10
+# Lets the hub switch on the systemd watchdog itself (WATCHDOG_USEC=, then a
+# heartbeat ping): a stuck hub is killed and restarted. No WatchdogSec= here,
+# so an older build without the heartbeat is never killed for missing it.
+NotifyAccess=main
 AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_RAW
 NoNewPrivileges=true
 ProtectSystem=strict

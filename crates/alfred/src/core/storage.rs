@@ -4,16 +4,24 @@
 //! - `history`: (entity_id, ts_ms) → compact state snapshot.
 //! - `logbook`: (ts_ms, seq) → logbook entry.
 //!
-//! Writes to history/logbook are batched by the recorder to spare SD cards.
+//! Writes to history/logbook are batched by the recorder to spare SD cards,
+//! and those batches skip the disk sync: they reach the disk with the next
+//! synced commit (any settings change, or at least every [`SYNC_EVERY`]). A
+//! power cut loses at most that much history; the database stays consistent.
 
 use anyhow::{Context as _, Result};
 use chrono::{DateTime, TimeZone, Utc};
-use redb::{Database, ReadableTable, TableDefinition};
+use redb::{Database, Durability, ReadableTable, TableDefinition};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// Longest time history batches go without a disk sync.
+pub const SYNC_EVERY: Duration = Duration::from_secs(60);
 
 const KV: TableDefinition<&str, &[u8]> = TableDefinition::new("kv");
 const HISTORY: TableDefinition<(&str, i64), &[u8]> = TableDefinition::new("history");
@@ -26,6 +34,52 @@ pub struct Storage {
     db: Arc<Database>,
     seq: Arc<AtomicU64>,
     path: std::path::PathBuf,
+    writes: Arc<Writes>,
+}
+
+/// Write counters (Settings → System → disk writes), to spot what wears the SD card.
+struct Writes {
+    since: Instant,
+    commits: AtomicU64,
+    synced: AtomicU64,
+    /// Milliseconds since `since` when the next bulk commit must sync.
+    sync_due_ms: AtomicU64,
+    /// Settings writes per key area (first path segment).
+    areas: parking_lot::Mutex<HashMap<String, u64>>,
+}
+
+impl Writes {
+    fn new() -> Self {
+        Self { since: Instant::now(), commits: AtomicU64::new(0), synced: AtomicU64::new(0), sync_due_ms: AtomicU64::new(SYNC_EVERY.as_millis() as u64), areas: parking_lot::Mutex::new(HashMap::new()) }
+    }
+    fn now_ms(&self) -> u64 {
+        self.since.elapsed().as_millis() as u64
+    }
+    /// Durability for a bulk (history/logbook/statistics) commit: no sync
+    /// unless the last synced commit is older than [`SYNC_EVERY`].
+    fn bulk(&self) -> Durability {
+        if self.now_ms() >= self.sync_due_ms.load(Ordering::Relaxed) {
+            Durability::Immediate
+        } else {
+            Durability::None
+        }
+    }
+    fn count(&self, d: Durability) {
+        self.commits.fetch_add(1, Ordering::Relaxed);
+        if matches!(d, Durability::Immediate) {
+            self.synced.fetch_add(1, Ordering::Relaxed);
+            self.sync_due_ms.store(self.now_ms() + SYNC_EVERY.as_millis() as u64, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Commit with `d` and count it.
+fn commit(w: redb::WriteTransaction, writes: &Writes, d: Durability) -> Result<()> {
+    let mut w = w;
+    w.set_durability(d);
+    w.commit()?;
+    writes.count(d);
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -61,7 +115,7 @@ impl Storage {
             w.open_table(STATS)?;
         }
         w.commit()?;
-        Ok(Self { db: Arc::new(db), seq: Arc::new(AtomicU64::new(0)), path: path.to_owned() })
+        Ok(Self { db: Arc::new(db), seq: Arc::new(AtomicU64::new(0)), path: path.to_owned(), writes: Arc::new(Writes::new()) })
     }
 
     /// In-memory-ish storage for tests (temp file).
@@ -131,7 +185,8 @@ impl Storage {
             let mut t = w.open_table(KV)?;
             t.insert(key, bytes.as_slice())?;
         }
-        w.commit()?;
+        commit(w, &self.writes, Durability::Immediate)?;
+        self.count_area(key);
         Ok(())
     }
 
@@ -142,7 +197,8 @@ impl Storage {
             let r = t.remove(key)?.is_some();
             r
         };
-        w.commit()?;
+        commit(w, &self.writes, Durability::Immediate)?;
+        self.count_area(key);
         Ok(existed)
     }
 
@@ -165,6 +221,38 @@ impl Storage {
         Ok(out)
     }
 
+    fn count_area(&self, key: &str) {
+        let area = key.split('/').next().unwrap_or(key);
+        *self.writes.areas.lock().entry(area.to_owned()).or_default() += 1;
+    }
+
+    /// Sync whatever bulk commits have not reached the disk yet (clean shutdown).
+    pub fn sync(&self) -> Result<()> {
+        let w = self.db.begin_write()?;
+        commit(w, &self.writes, Durability::Immediate)
+    }
+
+    /// Write counters since start: commits and disk syncs per hour, and the
+    /// settings areas written most.
+    pub fn writes(&self) -> Value {
+        let w = &self.writes;
+        let secs = w.since.elapsed().as_secs_f64().max(1.0);
+        let per_hour = |n: u64| (n as f64 * 3600.0 / secs).round() as u64;
+        let mut areas: Vec<(String, u64)> = w.areas.lock().iter().map(|(k, v)| (k.clone(), *v)).collect();
+        areas.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        areas.truncate(8);
+        let commits = w.commits.load(Ordering::Relaxed);
+        let synced = w.synced.load(Ordering::Relaxed);
+        serde_json::json!({
+            "since_s": secs as u64,
+            "commits": commits,
+            "synced": synced,
+            "commits_per_hour": per_hour(commits),
+            "synced_per_hour": per_hour(synced),
+            "top_settings": areas.into_iter().map(|(area, n)| serde_json::json!({ "area": area, "writes": n, "per_hour": per_hour(n) })).collect::<Vec<_>>(),
+        })
+    }
+
     // ---------- history ----------
 
     pub fn history_append(&self, points: &[(String, HistoryPoint)]) -> Result<()> {
@@ -184,7 +272,7 @@ impl Storage {
                 t.insert((entity_id.as_str(), ts), bytes.as_slice())?;
             }
         }
-        w.commit()?;
+        commit(w, &self.writes, self.writes.bulk())?;
         Ok(())
     }
 
@@ -225,7 +313,7 @@ impl Storage {
                 t.insert((e.when.timestamp_millis(), seq), serde_json::to_vec(e)?.as_slice())?;
             }
         }
-        w.commit()?;
+        commit(w, &self.writes, self.writes.bulk())?;
         Ok(())
     }
 
@@ -260,7 +348,7 @@ impl Storage {
                 t.insert((e.as_str(), *ts), serde_json::to_vec(v)?.as_slice())?;
             }
         }
-        w.commit()?;
+        commit(w, &self.writes, self.writes.bulk())?;
         Ok(())
     }
 
@@ -343,7 +431,7 @@ impl Storage {
             }
             removed += stale.len();
         }
-        w.commit()?;
+        commit(w, &self.writes, Durability::Immediate)?;
         Ok(removed)
     }
 }
@@ -364,6 +452,36 @@ mod tests {
         s.export_to(&p).unwrap();
         let c = Storage::open(&p).unwrap();
         assert_eq!(c.get::<Value>("a/b").unwrap().unwrap()["x"], 1);
+    }
+
+    #[test]
+    fn history_batches_skip_the_disk_sync_until_due() {
+        let (s, d) = Storage::temp();
+        let base = s.writes.synced.load(Ordering::Relaxed);
+        let p = |i: i64| ("sensor.t".to_owned(), HistoryPoint { state: i.to_string(), attributes: Default::default(), last_changed: Utc.timestamp_millis_opt(1_700_000_000_000 + i).unwrap() });
+        for i in 0..5 {
+            s.history_append(&[p(i)]).unwrap();
+        }
+        // Opening synced recently: the batches are committed but not synced.
+        assert_eq!(s.writes.synced.load(Ordering::Relaxed), base);
+        assert_eq!(s.writes.commits.load(Ordering::Relaxed), base + 5);
+        let all = s.history("sensor.t", Utc.timestamp_millis_opt(0).unwrap(), Utc::now(), 100).unwrap();
+        assert_eq!(all.len(), 5);
+        // Settings writes always sync; and once SYNC_EVERY has passed a batch syncs too.
+        s.set("smart_mow/days", &1).unwrap();
+        assert_eq!(s.writes.synced.load(Ordering::Relaxed), base + 1);
+        s.writes.sync_due_ms.store(0, Ordering::Relaxed);
+        s.history_append(&[p(9)]).unwrap();
+        assert_eq!(s.writes.synced.load(Ordering::Relaxed), base + 2);
+        s.history_append(&[p(10)]).unwrap();
+        assert_eq!(s.writes.synced.load(Ordering::Relaxed), base + 2);
+        assert_eq!(s.writes()["top_settings"][0]["area"], "smart_mow");
+        // A clean sync makes the unsynced batches durable across a reopen.
+        s.sync().unwrap();
+        let path = d.path().join("t.redb");
+        drop(s);
+        let r = Storage::open(&path).unwrap();
+        assert_eq!(r.history("sensor.t", Utc.timestamp_millis_opt(0).unwrap(), Utc::now(), 100).unwrap().len(), 7);
     }
     use chrono::Duration;
 
