@@ -48,9 +48,12 @@ export function HistoryChart(props: HistoryChartProps) {
     points.set(null);
     error.set("");
     range.set({ start, end });
+    // A newer entity / range replaces this request: drop its late answer.
+    let cancelled = false;
     api
       .history([id], new Date(start).toISOString(), new Date(end).toISOString())
       .then((res) => {
+        if (cancelled) return;
         const attr = props.attribute;
         const list = res[id] ?? [];
         points.set(
@@ -63,9 +66,13 @@ export function HistoryChart(props: HistoryChartProps) {
         );
       })
       .catch((err) => {
+        if (cancelled) return;
         error.set(errorMessage(err));
         points.set([]);
       });
+    return () => {
+      cancelled = true;
+    };
   });
 
   const numeric = computed(() => {

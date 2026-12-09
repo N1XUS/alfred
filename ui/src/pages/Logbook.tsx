@@ -56,7 +56,10 @@ function LogbookView() {
   const entries = signal<LogbookEntry[] | null>(null);
   const error = signal("");
 
+  // Only the newest request may fill the list (a slow answer for the previous day must not win).
+  let seq = 0;
   const load = async () => {
+    const my = ++seq;
     const [y, m, d] = day().split("-").map(Number);
     const start = new Date(y, m - 1, d);
     const end = new Date(y, m - 1, d + 1);
@@ -65,8 +68,10 @@ function LogbookView() {
     error.set("");
     try {
       const list = await api.logbook(start.toISOString(), end.toISOString(), eid && entity(eid)() ? eid : undefined);
+      if (my !== seq) return;
       entries.set([...list].sort((a, b) => b.when.localeCompare(a.when)));
     } catch (err) {
+      if (my !== seq) return;
       error.set(errorMessage(err));
       entries.set([]);
     }
