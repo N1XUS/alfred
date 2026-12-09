@@ -82,7 +82,8 @@ export function describeCondition(c: Condition): string {
 /** Which form an action uses. Structural keys win over leaf keys (`if` also has `then`). */
 export function actionType(a: Action): string {
   const r = a as Record<string, unknown>;
-  if ("device_id" in r && "type" in r && !("service" in r) && !("action" in r) && !("condition" in r)) return "device";
+  // A device is picked before what it should do, so `type` may be missing yet.
+  if ("device_id" in r && !("service" in r) && !("action" in r) && !("condition" in r)) return "device";
   for (const k of [
     "choose",
     "if",

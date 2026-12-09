@@ -410,6 +410,11 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     let server = std::future::IntoFuture::into_future(axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(graceful));
     serve_until(server, shutdown, SHUTDOWN_GRACE).await?;
 
+    // Switch off heat sources heating turned on while every integration (MQTT,
+    // Zigbee, …) is still up to carry the command; unloading comes after.
+    if let Some(rt) = alfred::integrations::heating::runtime() {
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), rt.release_heat()).await;
+    }
     remote.stop();
     discovery.shutdown();
     plugins.shutdown().await;

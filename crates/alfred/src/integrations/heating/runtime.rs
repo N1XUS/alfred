@@ -561,9 +561,9 @@ impl Runtime {
             self.tick(Utc::now()).await;
         }
         self.save_learned();
-        // Graceful shutdown. Best effort, bounded: don't leave a boiler/heater
-        // on with nobody steering it.
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), self.release_heat()).await;
+        // Heat sources are switched off by main's shutdown sequence
+        // (`release_heat`), before integrations unload: doing it here would race
+        // the unload that aborts this task and the links that carry the command.
     }
 
     /// Heat-producing on/off outputs (boiler relays and stages, relay heaters,
