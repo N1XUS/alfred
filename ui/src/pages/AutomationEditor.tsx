@@ -23,7 +23,7 @@ import { confirm } from "../components/confirm.tsx";
 import { cleanStep, StepDatalists, StepList } from "../components/StepEditor.tsx";
 import { NumInput } from "../components/DateTimeInputs.tsx";
 import { dateTime, duration, relativeTime } from "../lib/format.ts";
-import { navigate, route } from "../router.ts";
+import { guardLeave, navigate, route } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
 
 const EMPTY: Automation = {
@@ -85,7 +85,12 @@ export function AutomationEditor(props: { id: string | null }) {
     try {
       const bp = await api.blueprint("automation", path);
       blueprint.set(bp);
-      if (!alias()) alias.set(bp.name);
+      if (!alias()) {
+        // Prefilling the name is not an edit of the user's.
+        const clean = base !== null && !isDirty();
+        alias.set(bp.name);
+        if (clean) markClean();
+      }
     } catch (err) {
       bpError.set(errorMessage(err));
     }
@@ -177,11 +182,47 @@ export function AutomationEditor(props: { id: string | null }) {
     recovery: recovery(),
   });
 
+  // ---------- unsaved changes ----------
+  /** `build()` as loaded / last saved; null until loaded (nothing to lose yet). */
+  let base: string | null = null;
+  /** JSON tab text as it was when the tab opened (edits there reach `build()` only when the tab is left). */
+  let jsonBase = "";
+  const markClean = () => {
+    base = JSON.stringify(build());
+    jsonBase = jsonText();
+  };
+  const isDirty = (): boolean => {
+    if (base === null) return false;
+    if (tab() === "json" && jsonText() !== jsonBase) return true;
+    return JSON.stringify(build()) !== base;
+  };
+  const confirmDiscard = () =>
+    confirm({
+      title: "Discard unsaved changes?",
+      body: "This automation has changes that are not saved yet.",
+      confirmLabel: "Discard",
+      danger: true,
+    });
+  clientEffect(() => {
+    const off = guardLeave(() => !isDirty() || confirmDiscard());
+    const onUnload = (e: BeforeUnloadEvent) => {
+      if (!isDirty()) return;
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onUnload);
+    return () => {
+      off();
+      window.removeEventListener("beforeunload", onUnload);
+    };
+  });
+
   const fetchAutomation = async () => {
     const src = props.id ?? q.get("copy");
     if (!src) {
       const bp = q.get("blueprint");
       loadInto(bp ? { ...EMPTY, use_blueprint: { path: bp, input: {} } } : EMPTY);
+      markClean();
       loading.set(false);
       return;
     }
@@ -197,14 +238,16 @@ export function AutomationEditor(props: { id: string | null }) {
           alias: `${a.alias} (copy)`,
           last_triggered: null,
         });
+      markClean();
     } catch (err) {
       loadError.set(errorMessage(err));
     }
     loading.set(false);
   };
 
+  // Untracked: the load reads signals (e.g. `blueprint()` in loadBlueprint) that must not re-run it.
   clientEffect(() => {
-    void fetchAutomation();
+    untrack(() => void fetchAutomation());
   });
 
   const parseJson = (): Automation | null => {
@@ -229,6 +272,7 @@ export function AutomationEditor(props: { id: string | null }) {
     if (next === "json") {
       const { id: _id, ...rest } = build();
       jsonText.set(JSON.stringify(rest, null, 2));
+      jsonBase = jsonText();
       jsonError.set("");
     }
     if (prev === "json") {
@@ -271,6 +315,7 @@ export function AutomationEditor(props: { id: string | null }) {
     saving.set(true);
     const saved = await attempt(() => (props.id ? api.saveAutomation(props.id, a) : api.createAutomation(a)), "Could not save automation", "Automation saved");
     saving.set(false);
+    if (saved) markClean();
     if (saved && !props.id && saved.id)
       navigate(`/automations/edit/${encodeURIComponent(saved.id)}`, {
         replace: true,
@@ -353,12 +398,24 @@ export function AutomationEditor(props: { id: string | null }) {
     });
     if (!yes) return;
     const ok = await attempt(() => api.deleteAutomation(props.id!), "Could not delete automation", "Automation deleted");
-    if (ok) navigate("/automations");
+    if (!ok) return;
+    base = null;
+    navigate("/automations");
   };
 
   const askAi = async () => {
     const prompt = aiPrompt().trim();
     if (!prompt) return;
+    const hasSteps = !!bpPath() || triggers().length > 0 || conditions().length > 0 || actions().length > 0;
+    if (
+      hasSteps &&
+      !(await confirm({
+        title: "Replace the current steps?",
+        body: "The draft replaces this automation's triggers, conditions and actions.",
+        confirmLabel: "Replace",
+      }))
+    )
+      return;
     aiBusy.set(true);
     aiExplanation.set("");
     try {
@@ -372,6 +429,7 @@ export function AutomationEditor(props: { id: string | null }) {
       if (tab() === "json") {
         const { id: _id, ...rest } = build();
         jsonText.set(JSON.stringify(rest, null, 2));
+        jsonBase = jsonText();
       }
       aiExplanation.set(draft.explanation || "Draft loaded. Review it, then save.");
     } catch (err) {

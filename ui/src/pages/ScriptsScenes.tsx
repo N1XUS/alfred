@@ -18,6 +18,7 @@ import { Empty, LoadError, Loading, PageHeader, SectionTitle, FIELD } from "../c
 import { cleanStep, Field, JsonField, StepDatalists, StepList } from "../components/StepEditor.tsx";
 import { confirm } from "../components/confirm.tsx";
 import { relativeTime } from "../lib/format.ts";
+import { guardLeave } from "../router.ts";
 import { namedIcon } from "../lib/icons.ts";
 import { describeAction } from "./automationText.ts";
 import { Tip } from "../components/Tip.tsx";
@@ -59,11 +60,43 @@ const editorText = signal("");
 const editorError = signal("");
 const editorSaving = signal(false);
 let onEditorSaved: ((kind: Kind, item: Item, prevId: string | null) => void) | null = null;
+/** The draft as opened: compared with the current one to tell unsaved changes. */
+let editorBase = "";
+
+/** The current draft as comparable text (JSON tab included); null when the JSON tab does not parse. */
+function draftKey(): string | null {
+  if (editorTab() !== "json") return JSON.stringify(cleanStep(editorDraft()));
+  try {
+    return JSON.stringify(cleanStep(JSON.parse(editorText()) as Dict));
+  } catch {
+    return null;
+  }
+}
+
+function editorDirty(): boolean {
+  return editorOpen() && draftKey() !== editorBase;
+}
+
+function confirmDiscard(): Promise<boolean> {
+  return confirm({
+    title: "Discard unsaved changes?",
+    body: `This ${editorKind() === "scripts" ? "script" : "scene"} has changes that are not saved yet.`,
+    confirmLabel: "Discard",
+    danger: true,
+  });
+}
+
+/** Close the editor (Cancel, close button, Escape, outside click), asking first when there are unsaved changes. */
+async function requestCloseEditor() {
+  if (editorDirty() && !(await confirmDiscard())) return;
+  editorOpen.set(false);
+}
 
 function openEditor(kind: Kind, item: Item | null) {
   editorKind.set(kind);
   editorId.set(item?.id ?? null);
   editorDraft.set(structuredClone((item ?? TEMPLATES[kind]) as Dict));
+  editorBase = JSON.stringify(cleanStep(editorDraft()));
   editorTab.set("visual");
   editorVersion.update((n) => n + 1);
   editorError.set("");
@@ -367,6 +400,22 @@ function SceneCard(props: { scene: Scene; onEdit: () => void; onDelete: () => vo
 }
 
 function EditorDialog() {
+  clientEffect(() => {
+    const off = guardLeave(() => !editorDirty() || confirmDiscard());
+    const onUnload = (e: BeforeUnloadEvent) => {
+      if (!editorDirty()) return;
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onUnload);
+    return () => {
+      off();
+      window.removeEventListener("beforeunload", onUnload);
+      // The editor state outlives the page: do not come back to a stale open dialog.
+      editorOpen.set(false);
+    };
+  });
+
   const save = async () => {
     const draft = currentDraft();
     const item = draft && validate(draft);
@@ -417,7 +466,12 @@ function EditorDialog() {
   };
 
   return (
-    <Modal.Content isOpen={editorOpen} size="lg" scroll="inside">
+    <Modal.Content
+      isOpen={() => editorOpen()}
+      onOpenChange={(o: boolean) => (o ? editorOpen.set(true) : void requestCloseEditor())}
+      size="lg"
+      scroll="inside"
+    >
       <Modal.Header>
         <Modal.Heading>
           {editorId() ? "Edit" : "New"} {editorKind() === "scripts" ? "script" : "scene"}

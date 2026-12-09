@@ -20,8 +20,40 @@ function parse(hash: string): Route {
 
 export const route = signal<Route>(parse(typeof location === "undefined" ? "" : location.hash));
 
+/** Asked before the hash route changes (links, back / forward, `navigate`); false (or a promise of false) stays. */
+type LeaveGuard = () => boolean | Promise<boolean>;
+let leaveGuard: LeaveGuard | null = null;
+/** The hash `route` was parsed from: lets the hashchange handler put it back while a guard asks. */
+let current = typeof location === "undefined" ? "" : location.hash;
+
+/** Install a guard for unsaved changes (one at a time); returns the function that removes it. */
+export function guardLeave(fn: LeaveGuard): () => void {
+  leaveGuard = fn;
+  return () => {
+    if (leaveGuard === fn) leaveGuard = null;
+  };
+}
+
+function accept(hash: string): void {
+  current = hash;
+  route.set(parse(hash));
+}
+
 if (typeof window !== "undefined") {
-  window.addEventListener("hashchange", () => route.set(parse(location.hash)));
+  window.addEventListener("hashchange", () => {
+    const next = location.hash;
+    if (next === current) return;
+    const guard = leaveGuard;
+    const ok = guard ? guard() : true;
+    if (ok === true) return accept(next);
+    // Keep the page (and its URL) while the guard decides; go on only when it says so.
+    history.replaceState(null, "", location.pathname + location.search + current);
+    void Promise.resolve(ok).then((yes) => {
+      if (!yes) return;
+      if (leaveGuard === guard) leaveGuard = null;
+      location.hash = next;
+    });
+  });
 }
 
 /** First path segment ("" for the overview). */
@@ -35,7 +67,7 @@ export function navigate(path: string, opts: { replace?: boolean } = {}): void {
   const target = href(path);
   if (opts.replace) {
     history.replaceState(null, "", location.pathname + location.search + target);
-    route.set(parse(target));
+    accept(target);
   } else if (location.hash !== target) {
     location.hash = target;
   }
