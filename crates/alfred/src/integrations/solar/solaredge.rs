@@ -68,16 +68,28 @@ impl Integration for SolarEdge {
         publish_flow(&sensors, &flow);
         ctx.spawn(async move {
             let mut tick = 0u32;
+            let mut failures = 0u32;
             loop {
                 tokio::time::sleep(if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(360) }).await;
                 tick += 1;
                 match api.get("currentPowerFlow").await {
-                    Ok(v) => publish_flow(&sensors, &v),
-                    Err(e) => tracing::warn!("solaredge: {e:#}"),
+                    Ok(v) => {
+                        failures = 0;
+                        publish_flow(&sensors, &v);
+                    }
+                    Err(e) => {
+                        failures += 1;
+                        tracing::warn!("solaredge: {e:#}");
+                        // Stale values must not look current (~18 min of failed polls).
+                        if failures == 3 {
+                            sensors.unavailable();
+                        }
+                    }
                 }
                 if tick % 5 == 0 {
                     match api.get("overview").await {
-                        Ok(v) => publish_overview(&sensors, &v),
+                        Ok(v) if failures == 0 => publish_overview(&sensors, &v),
+                        Ok(_) => {}
                         Err(e) => tracing::warn!("solaredge: {e:#}"),
                     }
                 }
@@ -141,9 +153,14 @@ mod tests {
 
     #[tokio::test]
     async fn site_sensors() {
+        let down = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let d = down.clone();
         let app = axum::Router::new().route(
             "/site/{id}/{what}",
-            axum::routing::get(|Path((id, what)): Path<(String, String)>, Query(q): Query<HashMap<String, String>>| async move {
+            axum::routing::get(move |Path((id, what)): Path<(String, String)>, Query(q): Query<HashMap<String, String>>| async move {
+                if d.load(std::sync::atomic::Ordering::SeqCst) {
+                    return Err(axum::http::StatusCode::SERVICE_UNAVAILABLE);
+                }
                 if id != "123456" || q.get("api_key").map(String::as_str) != Some("k3y") {
                     return Err(axum::http::StatusCode::FORBIDDEN);
                 }
@@ -170,5 +187,13 @@ mod tests {
         assert_eq!(state(&h, "sensor.solaredge_battery_power"), "-500", "charging");
         assert_eq!(state(&h, "sensor.solaredge_battery_charge"), "81");
         assert_eq!(state(&h, "sensor.solaredge_solar_production"), "7654.321");
+        // The cloud stops answering: after 3 failed polls the values are no longer shown as current.
+        down.store(true, std::sync::atomic::Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(state(&h, "sensor.solaredge_solar_power"), "unavailable");
+        assert_eq!(state(&h, "sensor.solaredge_solar_production"), "unavailable");
+        down.store(false, std::sync::atomic::Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(state(&h, "sensor.solaredge_solar_power"), "3200", "back after recovery");
     }
 }

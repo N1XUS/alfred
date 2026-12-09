@@ -116,15 +116,29 @@ impl Integration for Netatmo {
         let poll = Arc::new(Poller { api: api.clone(), hub: ctx.hub.clone(), rooms, sensors });
         poll.homes().await;
         poll.publish_stations(&stations);
-        let every = Duration::from_secs(60 * ctx.opt_f64("scan_minutes").unwrap_or(5.0).clamp(2.0, 60.0) as u64);
+        let every = match ctx.opt_f64("x_scan_ms") {
+            Some(ms) if cfg!(test) => Duration::from_millis(ms as u64),
+            _ => Duration::from_secs(60 * ctx.opt_f64("scan_minutes").unwrap_or(5.0).clamp(2.0, 60.0) as u64),
+        };
         ctx.spawn(async move {
+            let mut failures = 0u32;
             loop {
                 tokio::time::sleep(every).await;
                 poll.homes().await;
                 if !poll.sensors.is_empty() {
                     match poll.api.get("/api/getstationsdata", &[]).await {
-                        Ok(v) => poll.publish_stations(v["body"]["devices"].as_array().map(Vec::as_slice).unwrap_or_default()),
-                        Err(e) => tracing::warn!("netatmo weather: {e:#}"),
+                        Ok(v) => {
+                            failures = 0;
+                            poll.publish_stations(v["body"]["devices"].as_array().map(Vec::as_slice).unwrap_or_default());
+                        }
+                        Err(e) => {
+                            failures += 1;
+                            tracing::warn!("netatmo weather: {e:#}");
+                            // Stale readings must not look current: unavailable after 3 failed polls.
+                            if failures == 3 {
+                                poll.publish_stations(&[]);
+                            }
+                        }
                     }
                 }
             }
