@@ -7,7 +7,7 @@
 
 use super::camera::http::{redact_url, AuthMode, CamHttp, Credentials};
 use super::camera::{self, CameraSource, Image, Upstream};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::Attributes;
 use anyhow::{anyhow, bail, Result};
@@ -84,16 +84,12 @@ fn check_url(u: &str, schemes: &[&str]) -> Result<()> {
     Ok(())
 }
 
+const META: Meta = Meta::new("generic", "Generic Camera", "Any camera with a still image URL and/or an RTSP / HTTP stream URL (live view through go2rtc).");
+
 #[async_trait]
 impl Integration for GenericCamera {
-    fn domain(&self) -> &'static str {
-        "generic"
-    }
-    fn name(&self) -> &'static str {
-        "Generic Camera"
-    }
-    fn description(&self) -> &'static str {
-        "Any camera with a still image URL and/or an RTSP / HTTP stream URL (live view through go2rtc)."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

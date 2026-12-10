@@ -14,7 +14,7 @@
 use super::digest::{cnonce, DigestChallenge};
 use super::router_presence::{self as rp, Brand, Client, Conn, FetchError, Info, Router, Source};
 use super::tvcommon::{clean_host, norm_mac};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -353,16 +353,12 @@ impl Source for Fritz {
 
 pub struct FritzIntegration;
 
+const META: Meta = Meta::new(DOMAIN, "FRITZ!Box (presence)", "Home/away from a FRITZ!Box's home network list over TR-064. Needs the FRITZ!Box password (and user name, if the box uses user names).");
+
 #[async_trait]
 impl Integration for FritzIntegration {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "FRITZ!Box (presence)"
-    }
-    fn description(&self) -> &'static str {
-        "Home/away from a FRITZ!Box's home network list over TR-064. Needs the FRITZ!Box password (and user name, if the box uses user names)."
+    fn meta(&self) -> &Meta {
+        &META
     }
     /// FRITZ!Boxes announce themselves over SSDP (as in Home Assistant's `fritz` manifest).
     fn discovery(&self) -> crate::discovery::Matchers {

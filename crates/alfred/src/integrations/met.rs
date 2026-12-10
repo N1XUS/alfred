@@ -10,7 +10,7 @@
 //! pressure, wind, cloud cover, dew point, UV; `weather.get_forecasts`
 //! (`daily` / `hourly`) answers `{entity_id: {forecast: [...]}}`.
 
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
@@ -32,19 +32,12 @@ const FORECAST_HOURLY: u64 = 2;
 
 pub struct Met;
 
+const META: Meta = Meta::new("met", "Weather (met.no)", "Current weather and forecast for home (or another place) from the Norwegian Meteorological Institute; no account needed").auto_setup();
+
 #[async_trait]
 impl Integration for Met {
-    fn domain(&self) -> &'static str {
-        "met"
-    }
-    fn name(&self) -> &'static str {
-        "Weather (met.no)"
-    }
-    fn description(&self) -> &'static str {
-        "Current weather and forecast for home (or another place) from the Norwegian Meteorological Institute; no account needed"
-    }
-    fn auto_setup(&self) -> bool {
-        true
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

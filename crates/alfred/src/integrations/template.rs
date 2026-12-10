@@ -1,7 +1,7 @@
 //! Template sensors / binary sensors: state computed from a Jinja template,
 //! re-rendered when referenced entities change and every minute.
 
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::{Attributes, Context, Hub, STATE_UNAVAILABLE};
 use crate::template::{referenced_entities, render, truthy};
 use anyhow::{bail, Result};
@@ -78,16 +78,12 @@ impl TemplateDef {
     }
 }
 
+const META: Meta = Meta::new("template", "Template", "Sensors and binary sensors whose state is computed from a template");
+
 #[async_trait]
 impl Integration for Template {
-    fn domain(&self) -> &'static str {
-        "template"
-    }
-    fn name(&self) -> &'static str {
-        "Template"
-    }
-    fn description(&self) -> &'static str {
-        "Sensors and binary sensors whose state is computed from a template"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> serde_json::Value {
         json!({

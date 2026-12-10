@@ -29,7 +29,7 @@ pub mod opack;
 mod tests;
 
 use super::tvcommon;
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNAVAILABLE};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
@@ -69,16 +69,12 @@ impl EntityOwner for Owner {
     }
 }
 
+const META: Meta = Meta::new(DOMAIN, "Apple TV", "Apple TV discovery and device registration. Control (pairing, playback, remote) is not supported yet.");
+
 #[async_trait]
 impl Integration for AppleTv {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "Apple TV"
-    }
-    fn description(&self) -> &'static str {
-        "Apple TV discovery and device registration. Control (pairing, playback, remote) is not supported yet."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn discovery(&self) -> crate::discovery::Matchers {
         use crate::discovery::MdnsMatcher;

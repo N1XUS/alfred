@@ -11,7 +11,7 @@ mod tests;
 
 use super::media_source::{self, BrowseMedia, Provider, Resolved};
 use super::upnp::{self, description, didl, soap};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::Hub;
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
@@ -103,16 +103,12 @@ impl Provider for Server {
 
 pub struct DlnaDms;
 
+const META: Meta = Meta::new(DOMAIN, "DLNA Digital Media Server", "Browse and play music, videos and photos from DLNA / UPnP media servers (NAS, minidlna, Plex / Jellyfin DLNA) in the media browser.");
+
 #[async_trait]
 impl Integration for DlnaDms {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "DLNA Digital Media Server"
-    }
-    fn description(&self) -> &'static str {
-        "Browse and play music, videos and photos from DLNA / UPnP media servers (NAS, minidlna, Plex / Jellyfin DLNA) in the media browser."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn discovery(&self) -> crate::discovery::Matchers {
         use crate::discovery::SsdpMatcher;

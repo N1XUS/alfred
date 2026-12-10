@@ -9,7 +9,7 @@
 
 use super::prices::{self, Feed, SensorSpec, Slot};
 use crate::util::xml;
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
@@ -108,16 +108,12 @@ struct Rejected(String);
 
 pub struct Entsoe;
 
+const META: Meta = Meta::new("entsoe", "Electricity prices (ENTSO-E)", "Day-ahead electricity prices for most European bidding zones from the ENTSO-E Transparency Platform (free token); lets heating and automations use cheap hours");
+
 #[async_trait]
 impl Integration for Entsoe {
-    fn domain(&self) -> &'static str {
-        "entsoe"
-    }
-    fn name(&self) -> &'static str {
-        "Electricity prices (ENTSO-E)"
-    }
-    fn description(&self) -> &'static str {
-        "Day-ahead electricity prices for most European bidding zones from the ENTSO-E Transparency Platform (free token); lets heating and automations use cheap hours"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         let zones: Vec<&str> = ZONES.iter().map(|(z, _)| *z).collect();

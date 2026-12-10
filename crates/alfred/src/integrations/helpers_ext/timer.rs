@@ -11,7 +11,7 @@
 
 use super::{base_attrs, fmt_hms, opt_duration, restored, sleep_until, wait_started};
 use crate::core::{Context, EntityOwner, Event, Hub, ServiceCall};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{bail, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
@@ -23,16 +23,12 @@ use tokio::sync::Notify;
 
 pub struct Timer;
 
+const META: Meta = Meta::new("timer", "Timer", "A countdown you can start, pause and cancel from automations; fires timer.finished");
+
 #[async_trait]
 impl Integration for Timer {
-    fn domain(&self) -> &'static str {
-        "timer"
-    }
-    fn name(&self) -> &'static str {
-        "Timer"
-    }
-    fn description(&self) -> &'static str {
-        "A countdown you can start, pause and cancel from automations; fires timer.finished"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

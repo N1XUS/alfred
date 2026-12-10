@@ -1,6 +1,6 @@
 //! Command line: switches and sensors backed by shell commands.
 
-use super::{FnOwner, Integration, SetupCtx};
+use super::{FnOwner, Integration, Meta, SetupCtx};
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
@@ -76,16 +76,12 @@ pub fn switch_state(hub: &Arc<Hub>, template: Option<&str>, out: &CmdOutput) -> 
     }
 }
 
+const META: Meta = Meta::new("command_line", "Command line", "Switches and sensors that run shell commands on the Alfred host");
+
 #[async_trait]
 impl Integration for CommandLine {
-    fn domain(&self) -> &'static str {
-        "command_line"
-    }
-    fn name(&self) -> &'static str {
-        "Command line"
-    }
-    fn description(&self) -> &'static str {
-        "Switches and sensors that run shell commands on the Alfred host"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

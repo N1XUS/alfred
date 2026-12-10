@@ -3,7 +3,7 @@
 
 use super::{CalEvent, Source};
 use crate::core::Hub;
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::Result;
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -12,16 +12,12 @@ use std::sync::Arc;
 
 pub struct LocalCalendar;
 
+const META: Meta = Meta::new("local_calendar", "Calendar", "A calendar stored on the hub: bin days, guests, holidays; automations can react to its events");
+
 #[async_trait]
 impl Integration for LocalCalendar {
-    fn domain(&self) -> &'static str {
-        "local_calendar"
-    }
-    fn name(&self) -> &'static str {
-        "Calendar"
-    }
-    fn description(&self) -> &'static str {
-        "A calendar stored on the hub: bin days, guests, holidays; automations can react to its events"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

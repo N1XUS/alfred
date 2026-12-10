@@ -11,7 +11,7 @@
 use super::{CalEvent, Source};
 use crate::core::Hub;
 use crate::util::xml;
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use chrono_tz::Tz;
@@ -28,16 +28,12 @@ const MAX_BODY: usize = 16 * 1024 * 1024;
 
 pub struct CalDav;
 
+const META: Meta = Meta::new("caldav", "CalDAV calendar", "Two-way calendar sync with Nextcloud, iCloud, Fastmail, Radicale and other CalDAV servers");
+
 #[async_trait]
 impl Integration for CalDav {
-    fn domain(&self) -> &'static str {
-        "caldav"
-    }
-    fn name(&self) -> &'static str {
-        "CalDAV calendar"
-    }
-    fn description(&self) -> &'static str {
-        "Two-way calendar sync with Nextcloud, iCloud, Fastmail, Radicale and other CalDAV servers"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

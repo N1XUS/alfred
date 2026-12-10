@@ -19,7 +19,7 @@ mod tests;
 
 use super::tvcommon::{self, Backoff, Ws};
 use super::webostv::{commands, device_for, register_domain_services};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNKNOWN};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
@@ -588,16 +588,12 @@ async fn pair(hub: &Arc<Hub>, host: &str, ep: &Endpoints, token_auth: bool) -> R
     Ok(token)
 }
 
+const META: Meta = Meta::new(DOMAIN, "Samsung Smart TV", "Samsung Tizen smart TVs (2016+) on the local network. After you press Add, allow Alfred on the TV within 60 seconds.");
+
 #[async_trait]
 impl Integration for SamsungTv {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "Samsung Smart TV"
-    }
-    fn description(&self) -> &'static str {
-        "Samsung Tizen smart TVs (2016+) on the local network. After you press Add, allow Alfred on the TV within 60 seconds."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn discovery(&self) -> crate::discovery::Matchers {
         use crate::discovery::{MdnsMatcher, SsdpMatcher};

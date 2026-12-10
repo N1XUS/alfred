@@ -8,7 +8,7 @@
 //!   HA exposes moving over its websocket API only).
 
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -18,16 +18,12 @@ use std::sync::Arc;
 
 pub struct LocalTodo;
 
+const META: Meta = Meta::new("local_todo", "To-do list", "A shopping or to-do list stored on the hub; automations can add and complete items");
+
 #[async_trait]
 impl Integration for LocalTodo {
-    fn domain(&self) -> &'static str {
-        "local_todo"
-    }
-    fn name(&self) -> &'static str {
-        "To-do list"
-    }
-    fn description(&self) -> &'static str {
-        "A shopping or to-do list stored on the hub; automations can add and complete items"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

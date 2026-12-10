@@ -11,7 +11,7 @@ mod protocol;
 mod tests;
 
 use super::wifi_common::{self, light_attrs, set_keep_name, Availability, LightCaps, LightCmd, ScanFound};
-use super::{tvcommon, Integration, SetupCtx};
+use super::{tvcommon, Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{EntityOwner, Hub, ServiceCall};
 use anyhow::{anyhow, bail, Result};
@@ -211,19 +211,12 @@ async fn resolve(host: &str) -> Result<(SocketAddr, bool)> {
 
 pub struct GoveeLightLocal;
 
+const META: Meta = Meta::new(DOMAIN, "Govee lights (LAN)", "Govee Wi-Fi lights over the local LAN API (enable \"LAN Control\" for the device in the Govee Home app). Use \"Scan network\" to find them; the hub listens on UDP 4002.").scan();
+
 #[async_trait]
 impl Integration for GoveeLightLocal {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "Govee lights (LAN)"
-    }
-    fn description(&self) -> &'static str {
-        "Govee Wi-Fi lights over the local LAN API (enable \"LAN Control\" for the device in the Govee Home app). Use \"Scan network\" to find them; the hub listens on UDP 4002."
-    }
-    fn can_scan(&self) -> bool {
-        true
+    fn meta(&self) -> &Meta {
+        &META
     }
     async fn scan(&self) -> Result<Vec<ScanFound>> {
         let target: SocketAddr = SCAN_ADDR.parse()?;

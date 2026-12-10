@@ -19,7 +19,7 @@ pub mod proto;
 mod tests;
 
 use super::tvcommon::{self, Backoff};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::features::media_player as mf;
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNAVAILABLE};
 use anyhow::{anyhow, bail, Result};
@@ -461,16 +461,12 @@ impl EntityOwner for Owner {
 
 pub struct Cast;
 
+const META: Meta = Meta::new(DOMAIN, "Google Cast", "Chromecasts, Google / Nest speakers and displays, Cast-enabled TVs and Cast groups: playback, volume, apps, play URLs, media sources and text-to-speech.");
+
 #[async_trait]
 impl Integration for Cast {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "Google Cast"
-    }
-    fn description(&self) -> &'static str {
-        "Chromecasts, Google / Nest speakers and displays, Cast-enabled TVs and Cast groups: playback, volume, apps, play URLs, media sources and text-to-speech."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn discovery(&self) -> crate::discovery::Matchers {
         use crate::discovery::MdnsMatcher;

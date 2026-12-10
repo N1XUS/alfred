@@ -14,7 +14,7 @@
 
 use super::router_presence::{self as rp, Brand, Client, Conn, FetchError, Info, Router, Source};
 use super::tvcommon::{clean_host, norm_mac};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -329,16 +329,12 @@ impl Source for Unifi {
 
 pub struct UnifiIntegration;
 
+const META: Meta = Meta::new(DOMAIN, "UniFi Network (presence)", "Home/away from a UniFi console or controller's connected clients (UDM, UCG, Cloud Key, self-hosted). Needs a local UniFi account or an API key.");
+
 #[async_trait]
 impl Integration for UnifiIntegration {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "UniFi Network (presence)"
-    }
-    fn description(&self) -> &'static str {
-        "Home/away from a UniFi console or controller's connected clients (UDM, UCG, Cloud Key, self-hosted). Needs a local UniFi account or an API key."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         let mut props = Map::new();

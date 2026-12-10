@@ -1,7 +1,7 @@
 //! Wake on LAN: `wake_on_lan.send_magic_packet` service and optional
 //! per-device button entities.
 
-use super::{FnOwner, Integration, SetupCtx};
+use super::{FnOwner, Integration, Meta, SetupCtx};
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
@@ -70,19 +70,12 @@ fn register_service(hub: &Arc<Hub>) {
     );
 }
 
+const META: Meta = Meta::new("wake_on_lan", "Wake on LAN", "Wake computers with magic packets. Add an entry with a MAC address to get a button.").auto_setup();
+
 #[async_trait]
 impl Integration for WakeOnLan {
-    fn domain(&self) -> &'static str {
-        "wake_on_lan"
-    }
-    fn name(&self) -> &'static str {
-        "Wake on LAN"
-    }
-    fn description(&self) -> &'static str {
-        "Wake computers with magic packets. Add an entry with a MAC address to get a button."
-    }
-    fn auto_setup(&self) -> bool {
-        true
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

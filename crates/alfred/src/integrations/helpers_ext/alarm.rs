@@ -14,7 +14,7 @@
 
 use super::{opt_duration, restored, sleep_until};
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{bail, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
@@ -28,16 +28,12 @@ pub const ARMED: [&str; 5] = ["armed_home", "armed_away", "armed_night", "armed_
 
 pub struct ManualAlarm;
 
+const META: Meta = Meta::new("manual", "Manual alarm panel", "An alarm panel with a code, exit and entry delays; automations trigger it and react to its state");
+
 #[async_trait]
 impl Integration for ManualAlarm {
-    fn domain(&self) -> &'static str {
-        "manual"
-    }
-    fn name(&self) -> &'static str {
-        "Manual alarm panel"
-    }
-    fn description(&self) -> &'static str {
-        "An alarm panel with a code, exit and entry delays; automations trigger it and react to its state"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

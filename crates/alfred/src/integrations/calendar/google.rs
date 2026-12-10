@@ -11,7 +11,7 @@
 use super::{CalEvent, Source, When};
 use crate::core::Hub;
 use crate::integrations::oauth2::{Session, Spec};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -55,16 +55,12 @@ pub fn spec() -> Spec {
     s
 }
 
+const META: Meta = Meta::new("google_calendar", "Google Calendar", "Two-way Google Calendar sync. Needs your own OAuth client (Google Cloud console → APIs & Services → Credentials, type \"Web application\", Calendar API enabled) with the hub's redirect URI.");
+
 #[async_trait]
 impl Integration for GoogleCalendar {
-    fn domain(&self) -> &'static str {
-        "google_calendar"
-    }
-    fn name(&self) -> &'static str {
-        "Google Calendar"
-    }
-    fn description(&self) -> &'static str {
-        "Two-way Google Calendar sync. Needs your own OAuth client (Google Cloud console → APIs & Services → Credentials, type \"Web application\", Calendar API enabled) with the hub's redirect URI."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

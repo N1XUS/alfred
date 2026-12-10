@@ -28,7 +28,7 @@ mod tests;
 
 use super::camera::http::{redact_url, split_userinfo};
 use super::camera::{self, Camera, CameraSource, Image, Upstream, WsTarget};
-use super::{FnOwner, Integration, SetupCtx};
+use super::{FnOwner, Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{Attributes, Context, EntityOwner, Event, Hub, ServiceCall, STATE_UNAVAILABLE};
 use anyhow::{anyhow, bail, Result};
@@ -352,16 +352,12 @@ fn trim_base(u: &url::Url) -> String {
 
 pub struct Frigate;
 
+const META: Meta = Meta::new(DOMAIN, "Frigate", "Frigate NVR: cameras (live view through Frigate's go2rtc restream), detection events, object occupancy / counts, motion and detect / record / snapshot switches over MQTT.");
+
 #[async_trait]
 impl Integration for Frigate {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "Frigate"
-    }
-    fn description(&self) -> &'static str {
-        "Frigate NVR: cameras (live view through Frigate's go2rtc restream), detection events, object occupancy / counts, motion and detect / record / snapshot switches over MQTT."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

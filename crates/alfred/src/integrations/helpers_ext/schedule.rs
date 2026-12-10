@@ -8,7 +8,7 @@
 
 use super::base_attrs;
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Timelike, Utc};
@@ -20,16 +20,12 @@ pub const DAYS: [&str; 7] = ["monday", "tuesday", "wednesday", "thursday", "frid
 
 pub struct ScheduleHelper;
 
+const META: Meta = Meta::new("schedule", "Schedule", "A weekly schedule that is on during its time blocks; use it as a trigger or condition");
+
 #[async_trait]
 impl Integration for ScheduleHelper {
-    fn domain(&self) -> &'static str {
-        "schedule"
-    }
-    fn name(&self) -> &'static str {
-        "Schedule"
-    }
-    fn description(&self) -> &'static str {
-        "A weekly schedule that is on during its time blocks; use it as a trigger or condition"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         let mut props = Map::new();

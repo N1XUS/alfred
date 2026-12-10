@@ -11,7 +11,7 @@
 //! production is optional; a gateway without CTs only reports solar.
 
 use super::{Kind, Sensors};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -19,16 +19,12 @@ use std::time::Duration;
 
 pub struct Enphase;
 
+const META: Meta = Meta::new("enphase_envoy", "Enphase Envoy", "Solar production, consumption, grid import/export and IQ Battery from an Enphase IQ Gateway (Envoy) on the local network");
+
 #[async_trait]
 impl Integration for Enphase {
-    fn domain(&self) -> &'static str {
-        "enphase_envoy"
-    }
-    fn name(&self) -> &'static str {
-        "Enphase Envoy"
-    }
-    fn description(&self) -> &'static str {
-        "Solar production, consumption, grid import/export and IQ Battery from an Enphase IQ Gateway (Envoy) on the local network"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn discovery(&self) -> crate::discovery::Matchers {
         use crate::discovery::matchers::mdns;

@@ -16,7 +16,7 @@
 
 use super::{fmt_round, opt_duration, register_forwarding_service};
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall, State};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, TimeZone, Timelike, Utc};
@@ -32,16 +32,12 @@ const SAVE_EVERY: std::time::Duration = std::time::Duration::from_secs(300);
 
 pub struct UtilityMeter;
 
+const META: Meta = Meta::new("utility_meter", "Utility meter", "Track consumption of a meter per hour, day, week, month or year, optionally split by tariff");
+
 #[async_trait]
 impl Integration for UtilityMeter {
-    fn domain(&self) -> &'static str {
-        "utility_meter"
-    }
-    fn name(&self) -> &'static str {
-        "Utility meter"
-    }
-    fn description(&self) -> &'static str {
-        "Track consumption of a meter per hour, day, week, month or year, optionally split by tariff"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

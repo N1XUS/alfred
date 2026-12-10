@@ -23,7 +23,7 @@ mod tests;
 
 use super::jellyfin::shared::{self, DownLog, Position, ProxyCache, Tracked, TrackedGuard};
 use super::media_source::{self, BrowseMedia, Provider, Resolved};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::features::media_player as mf;
 use crate::core::registry::Device;
 use crate::core::{slugify, Attributes, Context, EntityOwner, Hub, ServiceCall};
@@ -656,16 +656,12 @@ impl Provider for Library {
     }
 }
 
+const META: Meta = Meta::new(DOMAIN, "Plex Media Server", "Plex Media Server: now-playing sessions as media players (remote control where the player allows it), library browsing (media source) and library sizes. Leave the token empty to sign in with plex.tv (a notification shows the link).");
+
 #[async_trait]
 impl Integration for Plex {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "Plex Media Server"
-    }
-    fn description(&self) -> &'static str {
-        "Plex Media Server: now-playing sessions as media players (remote control where the player allows it), library browsing (media source) and library sizes. Leave the token empty to sign in with plex.tv (a notification shows the link)."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn discovery(&self) -> crate::discovery::Matchers {
         use crate::discovery::MdnsMatcher;

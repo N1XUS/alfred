@@ -4,7 +4,7 @@
 //!   (mobile apps report GPS / location names).
 //! - `person` (entries): `person.<name>` following one or more device trackers.
 
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::{slugify, value_to_list, Attributes, Context, Hub, State};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
@@ -121,22 +121,12 @@ async fn see(hub: Arc<Hub>, call: crate::core::ServiceCall) -> Result<Value> {
 
 pub struct Zone;
 
+const ZONE_META: Meta = Meta::new("zone", "Zones", "Home zone from the core location, and device_tracker.see for presence reporting").single().auto_setup();
+
 #[async_trait]
 impl Integration for Zone {
-    fn domain(&self) -> &'static str {
-        "zone"
-    }
-    fn name(&self) -> &'static str {
-        "Zones"
-    }
-    fn description(&self) -> &'static str {
-        "Home zone from the core location, and device_tracker.see for presence reporting"
-    }
-    fn single_instance(&self) -> bool {
-        true
-    }
-    fn auto_setup(&self) -> bool {
-        true
+    fn meta(&self) -> &Meta {
+        &ZONE_META
     }
 
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
@@ -187,16 +177,12 @@ pub fn person_state(trackers: &[State]) -> Option<&State> {
 
 pub struct Person;
 
+const PERSON_META: Meta = Meta::new("person", "Person", "A person whose presence follows one or more device trackers");
+
 #[async_trait]
 impl Integration for Person {
-    fn domain(&self) -> &'static str {
-        "person"
-    }
-    fn name(&self) -> &'static str {
-        "Person"
-    }
-    fn description(&self) -> &'static str {
-        "A person whose presence follows one or more device trackers"
+    fn meta(&self) -> &Meta {
+        &PERSON_META
     }
     fn config_schema(&self) -> Value {
         json!({

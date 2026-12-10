@@ -1,6 +1,6 @@
 use super::*;
 use crate::integrations::helpers_ext::testutil::*;
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use async_trait::async_trait;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
@@ -43,16 +43,12 @@ async fn server() -> (Arc<Server>, String) {
 
 struct Cloud(String);
 
+const META: Meta = Meta::new("cloudy", "Cloudy", "test");
+
 #[async_trait]
 impl Integration for Cloud {
-    fn domain(&self) -> &'static str {
-        "cloudy"
-    }
-    fn name(&self) -> &'static str {
-        "Cloudy"
-    }
-    fn description(&self) -> &'static str {
-        "test"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn oauth2(&self) -> Option<Spec> {
         Some(Spec {

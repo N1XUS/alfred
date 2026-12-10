@@ -1,7 +1,7 @@
 //! Sun: `sun.sun` entity plus NOAA solar position / event calculations used
 //! by the automation engine (sun triggers and conditions).
 
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::{Attributes, Context, Hub};
 use anyhow::Result;
 use async_trait::async_trait;
@@ -203,22 +203,12 @@ fn update(hub: &Arc<Hub>, entity_id: &str) -> (f64, f64) {
 
 pub struct Sun;
 
+const META: Meta = Meta::new("sun", "Sun", "Sun position, sunrise and sunset for the home location").single().auto_setup();
+
 #[async_trait]
 impl Integration for Sun {
-    fn domain(&self) -> &'static str {
-        "sun"
-    }
-    fn name(&self) -> &'static str {
-        "Sun"
-    }
-    fn description(&self) -> &'static str {
-        "Sun position, sunrise and sunset for the home location"
-    }
-    fn single_instance(&self) -> bool {
-        true
-    }
-    fn auto_setup(&self) -> bool {
-        true
+    fn meta(&self) -> &Meta {
+        &META
     }
 
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {

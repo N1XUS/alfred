@@ -14,7 +14,7 @@
 
 use super::{base_attrs, opt_duration, restored};
 use crate::core::{split_entity_id, Attributes, Context, EntityOwner, Hub, ServiceCall, Target};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use chrono::{Duration, Utc};
@@ -27,16 +27,12 @@ pub const PRESETS: [&str; 6] = ["away", "comfort", "eco", "home", "sleep", "acti
 
 pub struct GenericThermostat;
 
+const META: Meta = Meta::new("generic_thermostat", "Generic thermostat", "A thermostat that switches a heater or cooler from a temperature sensor");
+
 #[async_trait]
 impl Integration for GenericThermostat {
-    fn domain(&self) -> &'static str {
-        "generic_thermostat"
-    }
-    fn name(&self) -> &'static str {
-        "Generic thermostat"
-    }
-    fn description(&self) -> &'static str {
-        "A thermostat that switches a heater or cooler from a temperature sensor"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

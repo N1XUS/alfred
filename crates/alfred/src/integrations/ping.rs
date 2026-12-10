@@ -5,7 +5,7 @@
 
 use super::tracker::{base_attrs, last_seen_attr, verdict, DEFAULT_CONSIDER_HOME_S};
 use super::tvcommon::clean_host;
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -105,16 +105,12 @@ pub async fn probe(ip: IpAddr, method: Method, ports: &[u16], timeout: Duration)
 
 pub struct Ping;
 
+const META: Meta = Meta::new("ping", "Ping (presence)", "Home/away for one device by pinging its IP (give it a fixed address in the router). Phones sleep: prefer a router integration when there is one.");
+
 #[async_trait]
 impl Integration for Ping {
-    fn domain(&self) -> &'static str {
-        "ping"
-    }
-    fn name(&self) -> &'static str {
-        "Ping (presence)"
-    }
-    fn description(&self) -> &'static str {
-        "Home/away for one device by pinging its IP (give it a fixed address in the router). Phones sleep: prefer a router integration when there is one."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

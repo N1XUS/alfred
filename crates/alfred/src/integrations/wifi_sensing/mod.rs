@@ -13,7 +13,7 @@ pub mod services;
 #[cfg(test)]
 mod tests;
 
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::Result;
 use async_trait::async_trait;
 use runtime::Runtime;
@@ -23,22 +23,12 @@ pub const DOMAIN: &str = "wifi_sensing";
 
 pub struct WifiSensing;
 
+const META: Meta = Meta::new(DOMAIN, "Wi-Fi sensing", "Room presence from Wi-Fi motion sensing (ESP32 CSI nodes) and device placement from signal strength").single().auto_setup();
+
 #[async_trait]
 impl Integration for WifiSensing {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "Wi-Fi sensing"
-    }
-    fn description(&self) -> &'static str {
-        "Room presence from Wi-Fi motion sensing (ESP32 CSI nodes) and device placement from signal strength"
-    }
-    fn single_instance(&self) -> bool {
-        true
-    }
-    fn auto_setup(&self) -> bool {
-        true
+    fn meta(&self) -> &Meta {
+        &META
     }
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
         let rt = Runtime::new(ctx.hub.clone());

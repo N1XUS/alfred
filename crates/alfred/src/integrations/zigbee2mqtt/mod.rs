@@ -16,7 +16,7 @@
 #[cfg(test)]
 mod tests;
 
-use super::{FnOwner, Integration, SetupCtx};
+use super::{FnOwner, Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{Attributes, Context, EntityOwner, Event, Hub, ServiceCall};
 use anyhow::{anyhow, bail, Result};
@@ -678,19 +678,12 @@ impl Drop for Guard {
 
 pub struct Zigbee2Mqtt;
 
+const META: Meta = Meta::new(DOMAIN, "Zigbee2MQTT", "Zigbee through a Zigbee2MQTT bridge (needs the MQTT integration on the same broker): bridge health, permit join, device management, OTA and the Zigbee panel.").single();
+
 #[async_trait]
 impl Integration for Zigbee2Mqtt {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "Zigbee2MQTT"
-    }
-    fn description(&self) -> &'static str {
-        "Zigbee through a Zigbee2MQTT bridge (needs the MQTT integration on the same broker): bridge health, permit join, device management, OTA and the Zigbee panel."
-    }
-    fn single_instance(&self) -> bool {
-        true
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

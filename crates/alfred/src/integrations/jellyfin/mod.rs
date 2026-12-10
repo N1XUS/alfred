@@ -22,7 +22,7 @@ pub(crate) mod shared;
 mod tests;
 
 use super::media_source::{self, BrowseMedia, Provider, Resolved};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::features::media_player as mf;
 use crate::core::registry::Device;
 use crate::core::{slugify, Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNKNOWN};
@@ -566,16 +566,12 @@ fn poll_interval(_ctx: &SetupCtx) -> Duration {
     Duration::from_secs(5)
 }
 
+const META: Meta = Meta::new(DOMAIN, "Jellyfin", "Jellyfin media server: remote control of client sessions, library browsing (media source) and library counts. Create an API key in the Jellyfin dashboard (Administration → API Keys).");
+
 #[async_trait]
 impl Integration for Jellyfin {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "Jellyfin"
-    }
-    fn description(&self) -> &'static str {
-        "Jellyfin media server: remote control of client sessions, library browsing (media source) and library counts. Create an API key in the Jellyfin dashboard (Administration → API Keys)."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

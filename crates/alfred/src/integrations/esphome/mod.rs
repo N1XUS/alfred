@@ -11,7 +11,7 @@ pub mod voice;
 
 use super::light::color::{kelvin_to_mired, mired_to_kelvin};
 use super::light::LightCmd;
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{features, slugify, Attributes, Context, EntityOwner, Hub, ServiceCall, State, STATE_UNAVAILABLE, STATE_UNKNOWN};
 use anyhow::{anyhow, bail, Result};
@@ -1048,16 +1048,12 @@ pub async fn discover(timeout: Duration) -> Result<Vec<Discovered>> {
 
 pub struct Esphome;
 
+const META: Meta = Meta::new("esphome", "ESPHome", "ESPHome devices via the native API (encrypted or plaintext), no MQTT needed");
+
 #[async_trait]
 impl Integration for Esphome {
-    fn domain(&self) -> &'static str {
-        "esphome"
-    }
-    fn name(&self) -> &'static str {
-        "ESPHome"
-    }
-    fn description(&self) -> &'static str {
-        "ESPHome devices via the native API (encrypted or plaintext), no MQTT needed"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn discovery(&self) -> crate::discovery::Matchers {
         use crate::discovery::matchers::mdns;

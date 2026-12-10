@@ -10,7 +10,7 @@ mod tests;
 
 use super::tvcommon::{clean_host, norm_mac, Backoff};
 use super::wifi_common::{set_keep_name, Availability, ScanFound};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{EntityOwner, Hub, ServiceCall};
 use anyhow::{anyhow, bail, Result};
@@ -130,16 +130,12 @@ impl XiaomiMiio {
     }
 }
 
+const META: Meta = Meta::new("xiaomi_miio", "Xiaomi Miio", "Xiaomi Mi Home plugs, air purifiers, Roborock vacuums and humidifiers over the local miIO protocol (needs the device token)").scan();
+
 #[async_trait]
 impl Integration for XiaomiMiio {
-    fn domain(&self) -> &'static str {
-        "xiaomi_miio"
-    }
-    fn name(&self) -> &'static str {
-        "Xiaomi Miio"
-    }
-    fn description(&self) -> &'static str {
-        "Xiaomi Mi Home plugs, air purifiers, Roborock vacuums and humidifiers over the local miIO protocol (needs the device token)"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn discovery(&self) -> crate::discovery::Matchers {
         use crate::discovery::matchers::mdns;
@@ -157,9 +153,6 @@ impl Integration for XiaomiMiio {
                 "scan_interval": { "type": "number", "title": "Poll interval (seconds)", "default": 15, "minimum": 5 }
             }
         })
-    }
-    fn can_scan(&self) -> bool {
-        true
     }
     async fn scan(&self) -> Result<Vec<ScanFound>> {
         Self::scan_with(&super::wifi_common::broadcast_targets(protocol::PORT), Duration::from_secs(3)).await

@@ -15,7 +15,7 @@ mod tests;
 
 use super::tvcommon::{self, Backoff};
 use super::wifi_common::{light_attrs, set_keep_name, Availability, LightCmd};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{Context, EntityOwner, Event, Hub, ServiceCall};
 use anyhow::{anyhow, bail, Result};
@@ -214,16 +214,12 @@ async fn pair(hub: &Arc<Hub>, root: &str, host: &str, timeout: Duration, every: 
 
 pub struct Nanoleaf;
 
+const META: Meta = Meta::new(DOMAIN, "Nanoleaf", "Nanoleaf panels and lines over the local API, with live updates and touch gestures. Without a token: hold the controller's power button 5-7 s until the LEDs flash, then press Add within 30 s.");
+
 #[async_trait]
 impl Integration for Nanoleaf {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "Nanoleaf"
-    }
-    fn description(&self) -> &'static str {
-        "Nanoleaf panels and lines over the local API, with live updates and touch gestures. Without a token: hold the controller's power button 5-7 s until the LEDs flash, then press Add within 30 s."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn discovery(&self) -> crate::discovery::Matchers {
         use crate::discovery::matchers::mdns;

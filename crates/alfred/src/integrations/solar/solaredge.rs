@@ -4,7 +4,7 @@
 //! minutes and the lifetime totals every 30.
 
 use super::{Kind, Sensors};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -14,16 +14,12 @@ const API: &str = "https://monitoringapi.solaredge.com";
 
 pub struct SolarEdge;
 
+const META: Meta = Meta::new("solaredge", "SolarEdge", "Solar production, battery and grid power of a SolarEdge site (monitoring API key)");
+
 #[async_trait]
 impl Integration for SolarEdge {
-    fn domain(&self) -> &'static str {
-        "solaredge"
-    }
-    fn name(&self) -> &'static str {
-        "SolarEdge"
-    }
-    fn description(&self) -> &'static str {
-        "Solar production, battery and grid power of a SolarEdge site (monitoring API key)"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

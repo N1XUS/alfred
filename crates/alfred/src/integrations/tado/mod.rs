@@ -22,7 +22,7 @@
 
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall};
 use crate::integrations::oauth2::{Session, Spec};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -55,16 +55,12 @@ pub fn spec(auth: Option<&str>) -> Spec {
     }
 }
 
+const META: Meta = Meta::new("tado", "tado°", "tado° smart thermostats and radiator valves through the tado cloud (one climate per heating zone, open-window sensors). Sign in by confirming a code on tado's website. tado limits free accounts to 100 requests a day: keep the refresh interval at 20 minutes or more unless you have Auto-Assist.");
+
 #[async_trait]
 impl Integration for Tado {
-    fn domain(&self) -> &'static str {
-        "tado"
-    }
-    fn name(&self) -> &'static str {
-        "tado°"
-    }
-    fn description(&self) -> &'static str {
-        "tado° smart thermostats and radiator valves through the tado cloud (one climate per heating zone, open-window sensors). Sign in by confirming a code on tado's website. tado limits free accounts to 100 requests a day: keep the refresh interval at 20 minutes or more unless you have Auto-Assist."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

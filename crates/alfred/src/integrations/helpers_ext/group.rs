@@ -16,23 +16,19 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 
 pub const GROUP_TYPES: [&str; 7] = ["light", "switch", "cover", "fan", "lock", "binary_sensor", "sensor"];
 pub const AGGREGATES: [&str; 9] = ["min", "max", "mean", "median", "last", "range", "sum", "product", "stdev"];
 
 pub struct Group;
 
+const GROUP_META: Meta = Meta::new("group", "Group", "Combine lights, switches, covers, fans, locks or sensors into one entity");
+
 #[async_trait]
 impl Integration for Group {
-    fn domain(&self) -> &'static str {
-        "group"
-    }
-    fn name(&self) -> &'static str {
-        "Group"
-    }
-    fn description(&self) -> &'static str {
-        "Combine lights, switches, covers, fans, locks or sensors into one entity"
+    fn meta(&self) -> &Meta {
+        &GROUP_META
     }
     fn config_schema(&self) -> Value {
         json!({
@@ -78,16 +74,12 @@ impl Integration for Group {
 
 pub struct MinMax;
 
+const MIN_MAX_META: Meta = Meta::new("min_max", "Combine sensors (min/max/mean)", "A sensor with the minimum, maximum, mean, median, last, range or sum of other sensors");
+
 #[async_trait]
 impl Integration for MinMax {
-    fn domain(&self) -> &'static str {
-        "min_max"
-    }
-    fn name(&self) -> &'static str {
-        "Combine sensors (min/max/mean)"
-    }
-    fn description(&self) -> &'static str {
-        "A sensor with the minimum, maximum, mean, median, last, range or sum of other sensors"
+    fn meta(&self) -> &Meta {
+        &MIN_MAX_META
     }
     fn config_schema(&self) -> Value {
         json!({

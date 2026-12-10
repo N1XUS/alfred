@@ -3,7 +3,7 @@
 //! are auto-detected via `/shelly`. Polled every 5 seconds.
 
 use super::digest::{cnonce, DigestChallenge};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{features, Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNAVAILABLE};
 use anyhow::{anyhow, bail, Result};
@@ -406,16 +406,12 @@ impl EntityOwner for ShellyOwner {
 
 pub struct Shelly;
 
+const META: Meta = Meta::new("shelly", "Shelly", "Shelly relays, dimmers, covers and power meters over the local network (Gen1 and Gen2+, no cloud)");
+
 #[async_trait]
 impl Integration for Shelly {
-    fn domain(&self) -> &'static str {
-        "shelly"
-    }
-    fn name(&self) -> &'static str {
-        "Shelly"
-    }
-    fn description(&self) -> &'static str {
-        "Shelly relays, dimmers, covers and power meters over the local network (Gen1 and Gen2+, no cloud)"
+    fn meta(&self) -> &Meta {
+        &META
     }
     /// Gen2+ advertise `_shelly._tcp`; Gen1 only `_http._tcp` named `shelly…`.
     fn discovery(&self) -> crate::discovery::Matchers {

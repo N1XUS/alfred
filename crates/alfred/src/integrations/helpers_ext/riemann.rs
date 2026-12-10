@@ -11,7 +11,7 @@
 
 use super::{base_attrs, fmt_round, opt_duration, prefix_factor, time_factor, validate_prefix_time};
 use crate::core::{Attributes, Context, Hub, State};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -22,16 +22,12 @@ use std::sync::Arc;
 
 pub struct Riemann;
 
+const META: Meta = Meta::new("integration", "Integral (Riemann sum)", "Integrate a rate over time, e.g. power (W) into energy (kWh) for the Energy page");
+
 #[async_trait]
 impl Integration for Riemann {
-    fn domain(&self) -> &'static str {
-        "integration"
-    }
-    fn name(&self) -> &'static str {
-        "Integral (Riemann sum)"
-    }
-    fn description(&self) -> &'static str {
-        "Integrate a rate over time, e.g. power (W) into energy (kWh) for the Energy page"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

@@ -12,7 +12,7 @@ mod tests;
 
 use super::tvcommon::{self, Backoff};
 use super::wifi_common::{set_keep_name, Availability};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{EntityOwner, Hub, ServiceCall};
 use anyhow::{anyhow, bail, Result};
@@ -144,16 +144,12 @@ impl EntityOwner for Owner {
 
 pub struct Wled;
 
+const META: Meta = Meta::new("wled", "WLED", "WLED LED controllers over the local JSON API with live WebSocket updates (segments, effects, palettes, presets)");
+
 #[async_trait]
 impl Integration for Wled {
-    fn domain(&self) -> &'static str {
-        "wled"
-    }
-    fn name(&self) -> &'static str {
-        "WLED"
-    }
-    fn description(&self) -> &'static str {
-        "WLED LED controllers over the local JSON API with live WebSocket updates (segments, effects, palettes, presets)"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn discovery(&self) -> crate::discovery::Matchers {
         use crate::discovery::matchers::mdns;

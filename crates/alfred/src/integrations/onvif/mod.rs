@@ -13,7 +13,7 @@ pub mod soap;
 use super::camera::http::{AuthMode, CamHttp, Credentials};
 use super::camera::{self, CameraSource, Image};
 use super::generic_camera::with_userinfo;
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{Attributes, Hub, ServiceCall, ServiceFn};
 use anyhow::{anyhow, bail, Result};
@@ -301,19 +301,12 @@ fn slug(s: &str) -> String {
 
 pub struct Onvif;
 
+const META: Meta = Meta::new(DOMAIN, "ONVIF", "ONVIF IP cameras: live view (via go2rtc), snapshots, PTZ and motion / tamper / person events.").scan();
+
 #[async_trait]
 impl Integration for Onvif {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "ONVIF"
-    }
-    fn description(&self) -> &'static str {
-        "ONVIF IP cameras: live view (via go2rtc), snapshots, PTZ and motion / tamper / person events."
-    }
-    fn can_scan(&self) -> bool {
-        true
+    fn meta(&self) -> &Meta {
+        &META
     }
     async fn scan(&self) -> Result<Vec<super::wifi_common::ScanFound>> {
         Ok(discover()

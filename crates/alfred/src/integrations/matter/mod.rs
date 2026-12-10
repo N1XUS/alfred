@@ -26,7 +26,7 @@ pub mod model;
 mod tests;
 
 use super::wsrpc::{self, args, Backoff, Client, Incoming, Protocol};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{Context, EntityOwner, Event, Hub, ServiceCall, STATE_UNAVAILABLE};
 use anyhow::{anyhow, bail, Result};
@@ -747,16 +747,12 @@ fn register_services(hub: &Arc<Hub>) {
 
 pub struct Matter;
 
+const META: Meta = Meta::new(DOMAIN, "Matter", "Matter devices (Wi-Fi, Ethernet, Thread) through python-matter-server over WebSocket. The server is not announced on the network: enter its URL (ws://host:5580/ws). See docs/matter.md.");
+
 #[async_trait]
 impl Integration for Matter {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "Matter"
-    }
-    fn description(&self) -> &'static str {
-        "Matter devices (Wi-Fi, Ethernet, Thread) through python-matter-server over WebSocket. The server is not announced on the network: enter its URL (ws://host:5580/ws). See docs/matter.md."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

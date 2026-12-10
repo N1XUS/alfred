@@ -15,7 +15,7 @@ pub mod schema;
 #[cfg(test)]
 mod tests;
 
-use super::{ConfigEntry, Integration, SetupCtx};
+use super::{ConfigEntry, Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNAVAILABLE, STATE_UNKNOWN};
 use anyhow::{anyhow, bail, Result};
@@ -440,24 +440,17 @@ fn persist_cloud_devices(hub: &Hub, entry_id: &str, devices: &[Map<String, Value
 
 pub struct Tuya;
 
+const META: Meta = Meta::new("tuya", "Tuya (local)", "Tuya / Smart Life Wi-Fi devices over the LAN (protocol 3.1–3.5, no cloud at runtime). Needs each device's id and local key: \
+         fill in the Tuya IoT cloud project fields once to import them, or list devices manually. See docs/tuya.md.").single();
+
 #[async_trait]
 impl Integration for Tuya {
-    fn domain(&self) -> &'static str {
-        "tuya"
-    }
-    fn name(&self) -> &'static str {
-        "Tuya (local)"
-    }
-    fn description(&self) -> &'static str {
-        "Tuya / Smart Life Wi-Fi devices over the LAN (protocol 3.1–3.5, no cloud at runtime). Needs each device's id and local key: \
-         fill in the Tuya IoT cloud project fields once to import them, or list devices manually. See docs/tuya.md."
+    fn meta(&self) -> &Meta {
+        &META
     }
     /// Passive broadcast listening only (see crate::discovery::tuya): no probes.
     fn discovery(&self) -> crate::discovery::Matchers {
         crate::discovery::Matchers { tuya: true, ..Default::default() }
-    }
-    fn single_instance(&self) -> bool {
-        true
     }
     fn config_schema(&self) -> Value {
         json!({

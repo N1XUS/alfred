@@ -5,7 +5,7 @@
 
 use super::{base_attrs, watch};
 use crate::core::{Attributes, Context, Hub, STATE_UNKNOWN};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -15,16 +15,12 @@ use std::sync::Arc;
 
 pub struct Threshold;
 
+const META: Meta = Meta::new("threshold", "Threshold sensor", "A binary sensor that is on when a sensor is below, above or between limits");
+
 #[async_trait]
 impl Integration for Threshold {
-    fn domain(&self) -> &'static str {
-        "threshold"
-    }
-    fn name(&self) -> &'static str {
-        "Threshold sensor"
-    }
-    fn description(&self) -> &'static str {
-        "A binary sensor that is on when a sensor is below, above or between limits"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

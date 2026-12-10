@@ -16,7 +16,7 @@ mod tests;
 
 use super::tvcommon;
 use super::wifi_common::{self as wc, Availability, LightCaps, LightCmd, LightState, ScanFound};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{EntityOwner, Hub, ServiceCall};
 use anyhow::{anyhow, bail, Result};
@@ -224,16 +224,12 @@ fn host_opt(ip: &str, port: u16) -> String {
 
 pub struct Lifx;
 
+const META: Meta = Meta::new("lifx", "LIFX", "LIFX bulbs and strips over the LAN protocol (no cloud)").scan();
+
 #[async_trait]
 impl Integration for Lifx {
-    fn domain(&self) -> &'static str {
-        "lifx"
-    }
-    fn name(&self) -> &'static str {
-        "LIFX"
-    }
-    fn description(&self) -> &'static str {
-        "LIFX bulbs and strips over the LAN protocol (no cloud)"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({
@@ -246,9 +242,6 @@ impl Integration for Lifx {
                 "scan_interval": { "type": "number", "title": "Poll interval (s)", "default": 10, "minimum": 1 }
             }
         })
-    }
-    fn can_scan(&self) -> bool {
-        true
     }
     async fn scan(&self) -> Result<Vec<ScanFound>> {
         scan_with(&wc::broadcast_targets(PORT), Duration::from_secs(2)).await

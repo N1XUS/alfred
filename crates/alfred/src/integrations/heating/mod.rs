@@ -18,7 +18,7 @@ mod tests;
 mod tests_tanks;
 
 use crate::core::{Hub, ServiceCall};
-use crate::integrations::{FnOwner, Integration, SetupCtx};
+use crate::integrations::{FnOwner, Integration, Meta, SetupCtx};
 use anyhow::Result;
 use async_trait::async_trait;
 use runtime::Runtime;
@@ -29,22 +29,12 @@ pub const DOMAIN: &str = "heating";
 
 pub struct Heating;
 
+const META: Meta = Meta::new(DOMAIN, "Heating", "Whole-house heating planner: learns your rooms, boilers, floors and radiators and heats ahead at the cheapest time").single().auto_setup();
+
 #[async_trait]
 impl Integration for Heating {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "Heating"
-    }
-    fn description(&self) -> &'static str {
-        "Whole-house heating planner: learns your rooms, boilers, floors and radiators and heats ahead at the cheapest time"
-    }
-    fn single_instance(&self) -> bool {
-        true
-    }
-    fn auto_setup(&self) -> bool {
-        true
+    fn meta(&self) -> &Meta {
+        &META
     }
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
         let rt = Runtime::new(ctx.hub.clone());

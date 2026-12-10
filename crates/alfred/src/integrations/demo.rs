@@ -1,7 +1,7 @@
 //! Demo integration: a virtual house, plus the generic "virtual entity" service
 //! semantics reused by helpers and plugins that want default behaviour.
 
-use super::{FnOwner, Integration, SetupCtx};
+use super::{FnOwner, Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{Attributes, Hub, ServiceCall};
 use anyhow::{bail, Result};
@@ -543,19 +543,12 @@ fn attrs(v: Value) -> Attributes {
     v.as_object().cloned().unwrap_or_default()
 }
 
+const META: Meta = Meta::new("demo", "Demo house", "Virtual devices to explore Alfred without hardware").single();
+
 #[async_trait]
 impl Integration for Demo {
-    fn domain(&self) -> &'static str {
-        "demo"
-    }
-    fn name(&self) -> &'static str {
-        "Demo house"
-    }
-    fn description(&self) -> &'static str {
-        "Virtual devices to explore Alfred without hardware"
-    }
-    fn single_instance(&self) -> bool {
-        true
+    fn meta(&self) -> &Meta {
+        &META
     }
 
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {

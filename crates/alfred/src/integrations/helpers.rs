@@ -3,7 +3,7 @@
 //! entry per helper. Timers, schedules, groups … live in `helpers_ext`.
 
 use super::demo::{fmt_num, virtual_owner};
-use super::{FnOwner, Integration, SetupCtx};
+use super::{FnOwner, Integration, Meta, SetupCtx};
 use crate::core::{Attributes, Hub, ServiceCall};
 use anyhow::{bail, Result};
 use async_trait::async_trait;
@@ -12,16 +12,12 @@ use std::sync::Arc;
 
 pub struct Helpers;
 
+const META: Meta = Meta::new("helpers", "Helper", "Toggles, numbers, dropdowns, text fields, buttons, dates/times and counters you can use in automations");
+
 #[async_trait]
 impl Integration for Helpers {
-    fn domain(&self) -> &'static str {
-        "helpers"
-    }
-    fn name(&self) -> &'static str {
-        "Helper"
-    }
-    fn description(&self) -> &'static str {
-        "Toggles, numbers, dropdowns, text fields, buttons, dates/times and counters you can use in automations"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

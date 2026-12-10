@@ -19,7 +19,7 @@ mod tests;
 
 use super::tvcommon::{clean_host, norm_mac, Backoff};
 use super::wifi_common::{self, set_keep_name, Availability, ScanFound};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{EntityOwner, Hub, ServiceCall};
 use anyhow::{anyhow, bail, Result};
@@ -109,16 +109,12 @@ impl EntityOwner for Owner {
 
 pub struct Tplink;
 
+const META: Meta = Meta::new("tplink", "TP-Link Kasa / Tapo", "TP-Link Kasa and Tapo plugs, power strips, bulbs, light strips and dimmers over the local network (no cloud)").scan();
+
 #[async_trait]
 impl Integration for Tplink {
-    fn domain(&self) -> &'static str {
-        "tplink"
-    }
-    fn name(&self) -> &'static str {
-        "TP-Link Kasa / Tapo"
-    }
-    fn description(&self) -> &'static str {
-        "TP-Link Kasa and Tapo plugs, power strips, bulbs, light strips and dimmers over the local network (no cloud)"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({
@@ -134,9 +130,6 @@ impl Integration for Tplink {
                 "scan_interval": {"type": "number", "title": "Poll interval (seconds)", "default": 10, "minimum": 0.1}
             }
         })
-    }
-    fn can_scan(&self) -> bool {
-        true
     }
     async fn scan(&self) -> Result<Vec<ScanFound>> {
         scan_with(&wifi_common::broadcast_targets(9999), &wifi_common::broadcast_targets(20002), Duration::from_secs(3)).await

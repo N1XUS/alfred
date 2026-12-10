@@ -7,7 +7,7 @@
 //! from [`super::prices`].
 
 use super::prices::{self, Feed, SensorSpec, Slot};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
@@ -21,16 +21,12 @@ const PUBLISHED: (Tz, u32, u32) = (chrono_tz::Europe::Oslo, 13, 0);
 
 pub struct Tibber;
 
+const META: Meta = Meta::new("tibber", "Electricity prices (Tibber)", "Your Tibber contract's prices for today and tomorrow (as billed, incl. tax); lets heating and automations use cheap hours");
+
 #[async_trait]
 impl Integration for Tibber {
-    fn domain(&self) -> &'static str {
-        "tibber"
-    }
-    fn name(&self) -> &'static str {
-        "Electricity prices (Tibber)"
-    }
-    fn description(&self) -> &'static str {
-        "Your Tibber contract's prices for today and tomorrow (as billed, incl. tax); lets heating and automations use cheap hours"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

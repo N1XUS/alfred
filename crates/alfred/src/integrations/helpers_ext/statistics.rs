@@ -9,7 +9,7 @@
 
 use super::{base_attrs, fmt_round, opt_duration};
 use crate::core::{Attributes, Context, Hub, State, STATE_UNKNOWN};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
@@ -23,16 +23,12 @@ pub const CHARACTERISTICS: &[&str] =
 
 pub struct Statistics;
 
+const META: Meta = Meta::new("statistics", "Statistics", "Mean, min, max, median… of a sensor over its recent values, e.g. average humidity over 24 h");
+
 #[async_trait]
 impl Integration for Statistics {
-    fn domain(&self) -> &'static str {
-        "statistics"
-    }
-    fn name(&self) -> &'static str {
-        "Statistics"
-    }
-    fn description(&self) -> &'static str {
-        "Mean, min, max, median… of a sensor over its recent values, e.g. average humidity over 24 h"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

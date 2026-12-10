@@ -6,7 +6,7 @@
 
 use super::{base_attrs, fmt_round, opt_duration, prefix_factor, time_factor, validate_prefix_time};
 use crate::core::{Attributes, Context, Hub, State, STATE_UNKNOWN};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
@@ -17,16 +17,12 @@ use std::sync::Arc;
 
 pub struct Derivative;
 
+const META: Meta = Meta::new("derivative", "Derivative sensor", "How fast a sensor changes, e.g. temperature trend in °C/h");
+
 #[async_trait]
 impl Integration for Derivative {
-    fn domain(&self) -> &'static str {
-        "derivative"
-    }
-    fn name(&self) -> &'static str {
-        "Derivative sensor"
-    }
-    fn description(&self) -> &'static str {
-        "How fast a sensor changes, e.g. temperature trend in °C/h"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

@@ -7,7 +7,7 @@
 //! price services come from [`super::prices`].
 
 use super::prices::{self, Feed, SensorSpec, Slot};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
@@ -24,16 +24,12 @@ const PUBLISHED: (Tz, u32, u32) = (chrono_tz::Europe::London, 16, 0);
 
 pub struct OctopusEnergy;
 
+const META: Meta = Meta::new("octopus_energy", "Electricity prices (Octopus Agile, UK)", "Half-hourly Agile Octopus prices for today and tomorrow from the public Octopus API; lets heating and automations use cheap slots");
+
 #[async_trait]
 impl Integration for OctopusEnergy {
-    fn domain(&self) -> &'static str {
-        "octopus_energy"
-    }
-    fn name(&self) -> &'static str {
-        "Electricity prices (Octopus Agile, UK)"
-    }
-    fn description(&self) -> &'static str {
-        "Half-hourly Agile Octopus prices for today and tomorrow from the public Octopus API; lets heating and automations use cheap slots"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

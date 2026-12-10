@@ -4,7 +4,7 @@
 //! Solar API) if it is off.
 
 use super::{Kind, Sensors};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -12,16 +12,12 @@ use std::time::Duration;
 
 pub struct Fronius;
 
+const META: Meta = Meta::new("fronius", "Fronius inverter", "Solar production, battery and grid import/export from a Fronius inverter and smart meter on the local network (Solar API)");
+
 #[async_trait]
 impl Integration for Fronius {
-    fn domain(&self) -> &'static str {
-        "fronius"
-    }
-    fn name(&self) -> &'static str {
-        "Fronius inverter"
-    }
-    fn description(&self) -> &'static str {
-        "Solar production, battery and grid import/export from a Fronius inverter and smart meter on the local network (Solar API)"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

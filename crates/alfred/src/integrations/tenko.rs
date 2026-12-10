@@ -15,7 +15,7 @@
 //!
 //! The raw state is kept in the climate entity's `tenko` attribute for anything not mapped yet.
 
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
@@ -130,16 +130,12 @@ async fn fetch(api: &Api, fam: Family) -> Result<Value> {
 
 pub struct Tenko;
 
+const META: Meta = Meta::new(DOMAIN, "Tenko", "Tenko electric heating boilers via the Tenko cloud (account login + password): room and water temperatures, pressure, power, energy, constant temperature or the boiler's schedule");
+
 #[async_trait]
 impl Integration for Tenko {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "Tenko"
-    }
-    fn description(&self) -> &'static str {
-        "Tenko electric heating boilers via the Tenko cloud (account login + password): room and water temperatures, pressure, power, energy, constant temperature or the boiler's schedule"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

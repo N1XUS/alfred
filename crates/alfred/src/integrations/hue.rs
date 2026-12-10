@@ -18,7 +18,7 @@
 
 use super::light::color::{kelvin_to_mired, mired_to_kelvin, rgb_to_xy, xy_to_rgb};
 use super::light::LightCmd;
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::features::light as lf;
 use crate::core::registry::Device;
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNAVAILABLE, STATE_UNKNOWN};
@@ -546,17 +546,13 @@ async fn set_gradient(hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
     Ok(Value::Null)
 }
 
+const META: Meta = Meta::new("hue", "Philips Hue", "Philips Hue bridge (local API). To get a username: press the link button on the bridge, then within 30 s run \
+         curl -X POST http://<bridge-ip>/api -d '{\"devicetype\":\"alfred#hub\"}' and copy the returned username.");
+
 #[async_trait]
 impl Integration for Hue {
-    fn domain(&self) -> &'static str {
-        "hue"
-    }
-    fn name(&self) -> &'static str {
-        "Philips Hue"
-    }
-    fn description(&self) -> &'static str {
-        "Philips Hue bridge (local API). To get a username: press the link button on the bridge, then within 30 s run \
-         curl -X POST http://<bridge-ip>/api -d '{\"devicetype\":\"alfred#hub\"}' and copy the returned username."
+    fn meta(&self) -> &Meta {
+        &META
     }
     /// Bridges answer zeroconf (`_hue._tcp`) and SSDP (`hue-bridgeid` header).
     fn discovery(&self) -> crate::discovery::Matchers {

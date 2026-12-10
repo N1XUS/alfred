@@ -17,7 +17,7 @@
 //! the next 24 h and no rain delay is set, Alfred sets a one-day rain delay and logs the move (domain
 //! "irrigation") with the water saved (`litres_per_day`) and its cost (`water_price` per m³), when set.
 
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall, Target};
 use crate::moves::{Amount, Move};
 use anyhow::{anyhow, bail, Context as _, Result};
@@ -187,16 +187,12 @@ impl Client {
 
 pub struct RainBird;
 
+const META: Meta = Meta::new(DOMAIN, "Rain Bird", "Rain Bird irrigation controllers with the LNK WiFi module (local network): zones, rain sensor, rain delay, and skipping watering when rain is forecast");
+
 #[async_trait]
 impl Integration for RainBird {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "Rain Bird"
-    }
-    fn description(&self) -> &'static str {
-        "Rain Bird irrigation controllers with the LNK WiFi module (local network): zones, rain sensor, rain delay, and skipping watering when rain is forecast"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

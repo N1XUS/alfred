@@ -25,7 +25,7 @@ pub use protocol::{parse_advert, Advert};
 
 use super::tvcommon::{self, Backoff};
 use super::wifi_common::{self as wc, Availability, LightCaps, LightCmd, LightState, ScanFound};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{EntityOwner, Hub, ServiceCall};
 use crate::discovery::{Found, Source};
@@ -344,16 +344,12 @@ impl EntityOwner for Owner {
 
 pub struct Yeelight;
 
+const META: Meta = Meta::new("yeelight", "Yeelight", "Yeelight bulbs, strips and ceiling lamps over the LAN (enable \"LAN Control\" in the Yeelight app)").scan();
+
 #[async_trait]
 impl Integration for Yeelight {
-    fn domain(&self) -> &'static str {
-        "yeelight"
-    }
-    fn name(&self) -> &'static str {
-        "Yeelight"
-    }
-    fn description(&self) -> &'static str {
-        "Yeelight bulbs, strips and ceiling lamps over the LAN (enable \"LAN Control\" in the Yeelight app)"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({
@@ -367,9 +363,6 @@ impl Integration for Yeelight {
                 "scan_interval": { "type": "number", "title": "Full state refresh interval (s)", "default": 60, "minimum": 1 }
             }
         })
-    }
-    fn can_scan(&self) -> bool {
-        true
     }
     async fn scan(&self) -> Result<Vec<ScanFound>> {
         scan_with(&[SocketAddr::V4(SocketAddrV4::new(protocol::GROUP, protocol::DISCOVERY_PORT))], Duration::from_secs(3)).await

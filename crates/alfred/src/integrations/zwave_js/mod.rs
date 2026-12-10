@@ -29,7 +29,7 @@ pub mod model;
 mod tests;
 
 use super::wsrpc::{self, args, Backoff, Client, Incoming, Protocol};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{Context, EntityOwner, Event, Hub, ServiceCall, STATE_UNAVAILABLE};
 use anyhow::{anyhow, bail, Result};
@@ -1104,16 +1104,12 @@ fn register_services(hub: &Arc<Hub>) {
 
 pub struct ZwaveJs;
 
+const META: Meta = Meta::new(DOMAIN, "Z-Wave", "Z-Wave devices through zwave-js-server (Z-Wave JS UI or the zwave-js-server add-on) over WebSocket. The USB stick is plugged into the server's host; see docs/zwave.md.");
+
 #[async_trait]
 impl Integration for ZwaveJs {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "Z-Wave"
-    }
-    fn description(&self) -> &'static str {
-        "Z-Wave devices through zwave-js-server (Z-Wave JS UI or the zwave-js-server add-on) over WebSocket. The USB stick is plugged into the server's host; see docs/zwave.md."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn discovery(&self) -> crate::discovery::Matchers {
         crate::discovery::Matchers {

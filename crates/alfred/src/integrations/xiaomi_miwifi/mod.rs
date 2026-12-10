@@ -11,7 +11,7 @@ mod tests;
 
 use super::router_presence::{self as rp, Brand, Client, FetchError, Info, Router, Source};
 use super::tvcommon::clean_host;
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::Hub;
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
@@ -120,19 +120,12 @@ impl Miwifi {
 
 pub struct XiaomiMiwifi;
 
+const META: Meta = Meta::new(DOMAIN, "Xiaomi router (presence)", "Home/away from a Xiaomi MiWiFi router's connected-device list (AX3000, AX3000T, AX3600, … stock firmware). Needs the router admin password.").single();
+
 #[async_trait]
 impl Integration for XiaomiMiwifi {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "Xiaomi router (presence)"
-    }
-    fn description(&self) -> &'static str {
-        "Home/away from a Xiaomi MiWiFi router's connected-device list (AX3000, AX3000T, AX3600, … stock firmware). Needs the router admin password."
-    }
-    fn single_instance(&self) -> bool {
-        true
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         let mut props = Map::new();

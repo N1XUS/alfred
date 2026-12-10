@@ -30,7 +30,7 @@ mod tests;
 
 use super::tvcommon::Backoff;
 use super::oauth2::{self, Spec};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNAVAILABLE, STATE_UNKNOWN};
 use crate::integrations::media_source::{browse_response, BrowseMedia, MAX_CHILDREN};
 use anyhow::{anyhow, bail, Result};
@@ -482,16 +482,12 @@ fn remove_entity(hub: &Arc<Hub>, entity_id: &str) {
     hub.registry.remove_entity(entity_id);
 }
 
+const META: Meta = Meta::new(DOMAIN, "Spotify", "Control Spotify Connect playback and browse your library (Web API). Needs your own Spotify app (developer.spotify.com/dashboard) with the redirect URI registered; playback control needs Spotify Premium.");
+
 #[async_trait]
 impl Integration for Spotify {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "Spotify"
-    }
-    fn description(&self) -> &'static str {
-        "Control Spotify Connect playback and browse your library (Web API). Needs your own Spotify app (developer.spotify.com/dashboard) with the redirect URI registered; playback control needs Spotify Premium."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

@@ -21,7 +21,7 @@ mod tests;
 use super::jellyfin::shared::{self, DownLog, Position, ProxyCache};
 use super::media_source::{self, BrowseMedia};
 use super::tvcommon::Backoff;
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::features::media_player as mf;
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNKNOWN};
 use anyhow::{anyhow, bail, Result};
@@ -723,16 +723,12 @@ impl EntityOwner for Owner {
     }
 }
 
+const META: Meta = Meta::new(DOMAIN, "Kodi", "Kodi media center (JSON-RPC). In Kodi enable Settings → Services → Control: \"Allow remote control via HTTP\" and \"Allow remote control from applications on other systems\".");
+
 #[async_trait]
 impl Integration for Kodi {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "Kodi"
-    }
-    fn description(&self) -> &'static str {
-        "Kodi media center (JSON-RPC). In Kodi enable Settings → Services → Control: \"Allow remote control via HTTP\" and \"Allow remote control from applications on other systems\"."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn discovery(&self) -> crate::discovery::Matchers {
         use crate::discovery::MdnsMatcher;

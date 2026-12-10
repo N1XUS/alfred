@@ -4,7 +4,7 @@
 //! program becomes an `stt.*` / `tts.*` / `wake_word.*` entity and a voice
 //! provider. Discovered via mDNS `_wyoming._tcp`.
 
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::{slugify, Context, Hub};
 use crate::voice::wyoming::{self, Info, Program};
 use crate::voice::{ModelInfo, Provider, ProviderKind, Voice, VoiceInfo};
@@ -103,16 +103,12 @@ impl Drop for Guard {
     }
 }
 
+const META: Meta = Meta::new("wyoming", "Wyoming (voice services)", "Speech-to-text, text-to-speech and wake word services over the Wyoming protocol (whisper, piper, vosk, openWakeWord)");
+
 #[async_trait]
 impl Integration for Wyoming {
-    fn domain(&self) -> &'static str {
-        "wyoming"
-    }
-    fn name(&self) -> &'static str {
-        "Wyoming (voice services)"
-    }
-    fn description(&self) -> &'static str {
-        "Speech-to-text, text-to-speech and wake word services over the Wyoming protocol (whisper, piper, vosk, openWakeWord)"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn discovery(&self) -> crate::discovery::Matchers {
         use crate::discovery::matchers::mdns;

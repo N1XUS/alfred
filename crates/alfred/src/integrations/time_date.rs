@@ -1,7 +1,7 @@
 //! Time & date sensors (`sensor.time`, `sensor.date`) in the hub time zone,
 //! updated on minute boundaries.
 
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::{Attributes, Context};
 use anyhow::Result;
 use async_trait::async_trait;
@@ -25,22 +25,12 @@ pub fn until_next_minute<Tz: TimeZone>(t: &DateTime<Tz>) -> Duration {
     Duration::from_millis(60_000 - into.min(59_999) + 20)
 }
 
+const META: Meta = Meta::new("time_date", "Time & Date", "Current time and date sensors in the home time zone").single().auto_setup();
+
 #[async_trait]
 impl Integration for TimeDate {
-    fn domain(&self) -> &'static str {
-        "time_date"
-    }
-    fn name(&self) -> &'static str {
-        "Time & Date"
-    }
-    fn description(&self) -> &'static str {
-        "Current time and date sensors in the home time zone"
-    }
-    fn single_instance(&self) -> bool {
-        true
-    }
-    fn auto_setup(&self) -> bool {
-        true
+    fn meta(&self) -> &Meta {
+        &META
     }
 
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {

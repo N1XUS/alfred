@@ -8,7 +8,7 @@ use super::{compact_mac, manager, normalize_mac, Advertisement, BluetoothMatcher
 use crate::core::registry::Device;
 use crate::core::{slugify, Attributes, Context, Event, Hub, STATE_UNAVAILABLE};
 use crate::discovery::Matchers;
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -33,7 +33,10 @@ pub const BEACON_AWAY_AFTER: Duration = Duration::from_secs(180);
 
 pub fn integrations() -> Vec<Arc<dyn Integration>> {
     use BluetoothMatcher as M;
-    let p = |domain, name, description, bluetooth: Vec<M>, bindkey, single| -> Arc<dyn Integration> { Arc::new(Passive { domain, name, description, bluetooth, bindkey, single }) };
+    let p = |domain, name, description, bluetooth: Vec<M>, bindkey, single: bool| -> Arc<dyn Integration> {
+        let meta = Meta::new(domain, name, description);
+        Arc::new(Passive { meta: if single { meta.single() } else { meta }, bluetooth, bindkey })
+    };
     vec![
         Arc::new(BluetoothAdapter),
         p("bthome", "BTHome", "BTHome v2 BLE sensors, buttons and dimmers (Shelly BLU, pvvx/ATC firmware, DIY), incl. encrypted", vec![M::service_data(0xfcd2)], true, false),
@@ -57,19 +60,12 @@ pub fn integrations() -> Vec<Arc<dyn Integration>> {
 
 struct BluetoothAdapter;
 
+const BLUETOOTH_ADAPTER_META: Meta = Meta::new("bluetooth", "Bluetooth", "Local Bluetooth LE adapter (Linux, kernel mgmt API: works with or without BlueZ). ESPHome Bluetooth proxies need no entry here.").single();
+
 #[async_trait]
 impl Integration for BluetoothAdapter {
-    fn domain(&self) -> &'static str {
-        "bluetooth"
-    }
-    fn name(&self) -> &'static str {
-        "Bluetooth"
-    }
-    fn description(&self) -> &'static str {
-        "Local Bluetooth LE adapter (Linux, kernel mgmt API: works with or without BlueZ). ESPHome Bluetooth proxies need no entry here."
-    }
-    fn single_instance(&self) -> bool {
-        true
+    fn meta(&self) -> &Meta {
+        &BLUETOOTH_ADAPTER_META
     }
     fn config_schema(&self) -> Value {
         json!({
@@ -94,33 +90,21 @@ impl Integration for BluetoothAdapter {
 // ---------------------------------------------------------------- passive device integrations
 
 struct Passive {
-    domain: &'static str,
-    name: &'static str,
-    description: &'static str,
+    meta: Meta,
     bluetooth: Vec<BluetoothMatcher>,
     bindkey: bool,
-    single: bool,
 }
 
 #[async_trait]
 impl Integration for Passive {
-    fn domain(&self) -> &'static str {
-        self.domain
-    }
-    fn name(&self) -> &'static str {
-        self.name
-    }
-    fn description(&self) -> &'static str {
-        self.description
-    }
-    fn single_instance(&self) -> bool {
-        self.single
+    fn meta(&self) -> &Meta {
+        &self.meta
     }
     fn discovery(&self) -> Matchers {
         Matchers { bluetooth: self.bluetooth.clone(), ..Default::default() }
     }
     fn config_schema(&self) -> Value {
-        if self.single {
+        if self.meta.single_instance {
             return json!({ "type": "object", "properties": {} });
         }
         let mut props = json!({
@@ -135,7 +119,7 @@ impl Integration for Passive {
     }
 
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
-        let address = if self.single {
+        let address = if self.meta.single_instance {
             None
         } else {
             let a = ctx.opt_str("address").ok_or_else(|| anyhow!("address is required"))?;
@@ -146,13 +130,13 @@ impl Integration for Passive {
         // Entities created by earlier runs belong to this entry too (unload / delete).
         let prefix = address.as_deref().map(|a| format!("{}-", compact_mac(a))).unwrap_or_default();
         for e in ctx.hub.registry.entities() {
-            if e.platform == self.domain && e.unique_id.as_deref().is_some_and(|u| u.starts_with(&prefix)) {
+            if e.platform == self.meta.domain && e.unique_id.as_deref().is_some_and(|u| u.starts_with(&prefix)) {
                 ctx.track_entity(&e.entity_id);
             }
         }
         let rt = Arc::new(Runtime {
             hub: ctx.hub.clone(),
-            domain: self.domain,
+            domain: self.meta.domain,
             address,
             title,
             parse: ParseCtx { bindkey },

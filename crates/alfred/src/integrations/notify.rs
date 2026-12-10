@@ -4,7 +4,7 @@
 //! (state: time of the last message) for `notify.send_message`, like HA's
 //! notify entities; the UI itself is `notify.alfred_ui`.
 
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::{slugify, Context, EntityOwner, Hub, ServiceCall};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
@@ -221,19 +221,12 @@ pub fn target_from_options(o: &Map<String, Value>) -> Result<Target> {
 
 pub struct Notify;
 
+const META: Meta = Meta::new("notify", "Notifications", "Send notifications via ntfy, Telegram, Pushover or a webhook. Each target becomes a notify.<name> service; notify.notify sends to all.").auto_setup();
+
 #[async_trait]
 impl Integration for Notify {
-    fn domain(&self) -> &'static str {
-        "notify"
-    }
-    fn name(&self) -> &'static str {
-        "Notifications"
-    }
-    fn description(&self) -> &'static str {
-        "Send notifications via ntfy, Telegram, Pushover or a webhook. Each target becomes a notify.<name> service; notify.notify sends to all."
-    }
-    fn auto_setup(&self) -> bool {
-        true
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

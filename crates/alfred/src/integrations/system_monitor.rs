@@ -1,7 +1,7 @@
 //! System monitor: CPU, memory, disk, load, uptime, CPU temperature and
 //! Alfred's own memory use. Linux via /proc + /sys; other Unix best effort.
 
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{Attributes, Context};
 use anyhow::Result;
@@ -155,22 +155,12 @@ const METRICS: &[Metric] = &[
     Metric { key: "alfred_memory", name: "Alfred memory", unit: "MiB", icon: "memory", device_class: Some("data_size") },
 ];
 
+const META: Meta = Meta::new("system_monitor", "System Monitor", "CPU, memory, disk, load, uptime and temperature of the machine running Alfred").single().auto_setup();
+
 #[async_trait]
 impl Integration for SystemMonitor {
-    fn domain(&self) -> &'static str {
-        "system_monitor"
-    }
-    fn name(&self) -> &'static str {
-        "System Monitor"
-    }
-    fn description(&self) -> &'static str {
-        "CPU, memory, disk, load, uptime and temperature of the machine running Alfred"
-    }
-    fn single_instance(&self) -> bool {
-        true
-    }
-    fn auto_setup(&self) -> bool {
-        true
+    fn meta(&self) -> &Meta {
+        &META
     }
 
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {

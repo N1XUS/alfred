@@ -8,7 +8,7 @@
 
 use super::{base_attrs, opt_duration};
 use crate::core::{Attributes, Context, Hub, State, STATE_UNKNOWN};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
@@ -19,16 +19,12 @@ use std::sync::Arc;
 
 pub struct Trend;
 
+const META: Meta = Meta::new("trend", "Trend", "On while a sensor is rising (or falling), e.g. humidity climbing after a shower");
+
 #[async_trait]
 impl Integration for Trend {
-    fn domain(&self) -> &'static str {
-        "trend"
-    }
-    fn name(&self) -> &'static str {
-        "Trend"
-    }
-    fn description(&self) -> &'static str {
-        "On while a sensor is rising (or falling), e.g. humidity climbing after a shower"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

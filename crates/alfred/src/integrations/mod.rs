@@ -132,22 +132,60 @@ pub struct EntryStatus {
     pub error: Option<String>,
 }
 
+/// Constant integration metadata; each integration declares one
+/// `const META: Meta = Meta::new(..)` and returns it from [`Integration::meta`].
+#[derive(Debug, Clone, Copy)]
+pub struct Meta {
+    pub domain: &'static str,
+    pub name: &'static str,
+    pub description: &'static str,
+    /// Only one entry allowed.
+    pub single_instance: bool,
+    /// Create a default entry on first boot.
+    pub auto_setup: bool,
+    /// Offers an explicit one-shot LAN scan ("Scan network" in the add form;
+    /// broadcast protocols only, never run periodically).
+    pub can_scan: bool,
+}
+
+impl Meta {
+    pub const fn new(domain: &'static str, name: &'static str, description: &'static str) -> Self {
+        Self { domain, name, description, single_instance: false, auto_setup: false, can_scan: false }
+    }
+    pub const fn single(self) -> Self {
+        Self { single_instance: true, ..self }
+    }
+    pub const fn auto_setup(self) -> Self {
+        Self { auto_setup: true, ..self }
+    }
+    pub const fn scan(self) -> Self {
+        Self { can_scan: true, ..self }
+    }
+}
+
 #[async_trait]
 pub trait Integration: Send + Sync + 'static {
-    fn domain(&self) -> &'static str;
-    fn name(&self) -> &'static str;
-    fn description(&self) -> &'static str;
+    fn meta(&self) -> &Meta;
+    fn domain(&self) -> &'static str {
+        self.meta().domain
+    }
+    fn name(&self) -> &'static str {
+        self.meta().name
+    }
+    fn description(&self) -> &'static str {
+        self.meta().description
+    }
     /// JSON Schema for entry options (UI renders a form).
     fn config_schema(&self) -> Value {
         json!({ "type": "object", "properties": {} })
     }
     /// Only one entry allowed.
     fn single_instance(&self) -> bool {
-        false
+        self.meta().single_instance
     }
     /// Create a default entry on first boot.
     fn auto_setup(&self) -> bool {
-        false
+        self.meta().auto_setup
     }
     /// Static LAN discovery matchers (zeroconf / SSDP) for the shared watchers.
     fn discovery(&self) -> crate::discovery::Matchers {
@@ -156,7 +194,7 @@ pub trait Integration: Send + Sync + 'static {
     /// Offers an explicit one-shot LAN scan ("Scan network" in the add form;
     /// broadcast protocols only, never run periodically).
     fn can_scan(&self) -> bool {
-        false
+        self.meta().can_scan
     }
     async fn scan(&self) -> Result<Vec<wifi_common::ScanFound>> {
         bail!("{} has no network scan", self.name())
@@ -764,16 +802,12 @@ mod tests {
 
     struct Flaky(std::sync::atomic::AtomicU32, &'static str);
 
+    const META: Meta = Meta::new("flaky", "Flaky", "fails a few times");
+
     #[async_trait]
     impl Integration for Flaky {
-        fn domain(&self) -> &'static str {
-            "flaky"
-        }
-        fn name(&self) -> &'static str {
-            "Flaky"
-        }
-        fn description(&self) -> &'static str {
-            "fails a few times"
+        fn meta(&self) -> &Meta {
+            &META
         }
         async fn setup(&self, _ctx: &mut SetupCtx) -> Result<()> {
             if self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) > 0 {

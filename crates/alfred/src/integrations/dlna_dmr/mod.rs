@@ -15,7 +15,7 @@ mod tests;
 
 use super::tvcommon::Backoff;
 use super::upnp::{self, description, didl, gena, PlayerState, Renderer};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::features::media_player as mf;
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNKNOWN};
 use anyhow::{anyhow, bail, Result};
@@ -266,16 +266,12 @@ pub fn clean_location(l: &str) -> Result<String> {
     Ok(u.to_string())
 }
 
+const META: Meta = Meta::new(DOMAIN, "DLNA Digital Media Renderer", "UPnP / DLNA media renderers (TVs, receivers, streamers) as media players: playback control, volume, play URLs and media sources, text-to-speech.");
+
 #[async_trait]
 impl Integration for DlnaDmr {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "DLNA Digital Media Renderer"
-    }
-    fn description(&self) -> &'static str {
-        "UPnP / DLNA media renderers (TVs, receivers, streamers) as media players: playback control, volume, play URLs and media sources, text-to-speech."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn discovery(&self) -> crate::discovery::Matchers {
         use crate::discovery::SsdpMatcher;

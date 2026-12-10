@@ -5,7 +5,7 @@
 
 use super::{CalEvent, Source};
 use crate::core::Hub;
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -18,16 +18,12 @@ const MAX_FEED: usize = 8 * 1024 * 1024;
 
 pub struct IcsCalendar;
 
+const META: Meta = Meta::new("ics_calendar", "Calendar subscription (iCal)", "Follow a calendar by its iCal link: Google, Outlook, iCloud, school or bin-collection calendars");
+
 #[async_trait]
 impl Integration for IcsCalendar {
-    fn domain(&self) -> &'static str {
-        "ics_calendar"
-    }
-    fn name(&self) -> &'static str {
-        "Calendar subscription (iCal)"
-    }
-    fn description(&self) -> &'static str {
-        "Follow a calendar by its iCal link: Google, Outlook, iCloud, school or bin-collection calendars"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

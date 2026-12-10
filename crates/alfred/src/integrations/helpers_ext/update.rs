@@ -9,7 +9,7 @@
 //! `update.install` is refused (install via the OS image / package).
 
 use crate::core::{Context, EntityOwner, Hub, ServiceCall};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{bail, Result};
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -19,22 +19,12 @@ use std::time::Duration;
 
 pub struct HubUpdate;
 
+const META: Meta = Meta::new("update", "Alfred update", "Shows the installed Alfred version and whether a newer one is available").single().auto_setup();
+
 #[async_trait]
 impl Integration for HubUpdate {
-    fn domain(&self) -> &'static str {
-        "update"
-    }
-    fn name(&self) -> &'static str {
-        "Alfred update"
-    }
-    fn description(&self) -> &'static str {
-        "Shows the installed Alfred version and whether a newer one is available"
-    }
-    fn single_instance(&self) -> bool {
-        true
-    }
-    fn auto_setup(&self) -> bool {
-        true
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

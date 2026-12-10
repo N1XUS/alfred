@@ -4,7 +4,7 @@
 use super::camera::http::{redact_url, AuthMode, CamHttp, Credentials};
 use super::camera::mjpeg::{boundary_of, MjpegParser};
 use super::camera::{self, CameraSource, Image, Upstream};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::Attributes;
 use anyhow::{anyhow, bail, Result};
@@ -67,16 +67,12 @@ impl CameraSource for MjpegSource {
 
 pub struct MjpegCamera;
 
+const META: Meta = Meta::new("mjpeg", "MJPEG IP Camera", "Camera serving a Motion JPEG stream over HTTP (proxied without re-encoding).");
+
 #[async_trait]
 impl Integration for MjpegCamera {
-    fn domain(&self) -> &'static str {
-        "mjpeg"
-    }
-    fn name(&self) -> &'static str {
-        "MJPEG IP Camera"
-    }
-    fn description(&self) -> &'static str {
-        "Camera serving a Motion JPEG stream over HTTP (proxied without re-encoding)."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

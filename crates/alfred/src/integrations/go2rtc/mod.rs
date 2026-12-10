@@ -15,7 +15,7 @@ mod tests;
 
 use super::camera::http::{clean, redact_url, AuthMode, CamHttp, Credentials};
 use super::camera::{self, CameraSource, Image, Upstream, WsTarget};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::Attributes;
 use anyhow::{anyhow, bail, Result};
@@ -210,19 +210,12 @@ impl CameraSource for StreamCamera {
 
 pub struct Go2rtcIntegration;
 
+const META: Meta = Meta::new(DOMAIN, "go2rtc", "External go2rtc streaming server: browser live view (WebRTC/MSE), RTSP restream, recording. Runs next to the hub or on another host.").single();
+
 #[async_trait]
 impl Integration for Go2rtcIntegration {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "go2rtc"
-    }
-    fn description(&self) -> &'static str {
-        "External go2rtc streaming server: browser live view (WebRTC/MSE), RTSP restream, recording. Runs next to the hub or on another host."
-    }
-    fn single_instance(&self) -> bool {
-        true
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

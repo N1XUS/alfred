@@ -8,7 +8,7 @@
 //! come from [`super::prices`].
 
 use super::prices::{self, Feed, SensorSpec, Slot};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -26,16 +26,12 @@ const PUBLISHED: (Tz, u32, u32) = (chrono_tz::Europe::Oslo, 12, 45);
 
 pub struct NordPool;
 
+const META: Meta = Meta::new("nordpool", "Electricity prices (Nord Pool)", "Hourly / quarter-hourly day-ahead electricity prices for today and tomorrow; lets heating and automations use cheap hours");
+
 #[async_trait]
 impl Integration for NordPool {
-    fn domain(&self) -> &'static str {
-        "nordpool"
-    }
-    fn name(&self) -> &'static str {
-        "Electricity prices (Nord Pool)"
-    }
-    fn description(&self) -> &'static str {
-        "Hourly / quarter-hourly day-ahead electricity prices for today and tomorrow; lets heating and automations use cheap hours"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

@@ -10,7 +10,7 @@
 //! cheapest hours.
 
 use super::ev_charger::{Command, Entities, Owner, Reading, Switch, Vendor};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::EntityOwner;
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
@@ -24,16 +24,12 @@ const STATUSES: [&str; 6] = ["unknown", "idle", "charging", "waiting_for_car", "
 
 pub struct GoE;
 
+const META: Meta = Meta::new("go_e", "go-e Charger", "go-e EV chargers on the local network (HTTP API v2): status, power, energy, start/stop, charging current and phase mode");
+
 #[async_trait]
 impl Integration for GoE {
-    fn domain(&self) -> &'static str {
-        "go_e"
-    }
-    fn name(&self) -> &'static str {
-        "go-e Charger"
-    }
-    fn description(&self) -> &'static str {
-        "go-e EV chargers on the local network (HTTP API v2): status, power, energy, start/stop, charging current and phase mode"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

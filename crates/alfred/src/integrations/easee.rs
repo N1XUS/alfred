@@ -22,7 +22,7 @@
 //! the next poll confirms it.
 
 use super::ev_charger::{Command, Entities, Owner, Reading, Switch, Vendor};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::EntityOwner;
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
@@ -39,16 +39,12 @@ const MAX_AMPS: f64 = 32.0;
 
 pub struct Easee;
 
+const META: Meta = Meta::new("easee", "Easee Charger", "Easee EV chargers via the Easee cloud (account email + password): status, power, energy, pause/resume charging and charging current");
+
 #[async_trait]
 impl Integration for Easee {
-    fn domain(&self) -> &'static str {
-        "easee"
-    }
-    fn name(&self) -> &'static str {
-        "Easee Charger"
-    }
-    fn description(&self) -> &'static str {
-        "Easee EV chargers via the Easee cloud (account email + password): status, power, energy, pause/resume charging and charging current"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

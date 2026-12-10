@@ -1,7 +1,7 @@
 //! REST: sensors polling an HTTP endpoint, and the `rest.call` service
 //! (registered by the auto-set-up `rest_command` integration).
 
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::{Attributes, Context, Hub};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
@@ -211,16 +211,12 @@ pub fn body_to_state(hub: &Arc<Hub>, body: &str, template: Option<&str>, json_at
 
 pub struct Rest;
 
+const REST_META: Meta = Meta::new("rest", "REST sensor", "A sensor that polls an HTTP endpoint and extracts a value (optionally with a template over value_json)");
+
 #[async_trait]
 impl Integration for Rest {
-    fn domain(&self) -> &'static str {
-        "rest"
-    }
-    fn name(&self) -> &'static str {
-        "REST sensor"
-    }
-    fn description(&self) -> &'static str {
-        "A sensor that polls an HTTP endpoint and extracts a value (optionally with a template over value_json)"
+    fn meta(&self) -> &Meta {
+        &REST_META
     }
     fn config_schema(&self) -> Value {
         json!({
@@ -298,22 +294,12 @@ impl Integration for Rest {
 /// Registers `rest.call` (set up automatically).
 pub struct RestCommand;
 
+const REST_COMMAND_META: Meta = Meta::new("rest_command", "REST command", "Provides the rest.call service to call HTTP endpoints from automations").single().auto_setup();
+
 #[async_trait]
 impl Integration for RestCommand {
-    fn domain(&self) -> &'static str {
-        "rest_command"
-    }
-    fn name(&self) -> &'static str {
-        "REST command"
-    }
-    fn description(&self) -> &'static str {
-        "Provides the rest.call service to call HTTP endpoints from automations"
-    }
-    fn single_instance(&self) -> bool {
-        true
-    }
-    fn auto_setup(&self) -> bool {
-        true
+    fn meta(&self) -> &Meta {
+        &REST_COMMAND_META
     }
 
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {

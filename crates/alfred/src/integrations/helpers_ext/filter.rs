@@ -14,7 +14,7 @@
 
 use super::{base_attrs, fmt_round};
 use crate::core::{Attributes, Context, Hub, State, STATE_UNKNOWN};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
@@ -27,16 +27,12 @@ pub const FILTERS: &[&str] = &["lowpass", "outlier", "range", "throttle", "time_
 
 pub struct FilterHelper;
 
+const META: Meta = Meta::new("filter", "Filter", "Smooth a noisy sensor, drop spikes, clamp to a range or slow down updates");
+
 #[async_trait]
 impl Integration for FilterHelper {
-    fn domain(&self) -> &'static str {
-        "filter"
-    }
-    fn name(&self) -> &'static str {
-        "Filter"
-    }
-    fn description(&self) -> &'static str {
-        "Smooth a noisy sensor, drop spikes, clamp to a range or slow down updates"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

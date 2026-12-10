@@ -18,7 +18,7 @@ pub mod ssap;
 mod tests;
 
 use super::tvcommon::{self, Backoff, Ws};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNKNOWN};
 use anyhow::{anyhow, bail, Result};
@@ -540,16 +540,12 @@ async fn pair(hub: &Arc<Hub>, host: &str, test_url: Option<&str>) -> Result<(Str
     Ok((key, model, mac))
 }
 
+const META: Meta = Meta::new(DOMAIN, "LG webOS TV", "LG webOS smart TVs on the local network (SSAP). After you press Add, accept the connection request on the TV within 60 seconds.");
+
 #[async_trait]
 impl Integration for WebOsTv {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "LG webOS TV"
-    }
-    fn description(&self) -> &'static str {
-        "LG webOS smart TVs on the local network (SSAP). After you press Add, accept the connection request on the TV within 60 seconds."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn discovery(&self) -> crate::discovery::Matchers {
         use crate::discovery::{MdnsMatcher, SsdpMatcher};

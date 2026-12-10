@@ -24,7 +24,7 @@ pub mod tlv;
 #[cfg(test)]
 mod tests;
 
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::Hub;
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
@@ -53,16 +53,12 @@ pub fn bridge_for(entry_id: &str) -> Option<Arc<Bridge>> {
 
 pub struct HomeKit;
 
+const META: Meta = Meta::new(DOMAIN, "HomeKit Bridge", "Expose lights, switches, sensors, climate, covers, locks, fans, alarms and TVs to Apple Home and Siri.");
+
 #[async_trait]
 impl Integration for HomeKit {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "HomeKit Bridge"
-    }
-    fn description(&self) -> &'static str {
-        "Expose lights, switches, sensors, climate, covers, locks, fans, alarms and TVs to Apple Home and Siri."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         let domains = json!({ "type": "string", "enum": DOMAINS });

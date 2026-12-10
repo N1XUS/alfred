@@ -13,7 +13,7 @@
 
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall};
 use crate::integrations::oauth2::{Session, Spec};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -41,16 +41,12 @@ pub fn spec() -> Spec {
     }
 }
 
+const META: Meta = Meta::new("netatmo", "Netatmo", "Netatmo Energy thermostats and radiator valves (one climate per room) and the Weather station. Needs your own app at dev.netatmo.com with the hub's redirect URI.");
+
 #[async_trait]
 impl Integration for Netatmo {
-    fn domain(&self) -> &'static str {
-        "netatmo"
-    }
-    fn name(&self) -> &'static str {
-        "Netatmo"
-    }
-    fn description(&self) -> &'static str {
-        "Netatmo Energy thermostats and radiator valves (one climate per room) and the Weather station. Needs your own app at dev.netatmo.com with the hub's redirect URI."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

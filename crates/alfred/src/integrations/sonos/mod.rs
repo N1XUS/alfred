@@ -26,7 +26,7 @@ mod tests;
 use super::media_source::{self, BrowseMedia};
 use super::tvcommon::Backoff;
 use super::upnp::{self, didl, gena, soap, PlayerState, Renderer};
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::features::media_player as mf;
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNKNOWN};
 use anyhow::{anyhow, bail, Result};
@@ -823,16 +823,12 @@ impl Drop for Registration {
 
 pub struct Sonos;
 
+const META: Meta = Meta::new(DOMAIN, "Sonos", "Sonos speakers on the local network: playback, volume, grouping, favorites and playlists, EQ settings and announcements with resume.");
+
 #[async_trait]
 impl Integration for Sonos {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "Sonos"
-    }
-    fn description(&self) -> &'static str {
-        "Sonos speakers on the local network: playback, volume, grouping, favorites and playlists, EQ settings and announcements with resume."
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn discovery(&self) -> crate::discovery::Matchers {
         use crate::discovery::{MdnsMatcher, SsdpMatcher};

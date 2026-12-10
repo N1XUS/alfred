@@ -15,7 +15,7 @@
 //! - [`browse`]: entity browse (the owner handles `media_player.browse_media`)
 //!   or media-source browse; a player root gets a "Media sources" child.
 
-use super::{ConfigEntry, Integration, SetupCtx};
+use super::{ConfigEntry, Integration, Meta, SetupCtx};
 use crate::core::{Context, Hub, ServiceCall};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
@@ -511,22 +511,12 @@ pub fn browse_response(entity_id: &str, node: &BrowseMedia) -> Value {
 /// The local media source (auto-created): folder option + browse root.
 pub struct MediaSource;
 
+const META: Meta = Meta::new(DOMAIN, "Media sources", "Local media (a folder under the data directory) and the text-to-speech cache, browsable in the media browser and playable on media players.").single().auto_setup();
+
 #[async_trait]
 impl Integration for MediaSource {
-    fn domain(&self) -> &'static str {
-        DOMAIN
-    }
-    fn name(&self) -> &'static str {
-        "Media sources"
-    }
-    fn description(&self) -> &'static str {
-        "Local media (a folder under the data directory) and the text-to-speech cache, browsable in the media browser and playable on media players."
-    }
-    fn single_instance(&self) -> bool {
-        true
-    }
-    fn auto_setup(&self) -> bool {
-        true
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

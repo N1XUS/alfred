@@ -9,7 +9,7 @@
 
 use super::{base_attrs, opt_duration, opt_list};
 use crate::core::{storage::HistoryPoint, Attributes, Context, Hub, STATE_UNKNOWN};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Datelike, Duration, NaiveTime, TimeZone, Utc};
@@ -21,16 +21,12 @@ pub const PERIODS: &[&str] = &["today", "yesterday", "this_week", "last_24_hours
 
 pub struct HistoryStats;
 
+const META: Meta = Meta::new("history_stats", "History stats", "How long or how often something was in a state, e.g. heating hours today");
+
 #[async_trait]
 impl Integration for HistoryStats {
-    fn domain(&self) -> &'static str {
-        "history_stats"
-    }
-    fn name(&self) -> &'static str {
-        "History stats"
-    }
-    fn description(&self) -> &'static str {
-        "How long or how often something was in a state, e.g. heating hours today"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

@@ -4,7 +4,7 @@
 
 pub mod discovery;
 
-use super::{Integration, SetupCtx};
+use super::{Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{Context, EntityOwner, Event, Hub, ServiceCall, EVENT_MQTT_MESSAGE};
 use anyhow::{anyhow, bail, Result};
@@ -619,19 +619,12 @@ async fn run_eventloop(conn: Arc<Conn>, mut el: EventLoop, tx: mpsc::Sender<rumq
 
 pub struct Mqtt;
 
+const META: Meta = Meta::new("mqtt", "MQTT", "Connect to an MQTT broker. Devices using Home Assistant MQTT discovery (Zigbee2MQTT, Tasmota, ESPHome, Shelly, Frigate) appear automatically.").single();
+
 #[async_trait]
 impl Integration for Mqtt {
-    fn domain(&self) -> &'static str {
-        "mqtt"
-    }
-    fn name(&self) -> &'static str {
-        "MQTT"
-    }
-    fn description(&self) -> &'static str {
-        "Connect to an MQTT broker. Devices using Home Assistant MQTT discovery (Zigbee2MQTT, Tasmota, ESPHome, Shelly, Frigate) appear automatically."
-    }
-    fn single_instance(&self) -> bool {
-        true
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({

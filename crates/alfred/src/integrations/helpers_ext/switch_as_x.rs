@@ -4,7 +4,7 @@
 
 use super::watch;
 use crate::core::{split_entity_id, Attributes, Context, EntityOwner, Hub, ServiceCall, Target, STATE_UNAVAILABLE, STATE_UNKNOWN};
-use crate::integrations::{Integration, SetupCtx};
+use crate::integrations::{Integration, Meta, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -15,16 +15,12 @@ pub const TARGETS: [&str; 6] = ["light", "fan", "cover", "lock", "siren", "valve
 
 pub struct SwitchAsX;
 
+const META: Meta = Meta::new("switch_as_x", "Change device type of a switch", "Show a switch as a light, fan, cover, lock, siren or valve");
+
 #[async_trait]
 impl Integration for SwitchAsX {
-    fn domain(&self) -> &'static str {
-        "switch_as_x"
-    }
-    fn name(&self) -> &'static str {
-        "Change device type of a switch"
-    }
-    fn description(&self) -> &'static str {
-        "Show a switch as a light, fan, cover, lock, siren or valve"
+    fn meta(&self) -> &Meta {
+        &META
     }
     fn config_schema(&self) -> Value {
         json!({
