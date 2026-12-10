@@ -8,14 +8,13 @@
 // Portalled to <body> above modal overlays on purpose (a security prompt must stay reachable); `data-rv-top-layer`
 // keeps an open modal from treating clicks on it as outside clicks and from aria-hiding / focus-trapping it away.
 import { Icon } from "@rivetjs/kit/icon";
-import { computed, signal, untrack } from "@rivetjs/reactivity";
+import { computed, untrack } from "@rivetjs/reactivity";
 import { clientEffect, Portal, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
-import { toast } from "@rivetjs/ui/toast";
 import { Check, ShieldAlert, X } from "lucide";
-import { mcpApi, type McpConfirmation } from "../api/mcp.ts";
+import type { McpConfirmation } from "../api/mcp.ts";
 import { connection } from "../api/ws.ts";
-import { attempt } from "../api/store.ts";
+import { approvals, clock, decideConfirmation, isSettling, pending, refreshConfirmations } from "../lib/approvals.ts";
 import { onHubEvent, poll } from "./live.tsx";
 
 /** Fallback poll while the websocket is not connected. */
@@ -32,59 +31,11 @@ const PLACEMENT: Record<ApprovalPlacement, string> = {
   bottom: "left-1/2 bottom-[var(--mcp-approvals-bottom,calc(env(safe-area-inset-bottom)+5.5rem))] w-[min(24rem,calc(100vw-1.5rem))] -translate-x-1/2",
 };
 
-const pending = signal<McpConfirmation[]>([]);
-/** Ids being approved / denied (hidden right away, restored on failure). */
-const settling = signal<string[]>([]);
-const clock = signal(0);
-
-/** Pending, not settling, not expired; newest first. */
-const visible = computed(() => {
-  const busy = settling();
-  const t = clock();
-  return pending()
-    .filter((c) => !busy.includes(c.id) && (t === 0 || Date.parse(c.expires_at) > t))
-    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-});
-const top = computed(() => visible()[0] ?? null);
+const top = computed(() => approvals()[0] ?? null);
 /** Re-create the card only when a different request comes to the front (not on every poll). */
 const topId = computed(() => top()?.id ?? null);
 const NONE: McpConfirmation = { id: "", created_at: "", expires_at: "", source: "", user: null, token_name: null, client: null, tool: "", summary: "", args: {} };
-const more = computed(() => Math.max(0, visible().length - 1));
-
-/** Re-fetch the pending list (also called by chat chips after they approve / deny). */
-async function refreshConfirmations(): Promise<void> {
-  try {
-    pending.set(await mcpApi.confirmations());
-  } catch {
-    /* keep the last list; a 401 is handled by the client */
-  }
-}
-
-/** True while `id` is being approved / denied from anywhere in the app. */
-function isSettling(id: string): boolean {
-  return settling().includes(id);
-}
-
-/** Approve or deny a confirmation (sheet and chat chips share this); resolves to true when the hub accepted it. */
-export async function decideConfirmation(c: { id: string; summary: string }, approve: boolean): Promise<boolean> {
-  if (settling().includes(c.id)) return false;
-  settling.update((l) => [...l, c.id]);
-  const ok = await attempt(async () => {
-    if (approve) {
-      const r = await mcpApi.approve(c.id);
-      if (r.ok) toast.success("Approved", { description: c.summary });
-      else toast.danger("Action failed", { description: r.error ?? c.summary, timeout: 7000 });
-    } else {
-      await mcpApi.deny(c.id);
-      toast("Denied", { description: c.summary });
-    }
-    pending.update((l) => l.filter((x) => x.id !== c.id));
-    return true;
-  }, approve ? "Could not approve" : "Could not deny");
-  settling.update((l) => l.filter((id) => id !== c.id));
-  void refreshConfirmations();
-  return ok ?? false;
-}
+const more = computed(() => Math.max(0, approvals().length - 1));
 
 function who(c: McpConfirmation): string {
   return [c.client ?? c.token_name ?? c.source, c.user].filter(Boolean).join(" · ");

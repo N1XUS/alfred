@@ -13,6 +13,7 @@ pub mod confirm;
 pub mod context;
 pub mod explain;
 pub mod labels;
+pub mod notifications;
 pub mod presence;
 pub mod schema;
 pub mod state;
@@ -392,6 +393,12 @@ fn specs() -> Vec<Spec> {
         spec!("configure_backups", "Configure backups", Admin, false, false,
             "Change scheduled backups. every daily|weekly, at local HH:MM, weekday 0=Mon…6=Sun (weekly), keep 1-100 archives (also on copy targets), copy_to absolute folder (e.g. a mounted NAS) or null, webdav {url, username} or null. Encryption and WebDAV passwords are set by the user in Settings → System → Backups, not here.",
             obj(json!({"enabled": {"type": "boolean"}, "every": {"type": "string", "enum": ["daily", "weekly"]}, "at": str_(), "weekday": {"type": "integer", "minimum": 0, "maximum": 6}, "keep": {"type": "integer", "minimum": 1, "maximum": 100}, "copy_to": {"type": ["string", "null"]}, "webdav": {"type": ["object", "null"], "properties": {"url": str_(), "username": str_()}}}), &[])),
+        spec!("list_notifications", "List notifications", Read, true, false,
+            "Messages in the Alfred inbox (persistent notifications from integrations, automations and the hub), newest first, with unread count. unread_only limits to unread ones.",
+            obj(json!({"unread_only": {"type": "boolean"}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}}), &[])),
+        spec!("dismiss_notification", "Dismiss notification", Control, false, false,
+            "Remove a message from the Alfred inbox by notification_id, or every message with all: true.",
+            obj(json!({"notification_id": str_(), "all": {"type": "boolean"}}), &[])),
         spec!("system_health", "System health", Admin, true, false, "Version, uptime, memory, database and disk space, failed integrations, unavailable entities and the number of open repairs.", obj(json!({}), &[])),
         spec!("list_repairs", "List repairs", Admin, true, false,
             "Things about the hub that need attention, most severe first: integrations that can't connect or need a new login, offline devices, low batteries, failed/overdue backups, full storage, unset clock, failing automations. Each has a plain description and a fix (retry | link | device | entity). retry_integration retries one now.",
@@ -593,6 +600,7 @@ impl Toolbox {
             n if state::handles(n) => state::run(self, grant, n, args).await,
             n if explain::handles(n) => explain::run(self, grant, n, args).await,
             n if presence::handles(n) => presence::run(self, grant, n, args, &ctx, opts).await,
+            n if notifications::handles(n) => notifications::run(self, grant, n, args).await,
             n => config::run(self, grant, n, args, &ctx, opts).await,
         };
         match r {

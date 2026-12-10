@@ -554,6 +554,37 @@ async fn repairs_api() {
 }
 
 #[tokio::test]
+async fn notifications_api() {
+    let t = setup();
+    let (st, _) = call(&t, "GET", "/api/notifications", None, None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let mut rx = t.state.hub.bus.subscribe();
+    t.state.hub.notify("Backup failed", "Disk full");
+    let (st, v) = call(&t, "POST", "/api/notifications", Some(&t.user), Some(json!({"message": "Washer done", "notification_id": "washer", "link": "#/energy"})), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!((v["notification_id"].as_str(), v["source"].as_str(), v["title"].as_str()), (Some("washer"), Some("api"), Some("Notification")));
+    let (st, _) = call(&t, "POST", "/api/notifications", Some(&t.user), Some(json!({"message": " "})), None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let mut types = vec![];
+    while let Ok(e) = rx.try_recv() {
+        types.push(e.event_type.clone());
+    }
+    assert!(types.iter().any(|t| t == "persistent_notifications_updated"), "{types:?}");
+    let (_, v) = call(&t, "GET", "/api/notifications", Some(&t.user), None, None).await;
+    assert_eq!((v["unread"].as_u64(), v["notifications"][1]["title"].as_str(), v["notifications"][1]["source"].as_str()), (Some(2), Some("Backup failed"), Some("hub")));
+    let (_, v) = call(&t, "POST", "/api/notifications/washer/read", Some(&t.user), None, None).await;
+    assert_eq!(v["unread"], 1);
+    let (st, _) = call(&t, "POST", "/api/notifications/nope/dismiss", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (_, v) = call(&t, "POST", "/api/notifications/washer/dismiss", Some(&t.user), None, None).await;
+    assert_eq!(v["notifications"].as_array().unwrap().len(), 1);
+    let (_, v) = call(&t, "POST", "/api/notifications/read_all", Some(&t.admin), None, None).await;
+    assert_eq!(v["unread"], 0);
+    let (_, v) = call(&t, "POST", "/api/notifications/dismiss_all", Some(&t.admin), None, None).await;
+    assert_eq!(v["notifications"], json!([]));
+}
+
+#[tokio::test]
 async fn two_factor_login_over_http() {
     let t = setup();
     let (st, v) = call(&t, "POST", "/api/auth/mfa/setup", Some(&t.user), None, None).await;

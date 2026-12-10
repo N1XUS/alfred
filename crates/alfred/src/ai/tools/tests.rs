@@ -127,6 +127,23 @@ fn done(o: Outcome) -> Value {
 }
 
 #[tokio::test]
+async fn notification_tools_list_and_dismiss() {
+    let (t, _d) = toolbox();
+    t.hub.notify("Backup failed", "Disk full");
+    t.hub.notify("Washer", "Done");
+    let v = done(t.call(&grant(Level::Read), "list_notifications", json!({}), CallOpts::default()).await);
+    assert_eq!((v["unread"].as_u64(), v["notifications"][0]["title"].as_str()), (Some(2), Some("Washer")));
+    // Dismissing needs control.
+    assert!(!matches!(t.call(&grant(Level::Read), "dismiss_notification", json!({"all": true}), CallOpts::default()).await, Outcome::Done(_)));
+    let id = v["notifications"][0]["notification_id"].as_str().unwrap().to_owned();
+    done(t.call(&grant(Level::Control), "dismiss_notification", json!({"notification_id": id}), CallOpts::default()).await);
+    assert_eq!(t.hub.notifications.list().len(), 1);
+    assert!(matches!(t.call(&grant(Level::Control), "dismiss_notification", json!({"notification_id": "nope"}), CallOpts::default()).await, Outcome::Failed(..)));
+    let v = done(t.call(&grant(Level::Control), "dismiss_notification", json!({"all": true}), CallOpts::default()).await);
+    assert_eq!(v["dismissed"], 1);
+}
+
+#[tokio::test]
 async fn render_template_refused_for_allowlisted_grants() {
     let (t, _d) = toolbox();
     t.hub.states.set("lock.front", "locked", Default::default(), false, Context::new());

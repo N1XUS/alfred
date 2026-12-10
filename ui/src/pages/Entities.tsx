@@ -1,7 +1,7 @@
 // Entities: every entity in a searchable, filterable, sortable table. A row opens the detail dialog.
 import { Icon } from "@rivetjs/kit/icon";
 import type { SortDescriptor } from "@rivetjs/cdk/collections/types";
-import { computed, signal } from "@rivetjs/reactivity";
+import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { Chip } from "@rivetjs/ui/chip";
 import { Pick } from "../components/Pick.tsx";
 import { SearchField } from "@rivetjs/ui/search-field";
@@ -14,6 +14,7 @@ import { Empty, Loading, PageHeader, FIELD_CLASS, FIELD } from "../components/co
 import { openEntity } from "../components/entityDialog.ts";
 import { formatState, isActive, now, relativeTime } from "../lib/format.ts";
 import { entityIcon } from "../lib/icons.ts";
+import { route } from "../router.ts";
 
 interface Row {
   id: string;
@@ -31,7 +32,8 @@ interface Row {
 export function Entities(_props: Record<string, never> = {}) {
   const query = signal("");
   const domain = signal("");
-  const area = signal("");
+  // `#/entities?area=<name>` (search palette) starts filtered to that area.
+  const area = signal(untrack(() => route().query.get("area")) ?? "");
   const showHidden = signal(false);
   const sort = signal<SortDescriptor | null>({
     column: "name",

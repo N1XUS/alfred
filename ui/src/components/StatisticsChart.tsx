@@ -7,7 +7,7 @@ import { ComposedChart } from "@rivetjs/ui/composed-chart";
 import { Skeleton } from "@rivetjs/ui/skeleton";
 import { api, errorMessage } from "../api/client.ts";
 import type { StatMeta, StatPeriod, StatRow } from "../api/types.ts";
-import { formatNumber } from "../lib/format.ts";
+import { formatInstant, formatNumber } from "../lib/format.ts";
 
 /** Cached `statistics/meta` (one request per session). */
 let metaPromise: Promise<StatMeta[]> | null = null;
@@ -22,15 +22,9 @@ export function statisticsMeta(): Promise<StatMeta[]> {
 
 /** Bucket label for an ISO start time at a given period. */
 export function periodLabel(iso: string, period: StatPeriod | "hour" | "day" | "month"): string {
-  const d = new Date(iso);
-  if (period === "hour")
-    return d.toLocaleString(undefined, {
-      weekday: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  if (period === "month") return d.toLocaleDateString(undefined, { month: "short", year: "2-digit" });
-  return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  if (period === "hour") return formatInstant(iso, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  if (period === "month") return formatInstant(iso, { month: "short", year: "2-digit" });
+  return formatInstant(iso, { day: "numeric", month: "short" });
 }
 
 /** Sensible range for a statistics period when only the period is known (dashboard card). */

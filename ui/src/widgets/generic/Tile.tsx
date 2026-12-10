@@ -92,7 +92,7 @@ function TileFooter(props: { entityId: string }) {
     case "input_number":
       return <NumberControl state={st} showOutput />;
     case "camera":
-      return st()?.attributes.entity_picture ? (
+      return st()?.attributes.entity_picture && st()?.state !== "unavailable" ? (
         <img
           class="aspect-video w-full rounded-lg object-cover"
           src={String(st()!.attributes.entity_picture)}

@@ -76,6 +76,8 @@ pub struct Hub {
     pub services: ServiceRegistry,
     pub registry: Registry,
     pub storage: Storage,
+    /// Persistent notifications (the UI inbox).
+    pub notifications: super::notifications::Notifications,
     pub config: RwLock<CoreConfig>,
     pub config_dir: PathBuf,
     pub started_at: Instant,
@@ -112,11 +114,13 @@ impl Hub {
         let registry = Registry::load(storage.clone())?;
         let (shutdown_tx, _) = watch::channel(false);
         let previous_alive = storage.get::<DateTime<Utc>>(K_ALIVE).ok().flatten();
+        let notifications = super::notifications::Notifications::load(storage.clone(), bus.clone());
         let hub = Arc::new(Self {
             states: StateMachine::new(bus.clone()),
             bus,
             services: ServiceRegistry::default(),
             registry,
+            notifications,
             storage,
             config: RwLock::new(config),
             config_dir,
@@ -521,8 +525,15 @@ impl Hub {
         self.commands.read().get(entity_id).cloned()
     }
 
-    /// Persistent notification shown in UI and logbook.
+    /// Persistent notification shown in the UI inbox and the logbook.
     pub fn notify(&self, title: &str, message: &str) {
-        self.bus.fire(Event::new(EVENT_NOTIFICATION, json!({ "title": title, "message": message }), Context::new()));
+        self.notify_with(super::notifications::NewNotification { title: title.into(), message: message.into(), source: "hub".into(), ..Default::default() });
+    }
+
+    /// [`Self::notify`] with an id (replaces an earlier one), source and link.
+    pub fn notify_with(&self, n: super::notifications::NewNotification) -> super::notifications::Notification {
+        // The logbook event first (listeners wait for it), then the store (fires `persistent_notifications_updated`).
+        self.bus.fire(Event::new(EVENT_NOTIFICATION, json!({ "title": n.title, "message": n.message }), Context::new()));
+        self.notifications.create(n)
     }
 }

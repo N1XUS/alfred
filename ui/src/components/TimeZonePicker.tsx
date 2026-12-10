@@ -2,21 +2,10 @@ import { computed, signal, untrack, type Signal } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
 import { ComboBox } from "@rivetjs/ui/combo-box";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
+import { zoneOffsetLabel as offsetLabel } from "../lib/format.ts";
 import { FIELD } from "./common.tsx";
 
 type Zone = { id: string; name: string };
-
-/** "UTC+02:00" for a zone right now ("UTC" for zero offset). */
-function offsetLabel(tz: string): string {
-  try {
-    const part = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "longOffset" })
-      .formatToParts(new Date())
-      .find((p) => p.type === "timeZoneName")?.value;
-    return part === "GMT" ? "UTC" : (part ?? "").replace("GMT", "UTC");
-  } catch {
-    return "";
-  }
-}
 
 /**
  * Searchable time zone picker (IANA names). Type "riga", "berlin" or "utc+2" to filter.

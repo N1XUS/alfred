@@ -11,6 +11,7 @@ mod house;
 mod brief;
 mod interview;
 mod media;
+mod notifications;
 mod oauth2;
 mod repairs;
 mod rest;
@@ -96,6 +97,7 @@ pub fn router(state: AppState) -> axum::Router {
         .merge(interview::routes())
         .merge(brief::routes())
         .merge(media::routes())
+        .merge(notifications::routes())
         .merge(oauth2::routes())
         .merge(voice::routes())
         .merge(zwave_matter::routes())

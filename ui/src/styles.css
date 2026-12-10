@@ -296,6 +296,24 @@ html {
   border-radius: 999px;
   background: var(--accent);
 }
+/* Count on the top-bar inbox bell. */
+.shell-badge {
+  position: absolute;
+  top: 1px;
+  inset-inline-end: 1px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: var(--danger-foreground, #fff);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
 .shell-avatar-status {
   position: absolute;
   inset-inline-end: -2px;

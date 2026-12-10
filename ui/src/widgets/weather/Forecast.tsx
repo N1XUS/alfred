@@ -6,7 +6,7 @@ import { clientEffect } from "@rivetjs/runtime/dom";
 import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Droplets, Moon, Sun, Tornado, Wind } from "lucide";
 import { api } from "../../api/client.ts";
 import { entity } from "../../api/ws.ts";
-import { cap, formatNumber } from "../../lib/format.ts";
+import { cap, formatNumber, weekday as dayOfWeek } from "../../lib/format.ts";
 import type { IconData } from "../../lib/icons.ts";
 import { num } from "../caps.ts";
 import { EntityTitle, WidgetFrame } from "../parts.tsx";
@@ -92,7 +92,7 @@ export function WeatherForecast(props: WidgetProps) {
       .filter((x): x is number => x !== undefined);
     return vals.length ? [Math.min(...vals), Math.max(...vals)] : [0, 1];
   });
-  const weekday = (iso: string, i: number) => (i === 0 ? "Today" : new Date(iso).toLocaleDateString(undefined, { weekday: "short" }));
+  const weekday = (iso: string, i: number) => (i === 0 ? "Today" : dayOfWeek(iso));
   return (
     <WidgetFrame entityId={props.entityId} size={props.size} widget="weather.forecast">
       <div class={["relative flex items-start justify-between gap-3 overflow-hidden rounded-xl p-3 text-white", props.size === "large" ? "min-h-40" : "min-h-28"]}>
