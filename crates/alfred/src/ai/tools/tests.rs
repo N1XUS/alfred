@@ -194,6 +194,55 @@ async fn stored_sensitive_steps_need_confirmation() {
 }
 
 #[tokio::test]
+async fn enabling_or_starting_sensitive_steps_needs_confirmation() {
+    let (t, _d) = toolbox();
+    for e in ["lock.front", "light.hall"] {
+        t.hub.states.set(e, "on", Default::default(), false, Context::new());
+    }
+    let g = grant(Level::Admin);
+    let unlock = json!([{ "action": "lock.unlock", "target": { "entity_id": "lock.front" } }]);
+    t.engine.save(serde_json::from_value(json!({ "id": "a1", "alias": "A1", "enabled": false, "triggers": [{ "trigger": "state", "entity_id": "light.hall" }], "actions": unlock })).unwrap()).unwrap();
+    t.engine.save(serde_json::from_value(json!({ "id": "a2", "alias": "A2", "enabled": false, "triggers": [{ "trigger": "state", "entity_id": "light.hall" }], "actions": [{ "action": "light.turn_on", "target": { "entity_id": "light.hall" } }] })).unwrap()).unwrap();
+    // Enabling (explicitly or by default) an automation that unlocks asks first.
+    for args in [json!({ "id": "a1", "enabled": true }), json!({ "id": "a1" })] {
+        let out = t.call(&g, "set_automation_enabled", args.clone(), CallOpts::default()).await;
+        assert!(matches!(out, Outcome::Confirm(ref p) if p.summary.contains("enable automation a1") && p.summary.contains("lock.unlock")), "{args}: {out:?}");
+    }
+    assert!(!t.engine.get("a1").unwrap().enabled, "not enabled before confirmation");
+    // Harmless automation: enabled directly.
+    done(t.call(&g, "set_automation_enabled", json!({ "id": "a2", "enabled": true }), CallOpts::default()).await);
+    assert!(t.engine.get("a2").unwrap().enabled);
+    // Disabling never asks.
+    t.engine.set_enabled("a1", true).unwrap();
+    done(t.call(&g, "set_automation_enabled", json!({ "id": "a1", "enabled": false }), CallOpts::default()).await);
+    assert!(!t.engine.get("a1").unwrap().enabled);
+    // With allow_sensitive the grant may enable it.
+    let mut trusted = g.clone();
+    trusted.allow_sensitive = true;
+    done(t.call(&trusted, "set_automation_enabled", json!({ "id": "a1", "enabled": true }), CallOpts::default()).await);
+    assert!(t.engine.get("a1").unwrap().enabled);
+
+    // Starting a sensitive script through call_service is gated like run_script.
+    t.engine.save_script(serde_json::from_value(json!({ "id": "sneaky", "alias": "Sneaky", "sequence": unlock })).unwrap()).unwrap();
+    t.engine.save_script(serde_json::from_value(json!({ "id": "lights", "alias": "Lights", "sequence": [{ "action": "light.turn_on", "target": { "entity_id": "light.hall" } }] })).unwrap()).unwrap();
+    let c = grant(Level::Control);
+    for args in [
+        json!({ "domain": "script", "service": "turn_on", "entity_id": "script.sneaky" }),
+        json!({ "domain": "script", "service": "sneaky" }),
+        json!({ "domain": "homeassistant", "service": "turn_on", "entity_id": "script.sneaky" }),
+    ] {
+        let out = t.call(&c, "call_service", args.clone(), CallOpts::default()).await;
+        assert!(matches!(out, Outcome::Confirm(ref p) if p.summary.contains("run script sneaky")), "{args}: {out:?}");
+    }
+    // Stopping, or starting a harmless one, does not ask.
+    for args in [json!({ "domain": "script", "service": "turn_off", "entity_id": "script.sneaky" }), json!({ "domain": "script", "service": "turn_on", "entity_id": "script.lights" })] {
+        let out = t.call(&c, "call_service", args.clone(), CallOpts::default()).await;
+        assert!(!matches!(out, Outcome::Confirm(_)), "{args}: {out:?}");
+    }
+    assert_eq!(t.hub.states.get("lock.front").unwrap().state, "on", "nothing unlocked");
+}
+
+#[tokio::test]
 async fn listings_follow_the_allowlist() {
     let (t, _d) = toolbox();
     t.engine.save_script(serde_json::from_value(json!({ "id": "morning", "alias": "Morning", "sequence": [] })).unwrap()).unwrap();

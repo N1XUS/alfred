@@ -632,11 +632,18 @@ impl Toolbox {
                     anyhow::bail!("ai.* services cannot be called by agents");
                 }
                 let doms: Vec<&str> = resolved.iter().filter_map(|e| split_entity_id(e).map(|x| x.0)).collect();
-                super::ai_sensitive_action(&domain, &service, &doms).then(|| {
+                if super::ai_sensitive_action(&domain, &service, &doms) {
                     let names: Vec<String> = resolved.iter().take(4).map(|e| self.hub.states.get(e).map(|st| st.name()).unwrap_or_else(|| e.clone())).collect();
                     let target = if names.is_empty() { String::new() } else { format!(" on {}", names.join(", ")) };
-                    format!("{}: {domain}.{service}{target}", grant.who())
-                })
+                    Some(format!("{}: {domain}.{service}{target}", grant.who()))
+                } else {
+                    // Starting a script (script.turn_on / script.<id> / homeassistant.turn_on on
+                    // script.x) runs its steps: same rule as run_script.
+                    called_scripts(&domain, &service, &resolved).into_iter().find_map(|sid| {
+                        let seq = self.engine.scripts().into_iter().find(|x| x.id == sid).and_then(|x| self.engine.resolve_script(&x).ok()).map(|x| x.sequence).unwrap_or_default();
+                        sensitive_step(&self.engine, &seq).map(|step| format!("{}: run script {sid} (runs {step})", grant.who()))
+                    })
+                }
             }
             "run_script" => {
                 let id = s("id");
@@ -647,6 +654,13 @@ impl Toolbox {
                 let sid = eid.trim_start_matches("script.");
                 let seq = self.engine.scripts().into_iter().find(|x| x.id == sid).and_then(|x| self.engine.resolve_script(&x).ok()).map(|x| x.sequence).unwrap_or_default();
                 sensitive_step(&self.engine, &seq).map(|step| format!("{}: run script {sid} (runs {step})", grant.who()))
+            }
+            // Disabling is always fine; switching on an automation whose steps are
+            // sensitive is like saving it (it will run them unconfirmed).
+            "set_automation_enabled" if args.get("enabled").and_then(Value::as_bool) != Some(false) => {
+                let id = s("id");
+                let actions = self.engine.get(&id).and_then(|a| self.engine.resolve(&a).ok()).map(|a| a.actions).unwrap_or_default();
+                sensitive_step(&self.engine, &actions).map(|step| format!("{}: enable automation {id} (runs {step})", grant.who()))
             }
             "trigger_automation" => {
                 let id = s("id");
@@ -687,6 +701,20 @@ impl Toolbox {
             _ => None,
         })
     }
+}
+
+/// Script ids a service call starts: `script.turn_on` / `script.toggle` on script
+/// entities, `script.<id>`, or a generic `homeassistant.turn_on` / `toggle` on scripts.
+fn called_scripts(domain: &str, service: &str, targets: &[String]) -> Vec<String> {
+    let starts = matches!(service, "turn_on" | "toggle");
+    let mut ids: Vec<String> = match domain {
+        "script" | "homeassistant" if starts => targets.iter().filter_map(|e| e.strip_prefix("script.")).map(str::to_owned).collect(),
+        _ => vec![],
+    };
+    if domain == "script" && !matches!(service, "turn_on" | "turn_off" | "toggle" | "reload") {
+        ids.push(service.to_owned());
+    }
+    ids
 }
 
 /// First step in `steps` the assistant may not perform unconfirmed (per
