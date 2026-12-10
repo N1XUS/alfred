@@ -1,3 +1,4 @@
+// i18n: strict
 // Media browser: navigates `api/media_source/browse` trees (breadcrumbs = the stack of opened nodes) and plays items
 // on a chosen media_player ("Play on…": players with PLAY_MEDIA). The library is either the media sources (no entity:
 // local folders, TTS cache, DLNA, Jellyfin / Plex) or the target player's own library (Kodi, Spotify, Sonos favorites…).
@@ -39,6 +40,7 @@ import { canBrowseMedia, canPlayMedia } from "../widgets/caps.ts";
 import { callService, entityName } from "../api/store.ts";
 import { entity, entityIds } from "../api/ws.ts";
 import type { IconData } from "../lib/icons.ts";
+import { t } from "../lib/i18n.ts";
 import { Empty, FIELD, LoadError } from "./common.tsx";
 import { Tip } from "./Tip.tsx";
 
@@ -140,17 +142,17 @@ export function MediaBrowser(props: { target?: string; class?: string }) {
   });
 
   async function play(node: BrowseMedia) {
-    const t = target();
-    if (!t) {
-      toast.warning("Choose a player first", { description: "Pick a target in “Play on”." });
+    const player = target();
+    if (!player) {
+      toast.warning(t("media.choose_player_first"), { description: t("media.choose_player_hint") });
       return;
     }
     const ok = await callService("media_player", "play_media", {
-      entity_id: t,
+      entity_id: player,
       media_content_id: node.media_content_id,
       media_content_type: node.media_content_type,
     });
-    if (ok) toast.success(`Playing ${node.title}`, { description: `on ${entityName(t)}` });
+    if (ok) toast.success(t("media.playing", { title: node.title }), { description: t("media.playing_on", { player: entityName(player) }) });
   }
 
   function activate(node: BrowseMedia) {
@@ -159,8 +161,8 @@ export function MediaBrowser(props: { target?: string; class?: string }) {
   }
 
   const libraryItems = computed(() => [
-    { value: "sources", label: "Media sources" },
-    ...(targetBrowses() ? [{ value: "player", label: `${entityName(target())} library` }] : []),
+    { value: "sources", label: t("media.sources") },
+    ...(targetBrowses() ? [{ value: "player", label: t("media.player_library", { player: entityName(target()) }) }] : []),
   ]);
 
   return (
@@ -169,53 +171,53 @@ export function MediaBrowser(props: { target?: string; class?: string }) {
         <div class="min-w-48 flex-1">
           <Pick
             variant={FIELD}
-            label="Play on"
-            aria-label="Play on"
-            items={[{ value: "", label: players().length ? "Choose a player…" : "No player can play media" }, ...players()]}
+            label={t("media.play_on")}
+            aria-label={t("media.play_on")}
+            items={[{ value: "", label: players().length ? t("media.choose_player") : t("media.no_player") }, ...players()]}
             value={target}
           />
         </div>
         <div class="min-w-48 flex-1">
-          <Pick variant={FIELD} label="Browse" aria-label="Browse" items={libraryItems()} value={library} />
+          <Pick variant={FIELD} label={t("media.browse")} aria-label={t("media.browse")} items={libraryItems()} value={library} />
         </div>
         <div class="flex items-center gap-1">
-          <Tip label="Grid view">
+          <Tip label={t("media.grid_view")}>
             <Button
               isIconOnly
               size="sm"
               variant={asList() ? "ghost" : "secondary"}
-              aria-label="Grid view"
+              aria-label={t("media.grid_view")}
               aria-pressed={asList() ? "false" : "true"}
               onPress={() => view.set("grid")}
             >
               <Icon icon={LayoutGrid} size={16} />
             </Button>
           </Tip>
-          <Tip label="List view">
+          <Tip label={t("media.list_view")}>
             <Button
               isIconOnly
               size="sm"
               variant={asList() ? "secondary" : "ghost"}
-              aria-label="List view"
+              aria-label={t("media.list_view")}
               aria-pressed={asList() ? "true" : "false"}
               onPress={() => view.set("list")}
             >
               <Icon icon={List} size={16} />
             </Button>
           </Tip>
-          <Tip label="Reload">
-            <Button isIconOnly size="sm" variant="ghost" aria-label="Reload" isDisabled={loading()} onPress={reload}>
+          <Tip label={t("media.reload")}>
+            <Button isIconOnly size="sm" variant="ghost" aria-label={t("media.reload")} isDisabled={loading()} onPress={reload}>
               <Icon icon={RefreshCw} size={16} />
             </Button>
           </Tip>
         </div>
       </div>
 
-      <nav aria-label="Media path" class="flex min-h-8 flex-wrap items-center gap-0.5 text-sm">
+      <nav aria-label={t("media.path")} class="flex min-h-8 flex-wrap items-center gap-0.5 text-sm">
         <For each={stack} by={(n) => itemKey(n)}>
           {(node, i) => (
             <>
-              {i() > 0 && <Icon icon={ChevronRight} size={14} class="text-muted" />}
+              {i() > 0 && <Icon icon={ChevronRight} size={14} class="text-muted rtl:-scale-x-100" />}
               {i() === stack().length - 1 ? (
                 <span class="px-2 font-semibold text-foreground" aria-current="page">
                   {node().title}
@@ -237,7 +239,7 @@ export function MediaBrowser(props: { target?: string; class?: string }) {
             </>
           )}
         </For>
-        {loading() && <Spinner size="sm" class="ml-2" />}
+        {loading() && <Spinner size="sm" class="ms-2" />}
       </nav>
 
       {current()?.can_play && (
@@ -246,7 +248,7 @@ export function MediaBrowser(props: { target?: string; class?: string }) {
           <p class="min-w-0 flex-1 truncate font-medium">{current()?.title}</p>
           <Button size="sm" variant="primary" isDisabled={!target()} onPress={() => void play(current()!)}>
             <Icon icon={Play} size={14} />
-            Play all
+            {t("media.play_all")}
           </Button>
         </div>
       )}
@@ -257,10 +259,10 @@ export function MediaBrowser(props: { target?: string; class?: string }) {
         ) : !current() && loading() ? (
           <div class="flex items-center justify-center gap-3 py-16 text-sm text-muted">
             <Spinner size="md" />
-            <span>Loading media…</span>
+            <span>{t("media.loading")}</span>
           </div>
         ) : current() && !children().length && !loading() ? (
-          <Empty icon={FolderOpen} title="Nothing here" description="This folder has no playable or browsable media." />
+          <Empty icon={FolderOpen} title={t("media.empty_title")} description={t("media.empty_hint")} />
         ) : asList() ? (
           <ul class="flex flex-col divide-y divide-separator">
             <For each={children} by={itemKey}>
@@ -268,21 +270,21 @@ export function MediaBrowser(props: { target?: string; class?: string }) {
                 <li class="flex items-center gap-2 py-1">
                   <Button
                     variant="ghost"
-                    class="h-auto w-full min-w-0 flex-1 justify-start gap-3 px-2 py-1.5 text-left"
+                    class="h-auto w-full min-w-0 flex-1 justify-start gap-3 px-2 py-1.5 text-start"
                     isDisabled={!node().can_expand && !node().can_play}
                     onPress={() => activate(node())}
                   >
                     <Thumb node={node()} size="size-10" />
                     <span class="min-w-0 flex-1 truncate">{node().title}</span>
-                    {node().can_expand && <Icon icon={ChevronRight} size={16} class="text-muted" />}
+                    {node().can_expand && <Icon icon={ChevronRight} size={16} class="text-muted rtl:-scale-x-100" />}
                   </Button>
                   {node().can_play && (
-                    <Tip label="Play">
+                    <Tip label={t("media.play")}>
                       <Button
                         isIconOnly
                         size="sm"
                         variant="secondary"
-                        aria-label={`Play ${node().title}`}
+                        aria-label={t("media.play_item", { title: node().title })}
                         isDisabled={!target()}
                         onPress={() => void play(node())}
                       >
@@ -301,7 +303,7 @@ export function MediaBrowser(props: { target?: string; class?: string }) {
                 <li class="group relative flex flex-col">
                   <Button
                     variant="ghost"
-                    class="flex h-auto w-full flex-col items-stretch justify-start gap-2 p-2 text-left"
+                    class="flex h-auto w-full flex-col items-stretch justify-start gap-2 p-2 text-start"
                     isDisabled={!node().can_expand && !node().can_play}
                     onPress={() => activate(node())}
                   >
@@ -309,13 +311,13 @@ export function MediaBrowser(props: { target?: string; class?: string }) {
                     <span class="line-clamp-2 text-sm font-medium">{node().title}</span>
                   </Button>
                   {node().can_play && (
-                    <Tip label="Play">
+                    <Tip label={t("media.play")}>
                       <Button
                         isIconOnly
                         size="sm"
                         variant="primary"
-                        class="absolute right-3 top-3 rounded-full shadow-md"
-                        aria-label={`Play ${node().title}`}
+                        class="absolute end-3 top-3 rounded-full shadow-md"
+                        aria-label={t("media.play_item", { title: node().title })}
                         isDisabled={!target()}
                         onPress={() => void play(node())}
                       >
@@ -328,8 +330,8 @@ export function MediaBrowser(props: { target?: string; class?: string }) {
             </For>
           </ul>
         )}
-        {(current()?.not_shown ?? 0) > 0 && <p class="mt-3 text-center text-xs text-muted">{current()?.not_shown} more items not shown</p>}
-        {!target() && players().length > 0 && <p class="mt-3 text-center text-xs text-muted">Choose a player in “Play on” to play media.</p>}
+        {(current()?.not_shown ?? 0) > 0 && <p class="mt-3 text-center text-xs text-muted">{t("media.not_shown", { n: current()?.not_shown ?? 0 })}</p>}
+        {!target() && players().length > 0 && <p class="mt-3 text-center text-xs text-muted">{t("media.choose_player_to_play")}</p>}
       </div>
     </div>
   );

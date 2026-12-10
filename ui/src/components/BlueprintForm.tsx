@@ -1,3 +1,4 @@
+// i18n: strict
 // Blueprint input form: one control per input, chosen from its HA selector (entity, device, area, number, boolean,
 // text, select, time, duration, action, trigger, condition, target, template, object). Values are plain JSON, sent
 // as `use_blueprint.input`; empty values are dropped so the hub applies the blueprint defaults.
@@ -20,6 +21,7 @@ import { entity, entityIds } from "../api/ws.ts";
 import { FIELD } from "./common.tsx";
 import { JsonField, StepList, TemplateField, type StepKind } from "./StepEditor.tsx";
 import { parseDuration } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import { EntityField } from "./EntityField.tsx";
 
 type Opts = Dict;
@@ -44,7 +46,7 @@ export function cleanInputs(values: Dict): Dict {
 /** Required inputs without a value → message per input key. Selector checks happen on the hub. */
 export function validateInputs(bp: { inputs: BlueprintInput[] }, values: Dict): Record<string, string> {
   const errors: Record<string, string> = {};
-  for (const i of bp.inputs) if (i.required && isEmpty(values[i.key])) errors[i.key] = "Required";
+  for (const i of bp.inputs) if (i.required && isEmpty(values[i.key])) errors[i.key] = t("automations.bpf.required");
   return errors;
 }
 
@@ -81,7 +83,7 @@ export function BlueprintForm(props: { blueprint: Blueprint; values: Signal<Dict
   const field = (i: BlueprintInput) => (
     <InputField input={i} value={() => props.values()[i.key]} onChange={(v) => set(i.key, v)} error={() => props.errors?.()[i.key]} idPrefix={props.idPrefix} />
   );
-  if (!bp.inputs.length) return <p class="text-sm text-muted">This blueprint has no inputs.</p>;
+  if (!bp.inputs.length) return <p class="text-sm text-muted">{t("automations.bpf.no_inputs")}</p>;
   return (
     <div class="flex flex-col gap-5">
       {loose.map(field)}
@@ -100,11 +102,11 @@ function InputSectionBox(props: { section: string; description?: string; collaps
     <section class="rounded-xl border border-separator">
       <button
         type="button"
-        class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm font-medium outline-none hover:bg-surface-secondary/60 focus-visible:ring-2 focus-visible:ring-focus"
+        class="flex w-full items-center gap-2 px-3 py-2 text-start text-sm font-medium outline-none hover:bg-surface-secondary/60 focus-visible:ring-2 focus-visible:ring-focus"
         aria-expanded={open()}
         onClick={() => open.update((v) => !v)}
       >
-        <Icon icon={open() ? ChevronDown : ChevronRight} size={16} />
+        <Icon icon={open() ? ChevronDown : ChevronRight} size={16} class={open() ? "" : "rtl:-scale-x-100"} />
         {props.section}
       </button>
       {open() && (
@@ -123,7 +125,7 @@ export function InputField(props: { input: BlueprintInput; value: () => unknown;
   const id = `${props.idPrefix}-${i.key}`;
   const [type, opts] = selectorType(i.selector);
   const label = i.name + (i.required ? " *" : "");
-  const placeholder = i.default !== undefined && i.default !== null && typeof i.default !== "object" ? `Default: ${String(i.default)}` : "";
+  const placeholder = i.default !== undefined && i.default !== null && typeof i.default !== "object" ? t("automations.bpf.default", { value: String(i.default) }) : "";
   return (
     <div class="flex flex-col gap-1.5">
       {type !== "boolean" && (
@@ -200,7 +202,7 @@ export function SelectorControl(props: {
           nested
           value={() => (Array.isArray(props.value()) ? (props.value() as Dict[]) : props.value() ? [props.value() as Dict] : [])}
           onChange={(l) => props.onChange(l)}
-          emptyText="None."
+          emptyText={t("automations.bpf.none")}
         />
       );
     case "target":
@@ -250,8 +252,8 @@ function Chosen(props: { values: string[]; label: (v: string) => string; onRemov
           <span class="font-mono text-xs">{props.label(v)}</span>
           <button
             type="button"
-            class="ml-1 rounded outline-none focus-visible:ring-2 focus-visible:ring-focus"
-            aria-label={`Remove ${v}`}
+            class="ms-1 rounded outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            aria-label={t("automations.entity.remove", { name: props.label(v) })}
             onClick={() => props.onRemove(v)}
           >
             <Icon icon={X} size={12} />
@@ -269,7 +271,7 @@ function EntityPicker(props: { id: string; opts: Opts; multiple: boolean; value:
     return (
       <SuggestInput
         id={props.id}
-        aria-label="Entity"
+        aria-label={t("automations.entity.label")}
         options={suggestions()}
         placeholder={props.placeholder || "domain.object_id"}
         value={String(props.value() ?? "")}
@@ -282,7 +284,7 @@ function EntityPicker(props: { id: string; opts: Opts; multiple: boolean; value:
     <EntityField
       id={props.id}
       multiple
-      placeholder="Add an entity…"
+      placeholder={t("automations.bpf.add_entity")}
       filter={(id) => matching().has(id)}
       value={() => asList(props.value())}
       onChange={(v) => props.onChange(v ?? [])}
@@ -296,15 +298,15 @@ function IdPicker(props: {
   items: () => { value: string; label: string }[];
   value: () => unknown;
   onChange: (v: unknown) => void;
-  noun: string;
+  noun: "area" | "device";
 }) {
   const labelOf = (v: string) => props.items().find((x) => x.value === v)?.label ?? v;
   if (!props.multiple) {
     return (
       <Pick
         variant={FIELD}
-        aria-label={props.noun}
-        items={[{ value: "", label: `Choose ${props.noun === "area" ? "an" : "a"} ${props.noun}…` }, ...props.items()]}
+        aria-label={t("automations.bpf.noun", { noun: props.noun })}
+        items={[{ value: "", label: t("automations.bpf.choose_noun", { noun: props.noun }) }, ...props.items()]}
         value={String(props.value() ?? "")}
         onChange={(v: string) => props.onChange(v || undefined)}
       />
@@ -315,9 +317,9 @@ function IdPicker(props: {
       <Chosen values={asList(props.value())} label={labelOf} onRemove={(v) => props.onChange(asList(props.value()).filter((x) => x !== v))} />
       <Pick
         variant={FIELD}
-        aria-label={`Add ${props.noun}`}
+        aria-label={t("automations.bpf.add_noun", { noun: props.noun })}
         items={[
-          { value: "", label: `Add ${props.noun === "area" ? "an" : "a"} ${props.noun}…` },
+          { value: "", label: t("automations.bpf.add_noun_placeholder", { noun: props.noun }) },
           ...props.items().filter((x) => !asList(props.value()).includes(x.value)),
         ]}
         value=""
@@ -402,7 +404,7 @@ function SelectControl(props: { id: string; opts: Opts; multiple: boolean; value
     return (
       <SuggestInput
         id={props.id}
-        aria-label="Option"
+        aria-label={t("automations.bpf.option")}
         mono={false}
         options={items.map((it) => ({ id: it.value, label: it.label }))}
         value={String(props.value() ?? "")}
@@ -413,8 +415,8 @@ function SelectControl(props: { id: string; opts: Opts; multiple: boolean; value
   return (
     <Pick
       variant={FIELD}
-      aria-label="Option"
-      items={[{ value: "", label: props.placeholder || "Choose…" }, ...items]}
+      aria-label={t("automations.bpf.option")}
+      items={[{ value: "", label: props.placeholder || t("automations.bpf.choose") }, ...items]}
       value={String(props.value() ?? "")}
       onChange={(v: string) => props.onChange(v || undefined)}
     />
@@ -441,12 +443,12 @@ function DurationControl(props: { id: string; value: () => unknown; onChange: (v
             class="w-20"
             min={0}
             step={1}
-            aria-label={k}
+            aria-label={t(`automations.bpf.unit_${k}`)}
             placeholder={defaults[k] !== undefined ? String(defaults[k]) : ""}
             value={() => (typeof parts()[k] === "number" ? (parts()[k] as number) : undefined)}
             onChange={(n) => set(k, n === null ? "" : String(n))}
           />
-          {k}
+          {t(`automations.bpf.unit_${k}`)}
         </label>
       ))}
     </div>
@@ -464,11 +466,11 @@ function TargetControl(props: { id: string; opts: Opts; value: () => unknown; on
   return (
     <div class="grid gap-3 rounded-xl border border-separator p-3">
       <div class="flex flex-col gap-1">
-        <span class="text-xs font-medium text-muted">Entities</span>
+        <span class="text-xs font-medium text-muted">{t("automations.bpf.entities")}</span>
         <EntityPicker id={props.id} opts={entityOpts} multiple value={() => obj().entity_id} onChange={(v) => set("entity_id", v)} />
       </div>
       <div class="flex flex-col gap-1">
-        <span class="text-xs font-medium text-muted">Areas</span>
+        <span class="text-xs font-medium text-muted">{t("automations.bpf.areas")}</span>
         <IdPicker
           id={`${props.id}-areas`}
           multiple
@@ -479,7 +481,7 @@ function TargetControl(props: { id: string; opts: Opts; value: () => unknown; on
         />
       </div>
       <div class="flex flex-col gap-1">
-        <span class="text-xs font-medium text-muted">Devices</span>
+        <span class="text-xs font-medium text-muted">{t("automations.bpf.devices")}</span>
         <IdPicker
           id={`${props.id}-devices`}
           multiple

@@ -1,3 +1,4 @@
+// i18n: strict
 // Lawn mower detail: smart mowing (mow in dry hours, skip wet days, send home in rain).
 // Everyone sees today's plan; admins turn it on and edit the times and days.
 import { Icon } from "@rivetjs/kit/icon";
@@ -9,41 +10,39 @@ import { toast } from "@rivetjs/ui/toast";
 import { CloudRain } from "lucide";
 import { getSmartMowing, removeSmartMowing, setSmartMowing, type SmartMower, type SmartMowerView } from "../api/smartMow.ts";
 import { attempt, isAdmin } from "../api/store.ts";
+import { timeOnly, weekday } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import { TimeInput } from "./DateTimeInputs.tsx";
 import { Pick } from "./Pick.tsx";
 import { poll } from "./live.tsx";
 
-const HOURS = [1, 1.5, 2, 3, 4, 5, 6, 8].map((h) => ({ value: String(h), label: `${h} h` }));
-const DAYS = [
-  [1, "Mon", "Monday"],
-  [2, "Tue", "Tuesday"],
-  [3, "Wed", "Wednesday"],
-  [4, "Thu", "Thursday"],
-  [5, "Fri", "Friday"],
-  [6, "Sat", "Saturday"],
-  [7, "Sun", "Sunday"],
-] as const;
-const hm = (iso: string | null) => (iso ? iso.slice(11, 16) : "");
+const HOURS = [1, 1.5, 2, 3, 4, 5, 6, 8];
+/** ISO weekdays 1 (Monday) … 7; names from the locale (2024-01-01 was a Monday). */
+const DAYS = [1, 2, 3, 4, 5, 6, 7];
+const dayDate = (d: number) => new Date(Date.UTC(2024, 0, d, 12));
+const hm = (iso: string | null) => (iso ? timeOnly(iso) : "");
 
 /** Today's plan in one sentence. */
 function planText(v: SmartMowerView): string {
   const m = v.mower;
-  const t = v.today;
-  if (!m.enabled) return "Off: the mower runs on its own schedule.";
-  const why = t.reason ? `: ${t.reason}` : "";
-  if (t.overridden) return "Started again by hand after rain: left alone for today.";
+  const day = v.today;
+  if (!m.enabled) return t("automations.mow.plan_off");
+  const why = day.reason ?? "";
+  if (day.overridden) return t("automations.mow.plan_overridden");
   if (!m.schedule) {
-    return t.docked_at ? `Sent home at ${hm(t.docked_at)} for rain. The mower keeps its own schedule.` : "Sends the mower home when it rains. The mower keeps its own schedule.";
+    return day.docked_at ? t("automations.mow.plan_docked_own", { time: hm(day.docked_at) }) : t("automations.mow.plan_rain_only");
   }
-  switch (t.status) {
+  switch (day.status) {
     case "held":
-      return `Mowing from ${hm(t.planned)} instead of ${m.start}${why}.`;
+      return why ? t("automations.mow.plan_held_why", { time: hm(day.planned), start: m.start, why }) : t("automations.mow.plan_held", { time: hm(day.planned), start: m.start });
     case "started":
-      return `Started at ${hm(t.planned)}.`;
+      return t("automations.mow.plan_started", { time: hm(day.planned) });
     case "skipped":
-      return `No mowing today${why}.`;
+      return why ? t("automations.mow.plan_skipped_why", { why }) : t("automations.mow.plan_skipped");
     default:
-      return t.docked_at ? `Sent home at ${hm(t.docked_at)} for rain; mows again in the next dry hours.` : `Mows from ${m.start} in the first ${m.hours} dry hours, done by ${m.until}.`;
+      return day.docked_at
+        ? t("automations.mow.plan_docked", { time: hm(day.docked_at) })
+        : t("automations.mow.plan_default", { start: m.start, hours: m.hours, until: m.until });
   }
 }
 
@@ -64,13 +63,13 @@ export function SmartMowing(props: { entityId: string }) {
       await setSmartMowing({ entity_id: props.entityId, ...d });
       if (done) toast.success(done);
       await load();
-    }, "Could not save smart mowing");
+    }, t("automations.mow.save_failed"));
   const turnOff = () =>
     attempt(async () => {
       await removeSmartMowing(props.entityId);
-      toast("Smart mowing off", { description: "The mower runs on its own schedule again." });
+      toast(t("automations.mow.off"), { description: t("automations.mow.off_hint") });
       await load();
-    }, "Could not turn smart mowing off");
+    }, t("automations.mow.off_failed"));
   const m = () => view()?.mower;
   const toggleDay = (d: number) => {
     const days = m()?.days ?? [];
@@ -82,37 +81,37 @@ export function SmartMowing(props: { entityId: string }) {
       <section class="flex flex-col gap-3 border-t border-separator/60 pt-4">
         <div class="flex items-center gap-2.5">
           <Icon icon={CloudRain} size={16} class="shrink-0 text-muted" />
-          <span class="flex-1 font-medium">Mow in dry hours</span>
+          <span class="flex-1 font-medium">{t("automations.mow.title")}</span>
           <Switch
             size="sm"
             isDisabled={!isAdmin()}
             isSelected={() => !!view()}
-            onChange={(on: boolean) => void (on ? save({}, "Smart mowing on: from 10:00, 3 dry hours a day") : turnOff())}
-            aria-label="Mow in dry hours"
+            onChange={(on: boolean) => void (on ? save({}, t("automations.mow.on")) : turnOff())}
+            aria-label={t("automations.mow.title")}
           />
         </div>
-        <Show when={view()} fallback={<p class="text-sm text-muted">Alfred starts the mower in the first dry hours, skips wet days and sends it home when rain starts.</p>}>
+        <Show when={view()} fallback={<p class="text-sm text-muted">{t("automations.mow.hint")}</p>}>
           <p class="text-sm">{planText(view()!)}</p>
           <Show when={m()?.schedule}>
             <div class="flex flex-wrap items-center gap-2 text-sm">
-              <span class="text-muted">From</span>
-              <TimeInput class="w-[5.5rem]" aria-label="Earliest start" value={() => m()?.start ?? "10:00"} onChange={(t) => t && isAdmin() && void save({ start: t })} />
-              <span class="text-muted">to</span>
-              <TimeInput class="w-[5.5rem]" aria-label="Done by" value={() => m()?.until ?? "19:00"} onChange={(t) => t && isAdmin() && void save({ until: t })} />
-              <Pick class="w-24" aria-label="Mowing time" items={HOURS} value={String(m()?.hours ?? 3)} isDisabled={!isAdmin()} onChange={(h) => void save({ hours: Number(h) })} />
+              <span class="text-muted">{t("automations.mow.from")}</span>
+              <TimeInput class="w-[5.5rem]" aria-label={t("automations.mow.earliest")} value={() => m()?.start ?? "10:00"} onChange={(v) => v && isAdmin() && void save({ start: v })} />
+              <span class="text-muted">{t("automations.mow.to")}</span>
+              <TimeInput class="w-[5.5rem]" aria-label={t("automations.mow.done_by")} value={() => m()?.until ?? "19:00"} onChange={(v) => v && isAdmin() && void save({ until: v })} />
+              <Pick class="w-24" aria-label={t("automations.mow.duration")} items={HOURS.map((h) => ({ value: String(h), label: t("automations.mow.hours", { n: h }) }))} value={String(m()?.hours ?? 3)} isDisabled={!isAdmin()} onChange={(h) => void save({ hours: Number(h) })} />
             </div>
-            <div class="flex flex-wrap gap-1" role="group" aria-label="Mowing days">
-              <For each={DAYS as unknown as (readonly [number, string, string])[]} by={(d) => d[0]}>
+            <div class="flex flex-wrap gap-1" role="group" aria-label={t("automations.mow.days")}>
+              <For each={DAYS} by={(d) => d}>
                 {(d) => (
                   <Button
                     size="sm"
-                    variant={m()?.days.includes(d()[0]) ? "primary" : "secondary"}
-                    aria-pressed={m()?.days.includes(d()[0]) ?? false}
-                    aria-label={d()[2]}
+                    variant={m()?.days.includes(d()) ? "primary" : "secondary"}
+                    aria-pressed={m()?.days.includes(d()) ?? false}
+                    aria-label={weekday(dayDate(d()), "long")}
                     isDisabled={!isAdmin()}
-                    onPress={() => toggleDay(d()[0])}
+                    onPress={() => toggleDay(d())}
                   >
-                    {d()[1]}
+                    {weekday(dayDate(d()), "short")}
                   </Button>
                 )}
               </For>
@@ -120,8 +119,8 @@ export function SmartMowing(props: { entityId: string }) {
           </Show>
           <Show when={isAdmin()}>
             <div class="flex items-center gap-2.5 text-sm">
-              <span class="flex-1 text-muted">Alfred starts the mower (off: it keeps its own schedule, Alfred only sends it home in rain)</span>
-              <Switch size="sm" isSelected={() => !!m()?.schedule} onChange={(on: boolean) => void save({ schedule: on })} aria-label="Alfred starts the mower" />
+              <span class="flex-1 text-muted">{t("automations.mow.schedule_hint")}</span>
+              <Switch size="sm" isSelected={() => !!m()?.schedule} onChange={(on: boolean) => void save({ schedule: on })} aria-label={t("automations.mow.schedule")} />
             </div>
           </Show>
         </Show>

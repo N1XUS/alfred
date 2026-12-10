@@ -1,3 +1,4 @@
+// i18n: strict
 // Logbook (what happened, day by day) and History (charts for chosen entities).
 import { DateInput } from "../components/DateTimeInputs.tsx";
 import { Icon } from "@rivetjs/kit/icon";
@@ -18,6 +19,7 @@ import { openEntity } from "../components/entityDialog.ts";
 import { HistoryChart } from "../components/HistoryChart.tsx";
 import { StatisticsChart, statisticsMeta } from "../components/StatisticsChart.tsx";
 import { isNumeric, now, timeOnly } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import { domainIcon } from "../lib/icons.ts";
 import { Tip } from "../components/Tip.tsx";
 import { SuggestInput } from "../components/SuggestInput.tsx";
@@ -25,15 +27,26 @@ import { SuggestInput } from "../components/SuggestInput.tsx";
 /** Entity id suggestions for the filters. */
 const entitySuggestions = computed(() => entityIds().map((id) => ({ id })));
 
+/** History ranges: id = hours; label key + count. */
+const RANGES: { id: string; unit: "h" | "d" | "y"; n: number }[] = [
+  { id: "1", unit: "h", n: 1 },
+  { id: "6", unit: "h", n: 6 },
+  { id: "24", unit: "h", n: 24 },
+  { id: "72", unit: "d", n: 3 },
+  { id: "168", unit: "d", n: 7 },
+  { id: "720", unit: "d", n: 30 },
+  { id: "8760", unit: "y", n: 1 },
+];
+
 export function Logbook(props: { tab: "logbook" | "history" }) {
   const tab = signal<string | number | null>(untrack(() => props.tab));
   return (
     <div>
-      <PageHeader title="Logbook & history" subtitle="What changed in your home, and how values evolved." />
+      <PageHeader title={t("logbook.title")} subtitle={t("logbook.subtitle")} />
       <Tabs class="w-full" selectedKey={tab}>
-        <Tabs.List aria-label="Logbook or history">
-          <Tabs.Tab id="logbook">Logbook</Tabs.Tab>
-          <Tabs.Tab id="history">History</Tabs.Tab>
+        <Tabs.List aria-label={t("logbook.tabs_label")}>
+          <Tabs.Tab id="logbook">{t("logbook.tab.logbook")}</Tabs.Tab>
+          <Tabs.Tab id="history">{t("logbook.tab.history")}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel id="logbook" class="pt-5">
           {() => <LogbookView />}
@@ -91,46 +104,46 @@ function LogbookView() {
   const isToday = computed(() => day() >= today());
 
   const hours = computed(() => {
-    const groups = new Map<string, LogbookEntry[]>();
+    const groups = new Map<string, { at: number; items: LogbookEntry[] }>();
     for (const e of entries() ?? []) {
       const h = new Date(e.when);
       const key = `${pad(h.getHours())}:00`;
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key)!.push(e);
+      if (!groups.has(key)) groups.set(key, { at: new Date(h.getFullYear(), h.getMonth(), h.getDate(), h.getHours()).getTime(), items: [] });
+      groups.get(key)!.items.push(e);
     }
-    return [...groups.entries()].map(([hour, items]) => ({ hour, items }));
+    return [...groups.entries()].map(([hour, g]) => ({ hour, at: g.at, items: g.items }));
   });
 
   return (
     <div class="flex flex-col gap-4">
       <div class="flex flex-wrap items-end gap-3">
         <div class="flex items-end gap-1">
-          <Tip label="Previous day">
-            <Button isIconOnly variant="secondary" aria-label="Previous day" onPress={() => shift(-1)}>
-              <Icon icon={ChevronLeft} size={16} />
+          <Tip label={t("logbook.prev_day")}>
+            <Button isIconOnly variant="secondary" aria-label={t("logbook.prev_day")} onPress={() => shift(-1)}>
+              <Icon icon={ChevronLeft} size={16} class="rtl:-scale-x-100" />
             </Button>
           </Tip>
           <div class="flex flex-col gap-1">
             <Label for="logbook-day" class="text-xs">
-              Day
+              {t("logbook.day")}
             </Label>
-            <DateInput id="logbook-day" aria-label="Day" value={() => day()} max={today()} onChange={(s) => day.set(s)} />
+            <DateInput id="logbook-day" aria-label={t("logbook.day")} value={() => day()} max={today()} onChange={(s) => day.set(s)} />
           </div>
-          <Tip label="Next day">
-            <Button isIconOnly variant="secondary" aria-label="Next day" isDisabled={isToday()} onPress={() => shift(1)}>
-              <Icon icon={ChevronRight} size={16} />
+          <Tip label={t("logbook.next_day")}>
+            <Button isIconOnly variant="secondary" aria-label={t("logbook.next_day")} isDisabled={isToday()} onPress={() => shift(1)}>
+              <Icon icon={ChevronRight} size={16} class="rtl:-scale-x-100" />
             </Button>
           </Tip>
         </div>
         <div class="flex min-w-[14rem] flex-1 flex-col gap-1 sm:max-w-sm">
           <Label for="logbook-entity" class="text-xs">
-            Entity (optional)
+            {t("logbook.entity_optional")}
           </Label>
           <SuggestInput
             id="logbook-entity"
-            aria-label="Entity (optional)"
+            aria-label={t("logbook.entity_optional")}
             options={entitySuggestions()}
-            placeholder="All entities"
+            placeholder={t("logbook.all_entities")}
             value={entityFilter()}
             onChange={(v) => entityFilter.set(v)}
           />
@@ -138,23 +151,23 @@ function LogbookView() {
         {entityFilter() && (
           <Button variant="ghost" size="sm" onPress={() => entityFilter.set("")}>
             <Icon icon={X} size={14} />
-            Clear filter
+            {t("logbook.clear_filter")}
           </Button>
         )}
       </div>
       {() =>
         entries() === null ? (
-          <Loading label="Loading logbook…" />
+          <Loading label={t("logbook.loading")} />
         ) : error() ? (
           <LoadError message={error()} onRetry={load} />
         ) : !entries()!.length ? (
-          <Empty icon={ScrollText} title="Nothing logged" description="No events for this day and filter." />
+          <Empty icon={ScrollText} title={t("logbook.empty_title")} description={t("logbook.empty_hint")} />
         ) : (
           <div class="flex flex-col gap-4">
             <For each={hours()} by={(g) => g.hour}>
               {(g) => (
                 <section>
-                  <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">{g().hour}</p>
+                  <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">{timeOnly(g().at)}</p>
                   <ul class="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface shadow-xs">
                     {g().items.map((e) => (
                       <li class="flex items-start gap-3 px-4 py-2.5">
@@ -171,8 +184,8 @@ function LogbookView() {
                           )}{" "}
                           <span class="text-muted">{e.message}</span>
                           {e.context_user_id && (
-                            <Chip size="sm" variant="soft" class="ml-2">
-                              by user
+                            <Chip size="sm" variant="soft" class="ms-2">
+                              {t("logbook.by_user")}
                             </Chip>
                           )}
                         </div>
@@ -241,11 +254,11 @@ function HistoryView() {
           }}
         >
           <Label for="history-add" class="text-xs">
-            Add entity
+            {t("logbook.history.add_entity")}
           </Label>
           <SuggestInput
             id="history-add"
-            aria-label="Add entity"
+            aria-label={t("logbook.history.add_entity")}
             options={entitySuggestions()}
             placeholder="sensor.living_temperature"
             value={adding()}
@@ -253,35 +266,31 @@ function HistoryView() {
             onPick={(id) => add(id)}
           />
         </form>
-        <Segment aria-label="Range" size="sm" selectedKey={hours}>
-          <Segment.Item id="1">1 h</Segment.Item>
-          <Segment.Item id="6">6 h</Segment.Item>
-          <Segment.Item id="24">24 h</Segment.Item>
-          <Segment.Item id="72">3 d</Segment.Item>
-          <Segment.Item id="168">7 d</Segment.Item>
-          <Segment.Item id="720">30 d</Segment.Item>
-          <Segment.Item id="8760">1 y</Segment.Item>
+        <Segment aria-label={t("logbook.history.range")} size="sm" selectedKey={hours}>
+          {RANGES.map((r) => (
+            <Segment.Item id={r.id}>{t(`logbook.history.range_${r.unit}`, { n: r.n })}</Segment.Item>
+          ))}
         </Segment>
       </div>
       {() =>
         !picked().length ? (
-          <Empty icon={LineChart} title="Pick entities to chart" description="Add one or more entities above to see their history." />
+          <Empty icon={LineChart} title={t("logbook.history.empty_title")} description={t("logbook.history.empty_hint")} />
         ) : (
           <div class="grid gap-4 xl:grid-cols-2">
             <For each={picked()} by={(id) => id}>
               {(id) => (
                 <Panel>
                   <div class="mb-3 flex items-center gap-2">
-                    <button type="button" class="min-w-0 flex-1 text-left" onClick={() => openEntity(id())}>
+                    <button type="button" class="min-w-0 flex-1 text-start" onClick={() => openEntity(id())}>
                       <p class="truncate text-sm font-medium hover:underline">{entityName(id())}</p>
                       <p class="truncate font-mono text-xs text-muted">{id()}</p>
                     </button>
-                    <Tip label="Remove">
+                    <Tip label={t("logbook.history.remove")}>
                       <Button
                         isIconOnly
                         size="sm"
                         variant="ghost"
-                        aria-label={`Remove ${id()}`}
+                        aria-label={t("logbook.history.remove_entity", { id: id() })}
                         onPress={() => picked.update((l) => l.filter((x) => x !== id()))}
                       >
                         <Icon icon={X} size={14} />
@@ -299,10 +308,7 @@ function HistoryView() {
                           height={170}
                           unit={entity(id())()?.attributes.unit_of_measurement}
                         />
-                        <p class="mt-1 text-[11px] text-muted">
-                          Long-term statistics per {statPeriod()}: dashed lines show min and max, the solid line the mean (totals show the change per{" "}
-                          {statPeriod()}).
-                        </p>
+                        <p class="mt-1 text-[11px] text-muted">{t("logbook.history.stats_hint", { period: statPeriod() })}</p>
                       </div>
                     ) : (
                       <HistoryChart

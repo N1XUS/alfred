@@ -1,3 +1,4 @@
+// i18n: strict
 // Automation editor: visual form (triggers / conditions / actions), raw JSON, traces and an "Ask AI" draft box.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack, type Signal } from "@rivetjs/reactivity";
@@ -23,6 +24,7 @@ import { confirm } from "../components/confirm.tsx";
 import { StepDatalists, StepList } from "../components/StepEditor.tsx";
 import { NumInput } from "../components/DateTimeInputs.tsx";
 import { dateTime, duration, relativeTime } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import { guardLeave, navigate, route } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
 import { JsonPane, createJsonMode } from "../components/JsonPane.tsx";
@@ -80,9 +82,9 @@ export function AutomationEditor(props: { id: string | null }) {
     apply: (parsed) => loadInto({ ...parsed, last_triggered: lastTriggered() }),
     validate: (raw) => {
       const v = raw as Automation;
-      if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("The automation must be a JSON object.");
+      if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error(t("automations.editor.err_object"));
       for (const k of ["triggers", "conditions", "actions"] as const) {
-        if (v[k] !== undefined && !Array.isArray(v[k])) throw new Error(`"${k}" must be an array.`);
+        if (v[k] !== undefined && !Array.isArray(v[k])) throw new Error(t("automations.editor.err_array", { key: k }));
       }
       return { ...EMPTY, ...v };
     },
@@ -108,9 +110,9 @@ export function AutomationEditor(props: { id: string | null }) {
   };
   const confirmDiscard = () =>
     confirm({
-      title: "Discard unsaved changes?",
-      body: "This automation has changes that are not saved yet.",
-      confirmLabel: "Discard",
+      title: t("automations.ss.discard_q"),
+      body: t("automations.editor.discard_body"),
+      confirmLabel: t("automations.ss.discard"),
     });
   clientEffect(() => {
     const off = guardLeave(() => !isDirty() || confirmDiscard());
@@ -144,7 +146,7 @@ export function AutomationEditor(props: { id: string | null }) {
         loadInto({
           ...a,
           id: undefined,
-          alias: `${a.alias} (copy)`,
+          alias: t("automations.editor.copy_name", { name: a.alias }),
           last_triggered: null,
         });
       markClean();
@@ -169,10 +171,10 @@ export function AutomationEditor(props: { id: string | null }) {
   };
 
   const save = async () => {
-    if (tab() === "json" && !json.leave("Invalid JSON")) return;
+    if (tab() === "json" && !json.leave(t("automations.editor.invalid_json"))) return;
     const a = build();
     if (!a.alias) {
-      toast.danger("Give the automation a name");
+      toast.danger(t("automations.editor.need_name"));
       return;
     }
     if (bpPath()) {
@@ -180,14 +182,14 @@ export function AutomationEditor(props: { id: string | null }) {
       const errs = bp ? validateInputs(bp, bpInputs()) : {};
       bpErrors.set(errs);
       if (Object.keys(errs).length) {
-        toast.danger("Fill in the required blueprint inputs");
+        toast.danger(t("automations.editor.need_inputs"));
         return;
       }
     } else if (!a.triggers.length)
-      toast.warning("No triggers", {
-        description: "The automation will only run when started manually.",
+      toast.warning(t("automations.list.no_triggers"), {
+        description: t("automations.editor.no_triggers_hint"),
       });
-    const saved = await attempt(() => (props.id ? api.saveAutomation(props.id, a) : api.createAutomation(a)), "Could not save automation", "Automation saved", saving);
+    const saved = await attempt(() => (props.id ? api.saveAutomation(props.id, a) : api.createAutomation(a)), t("automations.editor.save_failed"), t("automations.editor.saved"), saving);
     if (saved) markClean();
     if (saved && !props.id && saved.id)
       navigate(`/automations/edit/${encodeURIComponent(saved.id)}`, {
@@ -200,15 +202,15 @@ export function AutomationEditor(props: { id: string | null }) {
     const path = bpPath();
     if (!path) return;
     const yes = await confirm({
-      title: "Take control?",
-      body: "The automation is converted to a regular automation with the blueprint's steps. It no longer follows blueprint updates.",
-      confirmLabel: "Take control",
+      title: t("automations.editor.take_control_q"),
+      body: t("automations.editor.take_control_body"),
+      confirmLabel: t("automations.smart.take_control"),
     });
     if (!yes) return;
-    const r = await attempt(() => api.validateBlueprint("automation", path, cleanInputs(bpInputs())), "Could not instantiate the blueprint");
+    const r = await attempt(() => api.validateBlueprint("automation", path, cleanInputs(bpInputs())), t("automations.editor.instantiate_failed"));
     if (!r) return;
     if (!r.valid || !r.resolved) {
-      toast.danger("Fix the blueprint inputs first", { description: r.error });
+      toast.danger(t("automations.editor.fix_inputs"), { description: r.error });
       return;
     }
     const res = r.resolved as Automation;
@@ -221,12 +223,12 @@ export function AutomationEditor(props: { id: string | null }) {
       enabled: enabled(),
       last_triggered: lastTriggered(),
     });
-    toast.success("Converted. Review the steps, then save.");
+    toast.success(t("automations.editor.converted"));
   };
 
   const runNow = async () => {
     if (!props.id) return;
-    await attempt(() => api.triggerAutomation(props.id!), "Could not run automation", "Automation triggered", running);
+    await attempt(() => api.triggerAutomation(props.id!), t("automations.list.run_failed"), t("automations.editor.triggered"), running);
   };
 
   const BlueprintInputs = () => (
@@ -235,7 +237,7 @@ export function AutomationEditor(props: { id: string | null }) {
         <div class="min-w-0">
           <p class="flex items-center gap-2 text-sm font-semibold">
             <Icon icon={LayoutTemplate} size={16} class="text-accent" />
-            {blueprint()?.name ?? "Blueprint"}
+            {blueprint()?.name ?? t("automations.list.blueprint")}
           </p>
           <p class="font-mono text-xs text-muted">{bpPath()}</p>
           {blueprint()?.description && <p class="mt-1 whitespace-pre-line text-sm text-muted">{blueprint()!.description}</p>}
@@ -243,7 +245,7 @@ export function AutomationEditor(props: { id: string | null }) {
         {isAdmin() && (
           <Button size="sm" variant="secondary" onPress={takeControl}>
             <Icon icon={Unplug} size={14} />
-            Take control
+            {t("automations.smart.take_control")}
           </Button>
         )}
       </div>
@@ -251,7 +253,7 @@ export function AutomationEditor(props: { id: string | null }) {
         bpError() ? (
           <LoadError message={bpError()} onRetry={() => void loadBlueprint(bpPath()!)} />
         ) : !blueprint() ? (
-          <Loading label="Loading blueprint…" />
+          <Loading label={t("automations.editor.loading_blueprint")} />
         ) : (
           untrack(() => <BlueprintForm blueprint={blueprint()!} values={bpInputs} errors={bpErrors} idPrefix="auto-bp" />)
         )
@@ -262,11 +264,11 @@ export function AutomationEditor(props: { id: string | null }) {
   const remove = async () => {
     if (!props.id) return;
     const yes = await confirm({
-      title: `Delete “${alias()}”?`,
-      body: "This cannot be undone.",
+      title: t("automations.list.delete_q", { name: alias() }),
+      body: t("automations.ss.delete_body"),
     });
     if (!yes) return;
-    const ok = await attempt(() => api.deleteAutomation(props.id!), "Could not delete automation", "Automation deleted");
+    const ok = await attempt(() => api.deleteAutomation(props.id!), t("automations.list.delete_failed"), t("automations.list.deleted"));
     if (!ok) return;
     base = null;
     navigate("/automations");
@@ -279,9 +281,9 @@ export function AutomationEditor(props: { id: string | null }) {
     if (
       hasSteps &&
       !(await confirm({
-        title: "Replace the current steps?",
-        body: "The draft replaces this automation's triggers, conditions and actions.",
-        confirmLabel: "Replace",
+        title: t("automations.editor.replace_q"),
+        body: t("automations.editor.replace_body"),
+        confirmLabel: t("automations.editor.replace"),
       }))
     )
       return;
@@ -296,9 +298,9 @@ export function AutomationEditor(props: { id: string | null }) {
         last_triggered: lastTriggered(),
       });
       if (tab() === "json") json.open();
-      aiExplanation.set(draft.explanation || "Draft loaded. Review it, then save.");
+      aiExplanation.set(draft.explanation || t("automations.editor.draft_loaded_hint"));
     } catch (err) {
-      toast.danger("The assistant could not draft this", {
+      toast.danger(t("automations.editor.ai_failed"), {
         description: errorMessage(err),
         timeout: 8000,
       });
@@ -312,31 +314,31 @@ export function AutomationEditor(props: { id: string | null }) {
 
       <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div class="flex min-w-0 items-center gap-2">
-          <Tip label="Back to automations">
-            <Button isIconOnly variant="ghost" size="sm" aria-label="Back to automations" onPress={() => navigate("/automations")}>
-              <Icon icon={ArrowLeft} size={18} />
+          <Tip label={t("automations.editor.back")}>
+            <Button isIconOnly variant="ghost" size="sm" aria-label={t("automations.editor.back")} onPress={() => navigate("/automations")}>
+              <Icon icon={ArrowLeft} size={18} class="rtl:-scale-x-100" />
             </Button>
           </Tip>
           <div class="min-w-0">
-            <h1 class="truncate text-xl font-semibold tracking-tight">{alias() || (props.id ? "Automation" : "New automation")}</h1>
-            {props.id && <p class="text-xs text-muted">{lastTriggered() ? `Last triggered ${relativeTime(lastTriggered())}` : "Never triggered"}</p>}
+            <h1 class="truncate text-xl font-semibold tracking-tight">{alias() || (props.id ? t("automations.editor.automation") : t("automations.list.new"))}</h1>
+            {props.id && <p class="text-xs text-muted">{lastTriggered() ? t("automations.editor.last_triggered", { when: relativeTime(lastTriggered()) }) : t("automations.list.never_triggered")}</p>}
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           {isAdmin() && (
             <Button variant={aiOpen() ? "secondary" : "tertiary"} onPress={() => aiOpen.update((v) => !v)}>
               <Icon icon={Sparkles} size={16} />
-              Ask AI
+              {t("automations.list.ask_ai")}
             </Button>
           )}
           {props.id && (
             <>
               <Button variant="secondary" isPending={running()} onPress={runNow}>
                 <Icon icon={Play} size={16} />
-                Run
+                {t("automations.list.run")}
               </Button>
-              <Tip label="Delete automation">
-                <Button variant="danger-soft" isIconOnly aria-label="Delete automation" onPress={remove}>
+              <Tip label={t("automations.editor.delete")}>
+                <Button variant="danger-soft" isIconOnly aria-label={t("automations.editor.delete")} onPress={remove}>
                   <Icon icon={Trash2} size={16} />
                 </Button>
               </Tip>
@@ -344,7 +346,7 @@ export function AutomationEditor(props: { id: string | null }) {
           )}
           <Button variant="primary" isPending={saving()} isDisabled={loading()} onPress={save}>
             <Icon icon={Save} size={16} />
-            Save
+            {t("common.action.save")}
           </Button>
         </div>
       </div>
@@ -354,10 +356,10 @@ export function AutomationEditor(props: { id: string | null }) {
           <div class="flex items-start justify-between gap-2">
             <div class="mb-3 flex items-center gap-2 text-sm font-medium">
               <Icon icon={Sparkles} size={16} class="text-accent" />
-              Describe the automation and the assistant drafts it. Nothing is saved until you press Save.
+              {t("automations.editor.ai_intro")}
             </div>
-            <Tip label="Close AI helper">
-              <Button isIconOnly size="sm" variant="ghost" aria-label="Close AI box" onPress={() => aiOpen.set(false)}>
+            <Tip label={t("automations.editor.ai_close")}>
+              <Button isIconOnly size="sm" variant="ghost" aria-label={t("automations.editor.ai_close")} onPress={() => aiOpen.set(false)}>
                 <Icon icon={X} size={14} />
               </Button>
             </Tip>
@@ -371,9 +373,9 @@ export function AutomationEditor(props: { id: string | null }) {
           >
             <TextArea
               variant={FIELD}
-              aria-label="Describe the automation"
+              aria-label={t("automations.editor.ai_describe")}
               class="min-h-[4.5rem] w-full flex-1"
-              placeholder="e.g. Turn on the porch light at sunset when someone is home, and off at 23:00"
+              placeholder={t("automations.editor.ai_placeholder")}
               value={() => aiPrompt()}
               onInput={(e) => aiPrompt.set(e.currentTarget.value)}
               onKeyDown={(e) => {
@@ -385,14 +387,14 @@ export function AutomationEditor(props: { id: string | null }) {
             />
             <Button type="submit" variant="primary" isPending={aiBusy()} isDisabled={!aiPrompt().trim()}>
               <Icon icon={Sparkles} size={16} />
-              Draft
+              {t("automations.editor.ai_draft")}
             </Button>
           </form>
           {aiExplanation() && (
             <Alert status="accent" class="mt-3">
               <Alert.Indicator />
               <Alert.Content>
-                <Alert.Title>Draft loaded</Alert.Title>
+                <Alert.Title>{t("automations.editor.draft_loaded")}</Alert.Title>
                 <Alert.Description>{aiExplanation()}</Alert.Description>
               </Alert.Content>
             </Alert>
@@ -402,52 +404,35 @@ export function AutomationEditor(props: { id: string | null }) {
 
       {() =>
         loading() ? (
-          <Loading label="Loading automation…" />
+          <Loading label={t("automations.editor.loading")} />
         ) : loadError() ? (
           <LoadError message={loadError()} onRetry={fetchAutomation} />
         ) : (
           untrack(() => (
             <Tabs class="w-full" selectedKey={tab()} onSelectionChange={selectTab}>
-              <Tabs.List aria-label="Editor mode">
-                <Tabs.Tab id="visual">Visual</Tabs.Tab>
+              <Tabs.List aria-label={t("automations.ss.editor_mode")}>
+                <Tabs.Tab id="visual">{t("automations.ss.visual")}</Tabs.Tab>
                 <Tabs.Tab id="json">JSON</Tabs.Tab>
-                {props.id ? <Tabs.Tab id="traces">Traces</Tabs.Tab> : null}
+                {props.id ? <Tabs.Tab id="traces">{t("automations.list.traces")}</Tabs.Tab> : null}
               </Tabs.List>
               <Tabs.Panel id="visual" class="pt-5">
                 {() => (
                   <div class="flex flex-col gap-5">
                     <Panel>
                       <div class="grid gap-4 md:grid-cols-2">
-                        <TextField variant={FIELD} label="Name" value={alias} placeholder="Porch light at sunset" isRequired />
+                        <TextField variant={FIELD} label={t("automations.bp.name")} value={alias} placeholder={t("automations.editor.name_placeholder")} isRequired />
                         {!bpPath() && (
                           <Pick
                             variant={FIELD}
-                            label="Mode"
+                            label={t("automations.ss.mode")}
                             value={mode}
-                            items={[
-                              {
-                                value: "single",
-                                label: "Single: ignore new runs while running",
-                              },
-                              {
-                                value: "restart",
-                                label: "Restart: stop the current run",
-                              },
-                              {
-                                value: "queued",
-                                label: "Queued: run one after another",
-                              },
-                              {
-                                value: "parallel",
-                                label: "Parallel: run side by side",
-                              },
-                            ]}
+                            items={["single", "restart", "queued", "parallel"].map((m) => ({ value: m, label: t(`automations.editor.mode_${m}`) }))}
                           />
                         )}
                         <div class="md:col-span-2">
-                          <TextField variant={FIELD} label="Description" value={description} placeholder="Optional" />
+                          <TextField variant={FIELD} label={t("automations.ss.description")} value={description} placeholder={t("automations.ss.optional")} />
                         </div>
-                        <Switch isSelected={enabled} label="Enabled" />
+                        <Switch isSelected={enabled} label={t("automations.editor.enabled")} />
                       </div>
                     </Panel>
                     {() => {
@@ -455,13 +440,13 @@ export function AutomationEditor(props: { id: string | null }) {
                       if (bpPath()) return untrack(() => <BlueprintInputs />);
                       return untrack(() => (
                         <>
-                          <StepSection title="When" hint="Any of these triggers starts the automation." count={triggers().length}>
+                          <StepSection title={t("automations.editor.when")} hint={t("automations.editor.when_hint")} count={triggers().length}>
                             <StepList kind="trigger" value={triggers} onChange={(l) => triggers.set(l)} />
                           </StepSection>
-                          <StepSection title="And if" hint="All conditions must pass (optional)." count={conditions().length}>
+                          <StepSection title={t("automations.editor.and_if")} hint={t("automations.editor.and_if_hint")} count={conditions().length}>
                             <StepList kind="condition" value={conditions} onChange={(l) => conditions.set(l)} />
                           </StepSection>
-                          <StepSection title="Then do" hint="Actions run in order." count={actions().length}>
+                          <StepSection title={t("automations.editor.then_do")} hint={t("automations.editor.then_do_hint")} count={actions().length}>
                             <StepList kind="action" value={actions} onChange={(l) => actions.set(l)} />
                           </StepSection>
                         </>
@@ -477,7 +462,7 @@ export function AutomationEditor(props: { id: string | null }) {
                 )}
               </Tabs.Panel>
               <Tabs.Panel id="json" class="pt-5">
-                {() => <JsonPane mode={json} label="Automation JSON" class="min-h-[28rem]" status="Valid JSON. Switching back to Visual applies these changes." />}
+                {() => <JsonPane mode={json} label={t("automations.editor.json")} class="min-h-[28rem]" status={t("automations.editor.json_status")} />}
               </Tabs.Panel>
               {props.id ? (
                 <Tabs.Panel id="traces" class="pt-5">
@@ -514,14 +499,20 @@ function RecoverySettings(props: { catchUpMin: NumSignal; resumeMin: NumSignal; 
     if (!retry() && retryCount() > 0) retryCount.set(0);
   });
   const summary = () =>
-    [catchUp() && `catch up ≤ ${catchUpMin()} min`, resume() && `finish ≤ ${resumeMin()} min late`, retry() && `retry ${retryCount()}× every ${retryEvery()} ${retryUnit() === "min" ? "min" : "s"}`].filter(Boolean).join(" · ") || "off";
+    [
+      catchUp() && t("automations.recovery.sum_catch_up", { n: catchUpMin() }),
+      resume() && t("automations.recovery.sum_resume", { n: resumeMin() }),
+      retry() && t("automations.recovery.sum_retry", { count: retryCount(), every: retryEvery(), unit: retryUnit() }),
+    ]
+      .filter(Boolean)
+      .join(" · ") || t("automations.recovery.sum_off");
   return (
     <Disclosure isExpanded={open} class="rounded-xl border border-separator/70 bg-surface px-4">
       <Disclosure.Heading>
         <Button slot="trigger" variant="ghost" class="-mx-2 w-[calc(100%+1rem)] justify-between font-normal">
-          <span class="flex flex-col items-start text-left">
-            <span class="font-medium">Recovery</span>
-            <span class="text-xs text-muted">Power cuts and devices that don't answer · {summary()}</span>
+          <span class="flex flex-col items-start text-start">
+            <span class="font-medium">{t("automations.recovery.title")}</span>
+            <span class="text-xs text-muted">{t("automations.recovery.subtitle", { summary: summary() })}</span>
           </span>
           <Disclosure.Indicator />
         </Button>
@@ -529,72 +520,69 @@ function RecoverySettings(props: { catchUpMin: NumSignal; resumeMin: NumSignal; 
       <Disclosure.Content>
         <Disclosure.Body class="flex flex-col gap-5 pb-4 pt-1">
           <div class="flex flex-col gap-2">
-            <Switch isSelected={catchUp} label="Run triggers missed while the hub was off" />
+            <Switch isSelected={catchUp} label={t("automations.recovery.catch_up")} />
             <p class="text-xs text-muted">
-              After a power cut or restart, a time or sun trigger that was due during the outage runs once, if it is not too late.
-              Conditions are still checked.
+              {t("automations.recovery.catch_up_hint")}
             </p>
             {() =>
               catchUp() && (
                 <label class="flex items-center gap-2 text-sm">
-                  <span>If missed less than</span>
+                  <span>{t("automations.recovery.catch_up_before")}</span>
                   <NumInput
-                    aria-label="Catch-up window in minutes"
+                    aria-label={t("automations.recovery.catch_up_window")}
                     class="w-24"
                     min={1}
                     max={1440}
                     value={() => catchUpMin()}
                     onChange={(v) => catchUpMin.set(Math.max(1, v ?? 1))}
                   />
-                  <span>minutes ago</span>
+                  <span>{t("automations.recovery.catch_up_after")}</span>
                 </label>
               )
             }
           </div>
           <div class="flex flex-col gap-2">
-            <Switch isSelected={resume} label="Finish runs interrupted by a restart" />
+            <Switch isSelected={resume} label={t("automations.recovery.resume")} />
             <p class="text-xs text-muted">
-              A run waiting in a delay (for example "turn the light off after 30 minutes") continues after the hub restarts, unless the
-              automation was changed meanwhile.
+              {t("automations.recovery.resume_hint")}
             </p>
             {() =>
               resume() && (
                 <label class="flex items-center gap-2 text-sm">
-                  <span>If less than</span>
+                  <span>{t("automations.recovery.resume_before")}</span>
                   <NumInput
-                    aria-label="Resume window in minutes"
+                    aria-label={t("automations.recovery.resume_window")}
                     class="w-24"
                     min={1}
                     max={1440}
                     value={() => resumeMin()}
                     onChange={(v) => resumeMin.set(Math.max(1, v ?? 1))}
                   />
-                  <span>minutes late</span>
+                  <span>{t("automations.recovery.resume_after")}</span>
                 </label>
               )
             }
           </div>
           <div class="flex flex-col gap-2">
-            <Switch isSelected={retry} label="Retry actions that fail" />
+            <Switch isSelected={retry} label={t("automations.recovery.retry")} />
             <p class="text-xs text-muted">
-              When a device is offline or the network is down, keep trying instead of giving up. A retry is skipped if the device got a
-              newer command meanwhile, and a new trigger replaces a pending retry. Each attempt shows in the trace.
+              {t("automations.recovery.retry_hint")}
             </p>
             {() =>
               retry() && (
                 <div class="flex flex-wrap items-center gap-2 text-sm">
-                  <span>Try again</span>
+                  <span>{t("automations.recovery.retry_before")}</span>
                   <NumInput
-                    aria-label="Number of retries"
+                    aria-label={t("automations.recovery.retry_count")}
                     class="w-20"
                     min={1}
                     max={100}
                     value={() => retryCount()}
                     onChange={(v) => retryCount.set(Math.min(100, Math.max(1, v ?? 1)))}
                   />
-                  <span>times, every</span>
+                  <span>{t("automations.recovery.retry_middle")}</span>
                   <NumInput
-                    aria-label="Time between retries"
+                    aria-label={t("automations.recovery.retry_every")}
                     class="w-20"
                     min={1}
                     max={retryUnit() === "min" ? 1440 : 86400}
@@ -602,19 +590,19 @@ function RecoverySettings(props: { catchUpMin: NumSignal; resumeMin: NumSignal; 
                     onChange={(v) => retryEvery.set(Math.max(1, v ?? 1))}
                   />
                   <Pick
-                    aria-label="Unit of the time between retries"
+                    aria-label={t("automations.recovery.retry_unit")}
                     class="w-32"
                     value={retryUnit}
                     items={[
-                      { value: "s", label: "seconds" },
-                      { value: "min", label: "minutes" },
+                      { value: "s", label: t("automations.bpf.unit_seconds") },
+                      { value: "min", label: t("automations.bpf.unit_minutes") },
                     ]}
                   />
                 </div>
               )
             }
           </div>
-          <p class="text-xs text-muted">Heating and climate schedules always recover on their own.</p>
+          <p class="text-xs text-muted">{t("automations.recovery.heating_note")}</p>
         </Disclosure.Body>
       </Disclosure.Content>
     </Disclosure>
@@ -637,12 +625,12 @@ function Traces(props: { id: string }) {
   const traces = useLoad(() => api.traces(props.id), { clear: true });
   return (
     <div>
-      <Loaded of={traces} label="Loading traces…" empty={() => <p class="py-10 text-center text-sm text-muted">No runs recorded yet. Use Run to try it.</p>}>
+      <Loaded of={traces} label={t("automations.editor.loading_traces")} empty={() => <p class="py-10 text-center text-sm text-muted">{t("automations.editor.no_traces")}</p>}>
         {(list) => (
           <div class="flex flex-col gap-3">
             <div class="flex justify-end">
               <Button size="sm" variant="ghost" onPress={traces.reload}>
-                Refresh
+                {t("automations.editor.refresh")}
               </Button>
             </div>
             <For each={list()} by={(t) => t.run_id}>
@@ -658,16 +646,16 @@ function Traces(props: { id: string }) {
 function TraceCard(props: { trace: Trace; initiallyOpen: boolean }) {
   const open = signal(untrack(() => props.initiallyOpen));
   const took = computed(() => {
-    const t = props.trace;
-    if (!t.finished) return "running";
-    const ms = Date.parse(t.finished) - Date.parse(t.started);
-    return ms < 1000 ? `${ms} ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : duration(ms / 1000);
+    const tr = props.trace;
+    if (!tr.finished) return t("automations.editor.running_lower");
+    const ms = Date.parse(tr.finished) - Date.parse(tr.started);
+    return ms < 1000 ? t("automations.trace.ms", { n: ms }) : ms < 60_000 ? t("automations.trace.s", { n: Math.round(ms / 100) / 10 }) : duration(ms / 1000);
   });
   return (
     <div class="overflow-hidden rounded-2xl border border-separator bg-surface shadow-xs">
       <button
         type="button"
-        class="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-surface-secondary/60 focus-visible:ring-2 focus-visible:ring-focus"
+        class="flex w-full items-center gap-3 px-4 py-3 text-start outline-none hover:bg-surface-secondary/60 focus-visible:ring-2 focus-visible:ring-focus"
         aria-expanded={open()}
         onClick={() => open.update((v) => !v)}
       >
@@ -675,17 +663,17 @@ function TraceCard(props: { trace: Trace; initiallyOpen: boolean }) {
         <span class="min-w-0 flex-1">
           <span class="block text-sm font-medium">{dateTime(props.trace.started)}</span>
           <span class="block truncate text-xs text-muted">
-            {props.trace.error ? `Failed: ${props.trace.error}` : `${props.trace.steps.length} step${props.trace.steps.length === 1 ? "" : "s"} · ${took()}`}
+            {props.trace.error ? t("automations.trace.failed", { error: props.trace.error }) : t("automations.editor.steps_took", { n: props.trace.steps.length, took: took() })}
           </span>
         </span>
         <Chip size="sm" variant="soft" color={props.trace.error ? "danger" : "success"}>
-          {props.trace.error ? "Error" : props.trace.finished ? "OK" : "Running"}
+          {props.trace.error ? t("automations.editor.error") : props.trace.finished ? t("common.state.ok") : t("automations.ss.running")}
         </Chip>
       </button>
       {open() && (
         <div class="border-t border-separator px-4 py-3">
           <details class="mb-3">
-            <summary class="cursor-pointer text-xs font-medium text-muted">Trigger</summary>
+            <summary class="cursor-pointer text-xs font-medium text-muted">{t("automations.editor.trigger")}</summary>
             <pre class="mt-1 overflow-x-auto rounded-lg bg-surface-secondary p-2 font-mono text-xs">{JSON.stringify(props.trace.trigger, null, 2)}</pre>
           </details>
           <TraceTimeline trace={props.trace} />
