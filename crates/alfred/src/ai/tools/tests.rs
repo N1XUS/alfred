@@ -242,6 +242,38 @@ async fn enabling_or_starting_sensitive_steps_needs_confirmation() {
     assert_eq!(t.hub.states.get("lock.front").unwrap().state, "on", "nothing unlocked");
 }
 
+#[test]
+fn templated_targets_count_as_sensitive() {
+    let (t, _d) = toolbox();
+    let walk = |steps: Value| sensitive_step(&t.engine, steps.as_array().unwrap());
+    for steps in [
+        json!([{ "action": "light.turn_on", "target": { "entity_id": "{{ states('input_text.x') }}" } }]),
+        json!([{ "action": "switch.turn_on", "entity_id": "{{ 'lock.front' }}" }]),
+        json!([{ "action": "light.turn_on", "target": { "area_id": "{{ area }}" } }]),
+        json!([{ "action": "light.turn_on", "target": { "device_id": ["d1", "{{ d }}"] } }]),
+        json!([{ "action": "light.turn_on", "target": "{{ t }}" }]),
+        json!([{ "action": "light.turn_on", "data": { "entity_id": "{% if x %}lock.front{% endif %}" } }]),
+        json!([{ "action": "light.turn_on", "data_template": { "floor_id": "{{ f }}" } }]),
+        json!([{ "action": "script.turn_on", "target": { "entity_id": "{{ s }}" } }]),
+        json!([{ "action": "{{ svc }}", "target": { "entity_id": "light.hall" } }]),
+        json!([{ "device_id": "{{ d }}", "domain": "light", "type": "turn_on" }]),
+        json!([{ "device_id": "d1", "domain": "{{ dom }}", "type": "turn_on" }]),
+        json!([{ "if": [], "then": [{ "action": "light.turn_on", "target": { "label_id": "{{ l }}" } }] }]),
+    ] {
+        assert!(walk(steps.clone()).is_some(), "{steps}");
+    }
+    // Plain steps, and templates in non-target data, are unaffected.
+    for steps in [
+        json!([{ "action": "light.turn_on", "target": { "entity_id": "light.hall", "area_id": "kitchen" } }]),
+        json!([{ "action": "light.turn_on", "target": { "entity_id": "light.hall" }, "data": { "brightness_pct": "{{ 50 + 10 }}" } }]),
+        json!([{ "action": "climate.set_temperature", "entity_id": ["climate.a", "climate.b"], "data": { "temperature": "{{ t }}" } }]),
+        json!([{ "device_id": "d1", "domain": "light", "type": "turn_on" }]),
+        json!([{ "delay": "{{ d }}" }]),
+    ] {
+        assert_eq!(walk(steps.clone()), None, "{steps}");
+    }
+}
+
 #[tokio::test]
 async fn listings_follow_the_allowlist() {
     let (t, _d) = toolbox();

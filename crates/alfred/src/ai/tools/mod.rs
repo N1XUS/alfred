@@ -720,7 +720,8 @@ fn called_scripts(domain: &str, service: &str, targets: &[String]) -> Vec<String
 /// First step in `steps` the assistant may not perform unconfirmed (per
 /// [`super::ai_sensitive_action`]), as `domain.service`. Walks nested steps
 /// (choose / default / if-then-else / repeat / parallel / sequence) and the
-/// scripts a step calls. Templated services count as sensitive (unknown).
+/// scripts a step calls. Templated services and templated targets count as
+/// sensitive (what they act on is unknown until run time).
 pub fn sensitive_step(engine: &Engine, steps: &[Value]) -> Option<String> {
     let mut seen = std::collections::HashSet::new();
     steps.iter().find_map(|s| step_sensitive(engine, s, &mut seen))
@@ -737,11 +738,13 @@ fn step_sensitive(engine: &Engine, step: &Value, seen: &mut std::collections::Ha
             return Some(format!("templated service {svc}"));
         }
         let (domain, service) = svc.split_once('.').unwrap_or((svc, ""));
+        // A templated target only resolves at run time (it could be a lock): count it as sensitive.
+        if templated_target(o) {
+            return Some(format!("{svc} on a templated target"));
+        }
         let ids = step_entity_ids(o);
-        let templated = ids.iter().any(|e| e.contains("{{") || e.contains("{%"));
         let doms: Vec<&str> = ids.iter().filter_map(|e| split_entity_id(e).map(|x| x.0)).collect();
-        // A templated target of a generic service could be a lock: count it as sensitive.
-        if super::ai_sensitive_action(domain, service, &doms) || (templated && domain == "homeassistant") {
+        if super::ai_sensitive_action(domain, service, &doms) {
             return Some(svc.to_owned());
         }
         // A called script runs its own steps.
@@ -765,6 +768,9 @@ fn step_sensitive(engine: &Engine, step: &Value, seen: &mut std::collections::Ha
     if o.contains_key("device_id") && o.contains_key("type") {
         let domain = o.get("domain").and_then(Value::as_str).unwrap_or("");
         let kind = o.get("type").and_then(Value::as_str).unwrap_or("");
+        if templated_target(o) || ["domain", "type"].iter().any(|k| o.get(*k).is_some_and(has_template)) {
+            return Some(format!("templated device action {kind}"));
+        }
         if domain.is_empty() || super::ai_sensitive_action(domain, kind, &[domain]) {
             return Some(format!("{domain} device action {kind}"));
         }
@@ -788,6 +794,29 @@ fn step_sensitive(engine: &Engine, step: &Value, seen: &mut std::collections::Ha
     }
     // choose options are {conditions, sequence} objects: recursion reaches their sequence.
     ["choose", "default", "then", "else", "parallel", "sequence"].iter().filter_map(|k| o.get(*k)).find_map(|v| step_sensitive(engine, v, seen))
+}
+
+/// Keys that pick what a step acts on.
+const TARGET_KEYS: [&str; 5] = ["entity_id", "device_id", "area_id", "floor_id", "label_id"];
+
+/// Any string inside `v` is a Jinja template.
+fn has_template(v: &Value) -> bool {
+    match v {
+        Value::String(s) => s.contains("{{") || s.contains("{%"),
+        Value::Array(a) => a.iter().any(has_template),
+        Value::Object(o) => o.values().any(has_template),
+        _ => false,
+    }
+}
+
+/// The step's target (`target`, top-level or `data` entity / device / area / floor /
+/// label ids, or a whole templated `data`) is a template, so what it acts on is only
+/// known at run time.
+fn templated_target(o: &serde_json::Map<String, Value>) -> bool {
+    let keys = |m: &Value| TARGET_KEYS.iter().any(|k| m.get(*k).is_some_and(has_template));
+    o.get("target").is_some_and(has_template)
+        || TARGET_KEYS.iter().any(|k| o.get(*k).is_some_and(has_template))
+        || ["data", "data_template"].iter().filter_map(|k| o.get(*k)).any(|d| (d.is_string() && has_template(d)) || keys(d))
 }
 
 fn step_entity_ids(o: &serde_json::Map<String, Value>) -> Vec<String> {
