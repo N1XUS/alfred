@@ -1,88 +1,26 @@
-// Dashboard edit mode: title, views (add / rename / reorder / remove) and cards per view
+// Dashboard edit mode: title, views (add / rename / reorder / remove, badges) and cards per view
 // (add / configure / reorder / remove). Unknown fields on the dashboard, views and cards are kept.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
-import { For } from "@rivetjs/runtime/dom";
+import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
+import { Chip } from "@rivetjs/ui/chip";
 import { Modal } from "@rivetjs/ui/modal";
-import { Pick } from "../components/Pick.tsx";
-import { SuggestInput } from "../components/SuggestInput.tsx";
-import { TextArea } from "@rivetjs/ui/textarea";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Pencil, Plus, Save, Trash2 } from "lucide";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Eye, Pencil, Plus, Save, Trash2 } from "lucide";
 import { api } from "../api/client.ts";
-import { areas, attempt, entityName } from "../api/store.ts";
-import type { Dashboard, DashboardCard, DashboardCardType, StatPeriod } from "../api/types.ts";
-import { entity, entityIds } from "../api/ws.ts";
+import { attempt, isAdmin } from "../api/store.ts";
+import type { Dashboard, DashboardCard, DashboardView } from "../api/types.ts";
 import { FIELD, Panel } from "../components/common.tsx";
-import { getWidget } from "../widgets/registry.ts";
-import type { WidgetChoice } from "../widgets/types.ts";
-import { WidgetPicker } from "../widgets/WidgetPicker.tsx";
-import { Tip } from "../components/Tip.tsx";
+import { CardModal, cardSummary, cardTypeLabel, visibilityText } from "../components/dashboard/CardModal.tsx";
 import { EntityField } from "../components/EntityField.tsx";
+import { Tip } from "../components/Tip.tsx";
+import { draft as chatDraft } from "../lib/chat.ts";
+import { badgeIds, badgesFromIds, dashboardViews, hasVisibility, normalizeCard } from "../lib/visibility.ts";
+import { navigate } from "../router.ts";
 
-type View = Dashboard["views"][number];
-
-const CARD_TYPES: {
-  value: DashboardCardType;
-  label: string;
-  hint: string;
-}[] = [
-  {
-    value: "tile",
-    label: "Tiles",
-    hint: "Entity tiles with quick controls (each entity's default widget).",
-  },
-  {
-    value: "widget",
-    label: "Widget",
-    hint: "One entity shown with a widget of your choice: gauge, dial, color wheel, graph …",
-  },
-  { value: "entities", label: "Entities", hint: "A group of entities." },
-  { value: "area", label: "Area", hint: "Every visible entity in one area." },
-  {
-    value: "sensor_graph",
-    label: "Sensor graph",
-    hint: "Last 24 hours of sensor history.",
-  },
-  {
-    value: "statistics",
-    label: "Statistics",
-    hint: "Long-term statistics (min / max / mean or change) over a period.",
-  },
-  { value: "energy", label: "Energy", hint: "Today's energy summary." },
-  { value: "markdown", label: "Text", hint: "Markdown text." },
-];
-const PERIODS: { value: StatPeriod; label: string }[] = [
-  { value: "hour", label: "Hourly (last 2 days)" },
-  { value: "day", label: "Daily (last 30 days)" },
-  { value: "week", label: "Weekly (last 6 months)" },
-  { value: "month", label: "Monthly (last year)" },
-];
-
-function cardTypeLabel(t: string): string {
-  return CARD_TYPES.find((c) => c.value === t)?.label ?? t;
-}
-
-function cardSummary(c: DashboardCard): string {
-  switch (c.type) {
-    case "markdown":
-      return (c.content ?? "").split("\n")[0].slice(0, 80) || "Empty text";
-    case "area":
-      return areas().find((a) => a.id === (c.area_id ?? c.entities?.[0]))?.name ?? (c.area_id || "No area chosen");
-    case "energy":
-      return "Today's energy";
-    case "widget":
-      return c.entity ? `${entityName(c.entity)} · ${getWidget(c.widget)?.label ?? "Default"}${c.size ? ` · ${c.size}` : ""}` : "No entity chosen";
-    default: {
-      const ids = c.entities ?? [];
-      if (!ids.length) return "No entities";
-      const names = ids.slice(0, 3).map((id) => entityName(id));
-      return names.join(", ") + (ids.length > 3 ? ` +${ids.length - 3}` : "") + (c.type === "statistics" && c.period ? ` · ${c.period}` : "");
-    }
-  }
-}
+type View = DashboardView;
 
 const move = <T,>(l: T[], i: number, j: number): T[] => {
   if (j < 0 || j >= l.length) return l;
@@ -92,8 +30,19 @@ const move = <T,>(l: T[], i: number, j: number): T[] => {
 };
 
 export function DashboardEditor(props: { dashboard: Dashboard; onSaved: (d: Dashboard) => void; onCancel: () => void }) {
-  const draft = signal<Dashboard>(structuredClone(untrack(() => props.dashboard)));
-  const title = signal(untrack(draft).title);
+  const original = untrack(() => props.dashboard);
+  // A dashboard saved with top-level `cards` (older AI saves) is edited, and saved back, as views; HA `conditional`
+  // cards as their inner card + `visibility`.
+  const start: Dashboard = {
+    ...structuredClone(original),
+    views: structuredClone(dashboardViews(original)).map((v) => ({ ...v, cards: (Array.isArray(v.cards) ? v.cards : []).map(normalizeCard) })),
+  };
+  delete (start as { cards?: unknown }).cards;
+  const draft = signal<Dashboard>(start);
+  const title = signal(start.title);
+  /** The saved dashboard as text: unsaved edits = any difference. */
+  const savedKey = JSON.stringify(start);
+  const dirty = () => title() !== start.title || JSON.stringify(draft()) !== savedKey;
   const viewIndex = signal(0);
   const saving = signal(false);
   const cardOpen = signal(false);
@@ -103,12 +52,23 @@ export function DashboardEditor(props: { dashboard: Dashboard; onSaved: (d: Dash
   const viewTitle = signal("");
   /** Unique ids for views / cards so list rows keep their identity across reorders. */
   let seq = 0;
-  const viewKeys = signal<number[]>(untrack(draft).views.map(() => ++seq));
-  const cardKeys = signal<number[][]>(untrack(draft).views.map((v) => v.cards.map(() => ++seq)));
+  const viewKeys = signal<number[]>(start.views.map(() => ++seq));
+  const cardKeys = signal<number[][]>(start.views.map((v) => (v.cards ?? []).map(() => ++seq)));
+  /** User names for "Shown when the viewer is …" (admins can list users). */
+  const userNames = signal<Record<string, string>>({});
+  clientEffect(() => {
+    if (!isAdmin()) return;
+    api
+      .users()
+      .then((us) => userNames.set(Object.fromEntries(us.map((u) => [u.id, u.name || u.username]))))
+      .catch(() => {});
+  });
+  const userName = (id: string) => userNames()[id] ?? id;
 
   const view = computed<View | undefined>(() => draft().views[viewIndex()]);
   const setViews = (views: View[]) => draft.set({ ...draft(), views });
-  const setCards = (cards: DashboardCard[]) => setViews(draft().views.map((v, i) => (i === viewIndex() ? { ...v, cards } : v)));
+  const setView = (p: Partial<View>) => setViews(draft().views.map((v, i) => (i === viewIndex() ? { ...v, ...p } : v)));
+  const setCards = (cards: DashboardCard[]) => setView({ cards });
 
   const addView = () => {
     setViews([...draft().views, { title: `View ${draft().views.length + 1}`, cards: [] }]);
@@ -140,6 +100,12 @@ export function DashboardEditor(props: { dashboard: Dashboard; onSaved: (d: Dash
     viewTitle.set(view()?.title ?? "");
     viewOpen.set(true);
   };
+  const setBadges = (ids: string[]) => {
+    const badges = badgesFromIds(ids, view()?.badges);
+    const v: View = { ...view()!, badges };
+    if (!badges.length) delete v.badges;
+    setViews(draft().views.map((x, i) => (i === viewIndex() ? v : x)));
+  };
 
   const keysOfView = () => cardKeys()[viewIndex()] ?? [];
   const setKeysOfView = (k: number[]) => cardKeys.set(cardKeys().map((x, i) => (i === viewIndex() ? k : x)));
@@ -164,6 +130,33 @@ export function DashboardEditor(props: { dashboard: Dashboard; onSaved: (d: Dash
       setKeysOfView([...keysOfView(), ++seq]);
     } else setCards(cards.map((x, k) => (k === cardIndex() ? c : x)));
     cardOpen.set(false);
+  };
+
+  /** "Change with Alfred": the chat edits the saved dashboard, so it needs no unsaved edits here. */
+  const askAlfred = () => {
+    const i = cardIndex();
+    if (i < 0 || dirty()) {
+      toast.warning("Save the dashboard first", { description: "Alfred changes the saved dashboard, so save (or cancel) your edits, then ask again." });
+      return;
+    }
+    const c = view()?.cards[i];
+    if (!c) return;
+    const what = c.title ? `"${c.title}" (${cardTypeLabel(c.type).toLowerCase()} card)` : `the ${cardTypeLabel(c.type).toLowerCase()} card`;
+    const prompt = `On my "${start.title}" dashboard (id ${start.id}), view "${view()?.title ?? ""}", card ${i + 1} ${what}: show it only when `;
+    cardOpen.set(false);
+    props.onCancel();
+    // The home composer shows the shared chat draft; focus it once the home page is up.
+    chatDraft.set(prompt);
+    navigate("/");
+    let tries = 0;
+    const focus = () => {
+      const el = document.getElementById("home-composer-input") as HTMLTextAreaElement | null;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(prompt.length, prompt.length);
+      } else if (++tries < 40) setTimeout(focus, 50);
+    };
+    setTimeout(focus, 0);
   };
 
   const save = async () => {
@@ -240,6 +233,32 @@ export function DashboardEditor(props: { dashboard: Dashboard; onSaved: (d: Dash
               Remove view
             </Button>
           </div>
+          {() =>
+            hasVisibility(view() ?? {}) ? (
+              <p class="flex items-center gap-1.5 text-xs text-muted">
+                <Icon icon={Eye} size={12} class="shrink-0" />
+                This view: {visibilityText(view()?.visibility, userName)}
+              </p>
+            ) : null
+          }
+        </div>
+        <div class="flex flex-col gap-2">
+          <span class="text-sm font-medium">Badges</span>
+          <p class="-mt-1 text-xs text-muted">Entity chips shown above this view's cards; tap one to open it.</p>
+          {() => {
+            viewIndex();
+            return untrack(() => (
+              <EntityField
+                multiple
+                variant="chips"
+                strict
+                emptyText="No badges."
+                placeholder="Type to search, e.g. lock.front_door"
+                value={() => badgeIds(view()?.badges)}
+                onChange={(v) => setBadges(Array.isArray(v) ? v : [])}
+              />
+            ));
+          }}
         </div>
       </Panel>
 
@@ -254,9 +273,15 @@ export function DashboardEditor(props: { dashboard: Dashboard; onSaved: (d: Dash
             <div class="flex items-center gap-3 rounded-2xl border border-separator bg-surface p-3 shadow-xs">
               <span class="flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-secondary text-xs font-medium text-muted">{r().i + 1}</span>
               <button type="button" class="min-w-0 flex-1 text-left" onClick={() => openCard(r().i)}>
-                <p class="truncate text-sm font-medium">
-                  {r().card.title || cardTypeLabel(r().card.type)}
-                  {r().card.title ? <span class="ml-2 text-xs font-normal text-muted">{cardTypeLabel(r().card.type)}</span> : null}
+                <p class="flex min-w-0 items-center gap-2 text-sm font-medium">
+                  <span class="truncate">{r().card.title || cardTypeLabel(r().card.type)}</span>
+                  {r().card.title ? <span class="shrink-0 text-xs font-normal text-muted">{cardTypeLabel(r().card.type)}</span> : null}
+                  {hasVisibility(r().card) ? (
+                    <Chip size="sm" variant="soft" color="accent" class="shrink-0" title={visibilityText(r().card.visibility, userName)}>
+                      <Icon icon={Eye} size={11} />
+                      Conditional
+                    </Chip>
+                  ) : null}
                 </p>
                 <p class="truncate text-xs text-muted">{cardSummary(r().card)}</p>
               </button>
@@ -302,7 +327,15 @@ export function DashboardEditor(props: { dashboard: Dashboard; onSaved: (d: Dash
 
       {() =>
         cardOpen()
-          ? untrack(() => <CardModal open={cardOpen} card={cardIndex() >= 0 ? (view()?.cards[cardIndex()] ?? null) : null} onCommit={commitCard} />)
+          ? untrack(() => (
+              <CardModal
+                open={cardOpen}
+                card={cardIndex() >= 0 ? (view()?.cards[cardIndex()] ?? null) : null}
+                onCommit={commitCard}
+                onAsk={askAlfred}
+                userName={userName}
+              />
+            ))
           : null
       }
 
@@ -322,7 +355,7 @@ export function DashboardEditor(props: { dashboard: Dashboard; onSaved: (d: Dash
             onPress={() => {
               const t = viewTitle().trim();
               if (!t) return;
-              setViews(draft().views.map((v, i) => (i === viewIndex() ? { ...v, title: t } : v)));
+              setView({ title: t });
               viewOpen.set(false);
             }}
           >
@@ -330,175 +363,6 @@ export function DashboardEditor(props: { dashboard: Dashboard; onSaved: (d: Dash
           </Button>
         </Modal.Footer>
       </Modal.Content>
-    </div>
-  );
-}
-
-function CardModal(props: { open: ReturnType<typeof signal<boolean>>; card: DashboardCard | null; onCommit: (c: DashboardCard) => void }) {
-  const initial = untrack(() => props.card);
-  const card = signal<DashboardCard>(initial ? structuredClone(initial) : { type: "tile", entities: [] });
-  const type = signal<string>(untrack(card).type);
-  const title = signal(String(untrack(card).title ?? ""));
-  const areaId = signal(String(untrack(card).area_id ?? untrack(card).entities?.[0] ?? ""));
-  const period = signal<string>(String(untrack(card).period ?? "day"));
-  const widgetEntity = signal(String(untrack(card).entity ?? ""));
-  const widgetChoice = signal<WidgetChoice | null>(null);
-  const patch = (p: Partial<DashboardCard>) => card.set({ ...card(), ...p });
-
-  const usesEntities = computed(() => ["tile", "entities", "sensor_graph", "statistics"].includes(type()));
-  const commit = () => {
-    const c: DashboardCard = {
-      ...card(),
-      type: type() as DashboardCardType,
-      title: title().trim() || undefined,
-    };
-    if (!c.title) delete c.title;
-    if (c.type === "area") {
-      c.area_id = areaId() || undefined;
-      // Older dashboards kept the area id in `entities`.
-      if (c.area_id && c.entities?.length === 1 && c.entities[0] === c.area_id) delete c.entities;
-    } else if (c.area_id === undefined) delete c.area_id;
-    if (c.type === "statistics") c.period = period() as StatPeriod;
-    if (c.type === "widget") {
-      if (!widgetEntity() || !entityIds().includes(widgetEntity())) {
-        toast.warning("Choose an entity");
-        return;
-      }
-      c.entity = widgetEntity();
-      const w = widgetChoice();
-      if (w) {
-        c.widget = w.widget;
-        c.size = w.size;
-        c.options = w.options;
-      }
-      delete c.entities;
-    } else {
-      delete c.entity;
-      delete c.widget;
-      delete c.size;
-      delete c.options;
-    }
-    if (!usesEntities() && Array.isArray(c.entities) && !c.entities.length) delete c.entities;
-    if (usesEntities() && !(c.entities ?? []).length) {
-      toast.warning("Add at least one entity");
-      return;
-    }
-    if (c.type === "area" && !c.area_id) {
-      toast.warning("Choose an area");
-      return;
-    }
-    props.onCommit(c);
-  };
-
-  return (
-    <Modal.Content isOpen={props.open} size={type() === "widget" ? "lg" : "md"} scroll="inside">
-      <Modal.Header>
-        <Modal.Heading>{initial ? "Edit card" : "Add card"}</Modal.Heading>
-      </Modal.Header>
-      <Modal.Body>
-        <div class="flex flex-col gap-4">
-          <Pick variant={FIELD} label="Card type" items={CARD_TYPES.map((t) => ({ value: t.value, label: t.label }))} value={type} />
-          <p class="-mt-2 text-xs text-muted">{CARD_TYPES.find((t) => t.value === type())?.hint}</p>
-          <TextField variant={FIELD} label="Title (optional)" value={title} />
-          {() => {
-            const t = type();
-            return untrack(() => {
-              if (t === "markdown")
-                return (
-                  <div class="flex flex-col gap-1">
-                    <span class="text-sm font-medium">Text (Markdown)</span>
-                    <TextArea
-                      variant={FIELD}
-                      aria-label="Markdown text"
-                      class="min-h-[8rem] w-full font-mono text-sm"
-                      value={() => card().content ?? ""}
-                      onInput={(e) => patch({ content: e.currentTarget.value })}
-                    />
-                  </div>
-                );
-              if (t === "area")
-                return (
-                  <Pick
-                    variant={FIELD}
-                    label="Area"
-                    items={[{ value: "", label: "Choose an area…" }, ...areas().map((a) => ({ value: a.id, label: a.name }))]}
-                    value={areaId}
-                  />
-                );
-              if (t === "energy") return <p class="text-sm text-muted">Shows today's grid consumption, solar and cost from the Energy settings.</p>;
-              if (t === "widget")
-                return (
-                  <div class="flex flex-col gap-4">
-                    <SuggestInput
-                      label="Entity"
-                      options={entityIds().map((id) => ({ id, label: entityName(id) }))}
-                      placeholder="Type to search, e.g. climate.living_room"
-                      value={widgetEntity()}
-                      onChange={(v) => widgetEntity.set(v)}
-                    />
-                    {() => {
-                      const id = widgetEntity();
-                      if (!entityIds().includes(id)) return <p class="text-xs text-muted">Pick an entity to see its widgets.</p>;
-                      return untrack(() => (
-                        <WidgetPicker
-                          entityId={id}
-                          idPrefix={`card-${id}`}
-                          initial={
-                            card().entity === id && card().widget
-                              ? {
-                                  widget: card().widget!,
-                                  size: card().size,
-                                  options: card().options,
-                                }
-                              : null
-                          }
-                          onChange={(w) => widgetChoice.set(w)}
-                        />
-                      ));
-                    }}
-                  </div>
-                );
-              return (
-                <div class="flex flex-col gap-4">
-                  {t === "statistics" && <Pick variant={FIELD} label="Period" items={PERIODS} value={period} />}
-                  <EntityPicker
-                    value={() => card().entities ?? []}
-                    onChange={(ids) => patch({ entities: ids })}
-                    numericOnly={t === "sensor_graph" || t === "statistics"}
-                  />
-                </div>
-              );
-            });
-          }}
-        </div>
-      </Modal.Body>
-      <Modal.Footer>
-        <Button slot="close" variant="secondary">
-          Cancel
-        </Button>
-        <Button variant="primary" onPress={commit}>
-          {initial ? "Apply" : "Add"}
-        </Button>
-      </Modal.Footer>
-    </Modal.Content>
-  );
-}
-
-/** Ordered entity list with an autocomplete input. */
-function EntityPicker(props: { value: () => string[]; onChange: (ids: string[]) => void; numericOnly?: boolean }) {
-  return (
-    <div class="flex flex-col gap-2">
-      <span class="text-sm font-medium">Entities</span>
-      <EntityField
-        multiple
-        reorder
-        strict
-        emptyText="No entities yet."
-        placeholder="Type to search, e.g. light.kitchen"
-        filter={(id) => !props.numericOnly || Number.isFinite(Number(entity(id)()?.state)) || id.startsWith("sensor.")}
-        value={props.value}
-        onChange={(v) => props.onChange(Array.isArray(v) ? v : [])}
-      />
     </div>
   );
 }

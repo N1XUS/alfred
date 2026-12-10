@@ -1,7 +1,7 @@
 // Overview dashboard: a stored dashboard when one exists, otherwise auto-generated tiles grouped by area.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
-import { clientEffect, For, lazyComponent } from "@rivetjs/runtime/dom";
+import { clientEffect, For, lazyComponent, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Markdown } from "@rivetjs/ui/markdown";
 import { Segment } from "@rivetjs/ui/segment";
@@ -18,6 +18,9 @@ import { HistoryChart } from "../components/HistoryChart.tsx";
 import { formatNumber, isActive, now } from "../lib/format.ts";
 import { areaIcon, domainIcon, type IconData } from "../lib/icons.ts";
 import { isInternalDashboard } from "../widgets/prefs.ts";
+import { BadgeRow, dashboardContext, Gate, shownIds, viewportWidth } from "../components/dashboard/EntityChip.tsx";
+import { HeadingCard } from "../components/dashboard/HeadingCard.tsx";
+import { dashboardViews, isVisible, normalizeCard } from "../lib/visibility.ts";
 
 const DashboardEditor = lazyComponent(
   () => import("./DashboardEditor.tsx"),
@@ -33,6 +36,16 @@ const StatisticsCard = lazyComponent(
   () => import("../components/DashboardCards.tsx"),
   (m) => chunkLoaded(m).StatisticsCard,
   lazyOptions(() => <Skeleton class="col-span-full h-48 rounded-2xl" />, "this card"),
+);
+const ActivityCard = lazyComponent(
+  () => import("../components/DashboardCards.tsx"),
+  (m) => chunkLoaded(m).ActivityCard,
+  lazyOptions(() => <Skeleton class="col-span-full h-48 rounded-2xl" />, "this card"),
+);
+const KpiCard = lazyComponent(
+  () => import("../components/DashboardCards.tsx"),
+  (m) => chunkLoaded(m).KpiCard,
+  lazyOptions(() => <Skeleton class="col-span-2 h-[8.5rem] rounded-2xl" />, "this card"),
 );
 
 const DOMAIN_ORDER = [
@@ -254,26 +267,32 @@ function TileGrid(props: { ids: string[] }) {
   );
 }
 
-/** Consecutive `widget` cards share one grid. */
+/** Consecutive `widget` / `kpi` cards share one grid; each keeps its own visibility. */
 function WidgetCardGrid(props: { cards: DashboardCard[] }) {
   return (
     <div class={GRID_CLASS}>
-      {props.cards.map((c) =>
-        c.entity ? (
-          <EntityTile entityId={c.entity} widget={c.widget} size={c.size} options={c.options} />
-        ) : (
-          <div class="rounded-2xl border border-dashed border-separator p-4 text-sm text-muted">Widget card without an entity.</div>
-        ),
-      )}
+      {props.cards.map((c) => (
+        <Gate when={c.visibility}>
+          {c.type === "kpi" ? (
+            () => (shownIds([c.entity ?? c.entities?.[0] ?? ""]).length ? <KpiCard card={c} /> : null)
+          ) : c.entity ? (
+            () => (shownIds([c.entity!]).length ? <EntityTile entityId={c.entity!} widget={c.widget} size={c.size} options={c.options} /> : null)
+          ) : (
+            <div class="rounded-2xl border border-dashed border-separator p-4 text-sm text-muted">Widget card without an entity.</div>
+          )}
+        </Gate>
+      ))}
     </div>
   );
 }
 
-/** Split a view's cards into runs: widget cards grouped, the others one by one. */
+const GRIDDED = new Set(["widget", "kpi"]);
+
+/** Split a view's cards into runs: widget / KPI cards grouped, the others one by one. */
 function cardRuns(cards: DashboardCard[]): { widgets?: DashboardCard[]; card?: DashboardCard }[] {
   const out: { widgets?: DashboardCard[]; card?: DashboardCard }[] = [];
   for (const c of cards) {
-    if (c.type === "widget") {
+    if (GRIDDED.has(c.type)) {
       const last = out[out.length - 1];
       if (last?.widgets) last.widgets.push(c);
       else out.push({ widgets: [c] });
@@ -319,10 +338,34 @@ function AutoDashboard() {
   );
 }
 
+/** A card behind its visibility conditions; cards listing entities show only those the user may see. */
 function DashboardCardView(props: { card: DashboardCard }) {
+  return (
+    <Gate when={props.card.visibility}>
+      <CardBody card={props.card} />
+    </Gate>
+  );
+}
+
+function CardBody(props: { card: DashboardCard }) {
   const c = props.card;
+  if (c.type === "heading") return <HeadingCard card={c} />;
+  if (c.type === "activity") return <ActivityCard card={c} />;
   if (c.type === "energy") return <EnergyCard card={c} />;
-  if (c.type === "statistics") return <StatisticsCard card={c} />;
+  if (c.type === "statistics" || c.type === "sensor_graph") {
+    // Same card, entity list narrowed to what the user may see; hidden when nothing is left.
+    const ids = computed(() => shownIds(c.entities ?? []));
+    return (
+      <>
+        {() => {
+          const list = ids();
+          if (!list.length && (c.entities ?? []).length) return null;
+          const card = { ...c, entities: list };
+          return untrack(() => (c.type === "statistics" ? <StatisticsCard card={card} /> : <SensorGraphCard card={card} />));
+        }}
+      </>
+    );
+  }
   if (c.type === "markdown") {
     return (
       <div class="col-span-full rounded-2xl border border-separator bg-surface p-4">
@@ -331,56 +374,77 @@ function DashboardCardView(props: { card: DashboardCard }) {
       </div>
     );
   }
-  if (c.type === "sensor_graph") {
-    return (
-      <div class="col-span-full flex flex-col gap-4 rounded-2xl border border-separator bg-surface p-4">
-        {c.title && <h3 class="font-semibold">{c.title}</h3>}
-        {(c.entities ?? []).map((id) => (
-          <div>
-            <p class="mb-1 text-sm text-muted">{entityName(id)}</p>
-            <HistoryChart entityId={id} hours={24} unit={entity(id)()?.attributes.unit_of_measurement} height={140} />
-          </div>
-        ))}
-      </div>
-    );
+  if (c.type !== "area" && c.type !== "tile" && c.type !== "entities") {
+    return <div class="col-span-full rounded-2xl border border-dashed border-separator p-4 text-sm text-muted">Unsupported card type “{String(c.type)}”.</div>;
   }
   // `area_id` is the current field; older dashboards listed area ids in `entities`.
   const areaIds = c.area_id ? [c.area_id] : (c.entities ?? []);
-  const ids =
+  const ids = computed(() =>
     c.type === "area"
       ? entityIds().filter((id) => areaIds.includes(entityAreaId(id) ?? "") && !registryById().get(id)?.hidden)
-      : c.type === "tile" || c.type === "entities"
-        ? (c.entities ?? [])
-        : null;
-  if (!ids) {
-    return <div class="col-span-full rounded-2xl border border-dashed border-separator p-4 text-sm text-muted">Unsupported card type “{String(c.type)}”.</div>;
-  }
+      : shownIds(c.entities ?? []),
+  );
   return (
-    <div class="col-span-full">
-      {c.title && <h3 class="mb-3 text-sm font-semibold uppercase tracking-wide text-muted">{c.title}</h3>}
-      <TileGrid ids={ids} />
+    <Show when={ids().length > 0 || (isAdmin() && c.type !== "area")}>
+      <div class="col-span-full">
+        {c.title && <h3 class="mb-3 text-sm font-semibold uppercase tracking-wide text-muted">{c.title}</h3>}
+        <TileGrid ids={ids()} />
+      </div>
+    </Show>
+  );
+}
+
+function SensorGraphCard(props: { card: DashboardCard }) {
+  return (
+    <div class="col-span-full flex flex-col gap-4 rounded-2xl border border-separator bg-surface p-4">
+      {props.card.title && <h3 class="font-semibold">{props.card.title}</h3>}
+      {(props.card.entities ?? []).map((id) => (
+        <div>
+          <p class="mb-1 text-sm text-muted">{entityName(id)}</p>
+          <HistoryChart entityId={id} hours={24} unit={entity(id)()?.attributes.unit_of_measurement} height={140} />
+        </div>
+      ))}
     </div>
   );
 }
 
 function StoredDashboard(props: { dashboard: Dashboard }) {
   const view = signal<string | number | null>("0");
+  /** Views this viewer may see now, with their index in the dashboard (the segment key). */
+  const views = computed(() =>
+    dashboardViews(props.dashboard)
+      .map((v, i) => ({ v, key: String(i) }))
+      .filter((x) => isVisible(x.v.visibility, dashboardContext)),
+  );
+  /** The chosen view, else the first visible one (the chosen one may have just been hidden). */
+  const current = computed(() => views().find((x) => x.key === String(view() ?? "0")) ?? views()[0] ?? null);
+  const key = computed(() => current()?.key ?? null);
   return (
     <div class="flex flex-col gap-6">
-      {props.dashboard.views.length > 1 && (
-        <Segment aria-label="Views" selectedKey={view} class="self-start">
-          {props.dashboard.views.map((v, i) => (
-            <Segment.Item id={String(i)}>{v.title}</Segment.Item>
-          ))}
-        </Segment>
-      )}
+      {() =>
+        views().length > 1 ? (
+          <Segment aria-label="Views" selectedKey={view} class="self-start">
+            {views().map((x) => (
+              <Segment.Item id={x.key}>{x.v.title}</Segment.Item>
+            ))}
+          </Segment>
+        ) : null
+      }
       {() => {
-        const v = props.dashboard.views[Number(view() ?? 0)];
-        return v ? (
-          <div class="flex flex-col gap-6">
-            {cardRuns(v.cards).map((run) => (run.widgets ? <WidgetCardGrid cards={run.widgets} /> : <DashboardCardView card={run.card!} />))}
-          </div>
-        ) : null;
+        key();
+        const v = untrack(current)?.v;
+        return untrack(() =>
+          v ? (
+            <div class="flex flex-col gap-6">
+              <BadgeRow badges={v.badges} />
+              {cardRuns((Array.isArray(v.cards) ? v.cards : []).map(normalizeCard)).map((run) =>
+                run.widgets ? <WidgetCardGrid cards={run.widgets} /> : <DashboardCardView card={run.card!} />,
+              )}
+            </div>
+          ) : (
+            <Empty icon={Shapes} title="Nothing to show" description="This dashboard has no view for you right now." />
+          ),
+        );
       }}
     </div>
   );
@@ -412,6 +476,13 @@ export function Overview() {
       customizing,
     );
   };
+  // Screen-size visibility conditions re-check on resize.
+  clientEffect(() => {
+    const measure = () => viewportWidth.set(window.innerWidth);
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  });
   clientEffect(() => {
     api
       .dashboards()

@@ -647,13 +647,8 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             let mut d = match (args.get("dashboard").filter(|v| v.is_object()), args.get("add_cards").and_then(Value::as_array)) {
                 (Some(d), _) => d.clone(),
                 (None, Some(cards)) => {
-                    let mut d = before.clone().unwrap_or_else(|| json!({ "title": id, "cards": [] }));
-                    if !d.get("cards").is_some_and(Value::is_array) {
-                        d["cards"] = json!([]);
-                    }
-                    if let Some(a) = d["cards"].as_array_mut() {
-                        a.extend(cards.iter().cloned());
-                    }
+                    let mut d = before.clone().unwrap_or_else(|| json!({ "title": id, "icon": null, "views": [{ "title": "Home", "cards": [] }] }));
+                    append_cards(&mut d, cards, args.get("view"))?;
                     d
                 }
                 _ => bail!("dashboard or add_cards required"),
@@ -815,8 +810,57 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
     }
 }
 
+/// `save_dashboard` `add_cards`: append to a view (`view` = index or title; default the first). Dashboards stored with
+/// top-level `cards` (older saves) keep that shape.
+fn append_cards(d: &mut Value, cards: &[Value], view: Option<&Value>) -> Result<()> {
+    if let Some(views) = d.get_mut("views").and_then(Value::as_array_mut).filter(|v| !v.is_empty()) {
+        let i = match view {
+            None | Some(Value::Null) => 0,
+            Some(Value::Number(n)) => n.as_u64().map(|n| n as usize).filter(|n| *n < views.len()).ok_or_else(|| anyhow!("view index out of range"))?,
+            Some(Value::String(t)) => views.iter().position(|v| v.get("title").and_then(Value::as_str) == Some(t)).ok_or_else(|| anyhow!("no view titled \"{t}\""))?,
+            Some(_) => bail!("view: an index or a view title"),
+        };
+        let v = &mut views[i];
+        if !v.get("cards").is_some_and(Value::is_array) {
+            v["cards"] = json!([]);
+        }
+        if let Some(a) = v["cards"].as_array_mut() {
+            a.extend(cards.iter().cloned());
+        }
+        return Ok(());
+    }
+    if !d.get("cards").is_some_and(Value::is_array) {
+        d["cards"] = json!([]);
+    }
+    if let Some(a) = d["cards"].as_array_mut() {
+        a.extend(cards.iter().cloned());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
+    #[test]
+    fn add_cards_targets_a_view() {
+        let card = json!({ "type": "heading", "title": "Hi" });
+        let mut d = json!({ "views": [{ "title": "Home", "cards": [{ "type": "tile" }] }, { "title": "Garden" }] });
+        super::append_cards(&mut d, std::slice::from_ref(&card), None).unwrap();
+        assert_eq!(d["views"][0]["cards"].as_array().unwrap().len(), 2);
+        super::append_cards(&mut d, std::slice::from_ref(&card), Some(&json!("Garden"))).unwrap();
+        assert_eq!(d["views"][1]["cards"], json!([card]));
+        super::append_cards(&mut d, std::slice::from_ref(&card), Some(&json!(1))).unwrap();
+        assert_eq!(d["views"][1]["cards"].as_array().unwrap().len(), 2);
+        assert!(super::append_cards(&mut d, std::slice::from_ref(&card), Some(&json!(5))).is_err());
+        assert!(super::append_cards(&mut d, std::slice::from_ref(&card), Some(&json!("Attic"))).is_err());
+        assert!(d.get("cards").is_none(), "no stray top-level cards");
+        // Older top-level shape keeps its shape.
+        let mut old = json!({ "title": "x", "cards": [] });
+        super::append_cards(&mut old, std::slice::from_ref(&card), None).unwrap();
+        assert_eq!(old["cards"], json!([card]));
+    }
+
     #[test]
     fn log_redaction() {
         let s = super::redact_log("auth with Bearer abcdef123 token=xyz password: hunter2 id 0123456789abcdef0123456789abcdef ok");

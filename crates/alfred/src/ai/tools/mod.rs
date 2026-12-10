@@ -399,8 +399,16 @@ fn specs() -> Vec<Spec> {
         spec!("update_device", "Update device", Admin, false, false, "Rename a device or move it to an area (null clears).", obj(json!({"device_id": str_(), "name": str_(), "area_id": {"type": ["string", "null"]}}), &["device_id"])),
         // ---------------------------------------------------------------- dashboards
         spec!("list_dashboards", "List dashboards", Admin, true, false, "Dashboards with their cards.", obj(json!({}), &[])),
-        spec!("save_dashboard", "Save dashboard", Admin, false, false, "Create or replace a dashboard {id, title, cards:[{type, entities?, ...}]}. Use add_cards to append cards to an existing one instead.",
-            obj(json!({"id": str_(), "dashboard": {"type": "object"}, "add_cards": {"type": "array", "items": {"type": "object"}}}), &["id"])),
+        spec!("save_dashboard", "Save dashboard", Admin, false, false,
+            "Create or replace a dashboard {id, title, icon?, views:[{title, badges?, visibility?, cards:[…]}]}, or append with add_cards (+ view: index or title, default the first view). \
+             Card types: tile|entities {entities}, area {area_id}, widget {entity, widget?, size?}, sensor_graph|statistics {entities, period?}, energy, markdown {content}, \
+             heading {title, heading_style?: title|subtitle, icon?, badges?}, activity {entities?, area_id?, hours? (24), limit? (8), alfred? (true: include what Alfred did)}, \
+             kpi {entity, period?: hour|day|week|month (compare, default day), invert? (lower is better), icon?}. \
+             badges: [entity_id | {entity, name?, icon?, visibility?}] = chips above a view. \
+             visibility (any card, badge or view; all must hold): {condition:state, entity, state|state_not (string or list)}, {condition:numeric_state, entity, above?, below?}, \
+             {condition:screen, media_query | min_width/max_width px}, {condition:user, users:[user ids], roles?}, {condition:role, roles:[owner|admin|member|restricted|guest]}, {condition:and|or, conditions:[…]}. \
+             Visibility only declutters: what each user may see is enforced by their permission scope.",
+            obj(json!({"id": str_(), "dashboard": {"type": "object"}, "add_cards": {"type": "array", "items": {"type": "object"}}, "view": {"type": ["integer", "string"], "description": "add_cards target: view index or title"}}), &["id"])),
         spec!("delete_dashboard", "Delete dashboard", Admin, false, true, "Delete a dashboard.", obj(json!({"id": str_()}), &["id"])),
         // -------------------------------------------------------------- users/tokens
         spec!("list_users", "List users", Admin, true, false, "Users (no secrets).", obj(json!({}), &[])),

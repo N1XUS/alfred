@@ -433,8 +433,35 @@ export interface LogbookEntry {
   context_user_id: string | null;
 }
 
-export type DashboardCardType = "entities" | "tile" | "sensor_graph" | "area" | "markdown" | "energy" | "statistics" | "widget";
+export type DashboardCardType =
+  | "entities"
+  | "tile"
+  | "sensor_graph"
+  | "area"
+  | "markdown"
+  | "energy"
+  | "statistics"
+  | "widget"
+  | "heading"
+  | "activity"
+  | "kpi";
 export type StatPeriod = "hour" | "day" | "week" | "month";
+
+/**
+ * When a dashboard card, badge or view shows (Home Assistant's `visibility` shape, so imports map 1:1). Every condition
+ * in a list must hold. `user` / `role`: the signed-in user's id / role. `screen`: a media query, or `min_width` /
+ * `max_width` in CSS px.
+ */
+export type VisibilityCondition =
+  | { condition: "state"; entity: string; state?: string | string[]; state_not?: string | string[] }
+  | { condition: "numeric_state"; entity: string; above?: number | string; below?: number | string }
+  | { condition: "screen"; media_query?: string; min_width?: number; max_width?: number }
+  | { condition: "user"; users?: string[]; roles?: Role[] }
+  | { condition: "role"; roles: Role[] }
+  | { condition: "and" | "or"; conditions: VisibilityCondition[] };
+
+/** A chip in a view's badges row (or a heading card): an entity id, or an entity with overrides. */
+export type DashboardBadge = string | { entity: string; name?: string; icon?: string; visibility?: VisibilityCondition[] };
 
 export interface DashboardCard {
   type: DashboardCardType;
@@ -443,11 +470,35 @@ export interface DashboardCard {
   content?: string;
   area_id?: string;
   period?: StatPeriod;
-  /** `widget` cards: one entity shown with a chosen widget. */
+  /** `widget` / `kpi` cards: one entity (a widget card shows it with a chosen widget). */
   entity?: string;
   widget?: string;
   size?: "small" | "medium" | "large";
   options?: Dict;
+  /** Any card: shown only while every condition holds. */
+  visibility?: VisibilityCondition[];
+  /** `heading` cards: entity chips next to the title. */
+  badges?: DashboardBadge[];
+  /** `heading` cards: a large title (default) or a small section label. */
+  heading_style?: "title" | "subtitle";
+  /** `heading` / `kpi` cards: icon name (lucide or mdi style). */
+  icon?: string;
+  /** `activity` cards: how far back (default 24 h) and how many rows (default 8); `alfred: false` leaves out what Alfred did. */
+  hours?: number;
+  limit?: number;
+  alfred?: boolean;
+  /** `kpi` cards: lower is better (a drop reads as good). */
+  invert?: boolean;
+  [extra: string]: unknown;
+}
+
+export interface DashboardView {
+  title: string;
+  cards: DashboardCard[];
+  /** Entity chips above the cards. */
+  badges?: DashboardBadge[];
+  /** The view is listed only while every condition holds. */
+  visibility?: VisibilityCondition[];
   [extra: string]: unknown;
 }
 
@@ -455,7 +506,7 @@ export interface Dashboard {
   id: string;
   title: string;
   icon: string | null;
-  views: { title: string; cards: DashboardCard[]; [extra: string]: unknown }[];
+  views: DashboardView[];
   [extra: string]: unknown;
 }
 
