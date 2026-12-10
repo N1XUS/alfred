@@ -417,6 +417,7 @@ impl Bridge {
                     area_id: None,
                     platform: "mqtt".into(),
                     identifiers: vec![format!("zigbee2mqtt_{ieee}")],
+                    ..Default::default()
                 });
             }
         }
@@ -719,6 +720,7 @@ impl Integration for Zigbee2Mqtt {
             area_id: None,
             platform: DOMAIN.into(),
             identifiers: vec!["zigbee2mqtt_bridge".into()],
+            ..Default::default()
         };
         let w = Arc::downgrade(&bridge);
         let permit_owner: Arc<dyn EntityOwner> = Arc::new(FnOwner {

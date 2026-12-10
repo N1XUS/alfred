@@ -803,6 +803,7 @@ impl Shared {
             area_id,
             platform: "esphome".into(),
             identifiers: vec![mac.clone()],
+            ..Default::default()
         });
 
         let owner: Arc<dyn EntityOwner> = Arc::new(EsphomeOwner(self.me.clone()));

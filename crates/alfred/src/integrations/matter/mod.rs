@@ -253,6 +253,7 @@ impl Runtime {
                     Some(b) => format!("{fabric}-{node_id:016X}-{b}"),
                     None => format!("{fabric}-{node_id:016X}"),
                 }],
+                ..Default::default()
             });
             devices.insert(bridged, id.clone());
             id

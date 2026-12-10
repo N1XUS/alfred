@@ -267,6 +267,7 @@ impl Runtime {
                     area_id: hub.registry.device(&device_id).and_then(|d| d.area_id),
                     platform: self.domain.into(),
                     identifiers: vec![ident.clone()],
+                    ..Default::default()
                 });
             }
             let d = st.devices.entry(ident.clone()).or_insert(DevState { device_id: device_id.clone(), name: name.clone(), sw: None, last: now, last_packet: None, sleepy: false, away: false });
