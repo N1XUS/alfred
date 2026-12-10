@@ -11,7 +11,7 @@
 //! Username: the one set on the box; empty → the box's last-used user
 //! (`X_AVM-DE_GetUserList`), else `dslf-config` (old FRITZ!OS).
 
-use super::camera::digest::{cnonce, DigestChallenge};
+use super::digest::{cnonce, DigestChallenge};
 use super::router_presence::{self as rp, Brand, Client, Conn, FetchError, Info, Router, Source};
 use super::tvcommon::{clean_host, norm_mac};
 use super::{Integration, SetupCtx};
@@ -449,7 +449,7 @@ mod tests {
 
     fn check_digest(h: &axum::http::HeaderMap, method: &str, uri: &str) -> bool {
         let Some(a) = h.get("authorization").and_then(|v| v.to_str().ok()) else { return false };
-        let p = crate::integrations::camera::digest::parse_params(a.trim_start_matches("Digest "));
+        let p = crate::integrations::digest::parse_params(a.trim_start_matches("Digest "));
         let g = |k: &str| p.iter().find(|(pk, _)| pk == k).map(|(_, v)| v.clone()).unwrap_or_default();
         let ch = DigestChallenge { realm: "F!Box SOAP-Auth".into(), nonce: "n0nce".into(), opaque: None, algorithm: "MD5".into(), qop: Some("auth".into()) };
         let nc: u32 = u32::from_str_radix(&g("nc"), 16).unwrap_or(0);

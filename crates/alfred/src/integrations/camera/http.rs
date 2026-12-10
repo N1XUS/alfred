@@ -1,7 +1,7 @@
 //! HTTP access to cameras: basic / digest auth, optional TLS verification,
 //! credential-free error messages and URL redaction.
 
-use super::digest::DigestChallenge;
+use crate::integrations::digest::DigestChallenge;
 use anyhow::{anyhow, bail, Result};
 use axum::body::Bytes;
 use reqwest::header::{HeaderValue, AUTHORIZATION, WWW_AUTHENTICATE};
@@ -89,7 +89,7 @@ impl CamHttp {
                 let challenge = res.headers().get_all(WWW_AUTHENTICATE).iter().filter_map(|h| h.to_str().ok()).find_map(DigestChallenge::parse);
                 if let Some(ch) = challenge {
                     let path = path_and_query(&url);
-                    let header = ch.respond(method.as_str(), &path, &c.username, &c.password, 1, &super::digest::cnonce());
+                    let header = ch.respond(method.as_str(), &path, &c.username, &c.password, 1, &crate::integrations::digest::cnonce());
                     let res = client
                         .request(method, url.clone())
                         .header(AUTHORIZATION, HeaderValue::from_str(&header).map_err(|_| anyhow!("bad digest header"))?)

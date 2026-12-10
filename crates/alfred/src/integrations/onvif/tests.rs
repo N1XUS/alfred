@@ -8,7 +8,7 @@ use super::soap::*;
 use super::xml;
 use super::*;
 use crate::core::{Context, Target};
-use crate::integrations::camera::digest::{parse_params, DigestChallenge};
+use crate::integrations::digest::{parse_params, DigestChallenge};
 use crate::integrations::ConfigEntry;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 

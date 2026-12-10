@@ -11,7 +11,6 @@
 //! paths (`?authSig=`, see [`sign`]) are the other way to authorize `<img>` /
 //! WebSocket requests.
 
-pub mod digest;
 pub mod http;
 pub mod mjpeg;
 pub mod sign;

@@ -15,6 +15,7 @@ use std::sync::Arc;
 use tokio::task::JoinHandle;
 
 pub mod demo;
+pub mod digest; // HTTP digest auth (cameras, ONVIF, FRITZ!Box, Shelly)
 pub mod esphome;
 pub mod helpers;
 pub mod calendar;

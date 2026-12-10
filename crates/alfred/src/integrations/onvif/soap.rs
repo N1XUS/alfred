@@ -3,7 +3,7 @@
 //! SOAP Fault decoding. Passwords and credentialed URLs are never logged.
 
 use super::xml::{self, escape, Element};
-use crate::integrations::camera::digest::DigestChallenge;
+use crate::integrations::digest::DigestChallenge;
 use crate::integrations::camera::http::{clean, redact_url};
 use anyhow::{anyhow, bail, Result};
 use base64::Engine;
@@ -234,7 +234,7 @@ impl Soap {
                         Some(q) => format!("{}?{q}", parsed.path()),
                         None => parsed.path().to_owned(),
                     };
-                    let authz = ch.respond("POST", &path, &self.username, &self.password, 1, &crate::integrations::camera::digest::cnonce());
+                    let authz = ch.respond("POST", &path, &self.username, &self.password, 1, &crate::integrations::digest::cnonce());
                     res = send(Some(authz)).await.map_err(clean)?;
                 }
                 _ => {}
