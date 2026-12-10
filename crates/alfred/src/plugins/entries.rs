@@ -12,6 +12,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub(super) const K_ENTRY: &str = "plugin_entries/";
+/// Entries migrated from v1 options: entities registered before keep their ids.
+const K_LEGACY: &str = "plugin_entries_legacy/";
 const SETUP_TIMEOUT: Duration = Duration::from_secs(60);
 const FLOW_TIMEOUT: Duration = Duration::from_secs(60);
 /// Max states in one `set_states` call.
@@ -170,6 +172,7 @@ impl PluginManager {
         }
         self.entry_rt.lock().remove(entry_id);
         self.hub.storage.delete(&format!("{K_ENTRY}{entry_id}"))?;
+        self.hub.storage.delete(&format!("{K_LEGACY}{entry_id}"))?;
         Ok(())
     }
 
@@ -187,7 +190,11 @@ impl PluginManager {
         }
         let e = ConfigEntry { entry_id: ulid::Ulid::new().to_string().to_lowercase(), domain, title: name, options: opts, enabled: true };
         match self.hub.storage.set(&format!("{K_ENTRY}{}", e.entry_id), &e).and_then(|_| self.hub.storage.delete(&key).map(|_| ())) {
-            Ok(()) => self.log(id, "info", format!("migrated plugin options to config entry {}", e.entry_id)),
+            Ok(()) => {
+                // Its entities keep their ids: adopted on first registration.
+                let _ = self.hub.storage.set(&format!("{K_LEGACY}{}", e.entry_id), &true);
+                self.log(id, "info", format!("migrated plugin options to config entry {}", e.entry_id));
+            }
             Err(err) => self.log(id, "error", format!("migrating plugin options: {err:#}")),
         }
     }
@@ -433,7 +440,17 @@ impl PluginManager {
             Some(e) => format!("{e}:{unique_id}"),
             None => unique_id.clone(),
         };
-        let is_new = hub.registry.entity_by_unique_id(id, &uid).is_none();
+        let mut is_new = hub.registry.entity_by_unique_id(id, &uid).is_none();
+        if let (true, Some(eid)) = (is_new, &entry_id) {
+            // Migrated entry: take over the entity this plugin registered under
+            // the bare unique_id before it had entries (automations keep working).
+            if hub.storage.get::<bool>(&format!("{K_LEGACY}{eid}")).ok().flatten() == Some(true) {
+                if let Some(old) = hub.registry.entity_by_unique_id(id, &unique_id) {
+                    hub.registry.update_entity(&old.entity_id, |e| e.unique_id = Some(uid.clone()));
+                    is_new = false;
+                }
+            }
+        }
         let suggested = match (s("entity_id"), s("suggested_object_id")) {
             (Some(eid), _) => eid,
             (None, Some(obj)) => format!("{domain}.{}", slugify(&obj)),

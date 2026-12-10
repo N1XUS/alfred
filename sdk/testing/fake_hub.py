@@ -22,6 +22,15 @@ Without ``-e`` it starts a REPL (type ``help``). Commands:
     sleep <seconds>
     quit                                     send shutdown and exit
 
+  SDK v2 (``api = "2"``, ``multi_entry``; ``-c`` becomes the first entry):
+
+    entry-add <json-options> [title]         setup_entry for a new entry
+    entry-remove <entry_id>                  unload_entry
+    entries                                  list entries
+    flow [json-discovery]                    flow_start (source user / discovery)
+    flow-step <step_id> [json-input]         flow_step for the current flow
+    diag [entry_id]                          diagnostics
+
 Calls to services the plugin does not own are emulated: switch/light/fan/
 input_boolean turn_on/turn_off/toggle flip the target's state, notify.* is
 printed, anything else is logged and answered with an empty result.
@@ -48,6 +57,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 HUB_VERSION = "0.0.0-fakehub"
+HUB_API = 2
+ENTITY_V2_FIELDS = ("device_class", "unit_of_measurement", "state_class", "entity_category", "translation_key",
+                    "supported_features", "suggested_display_precision", "options")
 
 C = {
     "dim": "\033[2m", "red": "\033[31m", "green": "\033[32m", "yellow": "\033[33m",
@@ -102,6 +114,12 @@ class FakeHub:
         self.proc: Optional[asyncio.subprocess.Process] = None
         self.exited = asyncio.Event()
         self.changed = asyncio.Condition()
+        api = self.manifest.get("api", 1)
+        self.api = min(HUB_API, int(str(api).split(".")[0]))
+        self.multi_entry = bool(self.manifest.get("multi_entry")) and self.api >= 2
+        self.entries: Dict[str, dict] = {}
+        self.flow: Optional[dict] = None
+        self.next_entry = 1
 
     # ------------------------------------------------------------------ util
 
@@ -230,7 +248,11 @@ class FakeHub:
         for k in ("unique_id", "domain", "name"):
             if not p.get(k):
                 raise ValueError(f"register_entity: missing {k}")
-        existing = next((e for e, r in self.registry.items() if r["unique_id"] == p["unique_id"]), None)
+        uid = f"{p['entry_id']}:{p['unique_id']}" if p.get("entry_id") else p["unique_id"]
+        if p.get("entry_id") and p["entry_id"] not in self.entries:
+            raise ValueError(f"unknown entry_id {p['entry_id']}")
+        existing = next((e for e, r in self.registry.items() if r.get("_uid", r["unique_id"]) == uid), None)
+        p = {**p, "_uid": uid}
         eid = existing or p.get("entity_id")
         if not eid:
             base = f"{p['domain']}.{slug(p['name'])}"
@@ -239,7 +261,14 @@ class FakeHub:
                 eid, n = f"{base}_{n}", n + 1
         self.registry[eid] = p
         self.owned.add(eid)
-        attrs = {"friendly_name": p["name"], **({"icon": p["icon"]} if p.get("icon") else {}), **(p.get("attributes") or {})}
+        name = p["name"]
+        dev = p.get("device") or {}
+        if p.get("has_entity_name") and dev.get("name"):
+            name = f"{dev['name']} {name}" if name and name != dev["name"] else dev["name"]
+        attrs = {"friendly_name": name, **({"icon": p["icon"]} if p.get("icon") else {}), **(p.get("attributes") or {}),
+                 **{k: p[k] for k in ENTITY_V2_FIELDS if p.get(k) is not None}}
+        if p.get("entity_category") not in (None, "config", "diagnostic"):
+            raise ValueError("entity_category must be config or diagnostic")
         old = self.states.get(eid)
         self.write_state(eid, p.get("state") or (old or {}).get("state") or "unknown", attrs, merge=bool(old))
         self.say("green", "[hub]", f"registered {eid} ({p['domain']}, unique_id={p['unique_id']})")
@@ -250,6 +279,17 @@ class FakeHub:
         if eid not in self.owned:
             self.say("yellow", "[hub]", f"warning: set_state for entity not registered by plugin: {eid}")
         return self.write_state(eid, str(p["state"]), p.get("attributes") or {}, merge=p.get("merge", True))
+
+    async def m_set_states(self, p: dict) -> dict:
+        count, errors = 0, []
+        for it in p.get("states") or []:
+            eid = it.get("entity_id")
+            if eid not in self.owned:
+                errors.append({"entity_id": eid, "error": "not registered by this plugin"})
+                continue
+            self.write_state(eid, str(it.get("state", "unknown")), it.get("attributes") or {}, merge=it.get("merge", True))
+            count += 1
+        return {"count": count, "errors": errors}
 
     async def m_remove_entity(self, p: dict) -> dict:
         eid = p["entity_id"]
@@ -354,13 +394,35 @@ class FakeHub:
     async def initialize(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         result = await self.request("initialize", {
-            "hub_version": HUB_VERSION, "plugin_id": self.plugin_id,
-            "config": self.config, "config_dir": str(self.data_dir),
+            "hub_version": HUB_VERSION, "api": self.api, "plugin_id": self.plugin_id,
+            "config": {} if self.multi_entry else self.config, "multi_entry": self.multi_entry,
+            "config_dir": str(self.data_dir),
         })
         for s in (result or {}).get("services") or []:
             self.services[(s["domain"], s["service"])] = s
         names = [f"{d}.{s}" for d, s in self.services]
-        self.say("green", "[hub]", f"initialized; services announced: {names or 'none'}")
+        self.say("green", "[hub]", f"initialized (api {self.api}); services announced: {names or 'none'}")
+        if self.multi_entry and self.config != self.schema_defaults():
+            await self.entry_add(self.config, self.manifest.get("name", self.plugin_id))
+
+    async def entry_add(self, options: dict, title: str) -> None:
+        eid = f"entry{self.next_entry}"
+        self.next_entry += 1
+        options = {**self.schema_defaults(), **options}
+        self.entries[eid] = {"entry_id": eid, "title": title, "options": options}
+        try:
+            await self.request("setup_entry", {"entry_id": eid, "title": title, "options": options}, timeout=60)
+            self.say("green", "[hub]", f"entry {eid} ({title}) loaded")
+        except Exception as e:  # noqa: BLE001
+            self.say("red", "[hub]", f"entry {eid} ({title}) failed: {e}")
+            self.failed = True
+
+    def show_flow(self, r: dict) -> None:
+        self.say("blue", "[flow]", json.dumps(r, ensure_ascii=False))
+        if r.get("type") == "create_entry":
+            self.flow = None
+        elif r.get("type") == "abort":
+            self.flow = None
 
     async def shutdown(self) -> None:
         if self.exited.is_set():
@@ -450,6 +512,33 @@ class FakeHub:
                 self.say("green" if ok else "red", "[wait]", f"{len(self.owned)} entities registered (want {n}): {'ok' if ok else 'TIMEOUT'}")
                 if not ok:
                     self.failed = True
+            elif cmd == "entry-add":
+                await self.entry_add(json.loads(args[0]) if args else {}, args[1] if len(args) > 1 else self.manifest.get("name", self.plugin_id))
+            elif cmd == "entry-remove":
+                await self.request("unload_entry", {"entry_id": args[0]})
+                self.entries.pop(args[0], None)
+            elif cmd == "entries":
+                for e in self.entries.values():
+                    print(f"  {e['entry_id']:10} {e['title']:24} {json.dumps(e['options'], ensure_ascii=False)}")
+            elif cmd == "flow":
+                disc = json.loads(args[0]) if args else {}
+                self.flow = {"flow_id": uuid.uuid4().hex}
+                r = await self.request("flow_start", {"flow_id": self.flow["flow_id"], "source": "discovery" if disc else "user",
+                                                      "context": {}, "discovery": disc, "entries": list(self.entries.values())})
+                self.show_flow(r)
+            elif cmd == "flow-step":
+                if not self.flow:
+                    raise ValueError("no flow in progress (run 'flow')")
+                fid = self.flow["flow_id"]
+                r = await self.request("flow_step", {"flow_id": fid, "step_id": args[0],
+                                                     "input": json.loads(args[1]) if len(args) > 1 else None,
+                                                     "entries": list(self.entries.values())})
+                self.show_flow(r)
+                if r.get("type") == "create_entry":
+                    await self.entry_add({**(r.get("data") or {}), **(r.get("options") or {})}, r.get("title", ""))
+            elif cmd == "diag":
+                r = await self.request("diagnostics", {"entry_id": args[0] if args else None})
+                print(json.dumps(r, indent=2, ensure_ascii=False))
             else:
                 print(f"unknown command {cmd!r} (try 'help')")
         except Exception as e:  # noqa: BLE001

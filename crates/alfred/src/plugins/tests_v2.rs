@@ -122,6 +122,8 @@ async fn v2_plugin_entries_flows_entities_diagnostics() {
     install(d.path(), "acme", MANIFEST, MAIN);
     // v1-era single-instance options: migrated to the first entry.
     hub.storage.set("plugin_options/acme", &json!({"host": "h1", "token": "s3cr3t-tok"})).unwrap();
+    // ...and an entity it registered back then: keeps its id after the migration.
+    hub.registry.get_or_create_entity("acme", Some("temp"), "sensor.legacy_temp", None, None);
     let mgr = PluginManager::new(hub.clone());
     mgr.start().await;
     let logs = || format!("{:?}", mgr.logs("acme"));
@@ -134,7 +136,8 @@ async fn v2_plugin_entries_flows_entities_diagnostics() {
     until("entry h1 loaded", || mgr.entry_status(&mgr.entry(&e1).unwrap()).state == "loaded", logs).await;
 
     // Entity v2 fields → attributes; has_entity_name → "<device> <name>"; device v2.
-    let t = hub.states.get("sensor.acme_h1_temperature").unwrap_or_else(|| panic!("{:?}", hub.states.all().iter().map(|s| s.entity_id.clone()).collect::<Vec<_>>()));
+    assert_eq!(hub.registry.entity("sensor.legacy_temp").unwrap().unique_id.as_deref(), Some(format!("{e1}:temp").as_str()), "legacy entity adopted");
+    let t = hub.states.get("sensor.legacy_temp").unwrap_or_else(|| panic!("{:?}", hub.states.all().iter().map(|s| s.entity_id.clone()).collect::<Vec<_>>()));
     assert_eq!(t.state, "30", "schema default applied to entry options");
     assert_eq!((t.attributes["device_class"].as_str(), t.attributes["unit_of_measurement"].as_str(), t.attributes["state_class"].as_str()), (Some("temperature"), Some("°C"), Some("measurement")));
     assert_eq!(t.attributes["friendly_name"], "Acme h1 Temperature");
@@ -187,7 +190,7 @@ async fn v2_plugin_entries_flows_entities_diagnostics() {
     let r = hub.call_service("acme", "bump", Target::default(), obj(json!({"value": "42"})), Context::new()).await.unwrap();
     assert_eq!(r.response["count"], 3, "{:?}", r.response);
     assert_eq!(r.response["errors"][0]["entity_id"], "sensor.not_mine");
-    assert!(hub.states.is_state("sensor.acme_h1_temperature", "42") && hub.states.is_state("sensor.acme_h2_temperature", "42"));
+    assert!(hub.states.is_state("sensor.legacy_temp", "42") && hub.states.is_state("sensor.acme_h2_temperature", "42"));
 
     // Diagnostics: the plugin leaks its token; the hub redacts it anywhere.
     let diag = mgr.diagnostics("acme", Some(&e1)).await.unwrap();
@@ -220,8 +223,65 @@ async fn v2_plugin_entries_flows_entities_diagnostics() {
     // Multi-entry plugins have no single options form.
     assert!(mgr.set_options("acme", Map::new()).await.is_err());
     mgr.stop("acme").await.unwrap();
-    assert!(hub.states.is_state("sensor.acme_h1_temperature", STATE_UNAVAILABLE));
+    assert!(hub.states.is_state("sensor.legacy_temp", STATE_UNAVAILABLE));
     assert_eq!(mgr.entry_status(&mgr.entry(&e1).unwrap()).state, "not_loaded");
+}
+
+/// The shipped openweather example (SDK v2) against a local Open-Meteo fake:
+/// v1 options migrate to an entry, entities keep their ids, the flow adds a
+/// second location, diagnostics work.
+#[tokio::test]
+async fn openweather_example_runs_on_sdk_v2() {
+    if !has_python() {
+        return;
+    }
+    let fake = axum::Router::new().route(
+        "/v1/forecast",
+        axum::routing::get(|| async {
+            axum::Json(json!({
+                "current": {"temperature_2m": 21.5, "relative_humidity_2m": 40, "weather_code": 2, "wind_speed_10m": 3.0, "wind_direction_10m": 90, "pressure_msl": 1013.0, "is_day": 1},
+                "daily": {"time": ["2026-12-10"], "weather_code": [3], "temperature_2m_max": [22.0], "temperature_2m_min": [10.0], "precipitation_sum": [0.0]}
+            }))
+        }),
+    );
+    let addr = crate::testkit::serve(fake).await;
+    let (s, d) = Storage::temp();
+    let hub = Hub::new(s, d.path().to_owned()).unwrap();
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/examples/openweather");
+    let manifest = std::fs::read_to_string(example.join("plugin.toml")).unwrap().replace("[env]\n", &format!("[env]\nOPEN_METEO_URL = \"http://{addr}\"\n"));
+    install(d.path(), "openweather", &manifest, &std::fs::read_to_string(example.join("main.py")).unwrap());
+    hub.storage.set("plugin_options/openweather", &json!({"latitude": 52.5, "longitude": 13.4})).unwrap();
+    let legacy = hub.registry.get_or_create_entity("openweather", Some("temperature"), "sensor.outdoor_temperature", None, None).entity_id;
+    let mgr = PluginManager::new(hub.clone());
+    mgr.start().await;
+    let logs = || format!("{:?}", mgr.logs("openweather"));
+    assert_eq!(mgr.info("openweather").unwrap().api, 2);
+
+    until("migrated location updated", || hub.states.is_state(&legacy, "21.5"), logs).await;
+    let t = hub.states.get(&legacy).unwrap();
+    assert_eq!((t.attributes["device_class"].as_str(), t.attributes["unit_of_measurement"].as_str()), (Some("temperature"), Some("°C")));
+    let weather = hub.states.domain("weather");
+    assert_eq!(weather.len(), 1);
+    assert_eq!(weather[0].state, "partlycloudy");
+
+    let fm = FlowManager::new(crate::integrations::IntegrationManager::new(hub.clone()), mgr.clone());
+    let input = |v: Value| StepInput { input: Some(obj(v)), next_step_id: None };
+    let v = fm.start("openweather", "user", Map::new()).await.unwrap();
+    assert!(matches!(&v.result, FlowResult::Form { last_step: Some(true), .. }), "{v:?}");
+    let bad = fm.step(&v.flow_id, input(json!({"name": "Cabin", "latitude": 123, "longitude": 10}))).await.unwrap();
+    assert!(matches!(&bad.result, FlowResult::Form { errors, .. } if errors.contains_key("latitude")), "{bad:?}");
+    let dup = fm.step(&v.flow_id, input(json!({"name": "Again", "latitude": 52.5, "longitude": 13.4}))).await.unwrap();
+    assert!(matches!(&dup.result, FlowResult::Abort { reason, .. } if reason == "already_configured"), "{dup:?}");
+    let v = fm.start("openweather", "user", Map::new()).await.unwrap();
+    let done = fm.step(&v.flow_id, input(json!({"name": "Cabin", "latitude": 61.1, "longitude": 10.4}))).await.unwrap();
+    let st = done.entry.clone().unwrap_or_else(|| panic!("{done:?}"));
+    assert_eq!((st.state, st.entry.title.as_str()), ("loaded", "Cabin"));
+    until("cabin updated", || hub.states.is_state("sensor.cabin_temperature", "21.5"), logs).await;
+    assert_eq!(hub.states.get("sensor.cabin_temperature").unwrap().attributes["friendly_name"], "Cabin Temperature");
+
+    let diag = mgr.diagnostics("openweather", Some(&st.entry.entry_id)).await.unwrap();
+    assert_eq!(diag["data"]["entries"][0]["last_condition"], "partlycloudy", "{diag}");
+    mgr.stop("openweather").await.unwrap();
 }
 
 #[tokio::test]
