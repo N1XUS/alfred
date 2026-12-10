@@ -1,7 +1,9 @@
+// i18n: strict
 // App-wide confirmation dialog: `await confirm({ … })` from any handler; `<ConfirmHost />` is rendered once in App.
 import { signal } from "@rivetjs/reactivity";
 import { AlertDialog } from "@rivetjs/ui/alert-dialog";
 import { Button } from "@rivetjs/ui/button";
+import { t } from "../lib/i18n.ts";
 
 interface ConfirmRequest {
   title: string;
@@ -42,10 +44,10 @@ export function ConfirmHost() {
           <AlertDialog.Body>{req().body && <p class="text-sm text-muted">{req().body}</p>}</AlertDialog.Body>
           <AlertDialog.Footer>
             <Button variant="tertiary" onPress={() => settle(false)}>
-              Cancel
+              {t("common.action.cancel")}
             </Button>
             <Button variant={req().danger === false ? "primary" : "danger"} onPress={() => settle(true)}>
-              {req().confirmLabel ?? "Delete"}
+              {req().confirmLabel ?? t("common.action.delete")}
             </Button>
           </AlertDialog.Footer>
         </AlertDialog.Dialog>

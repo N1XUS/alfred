@@ -1,3 +1,4 @@
+// i18n: strict
 // Small shared building blocks used by every page.
 //
 // Form-control rule (product owner): controls placed on white / surface backgrounds (the main content panel, cards,
@@ -19,6 +20,7 @@ import { computed, signal, untrack, type Signal } from "@rivetjs/reactivity";
 import { errorMessage } from "../api/client.ts";
 import type { IconData } from "../lib/icons.ts";
 import { isChunkLoadError, recoverFromChunkError } from "../lib/chunks.ts";
+import { t } from "../lib/i18n.ts";
 
 /** Variant of form controls on surfaces (see the rule at the top of this file). */
 export const FIELD = "secondary" as const;
@@ -59,7 +61,7 @@ export function Loading(props: { label?: string }) {
   return (
     <div class="flex items-center justify-center gap-3 py-16 text-sm text-muted">
       <Spinner size="md" />
-      <span>{props.label ?? "Loading…"}</span>
+      <span>{props.label ?? t("common.status.loading")}</span>
     </div>
   );
 }
@@ -72,7 +74,7 @@ export function LoadError(props: { message: string; onRetry?: () => void }) {
       {props.onRetry && (
         <Button size="sm" variant="secondary" onPress={() => props.onRetry?.()}>
           <Icon icon={RefreshCw} size={14} />
-          Retry
+          {t("common.action.retry")}
         </Button>
       )}
     </EmptyState>
@@ -109,17 +111,21 @@ export function LazyLoadError(props: { error: unknown; what?: string }) {
   const detail = String((props.error as Error)?.message ?? props.error);
   return (
     <LoadError
-      message={stale ? `Alfred was updated and ${props.what ?? "this page"} needs a reload to load.` : `Could not load ${props.what ?? "this page"}: ${detail}`}
+      message={stale ? t("common.lazy.updated") : t("common.lazy.failed", { detail })}
       onRetry={() => location.reload()}
     />
   );
 }
 
 /** `lazyComponent` options: the given fallback plus the stale-chunk aware error view. */
+/** `what` ("the inbox") only names the chunk in the console when it fails to load; the message shown is generic. */
 export function lazyOptions(fallback: () => Content, what?: string) {
   return {
     fallback,
-    error: (err: unknown) => <LazyLoadError error={err} what={what} />,
+    error: (err: unknown) => {
+      console.warn(`[lazy] could not load ${what ?? "a chunk"}`, err); // i18n-ignore
+      return <LazyLoadError error={err} what={what} />;
+    },
   };
 }
 
@@ -226,11 +232,11 @@ export function FormDialog(props: {
       <Modal.Body>{props.children}</Modal.Body>
       <Modal.Footer>
         <Button slot="close" variant={props.cancelVariant ?? "secondary"}>
-          Cancel
+          {t("common.action.cancel")}
         </Button>
         <Button variant={props.danger ? "danger" : "primary"} isPending={props.pending} isDisabled={props.isDisabled} onPress={() => props.onSave()}>
           {props.saveIcon && <Icon icon={props.saveIcon} size={14} />}
-          {props.saveLabel ?? "Save"}
+          {props.saveLabel ?? t("common.action.save")}
         </Button>
       </Modal.Footer>
     </Modal.Content>

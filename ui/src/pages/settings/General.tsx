@@ -1,3 +1,4 @@
+// i18n: strict
 // Settings › General: home name, location, time zone, units, appearance and your account.
 import { Icon } from "@rivetjs/kit/icon";
 import { signal, untrack } from "@rivetjs/reactivity";
@@ -16,6 +17,8 @@ import { LocateButton } from "../../components/LocateButton.tsx";
 import { TimeZonePicker } from "../../components/TimeZonePicker.tsx";
 import { setTheme, theme } from "../../lib/theme.ts";
 import { AdminOnly } from "./AdminOnly.tsx";
+import { t } from "../../lib/i18n.ts";
+import { HubLanguages } from "../../components/LanguageSettings.tsx";
 
 export function GeneralSection() {
   const c = untrack(config);
@@ -53,7 +56,7 @@ export function GeneralSection() {
     const la = Number(lat());
     const lo = Number(lon());
     if (!lat().trim() || !lon().trim()) {
-      toast.danger("Enter the latitude and longitude");
+      toast.danger(t("settings.general.need_coords"));
       return;
     }
     if (
@@ -64,7 +67,7 @@ export function GeneralSection() {
       lo < -180 ||
       lo > 180
     ) {
-      toast.danger("Latitude / longitude are out of range");
+      toast.danger(t("settings.general.coords_range"));
       return;
     }
     const next = await attempt(
@@ -77,8 +80,8 @@ export function GeneralSection() {
           time_zone: tz(),
           unit_system: units() as "metric" | "imperial",
         }),
-      "Could not save settings",
-      "Settings saved",
+      t("settings.general.save_failed"),
+      t("settings.general.saved"),
       saving,
     );
     if (next) config.set(next);
@@ -87,32 +90,32 @@ export function GeneralSection() {
   return (
     <div class="grid gap-5 lg:grid-cols-[2fr_1fr]">
       <Panel>
-        <h2 class="mb-4 font-semibold">Home</h2>
+        <h2 class="mb-4 font-semibold">{t("settings.general.home")}</h2>
         {!isAdmin() && <AdminOnly />}
         <div class="grid gap-4 sm:grid-cols-2">
           <div class="sm:col-span-2">
             <TextField
               variant={FIELD}
-              label="Name"
+              label={t("settings.general.name")}
               value={name}
-              placeholder="Home"
+              placeholder={t("settings.general.name_placeholder")}
             />
           </div>
           <TextField
             variant={FIELD}
-            label="Latitude"
+            label={t("settings.general.latitude")}
             value={lat}
             inputMode="decimal"
           />
           <TextField
             variant={FIELD}
-            label="Longitude"
+            label={t("settings.general.longitude")}
             value={lon}
             inputMode="decimal"
           />
           <TextField
             variant={FIELD}
-            label="Elevation (m)"
+            label={t("settings.general.elevation")}
             value={elevation}
             inputMode="numeric"
           />
@@ -121,10 +124,10 @@ export function GeneralSection() {
           </div>
           <TimeZonePicker value={tz} />
           <Pick
-            label="Units"
+            label={t("settings.general.units")}
             items={[
-              { value: "metric", label: "Metric (°C, km)" },
-              { value: "imperial", label: "Imperial (°F, mi)" },
+              { value: "metric", label: t("settings.general.metric") },
+              { value: "imperial", label: t("settings.general.imperial") },
             ]}
             value={units}
           />
@@ -137,12 +140,12 @@ export function GeneralSection() {
             onPress={save}
           >
             <Icon icon={Save} size={16} />
-            Save
+            {t("common.action.save")}
           </Button>
           {() =>
             config() ? null : (
               <span class="text-xs text-muted">
-                Waiting for the hub's settings…
+                {t("settings.general.waiting")}
               </span>
             )
           }
@@ -150,16 +153,17 @@ export function GeneralSection() {
       </Panel>
       <div class="flex flex-col gap-5">
         <Panel>
-          <h2 class="mb-1 font-semibold">Appearance</h2>
-          <p class="mb-3 text-sm text-muted">Stored on this device.</p>
-          <Segment aria-label="Theme" selectedKey={themeKey}>
-            <Segment.Item id="system">System</Segment.Item>
-            <Segment.Item id="light">Light</Segment.Item>
-            <Segment.Item id="dark">Dark</Segment.Item>
+          <h2 class="mb-1 font-semibold">{t("settings.appearance.title")}</h2>
+          <p class="mb-3 text-sm text-muted">{t("settings.appearance.hint")}</p>
+          <Segment aria-label={t("settings.appearance.theme")} selectedKey={themeKey}>
+            <Segment.Item id="system">{t("settings.appearance.system")}</Segment.Item>
+            <Segment.Item id="light">{t("settings.appearance.light")}</Segment.Item>
+            <Segment.Item id="dark">{t("settings.appearance.dark")}</Segment.Item>
           </Segment>
         </Panel>
+        <HubLanguages />
         <Panel>
-          <h2 class="mb-3 font-semibold">Your account</h2>
+          <h2 class="mb-3 font-semibold">{t("settings.account.title")}</h2>
           <div class="flex items-center gap-3">
             <Avatar size="md">
               <Avatar.Fallback>
@@ -172,7 +176,7 @@ export function GeneralSection() {
               </p>
               <p class="truncate text-xs text-muted">
                 @{user()?.username}
-                {user()?.is_admin ? " · Administrator" : ""}
+                {user()?.is_admin ? ` · ${t("settings.account.administrator")}` : ""}
               </p>
             </div>
           </div>

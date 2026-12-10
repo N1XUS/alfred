@@ -1,3 +1,4 @@
+// i18n: strict
 // Settings: general config, areas, users, access tokens, AI provider, remote access (pairing QR), system.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
@@ -17,17 +18,18 @@ import { RemoteSection } from "./settings/Remote.tsx";
 import { SystemSection } from "./settings/System.tsx";
 import { AdminOnly } from "./settings/AdminOnly.tsx";
 import { sectionGroups, type SectionId } from "./settings/sections.ts";
+import { t } from "../lib/i18n.ts";
 
 const VoiceSection = lazyComponent(
   () => import("./Voice.tsx"),
   (m) => chunkLoaded(m).VoiceSection,
-  lazyOptions(() => <Loading />, "voice settings"),
+  lazyOptions(() => <Loading />, "voice settings"), // i18n-ignore
 );
 
 const ImportSection = lazyComponent(
   () => import("./ImportHa.tsx"),
   (m) => chunkLoaded(m).ImportSection,
-  lazyOptions(() => <Loading />, "the import tool"),
+  lazyOptions(() => <Loading />, "the import tool"), // i18n-ignore
 );
 
 export function Settings(props: { tab?: string }) {
@@ -62,11 +64,11 @@ export function Settings(props: { tab?: string }) {
   return (
     <div>
       <div class={{ "max-md:hidden": picked() }}>
-        <PageHeader title="Settings" />
+        <PageHeader title={t("settings.title")} />
       </div>
       <div class="md:grid md:grid-cols-[13.5rem_minmax(0,1fr)] md:gap-8">
         <nav
-          aria-label="Settings sections"
+          aria-label={t("settings.sections")}
           class={[
             "md:sticky md:top-4 md:self-start",
             picked() && "max-md:hidden",
@@ -86,7 +88,7 @@ export function Settings(props: { tab?: string }) {
                         tab() === t.id && picked() ? "page" : undefined
                       }
                       class={[
-                        "flex w-full items-center gap-3 px-3 py-3 text-left transition-colors md:rounded-xl md:py-2",
+                        "flex w-full items-center gap-3 px-3 py-3 text-start transition-colors md:rounded-xl md:py-2",
                         "hover:bg-default focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus",
                         tab() === t.id &&
                           "md:bg-accent-soft md:text-accent md:font-medium",
@@ -105,7 +107,7 @@ export function Settings(props: { tab?: string }) {
                       <Icon
                         icon={ChevronRight}
                         size={16}
-                        class="text-muted md:hidden"
+                        class="text-muted md:hidden rtl:-scale-x-100"
                       />
                     </button>
                   </li>
@@ -119,11 +121,11 @@ export function Settings(props: { tab?: string }) {
             <Button
               variant="ghost"
               size="sm"
-              class="-ml-2"
+              class="-ms-2"
               onPress={() => picked.set(false)}
             >
-              <Icon icon={ChevronLeft} size={18} />
-              Settings
+              <Icon icon={ChevronLeft} size={18} class="rtl:-scale-x-100" />
+              {t("settings.title")}
             </Button>
           </div>
           <h2 class="mb-5 text-3xl font-semibold tracking-[-0.035em] md:mb-4 md:text-2xl md:tracking-tight">
