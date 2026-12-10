@@ -1,3 +1,4 @@
+// i18n: strict
 // Glance controls for the smaller appliance domains: humidifier, water_heater, lawn_mower, plus the read-only
 // event (last press / ring) and image (still picture) cards.
 import { Icon } from "@rivetjs/kit/icon";
@@ -11,16 +12,16 @@ import { entity } from "../../api/ws.ts";
 import { EntitySlider } from "../../components/controls.tsx";
 import { Pick } from "../../components/Pick.tsx";
 import { Tip } from "../../components/Tip.tsx";
-import { cap, formatNumber, relativeTime } from "../../lib/format.ts";
+import { cap, formatNumber, relativeTime, stateWord } from "../../lib/format.ts";
 import { list, num } from "../caps.ts";
-import { WidgetFrame, WidgetHeader } from "../parts.tsx";
+import { modeWord, WidgetFrame, WidgetHeader } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
+import { t, tOr } from "../../lib/i18n.ts";
 
-const label = (s: string) => cap(s.replace(/_/g, " "));
+/** Device activity in words (`dashboards.widget.activity.<state>`), else the shared state word. */
+const activity = (s: string) => tOr(`dashboards.widget.activity.${s}`, stateWord(s));
 
 // ---------------------------------------------------------------- humidifier
-
-const HUMIDIFIER_ACTION: Record<string, string> = { humidifying: "Humidifying", drying: "Drying", idle: "Idle", off: "Off" };
 
 export function HumidifierControls(props: { entityId: string }) {
   const st = entity(props.entityId);
@@ -28,19 +29,19 @@ export function HumidifierControls(props: { entityId: string }) {
   const run = (service: string, data: Record<string, unknown>) => void callService("humidifier", service, { entity_id: props.entityId, ...data });
   const modes = computed(() => list(a().available_modes).map(String));
   const current = () => num(a().current_humidity);
-  const action = () => (typeof a().action === "string" ? HUMIDIFIER_ACTION[a().action as string] ?? label(a().action as string) : undefined);
+  const action = () => (typeof a().action === "string" ? activity(a().action as string) : undefined);
   return (
     <div class="flex flex-col gap-3">
       <div class="text-sm">
         <span class="text-muted">
-          {current() !== undefined ? `${formatNumber(current()!)}% now` : ""}
+          {current() !== undefined ? t("dashboards.widget.appliance.humidity_now", { pct: formatNumber(current()!) }) : ""}
           {action() && st()?.state === "on" ? ` · ${action()}` : ""}
         </span>
       </div>
       <EntitySlider
-        label="Target humidity"
+        label={t("dashboards.widget.climate.target_humidity")}
         showOutput
-        format={(n) => `${n}%`}
+        format={(n) => t("dashboards.widget.percent", { pct: formatNumber(n, 0) })}
         value={() => num(a().humidity) ?? 50}
         min={num(a().min_humidity) ?? 0}
         max={num(a().max_humidity) ?? 100}
@@ -49,8 +50,8 @@ export function HumidifierControls(props: { entityId: string }) {
       />
       {modes().length > 0 && (
         <Pick
-          aria-label="Mode"
-          items={modes().map((m) => ({ value: m, label: label(m) }))}
+          aria-label={t("dashboards.widget.appliance.mode")}
+          items={modes().map((m) => ({ value: m, label: modeWord(m) }))}
           value={String(a().mode ?? "")}
           isDisabled={isUnavailable(st())}
           onChange={(v) => run("set_mode", { mode: v })}
@@ -86,11 +87,11 @@ export function WaterHeaterControls(props: { entityId: string; size?: "sm" | "md
   const step = () => num(a().target_temp_step) ?? 0.5;
   const unit = () => String(a().unit_of_measurement ?? "°C").replace(/^°?C$/, "°").replace(/^°?F$/, "°F");
   const bump = (d: number) => {
-    const t = target();
-    if (t === undefined) return;
+    const cur = target();
+    if (cur === undefined) return;
     const min = num(a().min_temp) ?? 30;
     const max = num(a().max_temp) ?? 70;
-    run("set_temperature", { temperature: Math.min(max, Math.max(min, Math.round((t + d) / step()) * step())) });
+    run("set_temperature", { temperature: Math.min(max, Math.max(min, Math.round((cur + d) / step()) * step())) });
   };
   const modes = computed(() => list(a().operation_list).map(String));
   const off = () => st()?.state === "off";
@@ -98,17 +99,17 @@ export function WaterHeaterControls(props: { entityId: string; size?: "sm" | "md
   return (
     <div class="flex flex-col gap-3">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-sm text-muted tabular-nums">{num(a().current_temperature) !== undefined ? `${formatNumber(num(a().current_temperature)!)}${unit()} now` : ""}</span>
+        <span class="text-sm text-muted tabular-nums">{num(a().current_temperature) !== undefined ? t("dashboards.widget.appliance.temp_now", { temp: `${formatNumber(num(a().current_temperature)!)}${unit()}` }) : ""}</span>
         {(f() & WH_TARGET) !== 0 && (
           <div class="flex items-center gap-2">
-            <Tip label="Lower target temperature">
-              <Button isIconOnly size={props.size ?? "sm"} variant="secondary" aria-label="Lower target temperature" isDisabled={disabled() || target() === undefined} onPress={() => bump(-step())}>
+            <Tip label={t("dashboards.widget.climate.lower")}>
+              <Button isIconOnly size={props.size ?? "sm"} variant="secondary" aria-label={t("dashboards.widget.climate.lower")} isDisabled={disabled() || target() === undefined} onPress={() => bump(-step())}>
                 <Icon icon={Minus} size={16} />
               </Button>
             </Tip>
             <span class="min-w-[2.75rem] text-center text-base font-semibold tabular-nums">{target() !== undefined ? `${formatNumber(target()!)}${unit()}` : "–"}</span>
-            <Tip label="Raise target temperature">
-              <Button isIconOnly size={props.size ?? "sm"} variant="secondary" aria-label="Raise target temperature" isDisabled={disabled() || target() === undefined} onPress={() => bump(step())}>
+            <Tip label={t("dashboards.widget.climate.raise")}>
+              <Button isIconOnly size={props.size ?? "sm"} variant="secondary" aria-label={t("dashboards.widget.climate.raise")} isDisabled={disabled() || target() === undefined} onPress={() => bump(step())}>
                 <Icon icon={Plus} size={16} />
               </Button>
             </Tip>
@@ -119,16 +120,16 @@ export function WaterHeaterControls(props: { entityId: string; size?: "sm" | "md
         {(f() & WH_MODE) !== 0 && modes().length > 0 && (
           <Pick
             class="flex-1"
-            aria-label="Operation mode"
-            items={modes().map((m) => ({ value: m, label: label(m) }))}
+            aria-label={t("dashboards.widget.appliance.operation_mode")}
+            items={modes().map((m) => ({ value: m, label: modeWord(m) }))}
             value={String(a().operation_mode ?? st()?.state ?? "")}
             isDisabled={disabled()}
             onChange={(v) => run("set_operation_mode", { operation_mode: v })}
           />
         )}
         {(f() & WH_ON_OFF) !== 0 && (
-          <Tip label={off() ? "Turn on" : "Turn off"}>
-            <Button isIconOnly size={props.size ?? "sm"} variant={off() ? "secondary" : "primary"} aria-label={off() ? "Turn on" : "Turn off"} isDisabled={disabled()} onPress={() => run(off() ? "turn_on" : "turn_off")}>
+          <Tip label={off() ? t("dashboards.widget.control.turn_on") : t("dashboards.widget.control.turn_off")}>
+            <Button isIconOnly size={props.size ?? "sm"} variant={off() ? "secondary" : "primary"} aria-label={off() ? t("dashboards.widget.control.turn_on") : t("dashboards.widget.control.turn_off")} isDisabled={disabled()} onPress={() => run(off() ? "turn_on" : "turn_off")}>
               <Icon icon={Power} size={14} />
             </Button>
           </Tip>
@@ -154,7 +155,6 @@ export function WaterHeaterWidget(props: WidgetProps) {
 const LM_START = 1;
 const LM_PAUSE = 2;
 const LM_DOCK = 4;
-const MOWER_ACTIVITY: Record<string, string> = { mowing: "Mowing", docked: "Docked", paused: "Paused", returning: "Going home", error: "Needs help" };
 
 export function LawnMowerControls(props: { entityId: string; size?: "sm" | "md" }) {
   const st = entity(props.entityId);
@@ -165,7 +165,7 @@ export function LawnMowerControls(props: { entityId: string; size?: "sm" | "md" 
   const disabled = () => isUnavailable(st());
   return (
     <div class="flex flex-col gap-3">
-      <span class={["text-sm font-medium", st()?.state === "error" ? "text-danger" : "text-foreground"]}>{MOWER_ACTIVITY[st()?.state ?? ""] ?? label(st()?.state ?? "")}</span>
+      <span class={["text-sm font-medium", st()?.state === "error" ? "text-danger" : "text-foreground"]}>{st()?.state ? activity(st()!.state) : ""}</span>
       <div class="flex items-center gap-1.5">
         <Button
           size={props.size ?? "sm"}
@@ -175,11 +175,11 @@ export function LawnMowerControls(props: { entityId: string; size?: "sm" | "md" 
           onPress={() => run(mowing() ? "pause" : "start_mowing")}
         >
           <Icon icon={mowing() ? Pause : Play} size={14} />
-          {mowing() ? "Pause" : st()?.state === "paused" ? "Resume" : "Mow"}
+          {mowing() ? t("dashboards.widget.control.pause") : st()?.state === "paused" ? t("dashboards.widget.control.resume") : t("dashboards.widget.control.mow")}
         </Button>
         {has(LM_DOCK) && (
-          <Tip label="Send to dock">
-            <Button size={props.size ?? "sm"} variant="secondary" isIconOnly aria-label="Send to dock" isDisabled={disabled() || st()?.state === "docked"} onPress={() => run("dock")}>
+          <Tip label={t("dashboards.widget.appliance.send_to_dock")}>
+            <Button size={props.size ?? "sm"} variant="secondary" isIconOnly aria-label={t("dashboards.widget.appliance.send_to_dock")} isDisabled={disabled() || st()?.state === "docked"} onPress={() => run("dock")}>
               <Icon icon={House} size={14} />
             </Button>
           </Tip>
@@ -214,11 +214,11 @@ export function EventSummary(props: { entityId: string }) {
       <Icon icon={Bell} size={16} class={when() ? "text-accent" : "text-muted"} />
       {when() ? (
         <span>
-          <span class="font-medium">{label(String(st()?.attributes.event_type ?? "event"))}</span>
+          <span class="font-medium">{st()?.attributes.event_type ? cap(String(st()!.attributes.event_type).replace(/_/g, " ")) : t("common.state.event_default")}</span>
           <span class="text-muted"> · {relativeTime(when())}</span>
         </span>
       ) : (
-        <span class="text-muted">Nothing yet</span>
+        <span class="text-muted">{t("dashboards.widget.appliance.nothing_yet")}</span>
       )}
     </div>
   );
@@ -252,7 +252,7 @@ export function ImageView(props: { entityId: string; class?: string }) {
       fallback={
         <div class={["flex w-full items-center justify-center gap-2 rounded-lg bg-surface-secondary py-8 text-sm text-muted", props.class]}>
           <Icon icon={ImageOff} size={16} />
-          {unavailable() ? "Image unavailable" : "No image yet"}
+          {unavailable() ? t("dashboards.widget.appliance.image_unavailable") : t("dashboards.widget.appliance.no_image")}
         </div>
       }
     >

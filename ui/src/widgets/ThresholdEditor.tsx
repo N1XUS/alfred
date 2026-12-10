@@ -1,3 +1,4 @@
+// i18n: strict
 // Editor for sensor.big_icon threshold rules: "below X → color + icon", ending with an "otherwise" rule.
 import { Icon } from "@rivetjs/kit/icon";
 import { Button } from "@rivetjs/ui/button";
@@ -5,9 +6,9 @@ import { Pick } from "../components/Pick.tsx";
 import { NumberField } from "@rivetjs/ui/number-field";
 import { Plus, RotateCcw, Trash2 } from "lucide";
 import { FIELD, FIELD_CLASS } from "../components/common.tsx";
-import { cap } from "../lib/format.ts";
 import { RULE_ICON_NAMES, RULE_ICONS, TONE_NAMES, TONES, type ThresholdRule, type ToneName } from "./sensor/thresholds.ts";
 import { Tip } from "../components/Tip.tsx";
+import { t } from "../lib/i18n.ts";
 
 export function ThresholdEditor(props: { rules: () => ThresholdRule[]; preset: ThresholdRule[]; unit?: string; onChange: (rules: ThresholdRule[]) => void }) {
   /** Bounded rules ascending, then the open-ended one. */
@@ -31,20 +32,23 @@ export function ThresholdEditor(props: { rules: () => ThresholdRule[]; preset: T
   };
   return (
     <fieldset class="flex flex-col gap-2">
-      <legend class="mb-1 text-sm font-medium">Colors and icons by value{props.unit ? ` (${props.unit})` : ""}</legend>
+      <legend class="mb-1 text-sm font-medium">
+        {props.unit ? t("dashboards.widget.threshold.title_unit", { unit: props.unit }) : t("dashboards.widget.threshold.title")}
+      </legend>
       {() =>
         ordered().map((rule, i, all) => (
           <div class="grid grid-cols-[6.5rem_minmax(0,1fr)_minmax(0,1fr)_2rem] items-center gap-2">
             {rule.below === null ? (
-              <span class="text-sm text-muted">{all.length > 1 ? "Otherwise" : "Always"}</span>
+              <span class="text-sm text-muted">{all.length > 1 ? t("dashboards.widget.threshold.otherwise") : t("dashboards.widget.threshold.always")}</span>
             ) : (
               <div class="flex min-w-0 items-center gap-1">
                 <span class="text-sm text-muted" aria-hidden="true">
+                  {/* i18n-ignore */}
                   &lt;
                 </span>
                 <NumberField
                   class={`${FIELD_CLASS.numberField} min-w-0 flex-1`}
-                  aria-label={`Rule ${i + 1}: below${props.unit ? ` (${props.unit})` : ""}`}
+                  aria-label={props.unit ? t("dashboards.widget.threshold.below_unit", { n: i + 1, unit: props.unit }) : t("dashboards.widget.threshold.below", { n: i + 1 })}
                   value={rule.below}
                   formatOptions={{ maximumFractionDigits: 2 }}
                   onChange={(v: number) => Number.isFinite(v) && set(i, { below: v })}
@@ -60,8 +64,8 @@ export function ThresholdEditor(props: { rules: () => ThresholdRule[]; preset: T
               <Pick
                 variant={FIELD}
                 class="pick-fluid min-w-0 flex-1"
-                aria-label={`Rule ${i + 1}: color`}
-                items={TONE_NAMES.map((t) => ({ value: t, label: cap(t) }))}
+                aria-label={t("dashboards.widget.threshold.color", { n: i + 1 })}
+                items={TONE_NAMES.map((tone) => ({ value: tone, label: t(`dashboards.widget.threshold.tone.${tone}`) }))}
                 value={rule.color}
                 onChange={(v: string) => set(i, { color: v as ToneName })}
               />
@@ -71,10 +75,10 @@ export function ThresholdEditor(props: { rules: () => ThresholdRule[]; preset: T
               <Pick
                 variant={FIELD}
                 class="pick-fluid min-w-0 flex-1"
-                aria-label={`Rule ${i + 1}: icon`}
+                aria-label={t("dashboards.widget.threshold.icon", { n: i + 1 })}
                 items={RULE_ICON_NAMES.map((n) => ({
                   value: n,
-                  label: cap(n.replace(/-/g, " ")),
+                  label: t(`dashboards.widget.threshold.icon_name.${n.replace(/-/g, "_")}`),
                 }))}
                 value={rule.icon}
                 onChange={(v: string) => set(i, { icon: v })}
@@ -83,8 +87,8 @@ export function ThresholdEditor(props: { rules: () => ThresholdRule[]; preset: T
             {rule.below === null ? (
               <span class="size-8" />
             ) : (
-              <Tip label="Remove rule">
-                <Button isIconOnly size="sm" variant="ghost" aria-label={`Remove rule ${i + 1}`} onPress={() => remove(i)}>
+              <Tip label={t("dashboards.widget.threshold.remove")}>
+                <Button isIconOnly size="sm" variant="ghost" aria-label={t("dashboards.widget.threshold.remove_n", { n: i + 1 })} onPress={() => remove(i)}>
                   <Icon icon={Trash2} size={14} />
                 </Button>
               </Tip>
@@ -95,11 +99,11 @@ export function ThresholdEditor(props: { rules: () => ThresholdRule[]; preset: T
       <div class="flex flex-wrap gap-2">
         <Button size="sm" variant="secondary" onPress={add}>
           <Icon icon={Plus} size={14} />
-          Add threshold
+          {t("dashboards.widget.threshold.add")}
         </Button>
         <Button size="sm" variant="ghost" onPress={() => props.onChange(props.preset)}>
           <Icon icon={RotateCcw} size={14} />
-          Reset to preset
+          {t("dashboards.widget.threshold.reset")}
         </Button>
       </div>
     </fieldset>

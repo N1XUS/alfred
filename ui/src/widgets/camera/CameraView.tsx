@@ -1,3 +1,4 @@
+// i18n: strict
 // Live camera view: player (WebRTC → MSE → MJPEG → snapshot, see player.ts) with mode badge, mute, reconnect and the
 // PTZ overlay, plus the `camera.live` widget.
 import { Icon } from "@rivetjs/kit/icon";
@@ -16,6 +17,7 @@ import type { WidgetProps } from "../types.ts";
 import { CameraPlayer, MODE_LABEL, type PlayerStatus } from "./player.ts";
 import { CameraFrame, CameraOff, CameraSnapshot, CaptionBar, FIT } from "./Snapshot.tsx";
 import { Tip } from "../../components/Tip.tsx";
+import { t } from "../../lib/i18n.ts";
 
 const PILL = "pointer-events-none flex items-center gap-1.5 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm";
 
@@ -64,13 +66,13 @@ export function CameraLive(props: {
       {!cameraLive(st()) && <CameraOff entityId={props.entityId} compact={props.compact} />}
       {cameraLive(st()) && (
         <>
-          <div class="absolute left-2 top-2 flex items-center gap-1.5">
+          <div class="absolute start-2 top-2 flex items-center gap-1.5">
             <span class={PILL} data-camera-mode={status().mode ?? ""} title={status().error}>
               <span
                 class={["size-1.5 rounded-full", status().phase === "playing" ? "bg-success" : status().phase === "retrying" ? "bg-danger" : "bg-warning"]}
               />
               {props.label ? `${props.label} · ` : ""}
-              {status().mode ? MODE_LABEL[status().mode!] : "Connecting"}
+              {status().mode === "snapshot" ? t("dashboards.widget.camera.snapshot") : status().mode ? MODE_LABEL[status().mode!] : t("dashboards.widget.camera.connecting")}
             </span>
           </div>
           {status().phase === "connecting" && !props.compact && (
@@ -81,25 +83,25 @@ export function CameraLive(props: {
           {status().phase === "retrying" && (
             <div class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/60 p-3 text-center text-white">
               {!props.compact && (
-                <p class="max-w-xs text-xs text-white/80">
-                  {status().error ?? "Stream lost"} · retrying in {status().retryIn ?? 0} s
+                <p class="max-w-xs text-xs text-white/80" title={status().error}>
+                  {t("dashboards.widget.camera.retrying", { n: status().retryIn ?? 0 })}
                 </p>
               )}
               <Button size="sm" variant="secondary" onPress={() => player?.reconnect()}>
                 <Icon icon={RefreshCw} size={14} />
-                Reconnect
+                {t("dashboards.widget.camera.reconnect")}
               </Button>
             </div>
           )}
           {isVideo() && status().phase === "playing" && (
-            <div class="absolute right-2 top-2">
-              <Tip label={muted() ? "Unmute" : "Mute"}>
+            <div class="absolute end-2 top-2">
+              <Tip label={muted() ? t("dashboards.widget.media.unmute") : t("dashboards.widget.media.mute")}>
                 <Button
                   isIconOnly
                   size="sm"
                   variant="ghost"
                   class="bg-black/45 text-white hover:bg-black/65"
-                  aria-label={muted() ? "Unmute" : "Mute"}
+                  aria-label={muted() ? t("dashboards.widget.media.unmute") : t("dashboards.widget.media.mute")}
                   onPress={() => {
                     muted.update((m) => !m);
                     player?.setMuted(muted());
@@ -156,28 +158,29 @@ function PtzControls(props: { entityId: string; compact?: boolean }) {
   };
   return (
     <>
+      {/* PTZ pad: physical directions, not mirrored in right-to-left languages. */}
       <div class="absolute bottom-2 left-2 grid grid-cols-3 grid-rows-3 rounded-2xl bg-black/40 p-0.5 backdrop-blur-sm" data-ptz="pad">
         <span />
-        <PtzButton label="Tilt up" icon={ChevronUp} move={{ tilt: "UP" }} onStart={start} onStop={stop} />
+        <PtzButton label={t("dashboards.widget.camera.tilt_up")} icon={ChevronUp} move={{ tilt: "UP" }} onStart={start} onStop={stop} />
         <span />
-        <PtzButton label="Pan left" icon={ChevronLeft} move={{ pan: "LEFT" }} onStart={start} onStop={stop} />
+        <PtzButton label={t("dashboards.widget.camera.pan_left")} icon={ChevronLeft} move={{ pan: "LEFT" }} onStart={start} onStop={stop} />
         <span />
-        <PtzButton label="Pan right" icon={ChevronRight} move={{ pan: "RIGHT" }} onStart={start} onStop={stop} />
+        <PtzButton label={t("dashboards.widget.camera.pan_right")} icon={ChevronRight} move={{ pan: "RIGHT" }} onStart={start} onStop={stop} />
         <span />
-        <PtzButton label="Tilt down" icon={ChevronDown} move={{ tilt: "DOWN" }} onStart={start} onStop={stop} />
+        <PtzButton label={t("dashboards.widget.camera.tilt_down")} icon={ChevronDown} move={{ tilt: "DOWN" }} onStart={start} onStop={stop} />
         <span />
       </div>
       <div class="absolute bottom-2 right-2 flex flex-col rounded-2xl bg-black/40 p-0.5 backdrop-blur-sm" data-ptz="zoom">
-        <PtzButton label="Zoom in" icon={ZoomIn} move={{ zoom: "ZOOM_IN" }} onStart={start} onStop={stop} />
-        <PtzButton label="Zoom out" icon={ZoomOut} move={{ zoom: "ZOOM_OUT" }} onStart={start} onStop={stop} />
+        <PtzButton label={t("dashboards.widget.camera.zoom_in")} icon={ZoomIn} move={{ zoom: "ZOOM_IN" }} onStart={start} onStop={stop} />
+        <PtzButton label={t("dashboards.widget.camera.zoom_out")} icon={ZoomOut} move={{ zoom: "ZOOM_OUT" }} onStart={start} onStop={stop} />
       </div>
       {presets().length > 0 && !props.compact && (
-        <div class="absolute right-12 top-2 w-36">
+        <div class="absolute end-12 top-2 w-36">
           <Pick
             variant={FIELD}
-            aria-label="PTZ preset"
+            aria-label={t("dashboards.widget.camera.ptz_preset")}
             class="w-full"
-            items={[{ value: "", label: "Preset…" }, ...presets().map((p) => ({ value: p.token, label: p.name }))]}
+            items={[{ value: "", label: t("dashboards.widget.camera.preset_placeholder") }, ...presets().map((p) => ({ value: p.token, label: p.name }))]}
             value={preset}
             onChange={(v: string) => v && ptz({ move_mode: "GotoPreset", preset: v })}
           />

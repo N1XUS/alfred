@@ -1,3 +1,4 @@
+// i18n: strict
 // CSS-only arc rendering (conic-gradient ring + radial mask): gauges and dials without SVG.
 // Angles: 0° = top, clockwise. Arcs sweep `SWEEP` degrees starting at `START` (bottom-left to bottom-right).
 

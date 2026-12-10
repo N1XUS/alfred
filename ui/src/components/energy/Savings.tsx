@@ -1,3 +1,4 @@
+// i18n: strict
 // Energy page panel: what Alfred saved (heating against a plain thermostat, car charged in the cheapest
 // hours, watering skipped for rain …) per week / 30 days / year, and tips for saving more with an
 // estimate per month. Energy wasted (heating with a window open, devices on in an empty house …) is
@@ -14,14 +15,13 @@ import { api } from "../../api/client.ts";
 import { analyzeSavings, dismissTip, getSavings, type SavedAmount, type SavingsPeriod, type SavingsReport, type SavingsTip } from "../../api/savings.ts";
 import { attempt, isAdmin } from "../../api/store.ts";
 import { ask } from "../../lib/chat.ts";
-import { formatNumber, money, relativeTime } from "../../lib/format.ts";
+import { formatCalendarDate, formatNumber, money } from "../../lib/format.ts";
+import { t } from "../../lib/i18n.ts";
 import type { IconData } from "../../lib/icons.ts";
 import { navigate } from "../../router.ts";
 import { Panel, SectionTitle } from "../common.tsx";
 import { Tip } from "../Tip.tsx";
 
-const SPAN: Record<SavingsPeriod, string> = { week: "this week", month: "in the last 30 days", year: "in the last year" };
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const domainIcon = (d: string): IconData => (d === "heating" ? Flame : d === "ev" ? Car : d === "irrigation" ? Droplets : d === "mower" ? Sprout : Sparkles);
 
@@ -31,14 +31,21 @@ const wasteIcon = (k: string): IconData =>
 /** "45 min", "3.5 h". */
 function span(from: string, to: string): string {
   const min = Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 60_000));
-  return min < 60 ? `${min} min` : `${formatNumber(min / 60, min < 600 ? 1 : 0)} h`;
+  return min < 60 ? t("energy.unit.minutes", { n: formatNumber(min, 0) }) : t("energy.unit.hours", { n: formatNumber(min / 60, min < 600 ? 1 : 0) });
 }
 
 const amount = (a: SavedAmount) => (a.money ? money(a.value, a.unit) : `${formatNumber(a.value, 0)} ${a.unit}`);
 
+/** "12 Jan" for a `YYYY-MM-DD` day (a calendar date: no zone shift). */
 function shortDate(iso: string): string {
-  const [, m, d] = iso.split("-");
-  return `${Number(d)} ${MONTHS[Number(m) - 1]}`;
+  const [y, m, d] = iso.split("-").map(Number);
+  return formatCalendarDate(new Date(y, m - 1, d), { day: "numeric", month: "short" });
+}
+
+/** "Jan 26" for a `YYYY-MM` month. */
+function shortMonth(ym: string): string {
+  const [y, m] = ym.split("-").map(Number);
+  return formatCalendarDate(new Date(y, m - 1, 1), { month: "short", year: "2-digit" });
 }
 
 export function Savings() {
@@ -68,28 +75,28 @@ export function Savings() {
     if (r.period !== "year") return r.days.map((d) => ({ label: shortDate(d.date), saved: d.money }));
     const byMonth = new Map<string, number>();
     for (const d of r.days) byMonth.set(d.date.slice(0, 7), (byMonth.get(d.date.slice(0, 7)) ?? 0) + d.money);
-    return [...byMonth].map(([k, v]) => ({ label: `${MONTHS[Number(k.slice(5)) - 1]} ${k.slice(2, 4)}`, saved: Math.round(v * 100) / 100 }));
+    return [...byMonth].map(([k, v]) => ({ label: shortMonth(k), saved: Math.round(v * 100) / 100 }));
   });
   const others = computed(() => (report()?.saved ?? []).filter((a) => !a.money && a.value >= 0.5));
   const partial = computed(() => {
     const r = report();
-    return r && r.days_tracked > 0 && r.days_tracked < r.days.length && r.tracked_since ? `Tracking since ${shortDate(r.tracked_since)}.` : "";
+    return r && r.days_tracked > 0 && r.days_tracked < r.days.length && r.tracked_since ? t("energy.savings.tracking_since", { date: shortDate(r.tracked_since) }) : "";
   });
 
-  const act = async (t: SavingsTip) => {
-    if (t.action.ask) {
+  const act = async (tip: SavingsTip) => {
+    if (tip.action.ask) {
       navigate("/");
-      void ask(t.action.ask);
+      void ask(tip.action.ask);
       return;
     }
-    if (!t.action.service) return;
-    const [domain, service] = t.action.service.split(".");
+    if (!tip.action.service) return;
+    const [domain, service] = tip.action.service.split(".");
     await attempt(async () => {
-      await api.callService(domain, service, t.action.data ?? {});
+      await api.callService(domain, service, tip.action.data ?? {});
       window.dispatchEvent(new CustomEvent(`alfred:${domain}`));
-      toast.success(`${t.title}: done`);
+      toast.success(t("energy.savings.tip_done", { title: tip.title }));
       await load();
-    }, `Could not apply “${t.title}”`);
+    }, t("energy.savings.tip_failed", { title: tip.title }));
   };
   const analyzing = signal(false);
   const runAi = async () => {
@@ -97,40 +104,41 @@ export function Savings() {
       async () => {
         await analyzeSavings();
         await load();
-        toast.success("AI looked at your data", { description: "Its tips are marked with a sparkle." });
+        toast.success(t("energy.savings.ai_done"), { description: t("energy.savings.ai_done_hint") });
       },
-      "Could not get AI tips",
+      t("energy.savings.ai_failed"),
       undefined,
       analyzing,
     );
   };
-  const hide = async (t: SavingsTip) => {
+  const hide = async (tip: SavingsTip) => {
     await attempt(async () => {
-      await dismissTip(t.id);
-      report.update((r) => (r ? { ...r, tips: r.tips.filter((x) => x.id !== t.id) } : r));
-    }, "Could not hide the tip");
+      await dismissTip(tip.id);
+      report.update((r) => (r ? { ...r, tips: r.tips.filter((x) => x.id !== tip.id) } : r));
+    }, t("energy.savings.hide_failed"));
   };
 
   return (
     <Show when={!failed()}>
       <Panel>
         <SectionTitle
-          title="Savings"
+          title={t("energy.savings.title")}
           icon={PiggyBank}
           actions={
-            <Segment aria-label="Savings period" size="sm" selectedKey={picked}>
-              <Segment.Item id="week">Week</Segment.Item>
-              <Segment.Item id="month">30 days</Segment.Item>
-              <Segment.Item id="year">Year</Segment.Item>
+            <Segment aria-label={t("energy.savings.period")} size="sm" selectedKey={picked}>
+              <Segment.Item id="week">{t("energy.range.week")}</Segment.Item>
+              <Segment.Item id="month">{t("energy.savings.days_30")}</Segment.Item>
+              <Segment.Item id="year">{t("energy.range.year")}</Segment.Item>
             </Segment>
           }
         />
-        <Show when={report()} fallback={<p class="py-6 text-center text-sm text-muted">Loading savings…</p>}>
+        <Show when={report()} fallback={<p class="py-6 text-center text-sm text-muted">{t("energy.savings.loading")}</p>}>
           <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <span class="text-3xl font-semibold tabular-nums tracking-tight">{money(report()!.money, report()!.unit)}</span>
             <span class="text-sm text-muted">
-              saved {SPAN[period()]}
-              {others().length ? `, plus ${others().map(amount).join(", ")}` : ""}
+              {others().length
+                ? t("energy.savings.saved_plus", { period: period(), others: others().map(amount).join(", ") })
+                : t("energy.savings.saved", { period: period() })}
             </span>
           </div>
           <Show when={report()!.days_tracked === 0}>
@@ -162,10 +170,10 @@ export function Savings() {
               <BarChart
                 data={bars()}
                 index="label"
-                series={[{ key: "saved", label: "Saved", color: "var(--success)" }]}
+                series={[{ key: "saved", label: t("energy.savings.saved_series"), color: "var(--success)" }]}
                 height={160}
                 valueFormatter={(v: number) => money(v, report()!.unit)}
-                aria-label={`Money saved per ${period() === "year" ? "month" : "day"}`}
+                aria-label={t("energy.savings.chart_aria", { per: period() === "year" ? "month" : "day" })}
               />
             </div>
           </Show>
@@ -173,13 +181,13 @@ export function Savings() {
           <Show when={report()!.waste?.count > 0}>
             <div class="mt-5 border-t border-separator/60 pt-4">
               <div class="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 class="text-sm font-medium">Wasted {SPAN[period()]}</h3>
+                <h3 class="text-sm font-medium">{t("energy.savings.wasted", { period: period() })}</h3>
                 <span class="text-sm tabular-nums text-danger">
                   {money(report()!.waste.money, report()!.waste.unit)}
-                  <span class="ml-1.5 text-muted">· {formatNumber(report()!.waste.kwh, 1)} kWh</span>
+                  <span class="ms-1.5 text-muted">{`· ${formatNumber(report()!.waste.kwh, 1)} kWh`}</span>
                 </span>
               </div>
-              <p class="text-xs text-muted">Energy used when it could have been off. Waste that keeps coming back shows up below as a rule to add.</p>
+              <p class="text-xs text-muted">{t("energy.savings.waste_hint")}</p>
               <ul class="mt-3 flex flex-col gap-2">
                 <For each={report()!.waste.by_kind} by={(k) => k.kind}>
                   {(k) => (
@@ -187,20 +195,20 @@ export function Savings() {
                       <Icon icon={wasteIcon(k().kind)} size={16} class="shrink-0 text-muted" />
                       <span class="min-w-0 flex-1">
                         {k().label}
-                        <span class="ml-1.5 text-xs text-muted">{k().count === 1 ? "once" : `${k().count} times`}</span>
+                        <span class="ms-1.5 text-xs text-muted">{t("energy.savings.times", { n: k().count })}</span>
                       </span>
                       <span class="shrink-0 tabular-nums">{k().money >= 0.005 ? money(k().money, report()!.waste.unit) : k().kwh >= 0.01 ? `${formatNumber(k().kwh, 2)} kWh` : "–"}</span>
                     </li>
                   )}
                 </For>
               </ul>
-              <ul class="mt-3 flex flex-col gap-1 border-l-2 border-separator/60 pl-3">
+              <ul class="mt-3 flex flex-col gap-1 border-s-2 border-separator/60 ps-3">
                 <For each={report()!.waste.recent} by={(e) => `${e.kind}|${e.name}|${e.start}`}>
                   {(e) => (
                     <li class="text-xs leading-snug text-muted">
                       <span class="text-foreground">{e().name}</span> · {e().label.toLowerCase()} · {span(e().start, e().end)}
-                      {e().ongoing ? " · now" : ` · ${relativeTime(e().end)}`}
-                      {e().estimated ? " (estimated)" : ""}
+                      {` · ${e().ongoing ? t("energy.savings.now") : t("energy.savings.ago", { at: e().end })}`}
+                      {e().estimated ? ` ${t("energy.savings.estimated")}` : ""}
                     </li>
                   )}
                 </For>
@@ -213,50 +221,50 @@ export function Savings() {
               <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
                 <h3 class="flex items-center gap-2 text-sm font-medium">
                   <Icon icon={Lightbulb} size={16} class="text-warning" />
-                  Ways to save more
+                  {t("energy.savings.tips_title")}
                   <Show when={report()!.tips_monthly >= 0.5}>
-                    <span class="font-normal text-muted">· about {money(report()!.tips_monthly, report()!.unit, 0)} a month</span>
+                    <span class="font-normal text-muted">{`· ${t("energy.savings.tips_monthly", { amount: money(report()!.tips_monthly, report()!.unit, 0) })}`}</span>
                   </Show>
                 </h3>
                 <Show when={isAdmin()}>
-                  <Tip label="Sends a summary of your energy data and the weather forecast to your AI provider">
+                  <Tip label={t("energy.savings.ai_privacy")}>
                     <Button size="sm" variant="secondary" isPending={analyzing()} onPress={() => void runAi()}>
                       <Icon icon={Sparkles} size={16} />
-                      {report()!.ai?.at ? "Look again with AI" : "Find more with AI"}
+                      {report()!.ai?.at ? t("energy.savings.ai_again") : t("energy.savings.ai_find")}
                     </Button>
                   </Tip>
                 </Show>
               </div>
               <Show when={report()!.ai?.at}>
-                <p class="text-xs text-muted">AI looked at your data {relativeTime(report()!.ai!.at!)}; it looks again every week.</p>
+                <p class="text-xs text-muted">{t("energy.savings.ai_at", { at: report()!.ai!.at! })}</p>
               </Show>
               <Show when={report()!.tips.length === 0}>
-                <p class="py-2 text-sm text-muted">No tips right now. The AI can look for more in your heating, meters, devices and the coming week's weather.</p>
+                <p class="py-2 text-sm text-muted">{t("energy.savings.no_tips")}</p>
               </Show>
               <ul class="flex flex-col divide-y divide-separator/60">
-                <For each={report()!.tips} by={(t) => t.id}>
-                  {(t) => (
+                <For each={report()!.tips} by={(tip) => tip.id}>
+                  {(tip) => (
                     <li class="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:gap-3">
                       <div class="min-w-0 flex-1">
                         <p class="text-sm font-medium">
-                          <Show when={t().kind === "ai"}>
-                            <Icon icon={Sparkles} size={14} class="mr-1.5 inline align-[-2px] text-accent" title="Found by AI" />
+                          <Show when={tip().kind === "ai"}>
+                            <Icon icon={Sparkles} size={14} class="me-1.5 inline align-[-2px] text-accent" title={t("energy.savings.found_by_ai")} />
                           </Show>
-                          {t().title}
-                          <Show when={t().monthly != null}>
-                            <span class="ml-2 font-normal tabular-nums text-success">≈ {money(t().monthly!, t().unit, t().monthly! >= 10 ? 0 : 2)} a month</span>
+                          {tip().title}
+                          <Show when={tip().monthly != null}>
+                            <span class="ms-2 font-normal tabular-nums text-success">{t("energy.savings.tip_monthly", { amount: money(tip().monthly!, tip().unit, tip().monthly! >= 10 ? 0 : 2) })}</span>
                           </Show>
                         </p>
-                        <p class="text-xs leading-snug text-muted">{t().why}</p>
+                        <p class="text-xs leading-snug text-muted">{tip().why}</p>
                       </div>
                       <div class="flex shrink-0 items-center gap-1">
-                        <Show when={isAdmin() || !!t().action.ask}>
-                          <Button size="sm" variant={t().action.ask ? "secondary" : "primary"} onPress={() => void act(t())}>
-                            {t().action.label}
+                        <Show when={isAdmin() || !!tip().action.ask}>
+                          <Button size="sm" variant={tip().action.ask ? "secondary" : "primary"} onPress={() => void act(tip())}>
+                            {tip().action.label}
                           </Button>
                         </Show>
-                        <Tip label="Hide for 30 days">
-                          <Button size="sm" variant="ghost" isIconOnly aria-label={`Hide “${t().title}”`} onPress={() => void hide(t())}>
+                        <Tip label={t("energy.savings.hide")}>
+                          <Button size="sm" variant="ghost" isIconOnly aria-label={t("energy.savings.hide_aria", { title: tip().title })} onPress={() => void hide(tip())}>
                             <Icon icon={X} size={16} />
                           </Button>
                         </Tip>

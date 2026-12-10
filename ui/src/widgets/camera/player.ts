@@ -1,3 +1,4 @@
+// i18n: strict
 // Live camera player in plain TS (no framework, no dependencies). Tries the camera's stream types in order:
 // WebRTC (go2rtc `api/ws` signalling over the hub's `api/webrtc/<id>` WebSocket) → MSE (fMP4 over the same socket)
 // → MJPEG (<img> on a signed `api/camera_proxy_stream`) → snapshot refresh. A mode that fails before it plays falls
@@ -29,6 +30,8 @@ interface PlayerOptions {
   onStatus: (s: PlayerStatus) => void;
 }
 
+/** Technical stream names (diagnostics; the UI says "Snapshot" through `dashboards.widget.camera.snapshot`). */
+// i18n-ignore
 export const MODE_LABEL: Record<PlayerMode, string> = { web_rtc: "WebRTC", mse: "MSE", mjpeg: "MJPEG", snapshot: "Snapshot" };
 
 /** Codecs offered for MSE (go2rtc's list); only the ones the browser can play are sent. */

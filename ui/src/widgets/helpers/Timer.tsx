@@ -1,3 +1,4 @@
+// i18n: strict
 // timer.countdown: live countdown of a timer helper with start / pause / cancel (and finish in the detail dialog).
 import { Icon } from "@rivetjs/kit/icon";
 import { computed } from "@rivetjs/reactivity";
@@ -10,6 +11,7 @@ import { EntityTitle, WidgetFrame } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
 import { mmss, parseDuration } from "../../lib/format.ts";
 import { ticker } from "../../components/live.tsx";
+import { t } from "../../lib/i18n.ts";
 
 /** Seconds of an HA duration ("0:05:00", "1 day, 2:00:00"); 0 when unreadable. */
 const durationSeconds = (v: unknown): number => parseDuration(v) ?? 0;
@@ -38,23 +40,23 @@ function TimerControls(props: { entityId: string; showFinish?: boolean; size?: "
         active() ? (
           <Button size={props.size ?? "sm"} variant="secondary" isDisabled={isUnavailable(st())} onPress={() => run("pause")}>
             <Icon icon={Pause} size={14} />
-            Pause
+            {t("dashboards.widget.control.pause")}
           </Button>
         ) : (
           <Button size={props.size ?? "sm"} variant="primary" isDisabled={isUnavailable(st())} onPress={() => run("start")}>
             <Icon icon={Play} size={14} />
-            {st()?.state === "paused" ? "Resume" : "Start"}
+            {st()?.state === "paused" ? t("dashboards.widget.control.resume") : t("dashboards.widget.control.start")}
           </Button>
         )
       }
       <Button size={props.size ?? "sm"} variant="ghost" isDisabled={idle()} onPress={() => run("cancel")}>
         <Icon icon={Square} size={12} />
-        Cancel
+        {t("dashboards.widget.control.cancel")}
       </Button>
       {props.showFinish && (
         <Button size={props.size ?? "sm"} variant="ghost" isDisabled={idle()} onPress={() => run("finish")}>
           <Icon icon={SkipForward} size={14} />
-          Finish
+          {t("dashboards.widget.control.finish")}
         </Button>
       )}
     </div>

@@ -1,3 +1,4 @@
+// i18n: strict
 // calendar.agenda: the next 7 days of a calendar (calendar.get_events), grouped by day,
 // the event in progress marked. Adding and changing events goes through the assistant.
 import { computed, signal } from "@rivetjs/reactivity";
@@ -7,6 +8,7 @@ import { entity } from "../../api/ws.ts";
 import { dayLabel, houseDay, timeOnly } from "../../lib/format.ts";
 import { EntityTitle, WidgetFrame } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
+import { t } from "../../lib/i18n.ts";
 
 interface CalendarEvent {
   uid: string;
@@ -61,9 +63,9 @@ export function Agenda(props: { entityId: string; preview?: boolean; maxHeight?:
     <div class={["min-h-0 flex-1 overflow-y-auto", props.maxHeight]}>
       {() =>
         events() === null ? (
-          <p class="py-2 text-xs text-muted">Loading…</p>
+          <p class="py-2 text-xs text-muted">{t("common.status.loading")}</p>
         ) : !groups().length ? (
-          <p class="py-2 text-xs text-muted">Nothing in the next 7 days.</p>
+          <p class="py-2 text-xs text-muted">{t("dashboards.widget.calendar.empty", { days: 7 })}</p>
         ) : null
       }
       <For each={groups()} by={(g) => g.key}>
@@ -73,7 +75,7 @@ export function Agenda(props: { entityId: string; preview?: boolean; maxHeight?:
             <ul class="flex flex-col gap-1">
               {g().items.map((ev) => (
                 <li class="flex items-baseline gap-2.5">
-                  <span class="w-12 shrink-0 text-xs tabular-nums text-muted">{isDate(ev.start) ? "All day" : timeOnly(ev.start)}</span>
+                  <span class="w-12 shrink-0 text-xs tabular-nums text-muted">{isDate(ev.start) ? t("dashboards.widget.calendar.all_day") : timeOnly(ev.start)}</span>
                   <span class={["mt-1 size-1.5 shrink-0 self-start rounded-full", live(ev) ? "bg-accent" : "bg-separator"]} aria-hidden="true" />
                   <span class="min-w-0 flex-1">
                     <span class={["block truncate text-sm", live(ev) ? "font-medium text-foreground" : "text-foreground"]}>{ev.summary}</span>

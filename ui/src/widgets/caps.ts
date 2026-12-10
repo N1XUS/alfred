@@ -1,3 +1,4 @@
+// i18n: strict
 // Capability helpers over entity state attributes, following Home Assistant conventions
 // (`supported_features` bitmask, `supported_color_modes`, `effect_list`, `hvac_modes`, …).
 // Alfred integrations may also send `supported_features` as a string list ("brightness", "rgb", …): both are accepted.

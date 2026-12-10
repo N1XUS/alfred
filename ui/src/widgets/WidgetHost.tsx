@@ -1,3 +1,4 @@
+// i18n: strict
 // Renders one entity through the widget registry: explicit widget (dashboard card) > entity default > domain default.
 import { computed, untrack } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";

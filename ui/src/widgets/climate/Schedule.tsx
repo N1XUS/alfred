@@ -1,3 +1,4 @@
+// i18n: strict
 // Weekly thermostat schedule: per-day time blocks with a target temperature.
 // Reads the `schedule` attribute ({mon: [{from, to, temperature}], …}) and saves with `climate.set_schedule`.
 import { TimeInput } from "../../components/DateTimeInputs.tsx";
@@ -8,33 +9,19 @@ import { Button } from "@rivetjs/ui/button";
 import { NumberField } from "@rivetjs/ui/number-field";
 import { CalendarClock, Copy, Plus, RotateCcw, Save, Trash2 } from "lucide";
 import { callService } from "../../api/store.ts";
+import { formatNumber } from "../../lib/format.ts";
 import type { State } from "../../api/types.ts";
 import { entity } from "../../api/ws.ts";
 import { climateLimits, climateTarget } from "../caps.ts";
 import { TONE } from "../arc.tsx";
 import { FIELD_CLASS } from "../../components/common.tsx";
 import { Tip } from "../../components/Tip.tsx";
+import { t } from "../../lib/i18n.ts";
 
 export const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 export type Day = (typeof DAYS)[number];
-const DAY_LABEL: Record<Day, string> = {
-  mon: "Monday",
-  tue: "Tuesday",
-  wed: "Wednesday",
-  thu: "Thursday",
-  fri: "Friday",
-  sat: "Saturday",
-  sun: "Sunday",
-};
-const DAY_SHORT: Record<Day, string> = {
-  mon: "Mon",
-  tue: "Tue",
-  wed: "Wed",
-  thu: "Thu",
-  fri: "Fri",
-  sat: "Sat",
-  sun: "Sun",
-};
+const dayLabel = (d: Day) => t(`dashboards.widget.schedule.day.${d}`);
+const dayShort = (d: Day) => t(`dashboards.widget.schedule.day_short.${d}`);
 
 export interface Block {
   from: string;
@@ -46,7 +33,7 @@ type Draft = Record<Day, DraftBlock[]>;
 
 let seq = 0;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-const minutes = (t: string) => (TIME.test(t) ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) : t === "24:00" ? 1440 : NaN);
+const minutes = (s: string) => (TIME.test(s) ? Number(s.slice(0, 2)) * 60 + Number(s.slice(3)) : s === "24:00" ? 1440 : NaN);
 const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
 function readSchedule(st: State | undefined): Record<Day, Block[]> {
@@ -78,17 +65,18 @@ function dayErrors(blocks: Block[]): string[] {
   const sorted = [...blocks].sort((a, b) => minutes(a.from) - minutes(b.from));
   sorted.forEach((b, i) => {
     const f = minutes(b.from);
-    const t = minutes(b.to);
-    if (Number.isNaN(f) || Number.isNaN(t)) errs.push(`Block ${i + 1}: use HH:MM times.`);
-    else if (t <= f) errs.push(`${b.from}–${b.to}: the end must be after the start.`);
-    if (i > 0 && minutes(sorted[i - 1].to) > f) errs.push(`${sorted[i - 1].from}–${sorted[i - 1].to} overlaps ${b.from}–${b.to}.`);
+    const e = minutes(b.to);
+    if (Number.isNaN(f) || Number.isNaN(e)) errs.push(t("dashboards.widget.schedule.err_format", { n: i + 1 }));
+    else if (e <= f) errs.push(t("dashboards.widget.schedule.err_order", { from: b.from, to: b.to }));
+    if (i > 0 && minutes(sorted[i - 1].to) > f)
+      errs.push(t("dashboards.widget.schedule.err_overlap", { from: sorted[i - 1].from, to: sorted[i - 1].to, from2: b.from, to2: b.to }));
   });
   return errs;
 }
 
 /** Color of a target temperature on a blue → orange scale between the entity limits. */
-export function tempColor(t: number, min: number, max: number): string {
-  const f = Math.max(0, Math.min(1, (t - min) / Math.max(1, max - min)));
+export function tempColor(temp: number, min: number, max: number): string {
+  const f = Math.max(0, Math.min(1, (temp - min) / Math.max(1, max - min)));
   return `color-mix(in oklab, ${TONE.heat} ${Math.round(f * 100)}%, ${TONE.cool})`;
 }
 
@@ -109,7 +97,7 @@ export function ScheduleEditor(props: { entityId: string }) {
   });
 
   const blocks = computed(() => [...draft()[day()]].sort((a, b) => minutes(a.from) - minutes(b.from)));
-  const errors = computed(() => DAYS.flatMap((d) => dayErrors(draft()[d]).map((e) => `${DAY_SHORT[d]}: ${e}`)));
+  const errors = computed(() => DAYS.flatMap((d) => dayErrors(draft()[d]).map((e) => t("dashboards.widget.schedule.err_day", { day: dayShort(d), error: e }))));
 
   const setDay = (d: Day, list: DraftBlock[]) => {
     draft.set({ ...draft(), [d]: list });
@@ -129,13 +117,13 @@ export function ScheduleEditor(props: { entityId: string }) {
     const list = blocks();
     const start = list.length ? Math.min(minutes(list[list.length - 1].to), 1380) : 420;
     const end = Math.min(start + 120, 1439);
-    const t = climateTarget(st()) ?? 20;
+    const temp = climateTarget(st()) ?? 20;
     setDay(day(), [
       ...draft()[day()],
       {
         from: hhmm(start),
         to: end >= 1439 ? "23:59" : hhmm(end),
-        temperature: t,
+        temperature: temp,
         k: ++seq,
       },
     ]);
@@ -170,35 +158,35 @@ export function ScheduleEditor(props: { entityId: string }) {
       {!hasAny() && !dirty() && (
         <p class="flex items-center gap-2 rounded-xl bg-surface-secondary px-3 py-2 text-sm text-muted">
           <Icon icon={CalendarClock} size={16} />
-          No schedule yet. Pick a day and add time blocks.
+          {t("dashboards.widget.schedule.empty")}
         </p>
       )}
       {/* week overview: one 24 h bar per day; also the day picker */}
-      <div role="radiogroup" aria-label="Day" class="flex flex-col gap-1.5">
+      <div role="radiogroup" aria-label={t("dashboards.widget.schedule.day_group")} class="flex flex-col gap-1.5">
         {DAYS.map((d) => (
           <button
             type="button"
             role="radio"
             aria-checked={day() === d ? "true" : "false"}
             class={[
-              "grid grid-cols-[2.5rem_1fr] items-center gap-2 rounded-lg px-1.5 py-1 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus",
+              "grid grid-cols-[2.5rem_1fr] items-center gap-2 rounded-lg px-1.5 py-1 text-start outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus",
               day() === d ? "bg-accent-soft" : "hover:bg-surface-secondary",
             ]}
             onClick={() => day.set(d)}
           >
-            <span class={["text-xs font-medium", day() === d ? "text-accent-soft-foreground" : "text-muted"]}>{DAY_SHORT[d]}</span>
-            <span class="relative h-4 overflow-hidden rounded bg-surface-tertiary">
+            <span class={["text-xs font-medium", day() === d ? "text-accent-soft-foreground" : "text-muted"]}>{dayShort(d)}</span>
+            <span dir="ltr" class="relative h-4 overflow-hidden rounded bg-surface-tertiary">
               {draft()[d].map((b) => {
                 const f = minutes(b.from);
-                const t = minutes(b.to);
-                if (Number.isNaN(f) || Number.isNaN(t) || t <= f) return null;
+                const e = minutes(b.to);
+                if (Number.isNaN(f) || Number.isNaN(e) || e <= f) return null;
                 return (
                   <span
                     class="absolute inset-y-0 rounded-sm"
-                    title={`${b.from}–${b.to} · ${b.temperature}°`}
+                    title={t("dashboards.widget.schedule.block_title", { from: b.from, to: b.to, temp: formatNumber(b.temperature) })}
                     style={{
                       left: `${(f / 1440) * 100}%`,
-                      width: `${((t - f) / 1440) * 100}%`,
+                      width: `${((e - f) / 1440) * 100}%`,
                       background: tempColor(b.temperature, limits().min, limits().max),
                     }}
                   />
@@ -209,7 +197,7 @@ export function ScheduleEditor(props: { entityId: string }) {
         ))}
         <div class="grid grid-cols-[2.5rem_1fr] gap-2 px-1.5 text-[10px] text-muted" aria-hidden="true">
           <span />
-          <span class="flex justify-between">
+          <span dir="ltr" class="flex justify-between">
             <span>0</span>
             <span>6</span>
             <span>12</span>
@@ -221,37 +209,37 @@ export function ScheduleEditor(props: { entityId: string }) {
 
       <div class="flex flex-col gap-2 rounded-2xl border border-separator p-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h4 class="text-sm font-semibold">{DAY_LABEL[day()]}</h4>
+          <h4 class="text-sm font-semibold">{dayLabel(day())}</h4>
           <div class="flex flex-wrap gap-1">
             <Button size="sm" variant="ghost" onPress={() => copyTo(["mon", "tue", "wed", "thu", "fri"])}>
               <Icon icon={Copy} size={14} />
-              To weekdays
+              {t("dashboards.widget.schedule.copy_weekdays")}
             </Button>
             <Button size="sm" variant="ghost" onPress={() => copyTo(["sat", "sun"])}>
               <Icon icon={Copy} size={14} />
-              To weekend
+              {t("dashboards.widget.schedule.copy_weekend")}
             </Button>
             <Button size="sm" variant="ghost" onPress={() => copyTo([...DAYS])}>
               <Icon icon={Copy} size={14} />
-              To all
+              {t("dashboards.widget.schedule.copy_all")}
             </Button>
           </div>
         </div>
-        {() => (!blocks().length ? <p class="py-2 text-sm text-muted">No blocks: the thermostat keeps its normal target.</p> : null)}
+        {() => (!blocks().length ? <p class="py-2 text-sm text-muted">{t("dashboards.widget.schedule.no_blocks")}</p> : null)}
         <For each={blocks()} by={(b) => b.k}>
           {(b) => (
             <div class="grid grid-cols-[1fr_1fr] items-end gap-2 sm:grid-cols-[7rem_7rem_1fr_auto]">
               <label class="flex flex-col gap-1 text-xs text-muted">
-                From
-                <TimeInput aria-label="Block start" value={() => b().from} onChange={(s) => s && patch(b().k, { from: s })} />
+                {t("dashboards.widget.schedule.from")}
+                <TimeInput aria-label={t("dashboards.widget.schedule.block_start")} value={() => b().from} onChange={(s) => s && patch(b().k, { from: s })} />
               </label>
               <label class="flex flex-col gap-1 text-xs text-muted">
-                To
-                <TimeInput aria-label="Block end" value={() => b().to} onChange={(s) => s && patch(b().k, { to: s })} />
+                {t("dashboards.widget.schedule.to")}
+                <TimeInput aria-label={t("dashboards.widget.schedule.block_end")} value={() => b().to} onChange={(s) => s && patch(b().k, { to: s })} />
               </label>
               <NumberField
                 class={FIELD_CLASS.numberField}
-                aria-label="Temperature"
+                aria-label={t("dashboards.widget.schedule.temperature")}
                 value={b().temperature}
                 minValue={limits().min}
                 maxValue={limits().max}
@@ -265,8 +253,8 @@ export function ScheduleEditor(props: { entityId: string }) {
                   <NumberField.IncrementButton />
                 </NumberField.Group>
               </NumberField>
-              <Tip label="Remove block">
-                <Button isIconOnly size="sm" variant="ghost" aria-label={`Remove block ${b().from}–${b().to}`} onPress={() => remove(b().k)}>
+              <Tip label={t("dashboards.widget.schedule.remove")}>
+                <Button isIconOnly size="sm" variant="ghost" aria-label={t("dashboards.widget.schedule.remove_named", { from: b().from, to: b().to })} onPress={() => remove(b().k)}>
                   <Icon icon={Trash2} size={14} />
                 </Button>
               </Tip>
@@ -276,7 +264,7 @@ export function ScheduleEditor(props: { entityId: string }) {
         <div>
           <Button size="sm" variant="secondary" onPress={add}>
             <Icon icon={Plus} size={14} />
-            Add block
+            {t("dashboards.widget.schedule.add")}
           </Button>
         </div>
       </div>
@@ -293,13 +281,13 @@ export function ScheduleEditor(props: { entityId: string }) {
       <div class="flex flex-wrap items-center gap-2">
         <Button variant="primary" isPending={saving()} isDisabled={!dirty() || errors().length > 0} onPress={save}>
           <Icon icon={Save} size={16} />
-          Save schedule
+          {t("dashboards.widget.schedule.save")}
         </Button>
         <Button variant="ghost" isDisabled={!dirty()} onPress={reset}>
           <Icon icon={RotateCcw} size={14} />
-          Discard changes
+          {t("dashboards.widget.schedule.discard")}
         </Button>
-        {dirty() && <span class="text-xs text-muted">Unsaved changes</span>}
+        {dirty() && <span class="text-xs text-muted">{t("dashboards.widget.schedule.unsaved")}</span>}
       </div>
     </div>
   );

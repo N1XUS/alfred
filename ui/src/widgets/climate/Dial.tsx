@@ -1,3 +1,4 @@
+// i18n: strict
 // climate.dial: Nest-style round thermostat. Drag the ring (or use the keyboard on a handle) to set the target;
 // two handles for a heat/cool range (target_temp_low / target_temp_high). Tinted by hvac_action.
 import { Icon } from "@rivetjs/kit/icon";
@@ -16,6 +17,7 @@ import type { WidgetProps } from "../types.ts";
 import { actionLabel, actionTone } from "./Gauge.tsx";
 import { HvacModeButtons, PresetButtons } from "./ModeButtons.tsx";
 import { Tip } from "../../components/Tip.tsx";
+import { t } from "../../lib/i18n.ts";
 
 const TICKS = 61;
 
@@ -165,9 +167,9 @@ export function ThermostatDial(props: { entityId: string; class?: string }) {
   };
 
   const nudge = (d: number) => {
-    const t = targets().t;
-    if (t === undefined || off()) return;
-    setValue("t", t + d * limits().step);
+    const target = targets().t;
+    if (target === undefined || off()) return;
+    setValue("t", target + d * limits().step);
     commit(700);
   };
 
@@ -175,13 +177,13 @@ export function ThermostatDial(props: { entityId: string; class?: string }) {
   /** Tick span lit between current and target(s), as fractions. */
   const litSpan = computed<[number, number] | null>(() => {
     const { min, max } = limits();
-    const t = targets();
+    const tg = targets();
     const c = cur();
     if (off()) return null;
-    if (isRange()) return t.lo !== undefined && t.hi !== undefined ? [toFraction(t.lo, min, max), toFraction(t.hi, min, max)] : null;
-    if (t.t === undefined) return null;
-    const a = toFraction(c ?? t.t, min, max);
-    const b = toFraction(t.t, min, max);
+    if (isRange()) return tg.lo !== undefined && tg.hi !== undefined ? [toFraction(tg.lo, min, max), toFraction(tg.hi, min, max)] : null;
+    if (tg.t === undefined) return null;
+    const a = toFraction(c ?? tg.t, min, max);
+    const b = toFraction(tg.t, min, max);
     return [Math.min(a, b), Math.max(a, b)];
   });
   const segments = computed(() => {
@@ -250,11 +252,11 @@ export function ThermostatDial(props: { entityId: string; class?: string }) {
             data-handle={key}
             role="slider"
             tabIndex={off() ? -1 : 0}
-            aria-label={key === "t" ? "Target temperature" : key === "lo" ? "Heat to (low target)" : "Cool to (high target)"}
+            aria-label={key === "t" ? t("dashboards.widget.climate.target") : key === "lo" ? t("dashboards.widget.climate.heat_to") : t("dashboards.widget.climate.cool_to")}
             aria-valuemin={limits().min}
             aria-valuemax={limits().max}
             aria-valuenow={targets()[key] ?? limits().min}
-            aria-valuetext={`${fmt(targets()[key])} degrees`}
+            aria-valuetext={t("dashboards.widget.climate.degrees", { temp: fmt(targets()[key]) })}
             aria-disabled={off() ? "true" : undefined}
             class={[
               "absolute size-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-white shadow-md outline-none transition-transform duration-150 focus-visible:ring-4 focus-visible:ring-focus",
@@ -272,7 +274,7 @@ export function ThermostatDial(props: { entityId: string; class?: string }) {
         <div class="pointer-events-none absolute inset-[22%] flex flex-col items-center justify-center text-center">
           <span class="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">{actionLabel(action(), st()?.state)}</span>
           {isRange() ? (
-            <span class="flex items-baseline gap-1 font-semibold tabular-nums tracking-tight">
+            <span dir="ltr" class="flex items-baseline gap-1 font-semibold tabular-nums tracking-tight">
               <span class="text-[clamp(1.25rem,9cqi,2.5rem)]" style={{ color: TONE.heat }}>
                 {fmt(targets().lo)}
               </span>
@@ -282,10 +284,10 @@ export function ThermostatDial(props: { entityId: string; class?: string }) {
               </span>
             </span>
           ) : (
-            <span class="text-[clamp(2rem,16cqi,4.25rem)] font-light leading-none tabular-nums tracking-tight">{off() ? "Off" : fmt(targets().t)}</span>
+            <span class="text-[clamp(2rem,16cqi,4.25rem)] font-light leading-none tabular-nums tracking-tight">{off() ? t("common.state.off") : fmt(targets().t)}</span>
           )}
           <span class="mt-1 flex items-center gap-2 text-xs text-muted">
-            <span>Inside {fmt(cur())}°</span>
+            <span>{t("dashboards.widget.climate.inside", { temp: fmt(cur()) })}</span>
             {humidity() !== undefined && (
               <span class="flex items-center gap-0.5">
                 <Icon icon={Droplets} size={11} />
@@ -298,13 +300,13 @@ export function ThermostatDial(props: { entityId: string; class?: string }) {
       {/* fine steps in the bottom gap */}
       {!isRange() && (
         <div class="absolute inset-x-0 bottom-[2%] flex justify-center gap-6">
-          <Tip label="Lower target temperature">
-            <Button isIconOnly size="sm" variant="ghost" class="rounded-full" aria-label="Lower target temperature" isDisabled={off()} onPress={() => nudge(-1)}>
+          <Tip label={t("dashboards.widget.climate.lower")}>
+            <Button isIconOnly size="sm" variant="ghost" class="rounded-full" aria-label={t("dashboards.widget.climate.lower")} isDisabled={off()} onPress={() => nudge(-1)}>
               <Icon icon={Minus} size={16} />
             </Button>
           </Tip>
-          <Tip label="Raise target temperature">
-            <Button isIconOnly size="sm" variant="ghost" class="rounded-full" aria-label="Raise target temperature" isDisabled={off()} onPress={() => nudge(1)}>
+          <Tip label={t("dashboards.widget.climate.raise")}>
+            <Button isIconOnly size="sm" variant="ghost" class="rounded-full" aria-label={t("dashboards.widget.climate.raise")} isDisabled={off()} onPress={() => nudge(1)}>
               <Icon icon={Plus} size={16} />
             </Button>
           </Tip>

@@ -1,3 +1,4 @@
+// i18n: strict
 // Small alternative widgets: lock.button, select.buttons, number.stepper, number.input.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed } from "@rivetjs/reactivity";
@@ -11,6 +12,7 @@ import { list, num } from "../caps.ts";
 import { EntityTitle, WidgetFrame, WidgetHeader } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
 import { FIELD_CLASS } from "../../components/common.tsx";
+import { t } from "../../lib/i18n.ts";
 
 export function LockButtonWidget(props: WidgetProps) {
   const st = entity(props.entityId);
@@ -27,7 +29,7 @@ export function LockButtonWidget(props: WidgetProps) {
             locked() ? "border-success/40 bg-success-soft text-success-soft-foreground" : "border-danger/40 bg-danger-soft text-danger-soft-foreground",
             busy() && "animate-pulse",
           ]}
-          aria-label={locked() ? "Unlock" : "Lock"}
+          aria-label={locked() ? t("dashboards.widget.lock.unlock") : t("dashboards.widget.lock.lock")}
           disabled={isUnavailable(st()) || busy()}
           onClick={() =>
             void callService("lock", locked() ? "unlock" : "lock", {
@@ -39,7 +41,7 @@ export function LockButtonWidget(props: WidgetProps) {
         </button>
       </div>
       <p class="text-center text-xs text-muted" aria-live="polite">
-        {busy() ? formatState(st()) : locked() ? "Tap to unlock" : "Tap to lock"}
+        {busy() ? formatState(st()) : locked() ? t("dashboards.widget.lock.tap_unlock") : t("dashboards.widget.lock.tap_lock")}
       </p>
     </WidgetFrame>
   );
@@ -51,7 +53,7 @@ export function SelectButtons(props: WidgetProps) {
   return (
     <WidgetFrame entityId={props.entityId} size={props.size} widget="select.buttons">
       <WidgetHeader entityId={props.entityId} />
-      <div role="group" aria-label="Options" class="mt-auto flex flex-wrap gap-1.5">
+      <div role="group" aria-label={t("dashboards.widget.select.options")} class="mt-auto flex flex-wrap gap-1.5">
         {options().map((o) => (
           <Button
             size="sm"
@@ -94,7 +96,7 @@ function NumberWidget(props: WidgetProps & { variant: "stepper" | "input" }) {
       <div class="mt-auto">
         <NumberField
           class={FIELD_CLASS.numberField}
-          aria-label="Value"
+          aria-label={t("dashboards.widget.number.value")}
           value={value() ?? 0}
           minValue={num(a().min) ?? 0}
           maxValue={num(a().max) ?? 100}

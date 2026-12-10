@@ -1,3 +1,4 @@
+// i18n: strict
 // sensor.gauge: arc gauge between min and max with green / warning / critical bands.
 import { computed } from "@rivetjs/reactivity";
 import type { Dict, State } from "../../api/types.ts";
@@ -7,6 +8,7 @@ import { ArcDot, ArcRing, TONE, toFraction } from "../arc.tsx";
 import { deviceClass, isNumericState, num } from "../caps.ts";
 import { EntityTitle, WidgetFrame } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
+import { t } from "../../lib/i18n.ts";
 
 interface GaugeScale {
   min: number;
@@ -100,7 +102,7 @@ export function SensorGauge(props: WidgetProps) {
   const unit = () => st()?.attributes.unit_of_measurement ?? "";
   return (
     <WidgetFrame entityId={props.entityId} size={props.size} widget="sensor.gauge">
-      <EntityTitle entityId={props.entityId} subtitle={sev() === "bad" ? "Critical" : sev() === "warn" ? "Elevated" : "Normal"} />
+      <EntityTitle entityId={props.entityId} subtitle={sev() === "bad" ? t("dashboards.widget.gauge.critical") : sev() === "warn" ? t("dashboards.widget.gauge.elevated") : t("dashboards.widget.gauge.normal")} />
       <div class={["flex flex-1 items-center", props.size === "medium" ? "justify-between gap-4" : "justify-center"]}>
         <div
           class={["relative", big() ? "size-52" : "size-28"]}

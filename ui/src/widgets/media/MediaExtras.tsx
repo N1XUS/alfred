@@ -1,3 +1,4 @@
+// i18n: strict
 // media_player extras used by MediaControls: position / seek bar (SEEK) and "Browse" (media browser in a bottom sheet
 // with this player as the target; BROWSE_MEDIA or PLAY_MEDIA).
 import { Icon } from "@rivetjs/kit/icon";
@@ -13,6 +14,7 @@ import { MediaBrowser } from "../../components/MediaBrowser.tsx";
 import { mmss } from "../../lib/format.ts";
 import { canBrowseMedia, canPlayMedia, canSeek } from "../caps.ts";
 import { ticker } from "../../components/live.tsx";
+import { t } from "../../lib/i18n.ts";
 
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
@@ -26,8 +28,8 @@ export function MediaProgress(props: { entityId: string }) {
     const a = st()?.attributes;
     let p = num(a?.media_position) ?? 0;
     const at = Date.parse(String(a?.media_position_updated_at ?? ""));
-    const t = clock();
-    if (playing() && t && !Number.isNaN(at)) p += Math.max(0, (t - at) / 1000);
+    const ts = clock();
+    if (playing() && ts && !Number.isNaN(at)) p += Math.max(0, (ts - at) / 1000);
     return Math.min(duration(), Math.max(0, p));
   });
   const local = signal(0);
@@ -43,7 +45,7 @@ export function MediaProgress(props: { entityId: string }) {
         <div class="flex flex-col gap-0.5">
           <Slider
             class="w-full"
-            aria-label="Position"
+            aria-label={t("dashboards.widget.media.position")}
             minValue={0}
             maxValue={duration()}
             step={1}
@@ -61,7 +63,7 @@ export function MediaProgress(props: { entityId: string }) {
               {seekable() && <Slider.Thumb />}
             </Slider.Track>
           </Slider>
-          <div class="flex justify-between text-xs tabular-nums text-muted">
+          <div dir="ltr" class="flex justify-between text-xs tabular-nums text-muted">
             <span>{mmss(local())}</span>
             <span>-{mmss(duration() - local())}</span>
           </div>
@@ -83,7 +85,7 @@ export function MediaExtras(props: { entityId: string; large?: boolean }) {
         <div class="flex items-center gap-2">
           <Button size="sm" variant="secondary" isDisabled={isUnavailable(st())} onPress={() => browseOpen.set(true)}>
             <Icon icon={LibraryBig} size={14} />
-            Browse
+            {t("dashboards.widget.media.browse")}
           </Button>
         </div>
       )}

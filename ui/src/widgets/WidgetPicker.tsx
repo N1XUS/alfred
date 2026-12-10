@@ -1,3 +1,4 @@
+// i18n: strict
 // Live widget picker: every widget that fits the entity, rendered as a real (inert) preview; then size and options.
 // Used by the dashboard editor (`widget` cards) and the entity dialog (the entity's default widget).
 import { Icon } from "@rivetjs/kit/icon";
@@ -14,6 +15,7 @@ import { presetFor, rulesFrom, type ThresholdRule } from "./sensor/thresholds.ts
 import { ThresholdEditor } from "./ThresholdEditor.tsx";
 import { SIZE_LABEL, type WidgetChoice, type WidgetDef, type WidgetSize } from "./types.ts";
 import { EntityWidget } from "./WidgetHost.tsx";
+import { t } from "../lib/i18n.ts";
 
 const PREVIEW_W: Record<WidgetSize, string> = {
   small: "w-[11rem]",
@@ -49,7 +51,7 @@ export function WidgetPicker(props: { entityId: string; initial?: WidgetChoice |
     <div class="flex flex-col gap-5">
       <div>
         <p class="mb-2 text-sm font-medium" id={`${props.idPrefix}-label`}>
-          Widget
+          {t("dashboards.widget.picker.widget")}
         </p>
         <div role="radiogroup" aria-labelledby={`${props.idPrefix}-label`} class="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2">
           {() =>
@@ -58,9 +60,9 @@ export function WidgetPicker(props: { entityId: string; initial?: WidgetChoice |
                 type="button"
                 role="radio"
                 aria-checked={w.id === widget() ? "true" : "false"}
-                aria-label={`${w.label}: ${w.description}`}
+                aria-label={t("dashboards.widget.picker.option_label", { label: w.label, description: w.description })}
                 class={[
-                  "group/opt flex shrink-0 snap-start flex-col gap-2 rounded-2xl border-2 p-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus",
+                  "group/opt flex shrink-0 snap-start flex-col gap-2 rounded-2xl border-2 p-2 text-start outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus",
                   w.id === widget() ? "border-accent bg-accent-soft/40" : "border-transparent bg-surface-secondary hover:border-separator",
                 ]}
                 onClick={() => pick(w)}
@@ -83,8 +85,8 @@ export function WidgetPicker(props: { entityId: string; initial?: WidgetChoice |
         def().sizes.length > 1
           ? untrack(() => (
               <div class="flex flex-col gap-2">
-                <span class="text-sm font-medium">Size</span>
-                <Segment aria-label="Widget size" size="sm" selectedKey={size} class="self-start">
+                <span class="text-sm font-medium">{t("dashboards.widget.picker.size")}</span>
+                <Segment aria-label={t("dashboards.widget.picker.size_label")} size="sm" selectedKey={size} class="self-start">
                   {def().sizes.map((s) => (
                     <Segment.Item id={s}>{SIZE_LABEL[s]}</Segment.Item>
                   ))}
@@ -99,7 +101,7 @@ export function WidgetPicker(props: { entityId: string; initial?: WidgetChoice |
         return untrack(() =>
           d.options || d.customOptions?.length ? (
             <div class="flex flex-col gap-4">
-              <span class="text-sm font-medium">Options</span>
+              <span class="text-sm font-medium">{t("dashboards.widget.picker.options")}</span>
               {d.options && <SchemaForm schema={d.options} values={values} idPrefix={`${props.idPrefix}-${d.id}`} />}
               {d.customOptions?.includes("thresholds") && (
                 <ThresholdEditor
@@ -115,7 +117,7 @@ export function WidgetPicker(props: { entityId: string; initial?: WidgetChoice |
       }}
 
       <div class="flex flex-col gap-2">
-        <span class="text-sm font-medium">Preview</span>
+        <span class="text-sm font-medium">{t("dashboards.widget.picker.preview")}</span>
         <div class="rounded-2xl bg-surface-secondary p-3">
           <div class={["grid gap-3", chosenSize() === "small" ? "max-w-[12rem] grid-cols-1" : "max-w-[24rem] grid-cols-2"]}>
             {() => {

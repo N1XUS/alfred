@@ -1,13 +1,22 @@
+// i18n: strict
 // Widget system types: a widget is one way to show and control an entity on a dashboard.
 import type { Component } from "@rivetjs/runtime/dom";
 import type { Dict, JSONSchema, State } from "../api/types.ts";
+import { t } from "../lib/i18n.ts";
 
 /** Grid footprint: small = 1×1 cell, medium = 2 columns, large = 2 columns × 2 rows. */
 export type WidgetSize = "small" | "medium" | "large";
+/** Size names, translated when read: read them while rendering. */
 export const SIZE_LABEL: Record<WidgetSize, string> = {
-  small: "Small",
-  medium: "Wide",
-  large: "Large",
+  get small() {
+    return t("dashboards.widget.size.small");
+  },
+  get medium() {
+    return t("dashboards.widget.size.medium");
+  },
+  get large() {
+    return t("dashboards.widget.size.large");
+  },
 };
 
 export interface WidgetProps {

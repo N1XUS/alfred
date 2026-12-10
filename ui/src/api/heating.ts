@@ -1,3 +1,4 @@
+// i18n: strict
 // Heating (domain `heating`): read-mostly glance data. Configuration happens through the assistant / MCP tools;
 // the UI only reads GET /api/heating (full status), GET /api/heating/live (per-room render data for the 3D house)
 // and calls the quick actions heating.boost, heating.set_mode and heating.hot_water_now.
@@ -6,6 +7,8 @@ import { errorMessage, request } from "./client.ts";
 import { callService } from "./store.ts";
 import { subscribeEvents } from "./ws.ts";
 import type { Dict } from "./types.ts";
+import { formatNumber } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 
 export type SystemMode = "home" | "away" | "vacation" | "off";
 export type ZoneState = "heating" | "cooling" | "idle" | "window" | "away" | "off";
@@ -281,13 +284,16 @@ export async function heatingCall(service: "boost" | "set_mode" | "cancel_boost"
 
 export function fmtTemp(v: number | null | undefined, digits = 1): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return "–";
-  return `${Number(v.toFixed(digits))}°`;
+  return `${formatNumber(v, digits)}°`;
 }
 
 /** "≈1.2 kW" / "640 W"; estimated values get the ≈ prefix. */
 export function fmtPower(w: number, measured = true): string {
-  const s = Math.abs(w) >= 1000 ? `${Number((w / 1000).toFixed(1))} kW` : `${Math.round(w)} W`;
+  const s = Math.abs(w) >= 1000 ? `${formatNumber(w / 1000, 1)} kW` : `${formatNumber(w, 0)} W`;
   return measured ? s : `≈${s}`;
 }
 
-export const MODE_LABEL: Record<SystemMode, string> = { home: "Home", away: "Away", vacation: "Vacation", off: "Off" };
+/** The system mode in words ("Home", "Away" …); call while rendering. */
+export function modeLabel(m: SystemMode): string {
+  return t(`energy.heating.mode.${m}`);
+}

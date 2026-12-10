@@ -1,3 +1,4 @@
+// i18n: strict
 // light.color widget (Hue-style) and the full light panel of the detail dialog.
 // Only controls the light supports are shown: supported_color_modes decides wheel / white / brightness; effect_list the effects.
 import { Icon } from "@rivetjs/kit/icon";
@@ -7,16 +8,17 @@ import { Button } from "@rivetjs/ui/button";
 import { Segment } from "@rivetjs/ui/segment";
 import { Slider } from "@rivetjs/ui/slider";
 import { Sparkles } from "lucide";
-import { callService, isUnavailable } from "../../api/store.ts";
+import { callService, entityName, isUnavailable } from "../../api/store.ts";
 import type { State } from "../../api/types.ts";
 import { entity } from "../../api/ws.ts";
 import { BrightnessSlider } from "../../components/controls.tsx";
-import { cap } from "../../lib/format.ts";
+import { cap, count } from "../../lib/format.ts";
 import { kelvinRange, lightColorField, lightEffects, lightHasBrightness, lightHasColor, lightHasColorTemp, num } from "../caps.ts";
 import { WidgetFrame, WidgetHeader } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
 import { type HS, type RGB, favoritesFrom, hsToRgb, kelvinToRgb, lightCss, lightHs, rgbCss, rgbHex, rgbToHs } from "./color.ts";
 import { HsWheel } from "./Wheel.tsx";
+import { t } from "../../lib/i18n.ts";
 
 function turnOn(st: State | undefined, data: Record<string, unknown>) {
   if (st) void callService("light", "turn_on", { entity_id: st.entity_id, ...data });
@@ -44,7 +46,7 @@ function KelvinSlider(props: { entityId: string }) {
   return (
     <Slider
       class="w-full"
-      aria-label="White temperature"
+      aria-label={t("dashboards.widget.light.white_temp")}
       minValue={range()[0]}
       maxValue={range()[1]}
       step={50}
@@ -53,8 +55,8 @@ function KelvinSlider(props: { entityId: string }) {
       onChangeEnd={(v: number | number[]) => turnOn(st(), { color_temp_kelvin: Array.isArray(v) ? v[0] : v })}
     >
       <div class="mb-1 flex justify-between text-xs text-muted">
-        <span>White</span>
-        <span class="tabular-nums">{local()} K</span>
+        <span>{t("dashboards.widget.light.white")}</span>
+        <span class="tabular-nums">{t("dashboards.widget.light.kelvin", { k: count(local()) })}</span>
       </div>
       <Slider.Track class="h-3 rounded-full" style={{ background: gradient() }}>
         <Slider.Thumb />
@@ -68,7 +70,7 @@ function EffectPicker(props: { entityId: string; compact?: boolean }) {
   const effects = computed(() => lightEffects(st()));
   const current = computed(() => String(st()?.attributes.effect ?? ""));
   return (
-    <div role="group" aria-label="Effects" class="flex flex-wrap gap-1.5">
+    <div role="group" aria-label={t("dashboards.widget.light.effects")} class="flex flex-wrap gap-1.5">
       {effects().map((fx) => (
         <Button
           size="sm"
@@ -96,7 +98,7 @@ function FavoriteSwatches(props: { entityId: string; favorites: RGB[]; size?: "s
     return Math.abs(f[0] - cur[0]) <= 3 && Math.abs(f[1] - cur[1]) <= 3;
   };
   return (
-    <div role="group" aria-label="Favorite colors" class="flex flex-wrap gap-2">
+    <div role="group" aria-label={t("dashboards.widget.light.favorites")} class="flex flex-wrap gap-2">
       {props.favorites.map((c) => (
         <button
           type="button"
@@ -106,7 +108,7 @@ function FavoriteSwatches(props: { entityId: string; favorites: RGB[]; size?: "s
             isCurrent(c) && "ring-2 ring-foreground ring-offset-2 ring-offset-surface",
           ]}
           style={{ "background-color": rgbCss(c) }}
-          aria-label={`Set color ${rgbHex(c)}`}
+          aria-label={t("dashboards.widget.light.set_color", { color: rgbHex(c) })}
           aria-pressed={isCurrent(c) ? "true" : "false"}
           disabled={isUnavailable(st())}
           onClick={() => sendColor(st(), rgbToHs(c))}
@@ -139,7 +141,7 @@ export function LightColor(props: WidgetProps) {
             value={lightHs(st())}
             disabled={isUnavailable(st())}
             onCommit={(hs) => sendColor(st(), hs)}
-            label={`Color of ${props.entityId}`}
+            label={t("dashboards.widget.light.color_of", { name: entityName(props.entityId, st()) })}
           />
         </div>
       ) : null}
@@ -162,12 +164,12 @@ export function LightPanel(props: { entityId: string }) {
   const favorites = favoritesFrom(undefined);
   return (
     <div class="flex flex-col gap-5">
-      {() => (!lightHasBrightness(st()) ? <p class="text-sm text-muted">This light only turns on and off. Use the switch above.</p> : null)}
+      {() => (!lightHasBrightness(st()) ? <p class="text-sm text-muted">{t("dashboards.widget.light.on_off_only")}</p> : null)}
       {lightHasBrightness(st()) && <BrightnessSlider state={st} showOutput />}
       {hasColor() && hasTemp() && (
-        <Segment aria-label="Color or white" size="sm" selectedKey={mode} class="self-start">
-          <Segment.Item id="color">Color</Segment.Item>
-          <Segment.Item id="white">White</Segment.Item>
+        <Segment aria-label={t("dashboards.widget.light.mode")} size="sm" selectedKey={mode} class="self-start">
+          <Segment.Item id="color">{t("dashboards.widget.light.color")}</Segment.Item>
+          <Segment.Item id="white">{t("dashboards.widget.light.white")}</Segment.Item>
         </Segment>
       )}
       {() =>
@@ -178,7 +180,7 @@ export function LightPanel(props: { entityId: string }) {
               value={lightHs(st())}
               disabled={isUnavailable(st())}
               onCommit={(hs) => sendColor(st(), hs)}
-              label="Light color"
+              label={t("dashboards.widget.light.light_color")}
             />
             <FavoriteSwatches entityId={props.entityId} favorites={favorites} />
           </div>
@@ -188,7 +190,7 @@ export function LightPanel(props: { entityId: string }) {
       {() =>
         lightEffects(st()).length ? (
           <div class="flex flex-col gap-2">
-            <span class="text-xs font-semibold uppercase tracking-wide text-muted">Effects</span>
+            <span class="text-xs font-semibold uppercase tracking-wide text-muted">{t("dashboards.widget.light.effects")}</span>
             <EffectPicker entityId={props.entityId} />
           </div>
         ) : null

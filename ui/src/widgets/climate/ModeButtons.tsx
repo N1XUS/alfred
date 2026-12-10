@@ -1,3 +1,4 @@
+// i18n: strict
 // Mode / preset / fan / swing choices for climate entities: a wrapping row of toggle buttons (aria-pressed).
 import { Icon } from "@rivetjs/kit/icon";
 import { computed } from "@rivetjs/reactivity";
@@ -5,9 +6,10 @@ import { Button } from "@rivetjs/ui/button";
 import { ArrowLeftRight, Briefcase, CalendarClock, Droplets, Fan, Flame, House, Leaf, Moon, Plane, Power, Snowflake, Sparkles, Zap } from "lucide";
 import { callService, isUnavailable } from "../../api/store.ts";
 import { entity } from "../../api/ws.ts";
-import { cap } from "../../lib/format.ts";
+import { modeWord } from "../parts.tsx";
 import type { IconData } from "../../lib/icons.ts";
 import { climateFanModes, climateHvacModes, climatePresets, climateSwingModes } from "../caps.ts";
+import { t } from "../../lib/i18n.ts";
 
 const MODE_ICONS: Record<string, IconData> = {
   off: Power,
@@ -27,7 +29,8 @@ const MODE_ICONS: Record<string, IconData> = {
   schedule: CalendarClock,
 };
 
-const modeLabel = (m: string) => (m === "heat_cool" ? "Heat/Cool" : m === "fan_only" ? "Fan" : cap(m.replace(/_/g, " ")));
+/** Mode / preset / fan / swing value in words: a widget key when the catalog has one, else the shared state word. */
+const modeLabel = (m: string) => modeWord(m);
 
 function ChoiceRow(props: {
   label: string;
@@ -69,7 +72,7 @@ export function HvacModeButtons(props: { entityId: string; compact?: boolean }) 
       {() =>
         modes().length > 1 ? (
           <ChoiceRow
-            label="Mode"
+            label={t("dashboards.widget.climate.mode_group")}
             items={modes()}
             current={st()?.state}
             compact={props.compact}
@@ -90,7 +93,7 @@ export function PresetButtons(props: { entityId: string; compact?: boolean }) {
       {() =>
         presets().length ? (
           <ChoiceRow
-            label="Preset"
+            label={t("dashboards.widget.climate.preset_group")}
             items={presets()}
             current={String(st()?.attributes.preset_mode ?? "")}
             compact={props.compact}
@@ -111,7 +114,7 @@ export function FanModeButtons(props: { entityId: string }) {
       {() =>
         modes().length ? (
           <ChoiceRow
-            label="Fan mode"
+            label={t("dashboards.widget.climate.fan_group")}
             items={modes()}
             icons={false}
             current={String(st()?.attributes.fan_mode ?? "")}
@@ -132,7 +135,7 @@ export function SwingModeButtons(props: { entityId: string }) {
       {() =>
         modes().length ? (
           <ChoiceRow
-            label="Swing mode"
+            label={t("dashboards.widget.climate.swing_group")}
             items={modes()}
             icons={false}
             current={String(st()?.attributes.swing_mode ?? "")}

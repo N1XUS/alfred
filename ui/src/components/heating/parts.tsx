@@ -1,3 +1,4 @@
+// i18n: strict
 // Shared heating glance pieces: the live zone view (climate.heating_<zone> merged over GET /api/heating), state
 // tones, emitter icons, the 24 h sparkline, tariff / mode chips and the only two quick actions (Boost, Away/Home).
 import { Icon } from "@rivetjs/kit/icon";
@@ -5,10 +6,11 @@ import { computed, signal } from "@rivetjs/reactivity";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
 import { Button } from "@rivetjs/ui/button";
 import { AirVent, BrickWall, CalendarRange, Fan, Grid3x3, Heater, House, LogOut, Power, Rocket, Sun, Waves } from "lucide";
-import { heating, heatingCall, MODE_LABEL, type EmitterKind, type SystemMode, type TariffLevel, type ZoneState, type ZoneStatus } from "../../api/heating.ts";
+import { heating, heatingCall, modeLabel, type EmitterKind, type SystemMode, type TariffLevel, type ZoneState, type ZoneStatus } from "../../api/heating.ts";
 import type { State } from "../../api/types.ts";
 import type { IconData } from "../../lib/icons.ts";
 import { TONE } from "../../widgets/arc.tsx";
+import { t } from "../../lib/i18n.ts";
 
 // Heat / cool hues follow the climate widgets (widgets/arc.tsx TONE) so every thermostat view matches.
 export const HEAT = TONE.heat;
@@ -66,14 +68,10 @@ export function zoneView(z: ZoneStatus, st: State | undefined): ZoneView {
 
 // ---------- tones ----------
 
-export const STATE_LABEL: Record<ZoneState, string> = {
-  heating: "Heating",
-  cooling: "Cooling",
-  idle: "Comfortable",
-  window: "Window open",
-  away: "Away",
-  off: "Off",
-};
+/** A zone state in words ("Heating", "Comfortable" …); call while rendering. */
+export function stateLabel(s: ZoneState): string {
+  return t(`energy.heating.state.${s}`);
+}
 
 /** Glass tile surface per state (glow layers live in styles.css: `.heat-glow`, `.cool-glow`). */
 export function stateSurface(s: ZoneState): string {
@@ -110,17 +108,7 @@ const EMITTER_ICON: Record<EmitterKind, IconData> = {
   wall_heating: BrickWall,
 };
 
-const EMITTER_LABEL: Record<EmitterKind, string> = {
-  trv: "Radiator valve",
-  radiator: "Radiator",
-  underfloor: "Underfloor",
-  electric_screed: "Electric floor",
-  electric_mat: "Floor mat",
-  ir_panel: "IR panel",
-  convector: "Convector",
-  air_conditioner: "Air conditioner",
-  wall_heating: "Wall heating",
-};
+const emitterLabel = (k: EmitterKind) => t(`energy.heating.emitter.${k}`);
 
 /** One icon per emitter kind of the zone; lit while any emitter of that kind runs. */
 export function EmitterIcons(props: { zone: ZoneStatus; size?: number }) {
@@ -139,7 +127,7 @@ export function EmitterIcons(props: { zone: ZoneStatus; size?: number }) {
     <span class="flex items-center gap-1">
       {kinds().map((k) => (
         <span
-          title={`${k.names.join(", ")}: ${k.on ? "on" : "off"}`}
+          title={t("energy.heating.emitter_state", { names: k.names.join(", "), state: k.on ? "on" : "off" })}
           class={[
             "flex size-6 items-center justify-center rounded-full transition-colors",
             k.on
@@ -149,7 +137,7 @@ export function EmitterIcons(props: { zone: ZoneStatus; size?: number }) {
               : "text-muted/60",
           ]}
         >
-          <Icon icon={EMITTER_ICON[k.kind]} size={props.size ?? 14} title={EMITTER_LABEL[k.kind]} />
+          <Icon icon={EMITTER_ICON[k.kind]} size={props.size ?? 14} title={emitterLabel(k.kind)} />
         </span>
       ))}
     </span>
@@ -257,15 +245,15 @@ const MODE_ICON: Record<SystemMode, IconData> = { home: House, away: LogOut, vac
 export function ModeChip(props: { mode: SystemMode }) {
   return (
     <Pill icon={MODE_ICON[props.mode]} tone={props.mode === "home" ? "accent" : undefined}>
-      {MODE_LABEL[props.mode]}
+      {modeLabel(props.mode)}
     </Pill>
   );
 }
 
 export function TariffChip(props: { level: TariffLevel; price: string }) {
   return (
-    <Pill tone={props.level === "cheap" ? "good" : props.level === "expensive" ? "warn" : undefined} title="Current electricity tariff">
-      <span class="capitalize">{props.level}</span>
+    <Pill tone={props.level === "cheap" ? "good" : props.level === "expensive" ? "warn" : undefined} title={t("energy.heating.tariff_title")}>
+      <span>{t(`energy.heating.tariff_level.${props.level}`)}</span>
       <span class="tabular-nums opacity-80">{props.price}</span>
     </Pill>
   );
@@ -285,11 +273,11 @@ export function QuickChips(props: { entityId?: string; class?: string }) {
     <div class={["flex flex-wrap items-center gap-2", props.class]}>
       <Button size="sm" variant="secondary" class="rounded-full" isPending={busy() === "boost"} onPress={() => void run("boost")}>
         <Icon icon={Rocket} size={14} class="text-orange-500" />
-        Boost 60 min
+        {t("energy.heating.boost")}
       </Button>
       <Button size="sm" variant="secondary" class="rounded-full" isPending={busy() === "mode"} onPress={() => void run("mode")}>
         <Icon icon={mode() === "home" ? LogOut : House} size={14} />
-        {mode() === "home" ? "Away" : "Home"}
+        {modeLabel(mode() === "home" ? "away" : "home")}
       </Button>
     </div>
   );
