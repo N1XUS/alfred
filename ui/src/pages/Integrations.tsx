@@ -19,6 +19,7 @@ import {
   Ellipsis,
   ExternalLink,
   FileText,
+  Stethoscope,
   Pencil,
   Play,
   Plug,
@@ -49,6 +50,8 @@ import { BindkeyNotice } from "../components/DiscoveryFlow.tsx";
 import { discoveryApi, refreshDiscovered, type Discovered } from "../api/discovery.ts";
 import { Tip } from "../components/Tip.tsx";
 import { OAuthConnect } from "../components/OAuthConnect.tsx";
+import { SetupFlow } from "../components/SetupFlow.tsx";
+import { downloadDiagnostics, flowsApi } from "../api/flows.ts";
 import { integrationIcon } from "../lib/domainIcon.ts";
 
 export function Integrations(props: { tab: "integrations" | "plugins" }) {
@@ -147,7 +150,29 @@ function IntegrationsView() {
       .map((x) => x.i);
   });
 
+  // Step-by-step setup (Hue link button, SDK v2 plugins…).
+  const flowOpen = signal(false);
+  const flowFor = signal<{ integration: Integration; prefill?: Dict; key: number } | null>(null);
+  let flowKey = 0;
+  const startFlow = (integration: Integration, prefill?: Dict) => {
+    flowFor.set({ integration, prefill, key: ++flowKey });
+    flowOpen.set(true);
+  };
+  const flowDone = (entry: ConfigEntry | null) => {
+    flowOpen.set(false);
+    if (entry) {
+      if (entry.state === "failed") toast.warning(`${entry.title} failed to load`, { description: entry.error ?? undefined, timeout: 8000 });
+      else toast.success(`${entry.title} added`);
+    }
+    void load();
+    if (flowFor()?.prefill) void refreshDiscovered();
+  };
+
   const edit = (integration: Integration, entry: ConfigEntry | null) => {
+    if (!entry && integration.config_flow) {
+      startFlow(integration);
+      return;
+    }
     current.set({ integration, entry });
     title.set(entry?.title ?? integration.name);
     values.set(schemaDefaults(integration.config_schema, entry?.options ?? {}));
@@ -159,12 +184,16 @@ function IntegrationsView() {
   const configureDiscovered = async (d: Discovered) => {
     const flow = await attempt(() => discoveryApi.flow(d.id), `Could not set up ${d.name}`);
     if (!flow) return;
-    const integration = list()?.find((i) => i.domain === flow.domain);
+    const integration = list()?.find((i) => i.domain === flow.domain || i.plugin?.id === flow.domain);
     if (!integration) {
       toast.danger(`${d.integration} is not available`);
       return;
     }
     const entry = flow.entry_id ? (integration.entries.find((e) => e.entry_id === flow.entry_id) ?? null) : null;
+    if (!entry && integration.config_flow) {
+      startFlow(integration, flow.options);
+      return;
+    }
     current.set({ integration, entry, fromDiscovery: true, properties: d.properties });
     title.set(flow.title);
     values.set(schemaDefaults(integration.config_schema, flow.options));
@@ -175,7 +204,7 @@ function IntegrationsView() {
   const save = async () => {
     const c = current();
     if (!c) return;
-    if (c.fromDiscovery && c.integration.kind === "plugin") {
+    if (c.fromDiscovery && c.integration.kind === "plugin" && !c.integration.multi_entry) {
       const errs = validateSchema(c.integration.config_schema, values());
       errors.set(errs);
       if (Object.keys(errs).length) return;
@@ -202,7 +231,12 @@ function IntegrationsView() {
       options: cleanValues(values()),
     };
     const saved = await attempt(
-      () => (c.entry ? api.updateEntry(c.entry.entry_id, body) : api.createEntry(c.integration.domain, body)),
+      () =>
+        c.integration.multi_entry && c.entry
+          ? flowsApi.updatePluginEntry(c.entry.entry_id, body)
+          : c.entry
+            ? api.updateEntry(c.entry.entry_id, body)
+            : api.createEntry(c.integration.domain, body),
       "Could not save the integration",
       c.entry ? "Integration updated" : "Integration added",
     );
@@ -226,14 +260,18 @@ function IntegrationsView() {
     homekitOpen.set(true);
   };
 
-  const remove = async (entry: ConfigEntry) => {
+  const remove = async (entry: ConfigEntry, integration: Integration) => {
     const yes = await confirm({
       title: `Remove “${entry.title}”?`,
       body: "Its entities and devices are removed too.",
       confirmLabel: "Remove",
     });
     if (!yes) return;
-    const ok = await attempt(() => api.deleteEntry(entry.entry_id), "Could not remove", "Integration removed");
+    const ok = await attempt(
+      () => (integration.multi_entry ? flowsApi.deletePluginEntry(entry.entry_id) : api.deleteEntry(entry.entry_id)),
+      "Could not remove",
+      "Integration removed",
+    );
     if (ok) void load();
   };
 
@@ -243,7 +281,9 @@ function IntegrationsView() {
     else if (key === "homekit") showHomeKit(entry);
     else if (key === "reconnect") edit(integration, entry);
     else if (key === "network") navigate(`/${entry.domain === "zwave_js" ? "zwave" : "matter"}/${encodeURIComponent(entry.entry_id)}`);
-    else if (key === "remove") void remove(entry);
+    else if (key === "diagnostics" && integration.plugin)
+      void attempt(() => downloadDiagnostics(integration.plugin!.id, integration.multi_entry ? entry.entry_id : undefined), "Could not download diagnostics");
+    else if (key === "remove") void remove(entry, integration);
   };
 
   return (
@@ -337,6 +377,12 @@ function IntegrationsView() {
                                 <Label>Manage network</Label>
                               </Dropdown.Item>
                             )}
+                            {r().integration.plugin && (
+                              <Dropdown.Item id="diagnostics" textValue="Download diagnostics">
+                                <Icon icon={Stethoscope} size={16} />
+                                <Label>Download diagnostics</Label>
+                              </Dropdown.Item>
+                            )}
                             <Dropdown.Item id="add" textValue={`Add another ${r().integration.name}`}>
                               <Icon icon={Plus} size={16} />
                               <Label>Add another</Label>
@@ -404,6 +450,18 @@ function IntegrationsView() {
             )
           }
         </Modal.Body>
+      </Modal.Content>
+
+      <Modal.Content isOpen={flowOpen} size="md" scroll="inside" isDismissable={false} isKeyboardDismissDisabled closeButton={false}>
+        <Modal.Header>
+          <Modal.Heading>Set up {flowFor()?.integration.name ?? ""}</Modal.Heading>
+        </Modal.Header>
+        {() => {
+          const f = flowFor();
+          return f && flowOpen()
+            ? untrack(() => <SetupFlow handler={f.integration.domain} prefill={f.prefill} onDone={flowDone} />)
+            : null;
+        }}
       </Modal.Content>
 
       <Modal.Content isOpen={homekitOpen} size="md" scroll="inside">
@@ -488,6 +546,7 @@ const PLUGIN_STATUS: StatusMap = {
   stopped: { label: "Stopped", tone: "default" },
   crashed: { label: "Crashed", tone: "danger" },
   disabled: { label: "Disabled", tone: "warning" },
+  incompatible: { label: "Incompatible", tone: "danger" },
 };
 
 const PluginStore = lazyComponent(

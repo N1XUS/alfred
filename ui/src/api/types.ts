@@ -461,9 +461,14 @@ export interface Integration {
   /** Set when the integration signs in with a cloud account (OAuth2). */
   /** `device`: signs in with a device code (open a link, confirm a code) instead of a redirect. */
   oauth2?: { console_url: string; credentials: boolean; device?: boolean } | null;
+  /** Set up through a step-by-step flow (POST /api/flows) instead of one form. */
+  config_flow?: boolean;
+  /** Plugin with config entries (SDK v2): entries via /api/plugin_entries. */
+  multi_entry?: boolean;
+  plugin?: Plugin;
 }
 
-type PluginStatus = "running" | "stopped" | "crashed" | "disabled";
+type PluginStatus = "running" | "stopped" | "crashed" | "disabled" | "incompatible";
 
 export interface Plugin {
   id: string;

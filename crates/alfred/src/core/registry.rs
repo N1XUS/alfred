@@ -90,6 +90,16 @@ pub struct Device {
     pub platform: String,
     #[serde(default)]
     pub identifiers: Vec<String>,
+    /// Parent device (hub / bridge) this one talks through.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via_device: Option<String>,
+    /// Device web UI ("Visit device").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub configuration_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hw_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serial_number: Option<String>,
 }
 
 const K_ENTITIES: &str = "registry/entities";

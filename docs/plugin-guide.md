@@ -8,7 +8,7 @@ A plugin = a folder with `plugin.toml` + a program. The hub starts the program, 
 | Node ≥ 18 | `sdk/node/alfred-plugin.mjs` — copy into your plugin folder | none |
 | Rust | `crates/alfred-plugin` (tokio) | `alfred-plugin`, `tokio`, `serde_json`, `anyhow` |
 
-Examples: `plugins/examples/` — `openweather` (Python, HTTP polling), `ping-presence` (Python, subprocess), `virtual-thermostat` (Node, events + calling other services), `rpi-gpio` (Rust, hardware, per-arch binaries).
+Examples: `plugins/examples/` — `openweather` (Python, SDK v2: entries per location, setup flow, diagnostics), `ping-presence` (Python, subprocess), `virtual-thermostat` (Node, events + calling other services), `rpi-gpio` (Rust, hardware, per-arch binaries).
 
 ## 1. Hello world
 
@@ -195,6 +195,24 @@ Calls to services nobody owns are emulated: `switch|light|fan|input_boolean.turn
 | periodic | `p.every(60, fn)` | `p.every(60_000, fn)` | `tokio::spawn` + `interval` |
 | shutdown | `@p.on_shutdown` | `p.onShutdown(fn)` | `plugin.on_shutdown(f)` |
 | config change | `@p.on_config_updated` | `p.onConfigUpdated(fn)` | `plugin.on_config_updated(f)` |
+
+### SDK v2 (Python / Rust; manifest `api = "2"`, `multi_entry = true`, optional `config_flow = true`)
+
+| | Python | Rust |
+|---|---|---|
+| set up entry | `@p.on_setup_entry async def f(entry)`; `entry.options`, `entry.title`, `entry.data` (scratch) | `plugin.on_setup_entry(\|e: Entry\| async move {…})`; `e.get::<T>("key")` |
+| entry entity | `await entry.entity(domain, uid, name, device_class=, unit_of_measurement=, has_entity_name=True, device={…})` | `EntityConfig::new(..).entry(&e.entry_id).device_class("temperature").unit("°C")` |
+| entry poll | `entry.every(600, fn)` (cancelled on unload) | own task; stop in `on_unload_entry` |
+| unload | `@p.on_unload_entry` (optional) | `plugin.on_unload_entry(f)` |
+| flow step | `@p.flow_step("user") async def f(flow, data)` → `Flow.form/menu/progress/external/create_entry/abort(...)` | `plugin.on_flow(\|f: Flow\| async move {…})` → `FlowResult::form(..).error(k, msg)`, `FlowResult::create(title, json!)`, `FlowResult::abort(r)` |
+| flow state | `flow.context` (dict), `flow.discovery`, `flow.entries`, `flow.configured(k, v)` | `f.context` (`Arc<Mutex<Map>>`), `f.discovery`, `f.entries`, `f.configured(k, &v)` |
+| batch states | `await p.set_states([(eid, state, attrs?), …])` | `p.set_states(vec![StateUpdate::new(eid, s).attr(k, v)]).await?` |
+| diagnostics | `@p.on_diagnostics async def f(entry) -> dict` | `plugin.on_diagnostics(\|e: Option<Entry>\| async move {…})` |
+
+- Old hub (API 1): v2 entity metadata sent as attributes, `set_states` falls back to one `set_state` each.
+- `data is None` = step shown; dict = submitted. Return `Flow.form(..., errors={"field": "msg"})` to re-show with errors.
+- Duplicate check: `if flow.configured("host", host): return Flow.abort("already_configured")`.
+- Fake hub: `-e 'flow' -e 'flow-step user {"host": "10.0.0.2"}' -e 'diag'`; `-c '{…}'` becomes the first entry.
 
 Behaviour shared by all SDKs:
 - `initialize` is answered immediately (with the announced services), then your init runs. If init throws, the error is logged and the plugin exits non-zero (hub restarts it with backoff).

@@ -445,7 +445,7 @@ impl Conn {
             };
             let name = s("name").unwrap_or_else(|| id.clone());
             hub.registry
-                .upsert_device(Device { id, name, manufacturer: s("manufacturer"), model: s("model"), sw_version: s("sw_version"), area_id, platform: "mqtt".into(), identifiers })
+                .upsert_device(Device { id, name, manufacturer: s("manufacturer"), model: s("model"), sw_version: s("sw_version"), area_id, platform: "mqtt".into(), identifiers, ..Default::default() })
                 .id
         });
 

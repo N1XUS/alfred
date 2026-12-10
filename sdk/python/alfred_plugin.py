@@ -45,12 +45,26 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 __all__ = [
     "Plugin",
     "Entity",
+    "Entry",
+    "Flow",
     "ServiceCall",
     "RpcError",
     "ENTITY_DOMAINS",
+    "API_VERSION",
 ]
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
+
+# Plugin protocol major this SDK speaks (manifest `api = "2"`). Against a v1
+# hub the v2 extras (entries, flows, entity v2 fields) are simply unused.
+API_VERSION = 2
+
+# Entity metadata the v2 hub takes as first-class `register_entity` fields
+# (v1 hubs get them as plain attributes).
+ENTITY_V2_FIELDS = frozenset(
+    """device_class unit_of_measurement state_class entity_category translation_key
+    supported_features suggested_display_precision options""".split()
+)
 
 # Domains that the hub knows as entity domains. Services in these domains that
 # target entities owned by the plugin are routed to the plugin automatically,
@@ -142,6 +156,96 @@ def _state_str(v: Any) -> str:
     return str(v)
 
 
+class Entry:
+    """A config entry handed to ``@p.on_setup_entry`` (SDK v2, ``multi_entry``)."""
+
+    def __init__(self, plugin: "Plugin", entry_id: str, title: str, options: Dict[str, Any]):
+        self._plugin = plugin
+        self.entry_id = entry_id
+        self.title = title
+        self.options = options
+        self.entities: Dict[str, Entity] = {}
+        self.tasks: List[asyncio.Task] = []
+        self.data: Dict[str, Any] = {}  # free per-entry state for the plugin
+
+    async def entity(self, domain: str, unique_id: str, name: str, **kw: Any) -> Entity:
+        """Register an entity belonging to this entry (unloading the entry
+        marks it unavailable; deleting the entry removes it)."""
+        ent = await self._plugin.entity(domain, unique_id, name, entry_id=self.entry_id, **kw)
+        self.entities[ent.entity_id] = ent
+        return ent
+
+    def every(self, seconds: float, fn: "Handler", *, immediately: bool = True) -> "asyncio.Task":
+        """Periodic task cancelled when the entry is unloaded."""
+        t = self._plugin.every(seconds, fn, immediately=immediately)
+        self.tasks.append(t)
+        return t
+
+    def __repr__(self) -> str:
+        return f"<Entry {self.entry_id} {self.title!r}>"
+
+
+class Flow:
+    """One setup flow in progress (``@p.flow_step``)."""
+
+    def __init__(self, flow_id: str, source: str, discovery: Dict[str, Any], entries: List[dict]):
+        self.flow_id = flow_id
+        self.source = source
+        self.discovery = discovery or {}
+        self.entries = entries or []
+        self.context: Dict[str, Any] = {}  # kept between steps
+
+    def configured(self, key: str, value: Any) -> bool:
+        """An existing entry has ``options[key] == value``."""
+        return any((e.get("options") or {}).get(key) == value for e in self.entries)
+
+    # ---- results
+    @staticmethod
+    def form(step_id: str, schema: Optional[dict] = None, *, errors: Optional[dict] = None,
+             description: Optional[str] = None, last_step: Optional[bool] = None) -> dict:
+        r: Dict[str, Any] = {"type": "form", "step_id": step_id,
+                             "schema": schema or {"type": "object", "properties": {}}}
+        if errors:
+            r["errors"] = errors
+        if description:
+            r["description"] = description
+        if last_step is not None:
+            r["last_step"] = last_step
+        return r
+
+    @staticmethod
+    def menu(step_id: str, options: Any, *, description: Optional[str] = None) -> dict:
+        r = {"type": "menu", "step_id": step_id, "options": options}
+        if description:
+            r["description"] = description
+        return r
+
+    @staticmethod
+    def progress(step_id: str, action: str = "", *, description: Optional[str] = None) -> dict:
+        r = {"type": "progress", "step_id": step_id, "progress_action": action}
+        if description:
+            r["description"] = description
+        return r
+
+    @staticmethod
+    def external(step_id: str, url: str, *, description: Optional[str] = None) -> dict:
+        r = {"type": "external", "step_id": step_id, "url": url}
+        if description:
+            r["description"] = description
+        return r
+
+    @staticmethod
+    def create_entry(title: str, data: Dict[str, Any]) -> dict:
+        return {"type": "create_entry", "title": title, "data": data}
+
+    @staticmethod
+    def abort(reason: str, description: Optional[str] = None) -> dict:
+        r = {"type": "abort", "reason": reason}
+        if description:
+            r["description"] = description
+        return r
+
+
 class _Log:
     """``p.log.info("...")`` → `log` notification to the hub (falls back to
     stderr before the protocol is up)."""
@@ -200,6 +304,8 @@ class Plugin:
         self.config: Dict[str, Any] = {}
         self.plugin_id: Optional[str] = None
         self.hub_version: Optional[str] = None
+        self.hub_api: int = 1
+        self.entries: Dict[str, Entry] = {}
         self.config_dir: Optional[str] = None
         self.log = _Log(self)
         self.store = _Store(self)
@@ -210,6 +316,11 @@ class Plugin:
         self._init_handler: Optional[Handler] = None
         self._shutdown_handlers: List[Handler] = []
         self._config_handlers: List[Handler] = []
+        self._setup_entry_handler: Optional[Handler] = None
+        self._unload_entry_handler: Optional[Handler] = None
+        self._diagnostics_handler: Optional[Handler] = None
+        self._flow_steps: Dict[str, Handler] = {}
+        self._flows: Dict[str, Flow] = {}
         self._subscriptions: Dict[int, Handler] = {}
         self._entities: Dict[str, Entity] = {}
         self._tasks: set = set()
@@ -240,6 +351,37 @@ class Plugin:
         """``async def changed(config)`` — user edited options in the UI."""
         self._config_handlers.append(fn)
         return fn
+
+    def on_setup_entry(self, fn: Handler) -> Handler:
+        """``async def setup(entry: Entry)`` — SDK v2: set up one config entry
+        (register its entities with ``entry.entity(...)``). Raise to report a
+        failure (the hub retries with back-off unless it looks like bad credentials)."""
+        self._setup_entry_handler = fn
+        return fn
+
+    def on_unload_entry(self, fn: Handler) -> Handler:
+        """``async def unload(entry: Entry)`` — extra cleanup; the SDK already
+        cancels ``entry.every`` tasks."""
+        self._unload_entry_handler = fn
+        return fn
+
+    def on_diagnostics(self, fn: Handler) -> Handler:
+        """``async def diag(entry: Optional[Entry]) -> dict`` — support data for
+        "Download diagnostics". The hub redacts secrets again."""
+        self._diagnostics_handler = fn
+        return fn
+
+    def flow_step(self, step_id: str) -> Callable[[Handler], Handler]:
+        """``@p.flow_step("user") async def user(flow: Flow, input: dict | None) -> dict``.
+        ``input`` is ``None`` when the step is shown, the submitted values when
+        submitted. Return ``Flow.form / menu / progress / external / create_entry / abort``.
+        Needs ``config_flow = true`` in plugin.toml."""
+
+        def deco(fn: Handler) -> Handler:
+            self._flow_steps[step_id] = fn
+            return fn
+
+        return deco
 
     def service(
         self,
@@ -287,10 +429,30 @@ class Plugin:
         device: Optional[dict] = None,
         area: Optional[str] = None,
         state: Any = None,
+        entry_id: Optional[str] = None,
+        has_entity_name: Optional[bool] = None,
+        suggested_object_id: Optional[str] = None,
+        disabled_by_default: Optional[bool] = None,
         **attributes: Any,
     ) -> Entity:
-        """Register (or re-register) an entity and return its handle."""
+        """Register (or re-register) an entity and return its handle.
+
+        v2 metadata (``device_class``, ``unit_of_measurement``, ``state_class``,
+        ``entity_category``, ``translation_key``, ``supported_features`` …) may
+        be passed as keyword arguments; the SDK sends them as first-class
+        fields to a v2 hub. ``device`` may carry v2 keys too: ``identifiers``,
+        ``connections`` (``[["mac", "aa:bb:…"]]``), ``via_device``,
+        ``suggested_area``, ``configuration_url``, ``hw_version``, ``serial_number``."""
         params: Dict[str, Any] = {"unique_id": unique_id, "domain": domain, "name": name}
+        if self.hub_api >= 2:
+            for k in list(attributes):
+                if k in ENTITY_V2_FIELDS:
+                    params[k] = attributes.pop(k)
+            for k, v in (("entry_id", entry_id), ("has_entity_name", has_entity_name),
+                         ("suggested_object_id", suggested_object_id),
+                         ("disabled_by_default", disabled_by_default)):
+                if v is not None:
+                    params[k] = v
         if entity_id:
             params["entity_id"] = entity_id
         if icon:
@@ -320,6 +482,27 @@ class Plugin:
         if attributes:
             params["attributes"] = attributes
         return await self.request("set_state", params)
+
+    async def set_states(self, states: List[Any]) -> dict:
+        """Publish many states in one call (v2 hub). Items: ``(entity, state)``,
+        ``(entity, state, attrs)`` or ``{"entity_id", "state", "attributes"}``;
+        ``entity`` is an :class:`Entity` or an entity_id. Returns ``{count, errors}``."""
+        items = []
+        for it in states:
+            if isinstance(it, dict):
+                items.append(it)
+                continue
+            ent, st, *rest = it
+            item = {"entity_id": ent.entity_id if isinstance(ent, Entity) else ent,
+                    "state": st if isinstance(st, str) else _state_str(st)}
+            if rest and rest[0]:
+                item["attributes"] = rest[0]
+            items.append(item)
+        if self.hub_api < 2:  # v1 hub: one call each
+            for it in items:
+                await self.set_state(it["entity_id"], it["state"], it.get("attributes"))
+            return {"count": len(items), "errors": []}
+        return await self.request("set_states", {"states": items})
 
     async def call_service(
         self,
@@ -450,6 +633,24 @@ class Plugin:
                 return
             elif method == "ping":
                 result = {}
+            elif method == "setup_entry":
+                result = await self._on_setup_entry(params)
+            elif method == "unload_entry":
+                result = await self._on_unload_entry(params)
+            elif method == "flow_start":
+                flow = Flow(params.get("flow_id", ""), params.get("source", "user"),
+                            params.get("discovery") or {}, params.get("entries") or [])
+                self._flows[flow.flow_id] = flow
+                result = await self._run_flow(flow, "user", None)
+            elif method == "flow_step":
+                flow = self._flows.get(params.get("flow_id", ""))
+                if flow is None:
+                    raise RpcError("unknown flow (plugin restarted?)", JSONRPC_INVALID_PARAMS)
+                flow.entries = params.get("entries") or flow.entries
+                result = await self._run_flow(flow, params.get("step_id", ""), params.get("input"))
+            elif method == "diagnostics":
+                entry = self.entries.get(params.get("entry_id") or "")
+                result = await _maybe_await(self._diagnostics_handler(entry)) if self._diagnostics_handler else {}
             else:
                 raise RpcError(f"method not found: {method}", JSONRPC_METHOD_NOT_FOUND)
             self._send({"jsonrpc": "2.0", "id": rid, "result": result})
@@ -465,6 +666,8 @@ class Plugin:
                 handler = self._subscriptions.get(params.get("subscription"))  # type: ignore[arg-type]
                 if handler is not None:
                     await _maybe_await(handler(params.get("event")))
+            elif method == "flow_abort":
+                self._flows.pop(params.get("flow_id", ""), None)
             elif method == "config_updated":
                 self.config = params.get("config") or {}
                 for h in self._config_handlers:
@@ -472,8 +675,48 @@ class Plugin:
         except Exception:  # noqa: BLE001
             self.log.exception(f"error handling {method}")
 
+    async def _on_setup_entry(self, params: dict) -> dict:
+        if self._setup_entry_handler is None:
+            raise RpcError("plugin has no on_setup_entry handler", JSONRPC_METHOD_NOT_FOUND)
+        entry = Entry(self, params["entry_id"], params.get("title", ""), params.get("options") or {})
+        old = self.entries.pop(entry.entry_id, None)
+        if old is not None:
+            await self._unload(old)
+        self.entries[entry.entry_id] = entry
+        try:
+            await _maybe_await(self._setup_entry_handler(entry))
+        except Exception:
+            self.entries.pop(entry.entry_id, None)
+            await self._unload(entry)
+            raise
+        return {}
+
+    async def _unload(self, entry: Entry) -> None:
+        for t in entry.tasks:
+            t.cancel()
+        if self._unload_entry_handler is not None:
+            await _maybe_await(self._unload_entry_handler(entry))
+
+    async def _on_unload_entry(self, params: dict) -> dict:
+        entry = self.entries.pop(params.get("entry_id", ""), None)
+        if entry is not None:
+            await self._unload(entry)
+        return {}
+
+    async def _run_flow(self, flow: Flow, step_id: str, user_input: Optional[dict]) -> dict:
+        fn = self._flow_steps.get(step_id)
+        if fn is None:
+            raise RpcError(f"unknown flow step: {step_id}", JSONRPC_INVALID_PARAMS)
+        result = await _maybe_await(fn(flow, user_input))
+        if not isinstance(result, dict) or "type" not in result:
+            raise RpcError(f"flow step {step_id} must return Flow.form/menu/... (got {result!r})")
+        if result["type"] in ("create_entry", "abort"):
+            self._flows.pop(flow.flow_id, None)
+        return result
+
     def _on_initialize(self, params: dict) -> dict:
         self.config = params.get("config") or {}
+        self.hub_api = int(params.get("api") or 1)
         self.plugin_id = params.get("plugin_id")
         self.hub_version = params.get("hub_version")
         self.config_dir = params.get("config_dir")

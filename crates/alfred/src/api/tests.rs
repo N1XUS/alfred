@@ -38,7 +38,8 @@ fn setup_with(users: bool) -> T {
         admin = auth.issue(&a.id, "t", TokenKind::Session).unwrap();
         user = auth.issue(&u.id, "t", TokenKind::Session).unwrap();
     }
-    let state = AppState(Arc::new(App { hub, engine, integrations, plugins, store, ai, auth, remote, cfg: Default::default(), discovery }));
+    let flows = crate::flows::FlowManager::new(integrations.clone(), plugins.clone());
+    let state = AppState(Arc::new(App { hub, engine, integrations, plugins, store, ai, auth, remote, cfg: Default::default(), discovery, flows }));
     T { app: router(state.clone()), state, admin, user, _dir: dir }
 }
 
@@ -656,4 +657,40 @@ async fn trusted_network_skips_second_factor_but_never_via_relay() {
     let res = t.app.clone().oneshot(req).await.unwrap();
     let v: Value = serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
     assert_eq!(v["mfa_required"], true);
+}
+
+#[tokio::test]
+async fn setup_flows_api() {
+    let t = setup();
+    // Admin only.
+    let (st, _) = call(&t, "POST", "/api/flows", Some(&t.user), Some(json!({"handler": "hue"})), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, v) = call(&t, "POST", "/api/flows", Some(&t.admin), Some(json!({"handler": "hue", "source": "discovery", "prefill": {"host": "192.0.2.7"}})), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!((v["type"].as_str(), v["step_id"].as_str(), v["handler"].as_str()), (Some("form"), Some("user"), Some("hue")));
+    assert_eq!(v["schema"]["properties"]["host"]["default"], "192.0.2.7");
+    let id = v["flow_id"].as_str().unwrap().to_owned();
+    let (st, v) = call(&t, "GET", &format!("/api/flows/{id}"), Some(&t.admin), None, None).await;
+    assert_eq!((st, v["step_id"].as_str()), (StatusCode::OK, Some("user")));
+    // A field error re-shows the step.
+    let (st, v) = call(&t, "POST", &format!("/api/flows/{id}"), Some(&t.admin), Some(json!({"input": {"host": "bad/host"}})), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(v["errors"]["host"].is_string(), "{v}");
+    let (_, v) = call(&t, "DELETE", &format!("/api/flows/{id}"), Some(&t.admin), None, None).await;
+    assert_eq!(v["aborted"], true);
+    let (st, _) = call(&t, "GET", &format!("/api/flows/{id}"), Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, _) = call(&t, "POST", "/api/flows", Some(&t.admin), Some(json!({"handler": "no_such_thing"})), None).await;
+    assert_ne!(st, StatusCode::OK);
+    // The integrations list says which ones bring their own flow.
+    let (_, list) = call(&t, "GET", "/api/integrations", Some(&t.admin), None, None).await;
+    let hue = list.as_array().unwrap().iter().find(|i| i["domain"] == "hue").unwrap();
+    assert_eq!(hue["config_flow"], true);
+    // Plugin entries / diagnostics: admin only, 404 for unknown ids.
+    let (st, _) = call(&t, "DELETE", "/api/plugin_entries/nope", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = call(&t, "DELETE", "/api/plugin_entries/nope", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, _) = call(&t, "GET", "/api/plugins/nope/diagnostics", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
 }

@@ -10,6 +10,7 @@ pub mod config;
 pub mod core;
 pub mod discovery;
 pub mod energy;
+pub mod flows;
 pub mod house;
 pub mod integrations;
 pub mod keepalive;

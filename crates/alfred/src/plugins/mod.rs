@@ -1,15 +1,21 @@
 //! Process plugins: any-language child processes speaking JSON-RPC 2.0 over
 //! stdio (see docs/plugins.md). Crash-isolated and supervised with backoff.
 
+pub mod entries;
+mod manifest;
 pub mod registry;
+#[cfg(test)]
+mod tests_v2;
+
+pub use manifest::{parse_version, Manifest, IOT_CLASSES, PLUGIN_API, PLUGIN_API_MIN};
 
 use crate::core::services::entity_service_desc;
-use crate::core::{bus::recv, registry::Device, Attributes, Context, EntityOwner, Event, Hub, ServiceCall, ServiceDesc, Target, STATE_UNAVAILABLE};
+use crate::core::{bus::recv, Attributes, Context, EntityOwner, Event, Hub, ServiceCall, ServiceDesc, Target, STATE_UNAVAILABLE};
 use anyhow::{anyhow, bail, Context as _, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -22,58 +28,6 @@ use tokio::process::{Child, Command};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Manifest {
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub version: String,
-    #[serde(default)]
-    pub description: String,
-    #[serde(default)]
-    pub author: String,
-    #[serde(default)]
-    pub homepage: String,
-    pub command: Vec<String>,
-    #[serde(default)]
-    pub command_by_arch: HashMap<String, Vec<String>>,
-    #[serde(default)]
-    pub env: HashMap<String, String>,
-    #[serde(default)]
-    pub config_schema: Option<Value>,
-    /// `[discovery]`: zeroconf / SSDP matchers for the shared watchers
-    /// (`mdns = [{ type = "_foo._tcp" }]`, `ssdp = [{ st = "urn:..." }]`).
-    #[serde(default)]
-    pub discovery: crate::discovery::Matchers,
-}
-
-impl Manifest {
-    pub fn load(dir: &Path) -> Result<Self> {
-        let raw = std::fs::read_to_string(dir.join("plugin.toml")).with_context(|| format!("reading {}/plugin.toml", dir.display()))?;
-        let m: Manifest = toml::from_str(&raw).context("parsing plugin.toml")?;
-        if m.id.is_empty() || !m.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
-            bail!("plugin id '{}' must match [a-z0-9_]+", m.id);
-        }
-        if m.command.is_empty() {
-            bail!("plugin.toml: 'command' is required");
-        }
-        Ok(m)
-    }
-
-    /// Per-arch prebuilt binary when present, else `command`.
-    fn resolve_command(&self, dir: &Path) -> Vec<String> {
-        if let Some(c) = self.command_by_arch.get(std::env::consts::ARCH) {
-            if let Some(first) = c.first() {
-                let p = dir.join(first);
-                if !first.starts_with("./") || p.exists() {
-                    return c.clone();
-                }
-            }
-        }
-        self.command.clone()
-    }
-}
-
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
@@ -82,6 +36,8 @@ pub enum Status {
     Stopped,
     Crashed,
     Disabled,
+    /// Manifest needs a newer hub / unknown plugin API (`last_error` says why).
+    Incompatible,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -106,6 +62,13 @@ pub struct PluginInfo {
     pub last_error: Option<String>,
     pub config_schema: Option<Value>,
     pub options: Map<String, Value>,
+    /// Plugin protocol major (1 or 2).
+    pub api: u32,
+    /// Domain of its config entries.
+    pub domain: String,
+    pub multi_entry: bool,
+    pub config_flow: bool,
+    pub iot_class: Option<String>,
 }
 
 /// Live connection to a running plugin process.
@@ -157,6 +120,8 @@ pub struct PluginManager {
     dir: PathBuf,
     me: Weak<PluginManager>,
     plugins: Mutex<HashMap<String, Plugin>>,
+    /// Runtime state of plugin config entries (entry_id → state).
+    entry_rt: Mutex<HashMap<String, entries::EntryRt>>,
 }
 
 const K_OPTS: &str = "plugin_options/";
@@ -166,7 +131,7 @@ const MAX_LOGS: usize = 500;
 impl PluginManager {
     pub fn new(hub: Arc<Hub>) -> Arc<Self> {
         let dir = hub.config_dir.join("plugins");
-        Arc::new_cyclic(|me| Self { hub, dir, me: me.clone(), plugins: Mutex::new(HashMap::new()) })
+        Arc::new_cyclic(|me| Self { hub, dir, me: me.clone(), plugins: Mutex::new(HashMap::new()), entry_rt: Mutex::new(HashMap::new()) })
     }
 
     pub fn dir(&self) -> &Path {
@@ -189,6 +154,7 @@ impl PluginManager {
         }
         let ids: Vec<String> = self.plugins.lock().keys().cloned().collect();
         for id in ids {
+            self.migrate_options(&id);
             if self.hub.storage.get::<bool>(&format!("{K_DISABLED}{id}")).ok().flatten() == Some(true) {
                 if let Some(p) = self.plugins.lock().get_mut(&id) {
                     p.status = Status::Disabled;
@@ -199,12 +165,19 @@ impl PluginManager {
         }
     }
 
+    /// Register a plugin. One this hub cannot run is listed as `incompatible`
+    /// (with the reason) and never started.
     fn add(&self, dir: PathBuf, manifest: Manifest) {
         let id = manifest.id.clone();
-        self.plugins.lock().insert(
-            id,
-            Plugin { dir, manifest, status: Status::Stopped, pid: None, restarts: 0, last_error: None, logs: VecDeque::new(), entities: vec![], conn: None, supervisor: None, services: vec![] },
-        );
+        let compat = manifest.check_compat(self.hub.version);
+        if let Err(e) = &compat {
+            tracing::error!("plugin {id}: {e:#}");
+        }
+        let (status, last_error) = match compat {
+            Ok(()) => (Status::Stopped, None),
+            Err(e) => (Status::Incompatible, Some(format!("{e:#}"))),
+        };
+        self.plugins.lock().insert(id, Plugin { dir, manifest, status, pid: None, restarts: 0, last_error, logs: VecDeque::new(), entities: vec![], conn: None, supervisor: None, services: vec![] });
     }
 
     pub fn list(&self) -> Vec<PluginInfo> {
@@ -232,6 +205,11 @@ impl PluginManager {
             last_error: p.last_error.clone(),
             config_schema: p.manifest.config_schema.clone(),
             options: opts,
+            api: p.manifest.api,
+            domain: p.manifest.domain().to_owned(),
+            multi_entry: p.manifest.multi_entry,
+            config_flow: p.manifest.config_flow,
+            iot_class: p.manifest.iot_class.clone(),
         })
     }
 
@@ -251,6 +229,9 @@ impl PluginManager {
     /// Save options and restart the plugin so they take effect. Secrets shown
     /// redacted and sent back (or left out) keep their stored values.
     pub async fn set_options(self: &Arc<Self>, id: &str, mut opts: Map<String, Value>) -> Result<()> {
+        if self.is_multi_entry(id) {
+            bail!("plugin {id} uses config entries: add or edit an entry instead of plugin options");
+        }
         let schema = self.plugins.lock().get(id).ok_or_else(|| anyhow!("plugin not found"))?.manifest.config_schema.clone();
         crate::api::keep_secrets(&mut opts, &self.options(id), schema.as_ref());
         if let Some(s) = &schema {
@@ -279,7 +260,7 @@ impl PluginManager {
     pub fn start_plugin(self: &Arc<Self>, id: &str) {
         let mut ps = self.plugins.lock();
         let Some(p) = ps.get_mut(id) else { return };
-        if p.supervisor.as_ref().is_some_and(|h| !h.is_finished()) {
+        if p.supervisor.as_ref().is_some_and(|h| !h.is_finished()) || p.status == Status::Incompatible {
             return;
         }
         p.status = Status::Starting;
@@ -300,7 +281,8 @@ impl PluginManager {
         if let Some(h) = sup {
             h.abort();
         }
-        self.cleanup(id, Status::Stopped);
+        let incompatible = self.plugins.lock().get(id).is_some_and(|p| p.status == Status::Incompatible);
+        self.cleanup(id, if incompatible { Status::Incompatible } else { Status::Stopped });
         Ok(())
     }
 
@@ -319,7 +301,7 @@ impl PluginManager {
             self.start_plugin(id);
         } else {
             self.stop(id).await?;
-            if let Some(p) = self.plugins.lock().get_mut(id) {
+            if let Some(p) = self.plugins.lock().get_mut(id).filter(|p| p.status != Status::Incompatible) {
                 p.status = Status::Disabled;
             }
         }
@@ -337,6 +319,16 @@ impl PluginManager {
             std::fs::remove_dir_all(&p.dir).ok();
         }
         self.hub.storage.delete(&format!("{K_OPTS}{id}"))?;
+        if p.manifest.multi_entry {
+            for e in self.entries_of(p.manifest.domain()) {
+                for ent in self.entry_entities(&e.entry_id) {
+                    self.hub.states.remove(&ent, Context::new());
+                    self.hub.registry.remove_entity(&ent);
+                }
+                self.entry_rt.lock().remove(&e.entry_id);
+                self.hub.storage.delete(&format!("{}{}", entries::K_ENTRY, e.entry_id))?;
+            }
+        }
         Ok(())
     }
 
@@ -385,7 +377,7 @@ impl PluginManager {
             }
             copy_dir(&src, &staging)?;
         }
-        let m = match Manifest::load(&staging) {
+        let m = match Manifest::load(&staging).and_then(|m| m.check_compat(self.hub.version).map(|_| m)) {
             Ok(m) => m,
             Err(e) => {
                 std::fs::remove_dir_all(&staging).ok();
@@ -402,6 +394,7 @@ impl PluginManager {
         std::fs::rename(&staging, &dest)?;
         let id = m.id.clone();
         self.add(dest, m);
+        self.migrate_options(&id);
         self.start_plugin(&id);
         self.info(&id).ok_or_else(|| anyhow!("install failed"))
     }
@@ -428,6 +421,7 @@ impl PluginManager {
         for (d, s) in services {
             self.hub.services.unregister(&d, &s);
         }
+        self.entries_stopped(id);
     }
 
     // ------------------------------------------------------------------ process
@@ -548,7 +542,7 @@ impl PluginManager {
         let init = conn
             .request(
                 "initialize",
-                json!({ "hub_version": self.hub.version, "plugin_id": id, "config": opts, "data_dir": data_dir, "config_dir": data_dir }),
+                json!({ "hub_version": self.hub.version, "api": manifest.api.min(PLUGIN_API), "plugin_id": id, "config": if manifest.multi_entry { json!({}) } else { json!(opts) }, "multi_entry": manifest.multi_entry, "data_dir": data_dir, "config_dir": data_dir }),
                 Duration::from_secs(30),
             )
             .await;
@@ -566,6 +560,10 @@ impl PluginManager {
                     p.last_error = None;
                 }
                 self.log(id, "info", format!("started (pid {})", pid.unwrap_or(0)));
+                if manifest.multi_entry {
+                    let (me, id2) = (self.clone(), id.to_owned());
+                    tokio::spawn(async move { me.setup_all_entries(&id2).await });
+                }
             }
             Err(e) => {
                 self.log(id, "error", format!("initialize failed: {e:#}"));
@@ -647,45 +645,8 @@ impl PluginManager {
                 Ok(Value::Null)
             }
             "ping" => Ok(json!({})),
-            "register_entity" => {
-                let unique_id = s("unique_id").ok_or_else(|| anyhow!("unique_id required"))?;
-                let domain = s("domain").or_else(|| s("entity_id").and_then(|e| e.split_once('.').map(|x| x.0.to_owned()))).ok_or_else(|| anyhow!("domain required"))?;
-                let name = s("name").unwrap_or_else(|| unique_id.clone());
-                let device_id = match p.get("device") {
-                    Some(d) if d.is_object() => {
-                        let mut dev: Device = serde_json::from_value(d.clone()).context("invalid device")?;
-                        dev.id = format!("{id}_{}", dev.id);
-                        dev.platform = id.to_owned();
-                        Some(hub.registry.upsert_device(dev).id)
-                    }
-                    _ => None,
-                };
-                let owner: Arc<dyn EntityOwner> = Arc::new(PluginOwner { mgr: self.me.clone(), id: id.to_owned() });
-                let entity_id = match s("entity_id") {
-                    Some(eid) => {
-                        let entry = hub.registry.get_or_create_entity(id, Some(&unique_id), &eid, device_id, s("area").map(|a| hub.registry.ensure_area(&a).id));
-                        hub.services.set_owner(&entry.entity_id, owner);
-                        entry.entity_id
-                    }
-                    None => hub.register_entity(id, Some(&unique_id), &domain, &name, device_id, s("area").as_deref(), Some(owner)),
-                };
-                let mut attrs: Attributes = p.get("attributes").and_then(Value::as_object).cloned().unwrap_or_default();
-                attrs.entry("friendly_name").or_insert(json!(name));
-                if let Some(i) = s("icon") {
-                    attrs.insert("icon".into(), json!(i));
-                }
-                let cur = hub.states.get(&entity_id);
-                let state = s("state").or_else(|| cur.as_ref().filter(|c| !c.is_unavailable()).map(|c| c.state.clone())).unwrap_or_else(|| "unknown".into());
-                let mut merged = cur.map(|c| c.attributes).unwrap_or_default();
-                merged.extend(attrs);
-                hub.set_state(&entity_id, &state, merged, ctx);
-                if let Some(pl) = self.plugins.lock().get_mut(id) {
-                    if !pl.entities.contains(&entity_id) {
-                        pl.entities.push(entity_id.clone());
-                    }
-                }
-                Ok(json!({ "entity_id": entity_id }))
-            }
+            "register_entity" => self.register_entity_v2(id, &p),
+            "set_states" => self.set_states(id, &p),
             "set_state" => {
                 let eid = s("entity_id").ok_or_else(|| anyhow!("entity_id required"))?;
                 let attrs: Attributes = p.get("attributes").and_then(Value::as_object).cloned().unwrap_or_default();

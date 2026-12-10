@@ -1,14 +1,22 @@
 id = "openweather"
 name = "OpenWeather (Open-Meteo)"
-version = "1.0.0"
-description = "Weather entity plus outdoor temperature/humidity sensors from Open-Meteo. No API key needed."
+version = "2.0.0"
+description = "Weather entity plus outdoor temperature/humidity sensors from Open-Meteo, one entry per location. No API key needed."
 author = "Alfred examples"
 homepage = "https://open-meteo.com"
 command = ["python3", "main.py"]
 
+# SDK v2: config entries (one per location) and a setup flow.
+api = "2"
+min_hub = "0.1"
+multi_entry = true
+config_flow = true
+iot_class = "cloud_polling"
+
 [env]
 PYTHONUNBUFFERED = "1"
 
+# Entry options (validated by the hub; the flow asks for them).
 [config_schema]
 type = "object"
 required = ["latitude", "longitude"]

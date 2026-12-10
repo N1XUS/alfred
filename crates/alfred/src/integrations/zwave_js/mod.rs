@@ -262,6 +262,7 @@ impl Runtime {
                 area_id: existing.and_then(|d| d.area_id).or_else(|| Some(node.location.trim()).filter(|l| !l.is_empty()).map(|l| hub.registry.ensure_area(l).id)),
                 platform: DOMAIN.into(),
                 identifiers: vec![format!("{home}-{node_id}")],
+                ..Default::default()
             }))
         };
         let owner: Arc<dyn EntityOwner> = Arc::new(ZwOwner(self.me.clone()));

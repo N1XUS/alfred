@@ -65,6 +65,9 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 pub use serde_json;
 
+/// Plugin protocol major this SDK speaks (manifest `api = "2"`).
+pub const API_VERSION: u32 = 2;
+
 /// JSON-RPC "method not found".
 pub const METHOD_NOT_FOUND: i64 = -32601;
 /// JSON-RPC "invalid params".
@@ -108,6 +111,11 @@ type ServiceFn = Arc<dyn Fn(ServiceCall) -> BoxFut<anyhow::Result<Value>> + Send
 type EventFn = Arc<dyn Fn(Value) -> BoxFut<()> + Send + Sync>;
 type ConfigFn = Arc<dyn Fn(Value) -> BoxFut<()> + Send + Sync>;
 type HookFn = Arc<dyn Fn() -> BoxFut<()> + Send + Sync>;
+type EntryFn = Arc<dyn Fn(Entry) -> BoxFut<anyhow::Result<()>> + Send + Sync>;
+type FlowFn = Arc<dyn Fn(Flow) -> BoxFut<anyhow::Result<FlowResult>> + Send + Sync>;
+/// Per-flow (source, discovery, context).
+type FlowState = (String, Map<String, Value>, Arc<Mutex<Map<String, Value>>>);
+type DiagFn = Arc<dyn Fn(Option<Entry>) -> BoxFut<anyhow::Result<Value>> + Send + Sync>;
 type ResultHook = Box<dyn FnOnce(&Value) + Send>;
 
 /// A JSON-RPC error (from the hub, or returned by a handler to the hub).
@@ -232,6 +240,34 @@ pub struct Device {
     /// Firmware / software version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sw_version: Option<String>,
+    /// Hardware revision (v2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hw_version: Option<String>,
+    /// Serial number (v2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serial_number: Option<String>,
+    /// Stable ids (v2), e.g. vendor serials.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub identifiers: Vec<String>,
+    /// Network ids (v2): `("mac", "aa:bb:…")`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connections: Vec<(String, String)>,
+    /// Parent device id (bridge / hub) of this plugin (v2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via_device: Option<String>,
+    /// Area name for a new device (v2; user changes win).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested_area: Option<String>,
+    /// Device web UI (v2, http/https).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub configuration_url: Option<String>,
+}
+
+impl Device {
+    /// New device with an id (unique within the plugin) and a name.
+    pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self { id: id.into(), name: name.into(), ..Default::default() }
+    }
 }
 
 /// Parameters of `register_entity`. Build with [`EntityConfig::new`].
@@ -261,7 +297,30 @@ pub struct EntityConfig {
     /// Initial state.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
+    /// Config entry this entity belongs to (v2, multi-entry plugins).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entry_id: Option<String>,
+    /// v2 metadata: `device_class`, `unit_of_measurement`, `state_class`,
+    /// `entity_category`, `translation_key`, `supported_features`, … (sent as
+    /// first-class fields to a v2 hub, as attributes to a v1 hub).
+    #[serde(flatten)]
+    pub meta: Map<String, Value>,
 }
+
+/// v2 entity metadata keys (see [`EntityConfig::meta`]).
+pub const ENTITY_V2_FIELDS: &[&str] = &[
+    "device_class",
+    "unit_of_measurement",
+    "state_class",
+    "entity_category",
+    "translation_key",
+    "supported_features",
+    "suggested_display_precision",
+    "options",
+    "has_entity_name",
+    "suggested_object_id",
+    "disabled_by_default",
+];
 
 impl EntityConfig {
     /// New entity config.
@@ -280,7 +339,43 @@ impl EntityConfig {
             area: None,
             attributes: Map::new(),
             state: None,
+            entry_id: None,
+            meta: Map::new(),
         }
+    }
+    /// Attach to a config entry (v2).
+    pub fn entry(mut self, entry_id: impl Into<String>) -> Self {
+        self.entry_id = Some(entry_id.into());
+        self
+    }
+    /// v2 metadata field (`device_class`, `unit_of_measurement`, …).
+    pub fn meta(mut self, key: impl Into<String>, value: impl Into<Value>) -> Self {
+        self.meta.insert(key.into(), value.into());
+        self
+    }
+    /// `device_class` (v2).
+    pub fn device_class(self, c: impl Into<String>) -> Self {
+        self.meta("device_class", c.into())
+    }
+    /// `unit_of_measurement` (v2).
+    pub fn unit(self, u: impl Into<String>) -> Self {
+        self.meta("unit_of_measurement", u.into())
+    }
+    /// `state_class` (v2): `measurement`, `total`, `total_increasing`.
+    pub fn state_class(self, c: impl Into<String>) -> Self {
+        self.meta("state_class", c.into())
+    }
+    /// `entity_category` (v2): `config` or `diagnostic`.
+    pub fn category(self, c: impl Into<String>) -> Self {
+        self.meta("entity_category", c.into())
+    }
+    /// Friendly name = device name + entity name (v2).
+    pub fn has_entity_name(self) -> Self {
+        self.meta("has_entity_name", true)
+    }
+    /// Registered disabled; the user can enable it (v2).
+    pub fn disabled_by_default(self) -> Self {
+        self.meta("disabled_by_default", true)
     }
     /// Request a specific entity_id.
     pub fn entity_id(mut self, id: impl Into<String>) -> Self {
@@ -310,6 +405,157 @@ impl EntityConfig {
     /// Initial state.
     pub fn state(mut self, state: impl Into<String>) -> Self {
         self.state = Some(state.into());
+        self
+    }
+}
+
+/// A config entry (v2 multi-entry plugins), passed to [`Plugin::on_setup_entry`].
+#[derive(Debug, Clone, Deserialize)]
+pub struct Entry {
+    /// Entry id (stable).
+    pub entry_id: String,
+    /// User-visible title.
+    #[serde(default)]
+    pub title: String,
+    /// Options (schema defaults applied by the hub).
+    #[serde(default)]
+    pub options: Map<String, Value>,
+}
+
+impl Entry {
+    /// Typed option.
+    pub fn get<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
+        self.options.get(key).and_then(|v| serde_json::from_value(v.clone()).ok())
+    }
+}
+
+/// One setup-flow step (v2, [`Plugin::on_flow`]).
+#[derive(Debug, Clone)]
+pub struct Flow {
+    /// Flow id.
+    pub flow_id: String,
+    /// `user`, `discovery`, `reauth`, `reconfigure`.
+    pub source: String,
+    /// Step to run (`user` first).
+    pub step_id: String,
+    /// `None` when the step is shown, the submitted values when submitted.
+    pub input: Option<Map<String, Value>>,
+    /// Pre-filled values (discovery).
+    pub discovery: Map<String, Value>,
+    /// Existing entries of this plugin: `[{entry_id, title, options}]`.
+    pub entries: Vec<Value>,
+    /// Scratch state kept between the steps of this flow.
+    pub context: Arc<Mutex<Map<String, Value>>>,
+}
+
+impl Flow {
+    /// An existing entry has `options[key] == value`.
+    pub fn configured(&self, key: &str, value: &Value) -> bool {
+        self.entries.iter().any(|e| e["options"].get(key) == Some(value))
+    }
+}
+
+/// Answer to a flow step (wire shape `{"type": "form", ...}`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum FlowResult {
+    /// Show a JSON-Schema form; `errors`: field (or `base`) → message.
+    Form {
+        /// Step id.
+        step_id: String,
+        /// JSON Schema.
+        schema: Value,
+        /// Field errors.
+        #[serde(default, skip_serializing_if = "Map::is_empty")]
+        errors: Map<String, Value>,
+        /// Text above the form.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+    },
+    /// Pick one option; it becomes the next `step_id`.
+    Menu {
+        /// Step id.
+        step_id: String,
+        /// Option ids.
+        options: Vec<String>,
+    },
+    /// Working; the hub re-runs the step (no input) about every second.
+    Progress {
+        /// Step id.
+        step_id: String,
+        /// What is happening (`pairing`, …).
+        progress_action: String,
+    },
+    /// Visit `url`; submitting continues the flow.
+    External {
+        /// Step id.
+        step_id: String,
+        /// http(s) URL.
+        url: String,
+    },
+    /// Create the config entry.
+    CreateEntry {
+        /// Entry title.
+        title: String,
+        /// Entry options.
+        data: Map<String, Value>,
+    },
+    /// End without an entry.
+    Abort {
+        /// `already_configured`, `no_devices_found`, …
+        reason: String,
+    },
+}
+
+impl FlowResult {
+    /// A form step.
+    pub fn form(step_id: impl Into<String>, schema: Value) -> Self {
+        Self::Form { step_id: step_id.into(), schema, errors: Map::new(), description: None }
+    }
+    /// Add a field error (`base` for the whole form).
+    pub fn error(mut self, field: &str, message: impl Into<String>) -> Self {
+        if let Self::Form { errors, .. } = &mut self {
+            errors.insert(field.into(), Value::String(message.into()));
+        }
+        self
+    }
+    /// Text above a form.
+    pub fn describe(mut self, text: impl Into<String>) -> Self {
+        if let Self::Form { description, .. } = &mut self {
+            *description = Some(text.into());
+        }
+        self
+    }
+    /// Create the entry.
+    pub fn create(title: impl Into<String>, data: Value) -> Self {
+        Self::CreateEntry { title: title.into(), data: data.as_object().cloned().unwrap_or_default() }
+    }
+    /// Abort.
+    pub fn abort(reason: impl Into<String>) -> Self {
+        Self::Abort { reason: reason.into() }
+    }
+}
+
+/// One item of [`Plugin::set_states`].
+#[derive(Debug, Clone, Serialize)]
+pub struct StateUpdate {
+    /// Entity id (registered by this plugin).
+    pub entity_id: String,
+    /// New state.
+    pub state: String,
+    /// Attributes (merged).
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    pub attributes: Map<String, Value>,
+}
+
+impl StateUpdate {
+    /// New update without attributes.
+    pub fn new(entity_id: impl Into<String>, state: impl ToString) -> Self {
+        Self { entity_id: entity_id.into(), state: state.to_string(), attributes: Map::new() }
+    }
+    /// Add an attribute.
+    pub fn attr(mut self, k: impl Into<String>, v: impl Into<Value>) -> Self {
+        self.attributes.insert(k.into(), v.into());
         self
     }
 }
@@ -400,6 +646,13 @@ struct Inner {
     hub_version: RwLock<Option<String>>,
     config_hooks: RwLock<Vec<ConfigFn>>,
     shutdown_hooks: RwLock<Vec<HookFn>>,
+    hub_api: RwLock<u32>,
+    setup_entry: RwLock<Option<EntryFn>>,
+    unload_entry: RwLock<Option<EntryFn>>,
+    flow: RwLock<Option<FlowFn>>,
+    diagnostics: RwLock<Option<DiagFn>>,
+    entries: RwLock<HashMap<String, Entry>>,
+    flows: Mutex<HashMap<String, FlowState>>,
     stop_tx: watch::Sender<Option<Result<(), String>>>,
     stopping: AtomicBool,
     request_timeout: RwLock<Duration>,
@@ -436,6 +689,13 @@ impl Plugin {
                 hub_version: RwLock::new(None),
                 config_hooks: RwLock::new(Vec::new()),
                 shutdown_hooks: RwLock::new(Vec::new()),
+                hub_api: RwLock::new(1),
+                setup_entry: RwLock::new(None),
+                unload_entry: RwLock::new(None),
+                flow: RwLock::new(None),
+                diagnostics: RwLock::new(None),
+                entries: RwLock::new(HashMap::new()),
+                flows: Mutex::new(HashMap::new()),
                 stop_tx,
                 stopping: AtomicBool::new(false),
                 request_timeout: RwLock::new(Duration::from_secs(30)),
@@ -543,10 +803,83 @@ impl Plugin {
         self
     }
 
+    /// v2: set up one config entry (register its entities with
+    /// [`EntityConfig::entry`]). An error reports the entry as failed; the hub
+    /// retries with back-off unless it looks like bad credentials.
+    pub fn on_setup_entry<F, Fut>(&self, f: F) -> &Self
+    where
+        F: Fn(Entry) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
+    {
+        *self.inner.setup_entry.write().unwrap() = Some(Arc::new(move |e| Box::pin(f(e))));
+        self
+    }
+
+    /// v2: an entry is unloaded (disabled, edited, deleted): stop its tasks.
+    /// The hub marks its entities unavailable (or removes them) itself.
+    pub fn on_unload_entry<F, Fut>(&self, f: F) -> &Self
+    where
+        F: Fn(Entry) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
+    {
+        *self.inner.unload_entry.write().unwrap() = Some(Arc::new(move |e| Box::pin(f(e))));
+        self
+    }
+
+    /// v2 (`config_flow = true`): answer every setup-flow step.
+    pub fn on_flow<F, Fut>(&self, f: F) -> &Self
+    where
+        F: Fn(Flow) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = anyhow::Result<FlowResult>> + Send + 'static,
+    {
+        *self.inner.flow.write().unwrap() = Some(Arc::new(move |fl| Box::pin(f(fl))));
+        self
+    }
+
+    /// v2: support data for "Download diagnostics" (the hub redacts secrets again).
+    pub fn on_diagnostics<F, Fut>(&self, f: F) -> &Self
+    where
+        F: Fn(Option<Entry>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = anyhow::Result<Value>> + Send + 'static,
+    {
+        *self.inner.diagnostics.write().unwrap() = Some(Arc::new(move |e| Box::pin(f(e))));
+        self
+    }
+
+    /// Plugin API major announced by the hub in `initialize` (1 for old hubs).
+    pub fn hub_api(&self) -> u32 {
+        *self.inner.hub_api.read().unwrap()
+    }
+
+    /// Config entries currently set up (v2).
+    pub fn entries(&self) -> Vec<Entry> {
+        self.inner.entries.read().unwrap().values().cloned().collect()
+    }
+
     // ------------------------------------------------------------------ hub API
 
+    /// Publish many states in one call (v2 hub; one call each on a v1 hub).
+    /// Returns `{ "count", "errors": [{entity_id, error}] }`.
+    pub async fn set_states(&self, states: Vec<StateUpdate>) -> anyhow::Result<Value> {
+        if self.hub_api() < 2 {
+            let n = states.len();
+            for s in states {
+                self.set_state(&s.entity_id, &s.state, Value::Object(s.attributes)).await?;
+            }
+            return Ok(json!({ "count": n, "errors": [] }));
+        }
+        self.request("set_states", json!({ "states": states })).await
+    }
+
     /// Register (or re-register) an entity.
-    pub async fn register_entity(&self, cfg: EntityConfig) -> anyhow::Result<Entity> {
+    pub async fn register_entity(&self, mut cfg: EntityConfig) -> anyhow::Result<Entity> {
+        if self.hub_api() < 2 {
+            // v1 hub: metadata as plain attributes.
+            for (k, v) in std::mem::take(&mut cfg.meta) {
+                cfg.attributes.insert(k, v);
+            }
+            cfg.entry_id = None;
+        }
         let r = self
             .request("register_entity", serde_json::to_value(&cfg)?)
             .await?;
@@ -906,6 +1239,7 @@ impl Plugin {
                     *self.inner.plugin_id.write().unwrap() = s("plugin_id");
                     *self.inner.config_dir.write().unwrap() = s("config_dir");
                     *self.inner.hub_version.write().unwrap() = s("hub_version");
+                    *self.inner.hub_api.write().unwrap() = params.get("api").and_then(Value::as_u64).unwrap_or(1) as u32;
                     let services: Vec<ServiceDesc> = self
                         .inner
                         .services
@@ -955,6 +1289,28 @@ impl Plugin {
                 ("ping", Some(id)) => {
                     self.send(json!({ "jsonrpc": "2.0", "id": id, "result": {} }))
                 }
+                (m @ ("setup_entry" | "unload_entry" | "flow_start" | "flow_step" | "diagnostics"), Some(id)) => {
+                    let p = self.clone();
+                    let m = m.to_owned();
+                    tokio::spawn(async move {
+                        let reply = match p.dispatch_v2(&m, params).await {
+                            Ok(v) => json!({ "jsonrpc": "2.0", "id": id, "result": v }),
+                            Err(e) => {
+                                let err = match e.downcast::<RpcError>() {
+                                    Ok(r) => r,
+                                    Err(e) => RpcError::new(SERVER_ERROR, format!("{e:#}")),
+                                };
+                                json!({ "jsonrpc": "2.0", "id": id, "error": err })
+                            }
+                        };
+                        p.send(reply);
+                    });
+                }
+                ("flow_abort", None) => {
+                    if let Some(f) = params.get("flow_id").and_then(Value::as_str) {
+                        self.inner.flows.lock().unwrap().remove(f);
+                    }
+                }
                 (m, Some(id)) => {
                     let err = RpcError::new(METHOD_NOT_FOUND, format!("method not found: {m}"));
                     self.send(json!({ "jsonrpc": "2.0", "id": id, "error": err }));
@@ -1001,6 +1357,58 @@ impl Plugin {
             }
         };
         let _ = p.tx.send(res);
+    }
+
+    async fn dispatch_v2(&self, method: &str, params: Value) -> anyhow::Result<Value> {
+        let not_handled = |what: &str| RpcError::new(METHOD_NOT_FOUND, format!("plugin has no {what} handler"));
+        match method {
+            "setup_entry" => {
+                let entry: Entry = serde_json::from_value(params).map_err(|e| RpcError::new(INVALID_PARAMS, format!("bad setup_entry params: {e}")))?;
+                let h = self.inner.setup_entry.read().unwrap().clone().ok_or_else(|| not_handled("on_setup_entry"))?;
+                h(entry.clone()).await?;
+                self.inner.entries.write().unwrap().insert(entry.entry_id.clone(), entry);
+                Ok(json!({}))
+            }
+            "unload_entry" => {
+                let id = params.get("entry_id").and_then(Value::as_str).unwrap_or_default();
+                let entry = self.inner.entries.write().unwrap().remove(id);
+                let h = self.inner.unload_entry.read().unwrap().clone();
+                if let (Some(e), Some(h)) = (entry, h) {
+                    h(e).await?;
+                }
+                Ok(json!({}))
+            }
+            "flow_start" | "flow_step" => {
+                let h = self.inner.flow.read().unwrap().clone().ok_or_else(|| not_handled("on_flow"))?;
+                let flow_id = params.get("flow_id").and_then(Value::as_str).unwrap_or_default().to_owned();
+                let entries = params.get("entries").and_then(Value::as_array).cloned().unwrap_or_default();
+                let (source, discovery, context) = if method == "flow_start" {
+                    let src = params.get("source").and_then(Value::as_str).unwrap_or("user").to_owned();
+                    let disc = params.get("discovery").and_then(Value::as_object).cloned().unwrap_or_default();
+                    let ctx = Arc::new(Mutex::new(Map::new()));
+                    self.inner.flows.lock().unwrap().insert(flow_id.clone(), (src.clone(), disc.clone(), ctx.clone()));
+                    (src, disc, ctx)
+                } else {
+                    self.inner.flows.lock().unwrap().get(&flow_id).cloned().ok_or_else(|| RpcError::new(INVALID_PARAMS, "unknown flow (plugin restarted?)"))?
+                };
+                let step_id = if method == "flow_start" { "user".to_owned() } else { params.get("step_id").and_then(Value::as_str).unwrap_or_default().to_owned() };
+                let input = params.get("input").and_then(Value::as_object).cloned();
+                let r = h(Flow { flow_id: flow_id.clone(), source, step_id, input, discovery, entries, context }).await?;
+                if matches!(r, FlowResult::CreateEntry { .. } | FlowResult::Abort { .. }) {
+                    self.inner.flows.lock().unwrap().remove(&flow_id);
+                }
+                Ok(serde_json::to_value(r)?)
+            }
+            "diagnostics" => {
+                let entry = params.get("entry_id").and_then(Value::as_str).and_then(|id| self.inner.entries.read().unwrap().get(id).cloned());
+                let h = self.inner.diagnostics.read().unwrap().clone();
+                match h {
+                    Some(h) => h(entry).await,
+                    None => Ok(json!({})),
+                }
+            }
+            m => Err(RpcError::new(METHOD_NOT_FOUND, format!("method not found: {m}")).into()),
+        }
     }
 
     async fn dispatch_service(&self, params: Value) -> anyhow::Result<Value> {
@@ -1054,6 +1462,107 @@ mod tests {
         .unwrap();
         assert_eq!(v["attributes"]["unit_of_measurement"], "°C");
         assert_eq!(v["state"], "1");
+    }
+
+    #[test]
+    fn entity_config_v2_fields() {
+        let v = serde_json::to_value(
+            EntityConfig::new("sensor", "t", "Temperature")
+                .entry("e1")
+                .device_class("temperature")
+                .unit("°C")
+                .state_class("measurement")
+                .category("diagnostic")
+                .has_entity_name()
+                .device(Device { connections: vec![("mac".into(), "aa:bb".into())], suggested_area: Some("Garage".into()), ..Device::new("d1", "Box") }),
+        )
+        .unwrap();
+        assert_eq!(v["entry_id"], "e1");
+        assert_eq!((v["device_class"].as_str(), v["unit_of_measurement"].as_str()), (Some("temperature"), Some("°C")));
+        assert_eq!((v["state_class"].as_str(), v["entity_category"].as_str()), (Some("measurement"), Some("diagnostic")));
+        assert_eq!(v["has_entity_name"], true);
+        assert_eq!(v["device"]["connections"], json!([["mac", "aa:bb"]]));
+        assert_eq!(v["device"]["suggested_area"], "Garage");
+        assert!(v.get("attributes").is_none());
+    }
+
+    fn take_out(p: &Plugin) -> mpsc::UnboundedReceiver<Out> {
+        p.inner.out_rx.lock().unwrap().take().unwrap()
+    }
+
+    async fn next_json(rx: &mut mpsc::UnboundedReceiver<Out>) -> Value {
+        loop {
+            match tokio::time::timeout(Duration::from_secs(2), rx.recv()).await.unwrap().unwrap() {
+                Out::Line(l) => return serde_json::from_str(&l).unwrap(),
+                Out::Flush(tx) => {
+                    let _ = tx.send(());
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn v2_entries_flows_and_diagnostics() {
+        let p = Plugin::new();
+        let mut rx = take_out(&p);
+        p.on_setup_entry(|e| async move {
+            if e.get::<String>("host").as_deref() == Some("bad") {
+                anyhow::bail!("cannot reach bad");
+            }
+            Ok(())
+        });
+        p.on_flow(|f| async move {
+            Ok(match (f.step_id.as_str(), &f.input) {
+                ("user", None) => FlowResult::form("user", json!({"type": "object"})),
+                ("user", Some(i)) => {
+                    f.context.lock().unwrap().insert("host".into(), i["host"].clone());
+                    FlowResult::Menu { step_id: "user".into(), options: vec!["go".into()] }
+                }
+                ("go", _) => {
+                    let host = f.context.lock().unwrap()["host"].clone();
+                    FlowResult::create("Box", json!({ "host": host }))
+                }
+                _ => FlowResult::abort("unknown"),
+            })
+        });
+        p.on_diagnostics(|e| async move { Ok(json!({ "entry": e.map(|e| e.title) })) });
+        let mut init = None::<fn(Plugin, Value) -> std::future::Ready<anyhow::Result<()>>>;
+        let mut send = |v: Value| p.handle_line(&v.to_string(), &mut init);
+
+        send(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"api": 2}}));
+        next_json(&mut rx).await;
+        assert_eq!(p.hub_api(), 2);
+        send(json!({"jsonrpc": "2.0", "id": 2, "method": "setup_entry", "params": {"entry_id": "e1", "title": "One", "options": {"host": "h"}}}));
+        assert_eq!(next_json(&mut rx).await["result"], json!({}));
+        assert_eq!(p.entries().len(), 1);
+        send(json!({"jsonrpc": "2.0", "id": 3, "method": "setup_entry", "params": {"entry_id": "e2", "title": "Two", "options": {"host": "bad"}}}));
+        assert!(next_json(&mut rx).await["error"]["message"].as_str().unwrap().contains("cannot reach bad"));
+        assert_eq!(p.entries().len(), 1, "failed entries are not kept");
+
+        send(json!({"jsonrpc": "2.0", "id": 4, "method": "flow_start", "params": {"flow_id": "f1", "source": "user"}}));
+        assert_eq!(next_json(&mut rx).await["result"]["type"], "form");
+        send(json!({"jsonrpc": "2.0", "id": 5, "method": "flow_step", "params": {"flow_id": "f1", "step_id": "user", "input": {"host": "10.0.0.9"}}}));
+        assert_eq!(next_json(&mut rx).await["result"]["type"], "menu");
+        send(json!({"jsonrpc": "2.0", "id": 6, "method": "flow_step", "params": {"flow_id": "f1", "step_id": "go", "input": null}}));
+        let r = next_json(&mut rx).await;
+        assert_eq!(r["result"], json!({"type": "create_entry", "title": "Box", "data": {"host": "10.0.0.9"}}));
+        send(json!({"jsonrpc": "2.0", "id": 7, "method": "flow_step", "params": {"flow_id": "f1", "step_id": "go"}}));
+        assert_eq!(next_json(&mut rx).await["error"]["code"], INVALID_PARAMS, "finished flows are forgotten");
+
+        send(json!({"jsonrpc": "2.0", "id": 8, "method": "diagnostics", "params": {"entry_id": "e1"}}));
+        assert_eq!(next_json(&mut rx).await["result"], json!({"entry": "One"}));
+        send(json!({"jsonrpc": "2.0", "id": 9, "method": "unload_entry", "params": {"entry_id": "e1"}}));
+        next_json(&mut rx).await;
+        assert!(p.entries().is_empty());
+    }
+
+    #[test]
+    fn flow_results_wire_shape() {
+        assert_eq!(
+            serde_json::to_value(FlowResult::form("user", json!({})).error("base", "nope").describe("hi")).unwrap(),
+            json!({"type": "form", "step_id": "user", "schema": {}, "errors": {"base": "nope"}, "description": "hi"})
+        );
+        assert_eq!(serde_json::to_value(FlowResult::abort("x")).unwrap(), json!({"type": "abort", "reason": "x"}));
     }
 
     #[test]

@@ -278,7 +278,7 @@ Blueprint = { "domain": "automation"|"script", "path", "name", "description", "a
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/api/integrations` | – | `[{ "domain","name","description","kind":"builtin"\|"plugin","config_schema": JSONSchema, "configured": bool, "entries":[ConfigEntry] }]` |
+| GET | `/api/integrations` | – | `[{ "domain","name","description","kind":"builtin"\|"plugin","config_schema": JSONSchema, "configured": bool, "config_flow": bool, "entries":[ConfigEntry] }]`; plugins add `"multi_entry"`, `"plugin": Plugin` (domain = manifest `domain` for multi-entry plugins, else id) |
 | POST | `/api/integrations/:domain/entries` | `{ "title","options":{} }` | `ConfigEntry` |
 | PUT/DELETE | `/api/integrations/entries/:entry_id` | `{ "title","options" }` | `ConfigEntry` / `{}` |
 | GET | `/api/application_credentials` | – (admin) | `[{ "domain","name","console_url","client_id","has_secret" }]` for OAuth2 integrations; the secret is never returned |
@@ -289,6 +289,23 @@ Blueprint = { "domain": "automation"|"script", "path", "name", "description", "a
 | POST | `/api/oauth2/complete` | `{ "url" }` (admin; the pasted redirect URL when the hub wasn't reachable there) | `ConfigEntry` |
 | POST | `/api/oauth2/:domain/device` | `{ "entry_id"?,"title"?,"options"? }` (admin; device-code integrations) | `{ "flow_id","user_code","verification_uri","verification_uri_complete"?,"interval","expires_in" }`; device code stays on the hub |
 | POST | `/api/oauth2/device/:flow_id` | — (admin; call every `interval` s; earlier calls don't reach the provider) | `{ "status":"pending","interval" }` or `{ "status":"done","entry" }`; 400 declined / expired |
+
+#### Setup flows (admin)
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| POST | `/api/flows` | `{ "handler": domain, "source"?: "user"\|"discovery"\|…, "prefill"?: {} }` | `FlowView` |
+| GET | `/api/flows/:flow_id` | – | `FlowView` (poll while `progress`; finished flows stay readable briefly) |
+| POST | `/api/flows/:flow_id` | `{ "input"?: {}, "next_step_id"? }` (menu pick = `next_step_id`) | `FlowView` |
+| DELETE | `/api/flows/:flow_id` | – | `{ "aborted": bool }`; then 404 |
+| PUT | `/api/plugin_entries/:entry_id` | `{ "title"?, "options"?, "enabled"? }` (`********` keeps secrets) | `ConfigEntry` (reloaded) |
+| DELETE | `/api/plugin_entries/:entry_id` | – | `{}`; entities + devices removed |
+| GET | `/api/plugins/:id/diagnostics` | `?entry_id=` | JSON attachment `{ generated_at, hub_version, plugin, entries, data, logs }`, redacted twice |
+
+- `FlowView` = `{ "flow_id","handler","source","type", …step fields, "entry"?: ConfigEntry }`; `type`: `form { step_id, schema, errors?, description?, placeholders?, last_step? }` · `menu { step_id, options:[{id,label}] }` · `progress { step_id, progress_action }` · `external { step_id, url }` · `create_entry { title, data }` (+ `entry` with `state`/`error`, secrets redacted) · `abort { reason, description? }`.
+- Start aborts at once: `single_instance_allowed`, `use_oauth_connect` (OAuth2 integrations: use `/api/oauth2/*`), `plugin_not_ready`. Unknown handler → 404.
+- `config_flow: true` integrations (Hue: address → press link button → entry; SDK v2 plugins) should be added through flows; the others also accept a flow (one form from `config_schema`) besides `POST /api/integrations/:domain/entries`.
+- Plugin status `incompatible` (+ `last_error`): API version / `min_hub` / built-in domain mismatch; never started.
 
 OAuth2 integrations list `"oauth2": { "console_url","credentials": bool,"device": bool }` in `/api/integrations` (`device`: RFC 8628 sign-in, open link + confirm code; built-in public clients such as tado° need no application credentials) and `"link_state": "linked"|"reauth_required"|"not_linked"` per entry. Tokens live in hub storage (`oauth2/tokens/<entry_id>`), never in entry options; refreshed a minute before expiry, rotated refresh tokens stored on every refresh; a refused refresh (`invalid_grant`) sets `reauth_required` + a notification (UI: Reconnect).
 | GET | `/api/integrations/esphome/discover` | – (admin; ~5 s mDNS scan of `_esphomelib._tcp`) | `[{ "name","host","port" }]`, without devices whose host or `<name>.local` is already an `esphome` entry |

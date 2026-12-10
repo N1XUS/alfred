@@ -19,6 +19,7 @@
 use super::light::color::{kelvin_to_mired, mired_to_kelvin, rgb_to_xy, xy_to_rgb};
 use super::light::LightCmd;
 use super::{Integration, Meta, SetupCtx};
+use crate::flows::{schema_with_defaults, FlowCtx, FlowResult};
 use crate::core::features::light as lf;
 use crate::core::registry::Device;
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNAVAILABLE, STATE_UNKNOWN};
@@ -546,8 +547,38 @@ async fn set_gradient(hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
     Ok(Value::Null)
 }
 
-const META: Meta = Meta::new("hue", "Philips Hue", "Philips Hue bridge (local API). To get a username: press the link button on the bridge, then within 30 s run \
-         curl -X POST http://<bridge-ip>/api -d '{\"devicetype\":\"alfred#hub\"}' and copy the returned username.");
+const META: Meta = Meta::new("hue", "Philips Hue", "Philips Hue bridge (local API). Setup asks for the bridge address, then for a press of its round link button.");
+
+/// Why pairing with the bridge failed.
+#[derive(Debug)]
+enum LinkError {
+    /// Bridge answered `101 link button not pressed`.
+    NotPressed,
+    Other(String),
+}
+
+/// `POST /api {"devicetype"}`: the bridge hands out an API username while its
+/// link button was pressed in the last 30 s.
+async fn register_user(host: &str) -> std::result::Result<String, LinkError> {
+    let client = super::http_client(reqwest::Client::builder().timeout(std::time::Duration::from_secs(10)), Some(std::time::Duration::from_secs(10)));
+    let r = client.post(format!("http://{host}/api")).json(&json!({ "devicetype": "alfred#hub" })).send().await.map_err(|e| LinkError::Other(e.to_string()))?;
+    let v: Value = r.json().await.map_err(|e| LinkError::Other(format!("unexpected answer: {e}")))?;
+    let first = v.as_array().and_then(|a| a.first()).cloned().unwrap_or(Value::Null);
+    if let Some(u) = first["success"]["username"].as_str().filter(|u| !u.is_empty() && !u.contains('/')) {
+        return Ok(u.to_owned());
+    }
+    match first["error"]["type"].as_i64() {
+        Some(101) => Err(LinkError::NotPressed),
+        Some(_) => Err(LinkError::Other(first["error"]["description"].as_str().unwrap_or("bridge refused pairing").to_owned())),
+        None => Err(LinkError::Other("unexpected answer from the bridge".into())),
+    }
+}
+
+fn link_form() -> FlowResult {
+    FlowResult::form("link", json!({ "type": "object", "properties": {} }))
+        .last_step()
+        .with_description("Press the round link button on top of the Hue bridge, then press Submit within 30 seconds.")
+}
 
 #[async_trait]
 impl Integration for Hue {
@@ -563,7 +594,54 @@ impl Integration for Hue {
             title: Some("Philips Hue Bridge".into()),
             ..Default::default()
         };
-        crate::discovery::Matchers { mdns: vec![mdns("_hue._tcp").unique_id("{txt:bridgeid|name}").title("{name}")], ssdp: vec![ssdp], ..Default::default() }
+        crate::discovery::Matchers { mdns: vec![mdns("_hue._tcp").unique_id("{txt:bridgeid|name}").title("{name}").prefill("host", "{host}")], ssdp: vec![ssdp], ..Default::default() }
+    }
+
+    /// Address, then link button, then entry (no curl for the API username).
+    fn config_flow(&self) -> bool {
+        true
+    }
+
+    async fn flow_step(&self, ctx: &mut FlowCtx, step_id: &str, input: Option<Map<String, Value>>) -> Result<FlowResult> {
+        let host_schema = json!({
+            "type": "object",
+            "required": ["host"],
+            "properties": { "host": { "type": "string", "title": "Bridge host / IP", "examples": ["192.168.1.30"] } }
+        });
+        match step_id {
+            "user" => {
+                let Some(input) = input else {
+                    return Ok(FlowResult::form("user", schema_with_defaults(&host_schema, &ctx.discovery)).with_description("Address of the Hue bridge on your network. Next you press its link button."));
+                };
+                let host = input.get("host").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_owned();
+                if host.is_empty() || host.contains('/') || host.contains(' ') {
+                    return Ok(FlowResult::form("user", schema_with_defaults(&host_schema, &input)).with_error("host", "Enter the bridge's IP address or host name"));
+                }
+                if ctx.configured("host", &host) {
+                    return Ok(FlowResult::abort("already_configured").with_description(format!("The bridge at {host} is already set up.")));
+                }
+                ctx.context.insert("host".into(), json!(host));
+                Ok(link_form())
+            }
+            "link" => {
+                let host = ctx.ctx_str("host").ok_or_else(|| anyhow!("no bridge address yet"))?;
+                if input.is_none() {
+                    return Ok(link_form());
+                }
+                match register_user(&host).await {
+                    Ok(username) => {
+                        let title = ctx.ctx_str("title").unwrap_or_else(|| format!("Philips Hue ({host})"));
+                        let mut data = Map::new();
+                        data.insert("host".into(), json!(host));
+                        data.insert("username".into(), json!(username));
+                        Ok(FlowResult::create(title, data))
+                    }
+                    Err(LinkError::NotPressed) => Ok(link_form().with_error("base", "The link button was not pressed. Press it, then Submit within 30 seconds.")),
+                    Err(LinkError::Other(e)) => Ok(link_form().with_error("base", format!("Cannot pair with the bridge at {host}: {e}"))),
+                }
+            }
+            other => bail!("unknown step '{other}'"),
+        }
     }
     fn config_schema(&self) -> Value {
         json!({
@@ -571,7 +649,7 @@ impl Integration for Hue {
             "required": ["host", "username"],
             "properties": {
                 "host": { "type": "string", "title": "Bridge host / IP", "examples": ["192.168.1.30"] },
-                "username": { "type": "string", "title": "API username (key)", "format": "password" }
+                "username": { "type": "string", "title": "API username (key)", "format": "password", "description": "Filled in by setup (link button)." }
             }
         })
     }
@@ -867,10 +945,19 @@ mod tests {
         struct S {
             log: Log,
             v2: bool,
+            /// Pairing attempts (`POST /api`): the first answers "link button not pressed".
+            links: Arc<std::sync::atomic::AtomicU32>,
         }
 
         async fn handle(State(s): State<S>, method: Method, uri: Uri, body: String) -> (axum::http::StatusCode, String) {
             let path = uri.path().to_owned();
+            if method == Method::POST && path == "/api" {
+                s.log.lock().push((method.to_string(), path.clone(), serde_json::from_str(&body).unwrap_or(Value::Null)));
+                if s.links.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                    return (axum::http::StatusCode::OK, json!([{"error": {"type": 101, "address": "", "description": "link button not pressed"}}]).to_string());
+                }
+                return (axum::http::StatusCode::OK, json!([{"success": {"username": "user1"}}]).to_string());
+            }
             if method == Method::PUT {
                 s.log.lock().push((method.to_string(), path.clone(), serde_json::from_str(&body).unwrap_or(Value::Null)));
                 if path.starts_with("/clip/v2/") {
@@ -896,10 +983,49 @@ mod tests {
         /// Returns (addr, request log).
         pub async fn start(v2: bool) -> (std::net::SocketAddr, Log) {
             let log: Log = Arc::default();
-            let app = Router::new().fallback(handle).with_state(S { log: log.clone(), v2 });
+            let app = Router::new().fallback(handle).with_state(S { log: log.clone(), v2, links: Arc::default() });
             let addr = crate::testkit::serve(app).await;
             (addr, log)
         }
+    }
+
+    /// Setup flow: address, link button (first press missed), entry created
+    /// with the username the bridge handed out; a second flow for the same
+    /// bridge aborts.
+    #[tokio::test]
+    async fn setup_flow_pairs_with_the_link_button() {
+        use crate::flows::{FlowManager, FlowResult, StepInput};
+        let (addr, log) = fake::start(false).await;
+        let (s, d) = crate::core::storage::Storage::temp();
+        let hub = Hub::new(s, d.path().to_owned()).unwrap();
+        let im = crate::integrations::IntegrationManager::new(hub.clone());
+        let fm = FlowManager::new(im.clone(), crate::plugins::PluginManager::new(hub.clone()));
+        let input = |v: Value| StepInput { input: Some(obj(v)), next_step_id: None };
+
+        let v = fm.start("hue", "discovery", obj(json!({"host": addr.to_string()}))).await.unwrap();
+        let FlowResult::Form { step_id, schema, .. } = &v.result else { panic!("{v:?}") };
+        assert_eq!((step_id.as_str(), &schema["properties"]["host"]["default"]), ("user", &json!(addr.to_string())), "discovered host pre-filled");
+        let bad = fm.step(&v.flow_id, input(json!({"host": "a/b"}))).await.unwrap();
+        assert!(matches!(&bad.result, FlowResult::Form { errors, .. } if errors.contains_key("host")), "{bad:?}");
+
+        let link = fm.step(&v.flow_id, input(json!({"host": addr.to_string()}))).await.unwrap();
+        assert!(matches!(&link.result, FlowResult::Form { step_id, .. } if step_id == "link"), "{link:?}");
+        let missed = fm.step(&v.flow_id, input(json!({}))).await.unwrap();
+        let FlowResult::Form { step_id, errors, .. } = &missed.result else { panic!("{missed:?}") };
+        assert_eq!(step_id, "link");
+        assert!(errors["base"].as_str().unwrap().contains("not pressed"));
+
+        let done = fm.step(&v.flow_id, input(json!({}))).await.unwrap();
+        assert!(matches!(&done.result, FlowResult::CreateEntry { .. }), "{done:?}");
+        let entry = done.entry.unwrap();
+        assert_eq!((entry.entry.domain.as_str(), entry.entry.options["username"].as_str()), ("hue", Some("user1")));
+        assert_eq!(entry.entry.options["host"], json!(addr.to_string()));
+        assert_eq!(log.lock().iter().filter(|(m, p, b)| m == "POST" && p == "/api" && b["devicetype"] == "alfred#hub").count(), 2);
+        assert!(fm.get(&v.flow_id).await.is_err(), "finished flows are gone");
+
+        let again = fm.start("hue", "user", Map::new()).await.unwrap();
+        let dup = fm.step(&again.flow_id, input(json!({"host": addr.to_string()}))).await.unwrap();
+        assert!(matches!(&dup.result, FlowResult::Abort { reason, .. } if reason == "already_configured"), "{dup:?}");
     }
 
     async fn setup_hub(v2: bool) -> (Arc<Hub>, fake::Log, tempfile::TempDir) {

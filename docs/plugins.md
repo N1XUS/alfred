@@ -54,6 +54,51 @@ Discovery matches show under Integrations → Discovered; Configure saves the pr
 
 Install: `POST /api/plugins/install {"source": "<git url | local path>"}` (git clone / copy into plugins dir), or drop the folder in manually and restart. User options stored by hub, passed in `initialize`.
 
+## SDK v2 (plugin API 2)
+
+Manifest keys (all need `api = "2"`; v1 manifests load unchanged):
+
+```toml
+api = "2"                  # plugin API major ("2", "2.1" or 2); default 1
+min_hub = "0.1"            # refuse older hubs
+domain = "acme_dev"        # entry/flow domain (default: id); must not be a built-in domain
+multi_entry = true         # config entries (one per account / device / location)
+config_flow = true         # plugin answers flow_start / flow_step (needs multi_entry)
+iot_class = "local_push"   # local_push|local_polling|cloud_push|cloud_polling|calculated|assumed_state
+```
+
+Compatibility (hub API = 2, accepts 1..=2):
+- Unknown API major / hub older than `min_hub` / `domain` of a built-in integration (native wins) → plugin listed with status `incompatible` + `last_error` (fix hint: "Update Alfred" / "Ask the author"), never started; `POST /api/plugins/install` refuses it before touching the installed copy.
+- `initialize` params gain `api` (hub's API major) and `multi_entry`; `config` is `{}` for multi-entry plugins.
+
+Config entries (`multi_entry = true`):
+- Stored by hub (`plugin_entries/<entry_id>`): `{ entry_id, domain, title, options, enabled }`; `config_schema` validates entry options; secrets redacted in API output, kept on edit when sent back as `********`.
+- After `initialize`: hub → `setup_entry { entry_id, title, options (schema defaults applied) }` per enabled entry. Error → entry `failed` + retry with back-off; errors that look like bad credentials (`auth`/`401`/`invalid key`…) wait for the user.
+- `unload_entry { entry_id }` on disable / edit (then `setup_entry` again) / delete. Hub marks the entry's entities `unavailable`; delete also removes entities + devices.
+- Migration: existing v1 `plugin_options/<id>` → first entry (title = plugin name); the old key is deleted; entities registered before keep their entity ids (adopted on first v2 registration).
+- `PUT /api/plugins/:id/options` refused for multi-entry plugins (use entries).
+
+Setup flows (built-ins and plugins share one engine, `crate::flows`):
+- Hub → plugin `flow_start { flow_id, source: "user"|"discovery"|…, context, discovery: {prefill}, entries: [{entry_id,title,options}] }`; `flow_step { flow_id, step_id, input: {…}|null, entries }`; notification `flow_abort { flow_id }`.
+- Plugin answers a `FlowResult` (`type` tag):
+  - `form { step_id, schema, errors?: {field|"base": msg}, description?, placeholders?, last_step? }`
+  - `menu { step_id, options: ["id"] | {id: label} | [{id,label}], description? }` → pick = next `step_id`
+  - `progress { step_id, progress_action, description? }` → hub re-runs the step (input null) every 1 s, ≤ 10 min
+  - `external { step_id, url (http/https), description? }` → user visits, submit continues
+  - `create_entry { title, data, options? }` → hub creates + sets up the entry (merged `data`+`options`, schema-validated)
+  - `abort { reason, description? }` (`already_configured`, `no_devices_found`, …)
+- Without `config_flow`: hub's default flow = one form from `config_schema` (step `user`).
+- Invalid result / plugin error → `abort flow_error`. Flows expire after 30 min idle; max 32 in progress.
+
+Entities / devices v2 (`register_entity` extra fields):
+- `entry_id` (owning entry; unique id scoped `"<entry_id>:<unique_id>"`), `device_class`, `unit_of_measurement`, `state_class`, `entity_category` (`config`|`diagnostic`), `translation_key` (stored as attribute; no i18n yet), `supported_features`, `suggested_display_precision`, `options`, `has_entity_name` (friendly name = device name + name), `suggested_object_id`, `disabled_by_default`.
+- `device`: `identifiers[]`, `connections[[type,id]]` (MAC lower-cased), `via_device`, `suggested_area` (new devices only), `configuration_url` (http/https), `hw_version`, `serial_number`; id `"<plugin>_<device.id>"`.
+- Plugin → hub `set_states { states: [{ entity_id, state, attributes?, merge? }] }` (≤ 1000; only own entities) → `{ count, errors: [{entity_id, error}] }`.
+
+Diagnostics:
+- Hub → plugin `diagnostics { entry_id|null }` → any JSON (plugin redacts its own secrets).
+- `GET /api/plugins/:id/diagnostics?entry_id=` → `{ generated_at, hub_version, plugin, entries, data, logs }`; hub redacts again: secret-looking keys, schema `password` fields, and any known secret option value found anywhere in strings.
+
 ## Wire protocol
 
 Line-delimited JSON on stdin/stdout. **stderr** is captured into plugin logs. Requests carry `id`; notifications don't.
@@ -62,7 +107,11 @@ Line-delimited JSON on stdin/stdout. **stderr** is captured into plugin logs. Re
 
 | method | params | expected result |
 |---|---|---|
-| `initialize` | `{ "hub_version", "plugin_id", "config": {...user options}, "config_dir": "<plugin data dir, writable>" }` | `{ "services": [ServiceDesc]? }` |
+| `initialize` | `{ "hub_version", "api", "plugin_id", "config": {...user options}, "multi_entry", "config_dir": "<plugin data dir, writable>" }` | `{ "services": [ServiceDesc]? }` |
+| `setup_entry` / `unload_entry` (v2) | `{ "entry_id","title","options" }` / `{ "entry_id" }` | `{}` (error → entry `failed`) |
+| `flow_start` / `flow_step` (v2) | see SDK v2 | `FlowResult` |
+| `flow_abort` (v2, notification) | `{ "flow_id" }` | – |
+| `diagnostics` (v2) | `{ "entry_id" }` | any JSON |
 | `call_service` | `{ "domain","service","entity_ids":[...],"data":{...},"context" }` | any JSON (returned to caller as `response`) |
 | `event` (notification) | `{ "subscription": n, "event": Event }` | – |
 | `config_updated` (notification) | `{ "config": {...} }` | – |
@@ -74,6 +123,7 @@ Line-delimited JSON on stdin/stdout. **stderr** is captured into plugin logs. Re
 |---|---|---|
 | `register_entity` | `{ "entity_id"?, "unique_id", "domain", "name", "icon"?, "device"?: { "id","name","manufacturer","model","sw_version" }, "area"?: "Living room", "attributes"?: {}, "state"?: "on" }` | `{ "entity_id" }` (hub picks id if omitted: `<domain>.<slug(name)>`) |
 | `set_state` | `{ "entity_id","state","attributes"?: {} , "merge"?: true }` | `State` |
+| `set_states` (v2) | `{ "states": [{ "entity_id","state","attributes"?,"merge"? }] }` | `{ "count","errors" }` |
 | `remove_entity` | `{ "entity_id" }` | `{}` |
 | `fire_event` | `{ "event_type","data" }` | `{}` |
 | `call_service` | `{ "domain","service","target"?:{...},"data"?:{} }` | `{ "changed_states","response" }` |
@@ -107,8 +157,9 @@ Errors: JSON-RPC error object `{ "code": -32000, "message": "..." }`.
 
 ## SDKs
 
-- Python: `sdk/python/alfred_plugin.py` (single file, stdlib only, asyncio).
-- Node: `sdk/node/alfred-plugin.mjs` (single file, no deps).
-- Rust: `crates/alfred-plugin` (tokio).
+- Python: `sdk/python/alfred_plugin.py` (single file, stdlib only, asyncio). v2: entries, flows, `set_states`, diagnostics.
+- Node: `sdk/node/alfred-plugin.mjs` (single file, no deps). v1 only (v2 pending).
+- Rust: `crates/alfred-plugin` (tokio). v2: `on_setup_entry`, `on_flow`, `on_diagnostics`, `set_states`.
+- Fake hub `sdk/testing/fake_hub.py` speaks v2 (`flow`, `flow-step`, `entry-add`, `diag`).
 
-Example plugins: `plugins/examples/`.
+Example plugins: `plugins/examples/` (`openweather` = SDK v2 reference).
