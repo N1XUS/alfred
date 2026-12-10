@@ -8,20 +8,17 @@
 //!   (credentials for Jellyfin / Plex never reach the browser).
 //! - `NOTIFY /api/upnp/notify/<token>`: UPnP GENA event callbacks (Sonos,
 //!   DLNA). The token is per subscription, the SID header must match.
-//! - `GET /api/spotify/callback?code=&state=`: Spotify OAuth redirect (the
-//!   `state` is the credential).
 
-use super::{ApiError, ApiResult, AppState, CurrentUser};
+use super::{ApiResult, AppState, CurrentUser};
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, Method, StatusCode};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::Value;
 use std::time::Duration;
-use crate::util::html_escape;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -29,7 +26,6 @@ pub fn routes() -> Router<AppState> {
         .route("/api/media_source/local_file/{token}/{name}", get(local_file))
         .route("/api/media_source/proxy/{token}", get(proxy))
         .route("/api/upnp/notify/{token}", any(upnp_notify))
-        .route("/api/spotify/callback", get(spotify_callback))
 }
 
 #[derive(Deserialize)]
@@ -137,25 +133,6 @@ async fn upnp_notify(method: Method, Path(token): Path<String>, headers: HeaderM
     let seq = h("seq").parse::<u64>().ok();
     let status = crate::integrations::upnp::gena::dispatch(&token, &h("sid"), seq, &String::from_utf8_lossy(&body));
     (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), "").into_response()
-}
-
-#[derive(Deserialize)]
-struct OAuthQuery {
-    code: Option<String>,
-    state: Option<String>,
-    error: Option<String>,
-}
-
-async fn spotify_callback(State(s): State<AppState>, Query(q): Query<OAuthQuery>) -> Result<Html<String>, ApiError> {
-    let msg = match (q.code, q.state, q.error) {
-        (_, _, Some(e)) => format!("Spotify authorization failed: {}", html_escape(&e)),
-        (Some(code), Some(state), None) => match crate::integrations::spotify::complete_authorization(&s.hub, &s.integrations, &state, &code).await {
-            Ok(name) => format!("Spotify account {} linked. You can close this tab.", html_escape(&name)),
-            Err(e) => format!("Spotify authorization failed: {}", html_escape(&format!("{e:#}"))),
-        },
-        _ => "Missing code or state.".to_owned(),
-    };
-    Ok(Html(format!("<!doctype html><meta charset=utf-8><title>Alfred · Spotify</title><body style=\"font-family:sans-serif;padding:2rem\"><p>{msg}</p></body>")))
 }
 
 #[cfg(test)]

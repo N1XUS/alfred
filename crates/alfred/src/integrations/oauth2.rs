@@ -110,6 +110,11 @@ pub struct Token {
     /// The provider refused the refresh token: the user must connect again.
     #[serde(default)]
     pub reauth: bool,
+    /// The public client the token was issued to, when it is not the
+    /// domain's application credentials (links migrated from an
+    /// integration's own flow). Refreshes use it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
 }
 
 pub fn token(hub: &Hub, entry_id: &str) -> Option<Token> {
@@ -217,7 +222,33 @@ fn to_token(t: TokenResponse, old_refresh: Option<String>) -> Token {
         expires_at: t.expires_in.filter(|s| *s > 0).map(|s| now() + s).unwrap_or(0),
         scope: t.scope,
         reauth: false,
+        client_id: None,
     }
+}
+
+// ------------------------------------------------------------------ PKCE
+
+const UNRESERVED: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
+
+/// 64-character PKCE code verifier from the unreserved alphabet (RFC 7636).
+pub fn new_verifier() -> String {
+    use rand::Rng;
+    let mut r = rand::thread_rng();
+    (0..64).map(|_| UNRESERVED[r.gen_range(0..UNRESERVED.len())] as char).collect()
+}
+
+/// S256 code challenge: BASE64URL-NOPAD(SHA256(verifier)).
+pub fn challenge(verifier: &str) -> String {
+    use base64::Engine;
+    use sha2::{Digest, Sha256};
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
+}
+
+/// 128-bit random state (32 lowercase hex chars).
+pub fn new_state() -> String {
+    use rand::Rng;
+    let b: [u8; 16] = rand::thread_rng().gen();
+    hex::encode(b)
 }
 
 // ------------------------------------------------------------------ flow
@@ -263,8 +294,8 @@ pub fn authorize(hub: &Hub, domain: &str, spec: &Spec, entry_id: Option<String>,
             let _ = hub.storage.delete(&k);
         }
     }
-    let state = super::spotify::oauth::new_state();
-    let verifier = super::spotify::oauth::new_verifier();
+    let state = new_state();
+    let verifier = new_verifier();
     let mut u = url::Url::parse(&spec.authorize_url).map_err(|_| anyhow!("bad authorize URL"))?;
     {
         let mut q = u.query_pairs_mut();
@@ -273,7 +304,7 @@ pub fn authorize(hub: &Hub, domain: &str, spec: &Spec, entry_id: Option<String>,
             q.append_pair("scope", &spec.scopes.join(" "));
         }
         if spec.pkce {
-            q.append_pair("code_challenge_method", "S256").append_pair("code_challenge", &super::spotify::oauth::challenge(&verifier));
+            q.append_pair("code_challenge_method", "S256").append_pair("code_challenge", &challenge(&verifier));
         }
         for (k, v) in &spec.extra {
             q.append_pair(k, v);
@@ -456,7 +487,7 @@ pub async fn device_start(hub: &Hub, domain: &str, spec: &Spec, entry_id: Option
     let verification_uri = check_link(verify)?;
     let interval = v["interval"].as_i64().unwrap_or(5).clamp(1, 60);
     let expires_in = v["expires_in"].as_i64().unwrap_or(600).clamp(30, 3600);
-    let flow_id = super::spotify::oauth::new_state();
+    let flow_id = new_state();
     let p = DevicePending {
         domain: domain.to_owned(),
         entry_id,
@@ -602,12 +633,18 @@ impl Session {
             self.mark_reauth(t);
             bail!("the access token expired and there is no refresh token: use Reconnect");
         };
-        let cred = client(&self.hub, &self.domain, &self.spec).ok_or_else(|| anyhow!("application credentials for {} are missing", self.domain))?;
+        let cred = match (client(&self.hub, &self.domain, &self.spec), &t.client_id) {
+            (Some(c), Some(id)) if c.client_id != *id => AppCredential { client_id: id.clone(), client_secret: String::new() },
+            (None, Some(id)) => AppCredential { client_id: id.clone(), client_secret: String::new() },
+            (Some(c), _) => c,
+            (None, None) => bail!("application credentials for {} are missing", self.domain),
+        };
         match token_request(&self.spec.token_url, &cred, &[("grant_type", "refresh_token"), ("refresh_token", &refresh)]).await {
             Ok(r) => {
                 // Rotating refresh tokens: the old one is dead now, so the
                 // new one is stored before anything uses the access token.
-                let n = to_token(r, Some(refresh));
+                let mut n = to_token(r, Some(refresh));
+                n.client_id = t.client_id.clone();
                 store_token(&self.hub, &self.entry_id, &n)?;
                 Ok(n)
             }

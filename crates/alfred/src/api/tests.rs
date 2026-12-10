@@ -65,6 +65,19 @@ async fn call(t: &T, method: &str, uri: &str, token: Option<&str>, body: Option<
 }
 
 #[tokio::test]
+async fn spotify_callback_is_the_generic_oauth2_callback() {
+    let t = setup();
+    // Spotify apps registered before the move redirect here; no session needed.
+    for path in ["/api/oauth2/callback", "/api/spotify/callback"] {
+        let req = Request::builder().uri(format!("{path}?code=c&state=0123456789abcdef0123456789abcdef")).body(Body::empty()).unwrap();
+        let res = t.app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "{path}");
+        let body = String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+        assert!(body.contains("Sign-in failed: unknown or expired authorization request"), "{path}: {body}");
+    }
+}
+
+#[tokio::test]
 async fn query_token_only_on_stream_endpoints() {
     let t = setup();
     let (st, _) = call(&t, "GET", &format!("/api/states?access_token={}", t.admin), None, None, None).await;

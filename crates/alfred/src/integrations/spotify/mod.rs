@@ -1,20 +1,16 @@
 //! Spotify (HA `spotify`): Spotify Connect control through the Web API.
 //!
-//! - Auth: OAuth2 Authorization Code with PKCE (S256) using the user's own
-//!   Spotify app (option `client_id`; no client secret needed). Register the
-//!   redirect URI (option `redirect_uri`, default
-//!   `http://127.0.0.1:8123/api/spotify/callback`) in the app at
-//!   developer.spotify.com: Spotify only accepts `https://` or loopback-IP
-//!   redirects. Without a `refresh_token` setup creates a pending
-//!   authorization (see [`oauth`]), posts the authorize link as a
-//!   notification and shows it as the `authorize_url` attribute of a
-//!   placeholder player. `GET /api/spotify/callback` →
-//!   [`complete_authorization`] stores the tokens and reloads the entry. When
-//!   the browser can't reach the hub, paste the redirected URL into the
-//!   option `authorization_response`.
+//! - Auth: the generic OAuth2 flow ([`super::oauth2`], Authorization Code
+//!   with PKCE): the user's own Spotify app (developer.spotify.com/dashboard)
+//!   as application credentials (client id; no secret needed), Connect /
+//!   Reconnect in the UI. Register the hub's redirect URI in the app:
+//!   `/api/oauth2/callback`, or the older `/api/spotify/callback` (an alias,
+//!   kept for apps registered before the move).
+//! - Links made by the former Spotify-only flow (refresh token, client id in
+//!   the entry options) are migrated on load into the generic token store,
+//!   pinned to the client id they were issued to: no re-linking needed.
 //! - Tokens: refreshed before expiry and on 401; rotated refresh tokens are
-//!   persisted. Credentials only live in entry options (`format: password`
-//!   → redacted for non-admins) and are never logged.
+//!   persisted; a revoked grant asks to Reconnect. Never logged.
 //! - Entity `media_player.spotify_<display name>`: state from
 //!   `/v1/me/player` (playing / paused; idle without an active device),
 //!   track metadata, album art, position, volume, shuffle / repeat, source =
@@ -29,16 +25,16 @@
 
 pub mod api;
 pub mod model;
-pub mod oauth;
 #[cfg(test)]
 mod tests;
 
 use super::tvcommon::Backoff;
-use super::{ConfigEntry, Integration, IntegrationManager, SetupCtx};
+use super::oauth2::{self, Spec};
+use super::{Integration, SetupCtx};
 use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNAVAILABLE, STATE_UNKNOWN};
 use crate::integrations::media_source::{browse_response, BrowseMedia, MAX_CHILDREN};
 use anyhow::{anyhow, bail, Result};
-use api::{spotify_error, with_query, Client, Session, SpotifyError, TokenSet};
+use api::{spotify_error, with_query, Client, Session, SpotifyError};
 use async_trait::async_trait;
 use model::Snapshot;
 use parking_lot::Mutex;
@@ -60,9 +56,22 @@ pub struct Spotify;
 
 // ---------------------------------------------------------------- options
 
+#[cfg(test)]
 fn opt(o: &Map<String, Value>, k: &str) -> Option<String> {
     o.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
 }
+
+pub const SCOPES: &[&str] = &[
+    "user-read-playback-state",
+    "user-modify-playback-state",
+    "user-read-currently-playing",
+    "playlist-read-private",
+    "playlist-read-collaborative",
+    "user-library-read",
+    "user-read-recently-played",
+    "user-top-read",
+    "user-read-private",
+];
 
 /// (accounts base, api base). Overridable only in tests.
 fn bases(_o: &Map<String, Value>) -> (String, String) {
@@ -75,19 +84,22 @@ fn bases(_o: &Map<String, Value>) -> (String, String) {
     (api::ACCOUNTS_URL.to_owned(), api::API_URL.to_owned())
 }
 
-fn client_for(o: &Map<String, Value>) -> Result<Client> {
-    let id = opt(o, "client_id").ok_or_else(|| anyhow!("client_id is required: create an app at developer.spotify.com/dashboard and copy its Client ID"))?;
-    if id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        bail!("client_id must be the 32-character Client ID of your Spotify app");
+fn spec(o: &Map<String, Value>) -> Spec {
+    let (accounts, _) = bases(o);
+    Spec {
+        authorize_url: format!("{accounts}/authorize"),
+        token_url: format!("{accounts}/api/token"),
+        scopes: SCOPES.iter().map(|s| (*s).to_owned()).collect(),
+        pkce: true,
+        console_url: "https://developer.spotify.com/dashboard",
+        ..Default::default()
     }
-    let (a, b) = bases(o);
-    Ok(Client::new(&a, &b, &id, opt(o, "client_secret")))
 }
 
 /// Set / remove options of the stored entry.
 fn update_options(hub: &Arc<Hub>, entry_id: &str, set: Map<String, Value>, remove: &[&str]) -> Result<()> {
     let key = format!("config_entries/{entry_id}");
-    let Some(mut e) = hub.storage.get::<ConfigEntry>(&key)? else { return Ok(()) };
+    let Some(mut e) = hub.storage.get::<super::ConfigEntry>(&key)? else { return Ok(()) };
     for k in remove {
         e.options.remove(*k);
     }
@@ -95,48 +107,39 @@ fn update_options(hub: &Arc<Hub>, entry_id: &str, set: Map<String, Value>, remov
     hub.storage.set(&key, &e)
 }
 
+/// Options of the former Spotify-only flow, dropped by [`migrate_legacy_link`].
+const LEGACY_OPTIONS: &[&str] = &["refresh_token", "client_id", "client_secret", "redirect_uri", "authorization_response"];
+
+/// Move a link made by the former Spotify-only flow (refresh token and client
+/// id in the entry options) into the generic OAuth2 token store. The token is
+/// pinned to the client it was issued to; that client also becomes the
+/// domain's application credentials when there are none yet, so Reconnect
+/// works without asking for them.
+fn migrate_legacy_link(ctx: &mut SetupCtx) -> Result<()> {
+    if !LEGACY_OPTIONS.iter().any(|k| ctx.entry.options.contains_key(*k)) {
+        return Ok(());
+    }
+    let id = ctx.entry.entry_id.clone();
+    let client_id = ctx.opt_str("client_id");
+    if let (Some(refresh), None) = (ctx.opt_str("refresh_token"), oauth2::token(&ctx.hub, &id)) {
+        // Expired at once: the first request refreshes.
+        oauth2::store_token(&ctx.hub, &id, &oauth2::Token { refresh_token: Some(refresh), expires_at: 1, client_id: client_id.clone(), ..Default::default() })?;
+        tracing::info!("spotify: entry {id} moved to the generic OAuth2 token store");
+    }
+    if let (Some(cid), None) = (&client_id, oauth2::credential(&ctx.hub, DOMAIN)) {
+        oauth2::set_credential(&ctx.hub, DOMAIN, &oauth2::AppCredential { client_id: cid.clone(), client_secret: ctx.opt_str("client_secret").unwrap_or_default() })?;
+    }
+    for (k, _) in ctx.hub.storage.scan::<Value>("spotify/pending/").unwrap_or_default() {
+        let _ = ctx.hub.storage.delete(&k);
+    }
+    for k in LEGACY_OPTIONS {
+        ctx.entry.options.remove(*k);
+    }
+    update_options(&ctx.hub, &id, Map::new(), LEGACY_OPTIONS)
+}
+
 fn display_name(me: &Value) -> String {
     me["display_name"].as_str().filter(|s| !s.trim().is_empty()).or_else(|| me["id"].as_str()).unwrap_or("Spotify").trim().to_owned()
-}
-
-/// Exchange `code` for the pending authorization, store the refresh token
-/// and account info in the entry. Returns (display name, options set, tokens).
-async fn link(hub: &Arc<Hub>, entry: &ConfigEntry, pending: &oauth::Pending, code: &str) -> Result<(String, Map<String, Value>, TokenSet)> {
-    let c = client_for(&entry.options)?;
-    let t = c.exchange_code(code, &pending.verifier, &pending.redirect_uri).await?;
-    let refresh = t.refresh_token.clone().filter(|r| !r.is_empty()).ok_or_else(|| anyhow!("Spotify returned no refresh token"))?;
-    let me = c.call(&t.access_token, Method::GET, "/v1/me", None).await?.unwrap_or_default();
-    let name = display_name(&me);
-    let mut set = Map::new();
-    set.insert("refresh_token".into(), json!(refresh));
-    set.insert("display_name".into(), json!(name));
-    if let Some(id) = me["id"].as_str() {
-        set.insert("user_id".into(), json!(id));
-    }
-    update_options(hub, &entry.entry_id, set.clone(), &["authorization_response"])?;
-    oauth::clear_entry(hub, &entry.entry_id);
-    tracing::info!("spotify: account linked for entry {}", entry.entry_id);
-    Ok((name, set, t))
-}
-
-/// OAuth redirect (`GET /api/spotify/callback`): exchange the code for the
-/// pending authorization identified by `state`; returns the account name.
-pub async fn complete_authorization(hub: &std::sync::Arc<crate::core::Hub>, integrations: &std::sync::Arc<super::IntegrationManager>, state: &str, code: &str) -> Result<String> {
-    if code.is_empty() || code.len() > 2048 {
-        bail!("invalid authorization code");
-    }
-    let p = oauth::take_pending(hub, state)?;
-    let entry: ConfigEntry = hub.storage.get(&format!("config_entries/{}", p.entry_id))?.ok_or_else(|| anyhow!("the Spotify entry was deleted"))?;
-    if entry.domain != DOMAIN {
-        bail!("not a Spotify entry");
-    }
-    let (name, _, _) = link(hub, &entry, &p, code).await?;
-    reload(integrations, &p.entry_id).await?;
-    Ok(name)
-}
-
-async fn reload(integrations: &Arc<IntegrationManager>, entry_id: &str) -> Result<()> {
-    integrations.update_entry(entry_id, None, None, None).await.map(|_| ())
 }
 
 // ---------------------------------------------------------------- player
@@ -147,11 +150,9 @@ struct Player {
     entity_id: String,
     name: String,
     session: Session,
-    redirect_uri: String,
     snap: Mutex<Snapshot>,
     /// (user id, product) from `/v1/me`.
     account: Mutex<Option<(String, String)>>,
-    auth_url: Mutex<Option<String>>,
     error: Mutex<Option<String>>,
     polled: AtomicBool,
     devices_dirty: AtomicBool,
@@ -161,13 +162,7 @@ struct Player {
 impl Player {
     fn publish(&self) {
         let mut a = Attributes::new();
-        let state = if let Some(url) = self.auth_url.lock().clone() {
-            a.insert("authorize_url".into(), json!(url));
-            a.insert("link_required".into(), json!(true));
-            a.insert("redirect_uri".into(), json!(self.redirect_uri));
-            a.insert("supported_features".into(), json!(0));
-            STATE_UNAVAILABLE.to_owned()
-        } else if let Some(e) = self.error.lock().clone() {
+        let state = if let Some(e) = self.error.lock().clone() {
             a.insert("error".into(), json!(e));
             a.insert("supported_features".into(), json!(model::FEATURES));
             STATE_UNAVAILABLE.to_owned()
@@ -218,21 +213,6 @@ impl Player {
         Ok(self.session.get("/v1/me/player/devices").await?.map(|v| model::parse_devices(&v)).unwrap_or_default())
     }
 
-    /// The refresh token is gone: show a new authorization link.
-    fn reauth(&self, client: &Client) {
-        match oauth::pending_for_entry(&self.hub, &self.entry_id, &self.redirect_uri) {
-            Ok((state, p)) => {
-                let url = oauth::authorize_url(&client.accounts, &client.client_id, &self.redirect_uri, &oauth::challenge(&p.verifier), &state);
-                let fresh = self.auth_url.lock().replace(url.clone()).is_none();
-                if fresh {
-                    self.hub.notify("Spotify: link the account again", &format!("The Spotify authorization of {} is no longer valid. Open {url} to link the account again.", self.name));
-                }
-            }
-            Err(e) => tracing::warn!("spotify: creating an authorization request: {e:#}"),
-        }
-        self.publish();
-    }
-
     async fn run(self: Arc<Self>) {
         let mut backoff = Backoff::default();
         let mut n: u32 = 0;
@@ -252,14 +232,14 @@ impl Player {
                         POLL_IDLE
                     }
                 }
+                Err(e) if oauth2::link_state(&self.hub, &self.entry_id) == "reauth_required" => {
+                    // The OAuth2 session posted a notification; Reconnect reloads the entry.
+                    tracing::warn!("spotify {}: {e:#}", self.name);
+                    *self.error.lock() = Some(format!("{e:#}"));
+                    self.publish();
+                    return;
+                }
                 Err(e) => match spotify_error(&e).cloned() {
-                    Some(SpotifyError::AuthRevoked(_)) => {
-                        tracing::warn!("spotify {}: authorization revoked; a new link was posted", self.name);
-                        loop {
-                            self.reauth(&self.session.client);
-                            tokio::time::sleep(Duration::from_secs(10 * 60)).await;
-                        }
-                    }
                     Some(SpotifyError::RateLimited(d)) => d,
                     _ => {
                         let msg = format!("{e:#}");
@@ -309,8 +289,8 @@ impl Player {
     }
 
     async fn media(&self, service: &str, data: &Map<String, Value>) -> Result<Value> {
-        if self.auth_url.lock().is_some() {
-            bail!("the Spotify account must be linked again: open the link in the notification");
+        if oauth2::link_state(&self.hub, &self.entry_id) == "reauth_required" {
+            bail!("the Spotify sign-in expired or was revoked: use Reconnect");
         }
         let num = |k: &str| data.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()));
         let s = |k: &str| data.get(k).and_then(Value::as_str).map(str::trim).filter(|x| !x.is_empty()).map(str::to_owned);
@@ -496,19 +476,6 @@ impl EntityOwner for Owner {
     }
 }
 
-/// Placeholder player before the account is linked.
-struct Unlinked(String);
-
-#[async_trait]
-impl EntityOwner for Unlinked {
-    fn owner_name(&self) -> String {
-        format!("{DOMAIN}:{}", self.0)
-    }
-    async fn handle_service(&self, _hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
-        bail!("{}.{}: the Spotify account is not linked yet: open the authorization link (notification / authorize_url attribute)", call.domain, call.service)
-    }
-}
-
 fn remove_entity(hub: &Arc<Hub>, entity_id: &str) {
     hub.services.remove_owner(entity_id);
     hub.states.remove(entity_id, Context::new());
@@ -529,65 +496,34 @@ impl Integration for Spotify {
     fn config_schema(&self) -> Value {
         json!({
             "type": "object",
-            "required": ["client_id"],
             "properties": {
-                "client_id": { "type": "string", "title": "Client ID", "description": "Client ID of your app at developer.spotify.com/dashboard (Web API). Add the redirect URI below to the app's Redirect URIs." },
-                "client_secret": { "type": "string", "title": "Client secret (optional)", "format": "password", "description": "Not needed: Alfred uses PKCE." },
-                "redirect_uri": { "type": "string", "title": "Redirect URI", "default": oauth::DEFAULT_REDIRECT_URI, "description": "Must be registered exactly in your Spotify app. Spotify accepts https:// or loopback (http://127.0.0.1:…) URIs only." },
-                "authorization_response": { "type": "string", "title": "Redirected URL (paste)", "format": "password", "description": "If the browser could not open the redirect after approving, paste the full URL from its address bar here and save." },
-                "refresh_token": { "type": "string", "title": "Refresh token", "format": "password", "description": "Filled in by linking. Clear it to link again." },
-                "display_name": { "type": "string", "title": "Account (filled in by linking)" }
+                "display_name": { "type": "string", "title": "Account (filled in after signing in)" }
             }
         })
     }
+    fn oauth2(&self) -> Option<Spec> {
+        Some(spec(&Map::new()))
+    }
 
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
-        let client = client_for(&ctx.entry.options)?;
-        let redirect = oauth::check_redirect_uri(&ctx.opt_str("redirect_uri").unwrap_or_else(|| oauth::DEFAULT_REDIRECT_URI.to_owned()))?;
+        migrate_legacy_link(ctx)?;
         let entry_id = ctx.entry.entry_id.clone();
-        let mut seed = None;
-        if let Some(resp) = ctx.opt_str("authorization_response") {
-            // Single attempt: the pasted URL is cleared whatever happens.
-            let res = async {
-                let (code, state) = oauth::parse_authorization_response(&resp)?;
-                let p = oauth::take_pending(&ctx.hub, &state)?;
-                if p.entry_id != entry_id {
-                    bail!("this authorization belongs to another Spotify entry");
-                }
-                link(&ctx.hub, &ctx.entry, &p, &code).await
+        let auth = oauth2::Session::for_entry(&ctx.hub, &ctx.entry, spec(&ctx.entry.options))?;
+        let session = Session::new(Client::new(&bases(&ctx.entry.options).1), auth);
+        if ctx.opt_str("display_name").is_none() {
+            // Freshly linked: name the player after the account.
+            let me = session.get("/v1/me").await?.unwrap_or_default();
+            let mut set = Map::new();
+            set.insert("display_name".into(), json!(display_name(&me)));
+            if let Some(id) = me["id"].as_str() {
+                set.insert("user_id".into(), json!(id));
             }
-            .await;
-            ctx.entry.options.remove("authorization_response");
-            match res {
-                Ok((_, set, tokens)) => {
-                    ctx.entry.options.extend(set);
-                    seed = Some(tokens);
-                }
-                Err(e) => {
-                    update_options(&ctx.hub, &entry_id, Map::new(), &["authorization_response"])?;
-                    return Err(e.context("linking with the pasted redirect URL failed (reload the entry for a new link)"));
-                }
-            }
+            update_options(&ctx.hub, &entry_id, set.clone(), &[])?;
+            ctx.entry.options.extend(set);
         }
 
+        // Placeholder entity of the former Spotify-only link flow.
         let pending_uid = format!("{entry_id}:authorize");
-        let Some(refresh) = ctx.opt_str("refresh_token") else {
-            let (state, p) = oauth::pending_for_entry(&ctx.hub, &entry_id, &redirect)?;
-            let url = oauth::authorize_url(&client.accounts, &client.client_id, &redirect, &oauth::challenge(&p.verifier), &state);
-            ctx.hub.notify("Spotify: link your account", &format!("Open {url} and approve access. The browser is then sent to {redirect}; if that page can't load, copy its full URL into the entry option \"Redirected URL\"."));
-            let owner: Arc<dyn EntityOwner> = Arc::new(Unlinked(entry_id.clone()));
-            let eid = ctx.add_entity("authorize", "media_player", "Spotify (link account)", None, None, Some(owner));
-            let mut a = Attributes::new();
-            a.insert("friendly_name".into(), json!(format!("{} (link account)", ctx.entry.title)));
-            a.insert("authorize_url".into(), json!(url));
-            a.insert("link_required".into(), json!(true));
-            a.insert("redirect_uri".into(), json!(redirect));
-            a.insert("supported_features".into(), json!(0));
-            a.insert("platform".into(), json!(DOMAIN));
-            ctx.hub.set_state(&eid, STATE_UNAVAILABLE, a, Context::new());
-            return Ok(());
-        };
-
         if let Some(old) = ctx.hub.registry.entity_by_unique_id(DOMAIN, &pending_uid) {
             remove_entity(&ctx.hub, &old.entity_id);
         }
@@ -596,20 +532,14 @@ impl Integration for Spotify {
         let ident = format!("spotify_{}", ctx.opt_str("user_id").unwrap_or_else(|| entry_id.clone()));
         let device = super::webostv::device_for(DOMAIN, &name, "Spotify AB", Some("Spotify Connect".into()), &ident);
         let entity_id = ctx.add_entity("media_player", "media_player", &name, Some(device), None, None);
-        let session = Session::new(client, ctx.hub.clone(), &entry_id, &refresh);
-        if let Some(t) = &seed {
-            session.seed(t).await;
-        }
         let player = Arc::new(Player {
             hub: ctx.hub.clone(),
             entry_id,
             entity_id: entity_id.clone(),
             name,
             session,
-            redirect_uri: redirect,
             snap: Mutex::new(Snapshot::default()),
             account: Mutex::new(None),
-            auth_url: Mutex::new(None),
             error: Mutex::new(None),
             polled: AtomicBool::new(false),
             devices_dirty: AtomicBool::new(false),
