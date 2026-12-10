@@ -1,8 +1,10 @@
+// i18n: strict
 // Hue / saturation color wheel (Hue-app style disc): drag or tap anywhere, or use the keyboard on the thumb
 // (Left/Right = hue, Up/Down = saturation, Shift = bigger steps). Calls onCommit when the gesture ends.
 import { computed, signal } from "@rivetjs/reactivity";
 import { ref } from "@rivetjs/runtime/dom";
 import { type HS, hsToRgb, rgbCss } from "./color.ts";
+import { t } from "../../lib/i18n.ts";
 
 const HUE_RING = "conic-gradient(from 90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)";
 
@@ -100,11 +102,11 @@ export function HsWheel(props: { value: HS | undefined; disabled?: boolean; onCo
         <span
           role="slider"
           tabIndex={props.disabled ? -1 : 0}
-          aria-label={props.label ?? "Color"}
+          aria-label={props.label ?? t("dashboards.widget.light.color")}
           aria-valuemin={0}
           aria-valuemax={359}
           aria-valuenow={Math.round(shown()[0])}
-          aria-valuetext={`Hue ${Math.round(shown()[0])} degrees, saturation ${Math.round(shown()[1])} percent`}
+          aria-valuetext={t("dashboards.widget.light.hue_sat", { hue: Math.round(shown()[0]), sat: Math.round(shown()[1]) })}
           aria-disabled={props.disabled ? "true" : undefined}
           class={[
             "absolute size-8 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-white shadow-[0_2px_8px_rgba(0,0,0,0.35)] outline-none transition-transform duration-100 focus-visible:ring-4 focus-visible:ring-focus",

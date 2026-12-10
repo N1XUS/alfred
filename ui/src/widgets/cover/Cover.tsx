@@ -1,3 +1,4 @@
+// i18n: strict
 // cover.position (shade preview + position slider) and cover.tilt (slat tilt). Buttons only for supported features.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed } from "@rivetjs/reactivity";
@@ -6,10 +7,12 @@ import { ArrowDown, ArrowUp, ChevronsDown, ChevronsUp, Square } from "lucide";
 import { callService, isUnavailable } from "../../api/store.ts";
 import { entity } from "../../api/ws.ts";
 import { EntitySlider } from "../../components/controls.tsx";
+import { formatNumber } from "../../lib/format.ts";
 import { COVER, coverCanStop, coverHasPosition, feature, hasFeatureInfo, num } from "../caps.ts";
 import { WidgetFrame, WidgetHeader } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
 import { Tip } from "../../components/Tip.tsx";
+import { t } from "../../lib/i18n.ts";
 
 function call(entityId: string, service: string, data: Record<string, unknown> = {}) {
   void callService("cover", service, { entity_id: entityId, ...data });
@@ -28,32 +31,32 @@ export function CoverPosition(props: WidgetProps) {
           <div class="mt-auto flex flex-col gap-2">
             {coverHasPosition(st()) && (
               <EntitySlider
-                label="Position"
+                label={t("dashboards.widget.control.position")}
                 value={pos}
                 showOutput={props.size !== "small"}
-                format={(n) => `${n}%`}
+                format={(n) => t("dashboards.widget.percent", { pct: formatNumber(n, 0) })}
                 disabled={disabled}
                 onCommit={(v) => call(props.entityId, "set_cover_position", { position: v })}
               />
             )}
             <div class="flex items-center gap-1.5">
               {can("open", COVER.OPEN) && (
-                <Tip label="Open">
-                  <Button isIconOnly size="sm" variant="secondary" aria-label="Open" isDisabled={disabled()} onPress={() => call(props.entityId, "open_cover")}>
+                <Tip label={t("dashboards.widget.control.open")}>
+                  <Button isIconOnly size="sm" variant="secondary" aria-label={t("dashboards.widget.control.open")} isDisabled={disabled()} onPress={() => call(props.entityId, "open_cover")}>
                     <Icon icon={ArrowUp} size={16} />
                   </Button>
                 </Tip>
               )}
               {coverCanStop(st()) && (
-                <Tip label="Stop">
-                  <Button isIconOnly size="sm" variant="secondary" aria-label="Stop" isDisabled={disabled()} onPress={() => call(props.entityId, "stop_cover")}>
+                <Tip label={t("dashboards.widget.control.stop")}>
+                  <Button isIconOnly size="sm" variant="secondary" aria-label={t("dashboards.widget.control.stop")} isDisabled={disabled()} onPress={() => call(props.entityId, "stop_cover")}>
                     <Icon icon={Square} size={14} />
                   </Button>
                 </Tip>
               )}
               {can("close", COVER.CLOSE) && (
-                <Tip label="Close">
-                  <Button isIconOnly size="sm" variant="secondary" aria-label="Close" isDisabled={disabled()} onPress={() => call(props.entityId, "close_cover")}>
+                <Tip label={t("dashboards.widget.control.close")}>
+                  <Button isIconOnly size="sm" variant="secondary" aria-label={t("dashboards.widget.control.close")} isDisabled={disabled()} onPress={() => call(props.entityId, "close_cover")}>
                     <Icon icon={ArrowDown} size={16} />
                   </Button>
                 </Tip>
@@ -83,13 +86,13 @@ export function CoverTilt(props: WidgetProps) {
   const disabled = () => isUnavailable(st());
   return (
     <WidgetFrame entityId={props.entityId} size={props.size} widget="cover.tilt">
-      <WidgetHeader entityId={props.entityId} subtitle={`Tilt ${tilt()}%`} />
+      <WidgetHeader entityId={props.entityId} subtitle={t("dashboards.widget.cover.tilt_at", { pct: formatNumber(tilt(), 0) })} />
       <div class="mt-auto flex flex-col gap-2">
         <EntitySlider
-          label="Tilt"
+          label={t("dashboards.widget.cover.tilt")}
           value={tilt}
           showOutput={props.size !== "small"}
-          format={(n) => `${n}%`}
+          format={(n) => t("dashboards.widget.percent", { pct: formatNumber(n, 0) })}
           disabled={disabled}
           onCommit={(v) =>
             call(props.entityId, "set_cover_tilt_position", {
@@ -98,36 +101,36 @@ export function CoverTilt(props: WidgetProps) {
           }
         />
         <div class="flex items-center gap-1.5">
-          <Tip label="Open tilt">
+          <Tip label={t("dashboards.widget.cover.open_tilt")}>
             <Button
               isIconOnly
               size="sm"
               variant="secondary"
-              aria-label="Open tilt"
+              aria-label={t("dashboards.widget.cover.open_tilt")}
               isDisabled={disabled()}
               onPress={() => call(props.entityId, "open_cover_tilt")}
             >
               <Icon icon={ChevronsUp} size={16} />
             </Button>
           </Tip>
-          <Tip label="Stop tilt">
+          <Tip label={t("dashboards.widget.cover.stop_tilt")}>
             <Button
               isIconOnly
               size="sm"
               variant="secondary"
-              aria-label="Stop tilt"
+              aria-label={t("dashboards.widget.cover.stop_tilt")}
               isDisabled={disabled()}
               onPress={() => call(props.entityId, "stop_cover_tilt")}
             >
               <Icon icon={Square} size={14} />
             </Button>
           </Tip>
-          <Tip label="Close tilt">
+          <Tip label={t("dashboards.widget.cover.close_tilt")}>
             <Button
               isIconOnly
               size="sm"
               variant="secondary"
-              aria-label="Close tilt"
+              aria-label={t("dashboards.widget.cover.close_tilt")}
               isDisabled={disabled()}
               onPress={() => call(props.entityId, "close_cover_tilt")}
             >

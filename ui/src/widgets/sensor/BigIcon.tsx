@@ -1,3 +1,4 @@
+// i18n: strict
 // sensor.big_icon: large icon whose color and glyph follow threshold rules (presets per device class).
 import { Icon } from "@rivetjs/kit/icon";
 import { computed } from "@rivetjs/reactivity";

@@ -1,3 +1,4 @@
+// i18n: strict
 // weather.forecast: current conditions plus a daily forecast strip.
 // Forecast from the `forecast` attribute, else the `weather.get_forecasts` service response (HA 2023.9+).
 import { Icon } from "@rivetjs/kit/icon";
@@ -11,6 +12,7 @@ import type { IconData } from "../../lib/icons.ts";
 import { num } from "../caps.ts";
 import { EntityTitle, WidgetFrame } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
+import { t, tOr } from "../../lib/i18n.ts";
 
 interface Day {
   datetime: string;
@@ -46,8 +48,8 @@ function conditionArt(c: string | undefined, night: boolean): string {
   if (base === "sunny" || base === "clear-night") return night || base === "clear-night" ? "/weather/clear-night.webp" : "/weather/sunny-day.webp";
   return `/weather/${ART.has(base) ? base : "partlycloudy"}-${night ? "night" : "day"}.webp`;
 }
-const conditionLabel = (c: string | undefined) =>
-  c === "partlycloudy" ? "Partly cloudy" : c === "clear-night" ? "Clear night" : cap((c ?? "").replace(/-/g, " "));
+/** Condition in words: `dashboards.widget.weather.cond.<condition>` when the catalog has it, else prettified. */
+const conditionLabel = (c: string | undefined) => (c ? tOr(`dashboards.widget.weather.cond.${c.replace(/-/g, "_")}`, cap(c.replace(/-/g, " "))) : "");
 
 function parseDays(v: unknown): Day[] {
   return Array.isArray(v)
@@ -92,38 +94,38 @@ export function WeatherForecast(props: WidgetProps) {
       .filter((x): x is number => x !== undefined);
     return vals.length ? [Math.min(...vals), Math.max(...vals)] : [0, 1];
   });
-  const weekday = (iso: string, i: number) => (i === 0 ? "Today" : dayOfWeek(iso));
+  const weekday = (iso: string, i: number) => (i === 0 ? t("common.time.today") : dayOfWeek(iso));
   return (
     <WidgetFrame entityId={props.entityId} size={props.size} widget="weather.forecast">
       <div class={["relative flex items-start justify-between gap-3 overflow-hidden rounded-xl p-3 text-white", props.size === "large" ? "min-h-40" : "min-h-28"]}>
         <img src={art()} alt="" aria-hidden="true" decoding="async" class="absolute inset-0 size-full object-cover object-[70%_72%]" />
-        <span class="absolute inset-0 bg-gradient-to-r from-black/55 via-black/25 to-transparent" aria-hidden="true" />
+        <span class="absolute inset-0 bg-gradient-to-r from-black/55 via-black/25 to-transparent rtl:bg-gradient-to-l" aria-hidden="true" />
         <div class="relative">
           <p class="font-display text-4xl font-semibold tabular-nums tracking-tight drop-shadow">{temp() !== undefined ? `${formatNumber(temp()!)}°` : "–"}</p>
           <p class="text-sm text-white/85 drop-shadow">{conditionLabel(st()?.state)}</p>
         </div>
         <div class="relative flex flex-col items-end gap-0.5 text-xs text-white/85 drop-shadow">
-          <EntityTitle entityId={props.entityId} subtitle="" class="text-right [&_span]:text-white" />
+          <EntityTitle entityId={props.entityId} subtitle="" class="text-end [&_span]:text-white" />
           {st()?.attributes.humidity !== undefined && (
             <span class="flex items-center gap-1">
               <Icon icon={Droplets} size={12} />
-              {String(st()!.attributes.humidity)}%
+              {t("dashboards.widget.percent", { pct: formatNumber(Number(st()!.attributes.humidity), 0) })}
             </span>
           )}
           {num(st()?.attributes.wind_speed) !== undefined && (
             <span class="flex items-center gap-1">
               <Icon icon={Wind} size={12} />
-              {formatNumber(num(st()!.attributes.wind_speed)!)} {String(st()?.attributes.wind_speed_unit ?? "km/h")}
+              {formatNumber(num(st()!.attributes.wind_speed)!)} {String(st()?.attributes.wind_speed_unit ?? "km/h") /* i18n-ignore */}
             </span>
           )}
         </div>
       </div>
       {() =>
         days().length ? (
-          <ol class={["mt-auto grid gap-1", props.size === "large" ? "grid-cols-1" : "grid-flow-col auto-cols-fr"]} aria-label="Forecast">
+          <ol class={["mt-auto grid gap-1", props.size === "large" ? "grid-cols-1" : "grid-flow-col auto-cols-fr"]} aria-label={t("dashboards.widget.weather.forecast")}>
             {days().map((d, i) =>
               props.size === "large" ? (
-                <li class="grid grid-cols-[3.5rem_1.5rem_2.5rem_1fr_2.5rem] items-center gap-2 text-sm">
+                <li dir="ltr" class="grid grid-cols-[3.5rem_1.5rem_2.5rem_1fr_2.5rem] items-center gap-2 text-sm">
                   <span class="text-muted">{weekday(d.datetime, i)}</span>
                   <Icon icon={conditionIcon(d.condition)[0]} size={18} style={{ color: conditionIcon(d.condition)[1] }} title={conditionLabel(d.condition)} />
                   <span class="text-right tabular-nums text-muted">{d.templow !== undefined ? `${formatNumber(d.templow, 0)}°` : ""}</span>
@@ -149,7 +151,7 @@ export function WeatherForecast(props: WidgetProps) {
             )}
           </ol>
         ) : (
-          <p class="mt-auto text-xs text-muted">No forecast available.</p>
+          <p class="mt-auto text-xs text-muted">{t("dashboards.widget.weather.no_forecast")}</p>
         )
       }
     </WidgetFrame>

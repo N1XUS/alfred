@@ -1,3 +1,4 @@
+// i18n: strict
 // Dashboard card "Heating" (bound to select.heating_mode): the glass header plus compact room tiles.
 import { clientEffect } from "@rivetjs/runtime/dom";
 import { watchHeating } from "../../api/heating.ts";

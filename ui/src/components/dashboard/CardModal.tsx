@@ -1,3 +1,4 @@
+// i18n: strict
 // Add / edit one dashboard card: a visual form per card type plus a JSON tab (for fields the form does not cover, e.g.
 // `visibility`). Visibility has no builder (docs/design/ui-polish.md §1b): the form shows it in plain words with a
 // "Change with Alfred" shortcut. Unknown card fields are kept.
@@ -15,6 +16,7 @@ import { areas, entityName } from "../../api/store.ts";
 import type { DashboardCard, DashboardCardType, StatPeriod, State } from "../../api/types.ts";
 import { entity, entityIds } from "../../api/ws.ts";
 import { formatState } from "../../lib/format.ts";
+import { t, tOr } from "../../lib/i18n.ts";
 import { badgeIds, badgesFromIds, describeVisibility, hasVisibility } from "../../lib/visibility.ts";
 import { getWidget } from "../../widgets/registry.ts";
 import type { WidgetChoice } from "../../widgets/types.ts";
@@ -25,72 +27,69 @@ import { createJsonMode, JsonPane } from "../JsonPane.tsx";
 import { Pick } from "../Pick.tsx";
 import { SuggestInput } from "../SuggestInput.tsx";
 
-export const CARD_TYPES: { value: DashboardCardType; label: string; hint: string }[] = [
-  { value: "tile", label: "Tiles", hint: "Entity tiles with quick controls (each entity's default widget)." },
-  { value: "widget", label: "Widget", hint: "One entity shown with a widget of your choice: gauge, dial, color wheel, graph …" },
-  { value: "heading", label: "Heading", hint: "A section title, optionally with entity chips beside it." },
-  { value: "kpi", label: "Number", hint: "One big number with its trend against the previous day, week or month." },
-  { value: "activity", label: "Activity", hint: "What happened lately, and what Alfred did, for some entities or a room." },
-  { value: "entities", label: "Entities", hint: "A group of entities." },
-  { value: "area", label: "Area", hint: "Every visible entity in one area." },
-  { value: "sensor_graph", label: "Sensor graph", hint: "Last 24 hours of sensor history." },
-  { value: "statistics", label: "Statistics", hint: "Long-term statistics (min / max / mean or change) over a period." },
-  { value: "energy", label: "Energy", hint: "Today's energy summary." },
-  { value: "markdown", label: "Text", hint: "Markdown text." },
-];
+/** Card types in picker order; label `dashboards.card_modal.type.<type>`, hint `dashboards.card_modal.type_hint.<type>`. */
+const CARD_TYPES: DashboardCardType[] = ["tile", "widget", "heading", "kpi", "activity", "entities", "area", "sensor_graph", "statistics", "energy", "markdown"];
 
-const PERIODS: { value: StatPeriod; label: string }[] = [
-  { value: "hour", label: "Hourly (last 2 days)" },
-  { value: "day", label: "Daily (last 30 days)" },
-  { value: "week", label: "Weekly (last 6 months)" },
-  { value: "month", label: "Monthly (last year)" },
-];
-const COMPARE: { value: StatPeriod; label: string }[] = [
-  { value: "day", label: "Today vs yesterday" },
-  { value: "week", label: "This week vs last week" },
-  { value: "month", label: "This month vs last month" },
-  { value: "hour", label: "This hour vs last hour" },
-];
-const HOURS = [
-  { value: "6", label: "Last 6 hours" },
-  { value: "12", label: "Last 12 hours" },
-  { value: "24", label: "Last 24 hours" },
-  { value: "48", label: "Last 2 days" },
-  { value: "168", label: "Last week" },
+/** Picker items (translated: call while rendering). */
+const periods = (): { value: StatPeriod; label: string }[] =>
+  (["hour", "day", "week", "month"] as StatPeriod[]).map((value) => ({ value, label: t(`dashboards.card_modal.period.${value}`) }));
+const compareLabel = (p: StatPeriod): string => t(`dashboards.card_modal.compare.${p}`);
+const compares = (): { value: StatPeriod; label: string }[] =>
+  (["day", "week", "month", "hour"] as StatPeriod[]).map((value) => ({ value, label: compareLabel(value) }));
+const hourItems = () => [
+  ...[6, 12, 24].map((n) => ({ value: String(n), label: t("dashboards.card_modal.last_hours", { n }) })),
+  { value: "48", label: t("dashboards.card_modal.last_days", { n: 2 }) },
+  { value: "168", label: t("dashboards.card_modal.last_week") },
 ];
 const NEEDS_ENTITIES = new Set(["tile", "entities", "sensor_graph", "statistics"]);
 const ONE_ENTITY = new Set(["widget", "kpi"]);
 
-export function cardTypeLabel(t: string): string {
-  return CARD_TYPES.find((c) => c.value === t)?.label ?? t;
+export function cardTypeLabel(kind: string): string {
+  return (CARD_TYPES as string[]).includes(kind) ? t(`dashboards.card_modal.type.${kind}`) : kind;
 }
 
 export function cardSummary(c: DashboardCard): string {
-  const names = (ids: string[]) => ids.slice(0, 3).map((id) => entityName(id)).join(", ") + (ids.length > 3 ? ` +${ids.length - 3}` : "");
+  const names = (ids: string[]) => {
+    const shown = ids.slice(0, 3).map((id) => entityName(id)).join(", ");
+    return ids.length > 3 ? t("dashboards.card_modal.names_more", { names: shown, n: ids.length - 3 }) : shown;
+  };
   switch (c.type) {
     case "markdown":
-      return (c.content ?? "").split("\n")[0].slice(0, 80) || "Empty text";
+      return (c.content ?? "").split("\n")[0].slice(0, 80) || t("dashboards.card_modal.empty_text");
     case "area":
-      return areas().find((a) => a.id === (c.area_id ?? c.entities?.[0]))?.name ?? (c.area_id || "No area chosen");
+      return areas().find((a) => a.id === (c.area_id ?? c.entities?.[0]))?.name ?? (c.area_id || t("dashboards.card_modal.no_area"));
     case "energy":
-      return "Today's energy";
+      return t("dashboards.card_modal.todays_energy");
     case "widget":
-      return c.entity ? `${entityName(c.entity)} · ${getWidget(c.widget)?.label ?? "Default"}${c.size ? ` · ${c.size}` : ""}` : "No entity chosen";
+      if (!c.entity) return t("dashboards.kpi.no_entity");
+      return t(c.size ? "dashboards.card_modal.summary_widget_size" : "dashboards.card_modal.summary_widget", {
+        entity: entityName(c.entity),
+        widget: getWidget(c.widget)?.label ?? t("dashboards.card_modal.default_widget"),
+        size: c.size ? tOr(`dashboards.widget.size.${c.size}`, c.size) : "",
+      });
     case "heading": {
       const ids = badgeIds(c.badges ?? c.entities);
-      return ids.length ? `Chips: ${names(ids)}` : c.heading_style === "subtitle" ? "Small label" : "Title";
+      return ids.length
+        ? t("dashboards.card_modal.summary_chips", { names: names(ids) })
+        : c.heading_style === "subtitle"
+          ? t("dashboards.card_modal.style_subtitle")
+          : t("dashboards.card_modal.style_title");
     }
     case "kpi":
-      return c.entity ? `${entityName(c.entity)} · ${COMPARE.find((p) => p.value === (c.period ?? "day"))?.label ?? ""}` : "No entity chosen";
+      return c.entity
+        ? t("dashboards.card_modal.summary_pair", { a: entityName(c.entity), b: compareLabel(c.period ?? "day") })
+        : t("dashboards.kpi.no_entity");
     case "activity": {
       const area = c.area_id ? (areas().find((a) => a.id === c.area_id)?.name ?? c.area_id) : "";
-      const what = [area, names(c.entities ?? [])].filter(Boolean).join(" · ") || "Everything";
-      return `${what} · last ${c.hours ?? 24} h${c.alfred === false ? "" : " · with Alfred"}`;
+      const what = [area, names(c.entities ?? [])].filter(Boolean).join(" · ") || t("dashboards.card_modal.everything");
+      return t(c.alfred === false ? "dashboards.card_modal.summary_activity" : "dashboards.card_modal.summary_activity_alfred", { what, hours: c.hours ?? 24 });
     }
     default: {
       const ids = c.entities ?? [];
-      if (!ids.length) return "No entities";
-      return names(ids) + (c.type === "statistics" && c.period ? ` · ${c.period}` : "");
+      if (!ids.length) return t("dashboards.card_modal.no_entities");
+      return c.type === "statistics" && c.period
+        ? t("dashboards.card_modal.summary_pair", { a: names(ids), b: tOr(`dashboards.card_modal.period_short.${c.period}`, c.period) })
+        : names(ids);
     }
   }
 }
@@ -150,23 +149,23 @@ export function CardModal(props: {
 
   /** The card from the form (no checks). */
   const assemble = (): DashboardCard => {
-    const t = type() as DashboardCardType;
-    const c: DashboardCard = { ...card(), type: t, title: title().trim() || undefined };
+    const kind = type() as DashboardCardType;
+    const c: DashboardCard = { ...card(), type: kind, title: title().trim() || undefined };
     if (!c.title) delete c.title;
-    if (t === "area" || t === "activity") {
+    if (kind === "area" || kind === "activity") {
       c.area_id = areaId() || undefined;
       // Older dashboards kept the area id in `entities`.
-      if (t === "area" && c.area_id && c.entities?.length === 1 && c.entities[0] === c.area_id) delete c.entities;
+      if (kind === "area" && c.area_id && c.entities?.length === 1 && c.entities[0] === c.area_id) delete c.entities;
     }
-    if (c.area_id === undefined || (t !== "area" && t !== "activity")) delete c.area_id;
-    if (t === "statistics" || t === "kpi") c.period = period() as StatPeriod;
+    if (c.area_id === undefined || (kind !== "area" && kind !== "activity")) delete c.area_id;
+    if (kind === "statistics" || kind === "kpi") c.period = period() as StatPeriod;
     else delete c.period;
-    if (ONE_ENTITY.has(t)) {
+    if (ONE_ENTITY.has(kind)) {
       c.entity = oneEntity() || undefined;
       if (!c.entity) delete c.entity;
       delete c.entities;
     } else delete c.entity;
-    if (t === "widget") {
+    if (kind === "widget") {
       const w = widgetChoice();
       if (w) {
         c.widget = w.widget;
@@ -178,7 +177,7 @@ export function CardModal(props: {
       delete c.size;
       delete c.options;
     }
-    if (t === "heading") {
+    if (kind === "heading") {
       if (headingStyle() === "subtitle") c.heading_style = "subtitle";
       else delete c.heading_style;
       if (!c.badges?.length) delete c.badges;
@@ -186,7 +185,7 @@ export function CardModal(props: {
       delete c.heading_style;
       delete c.badges;
     }
-    if (t === "activity") {
+    if (kind === "activity") {
       const h = Number(hours());
       if (h && h !== 24) c.hours = h;
       else delete c.hours;
@@ -197,10 +196,10 @@ export function CardModal(props: {
       delete c.alfred;
       delete c.limit;
     }
-    if (t === "kpi" && invert()) c.invert = true;
+    if (kind === "kpi" && invert()) c.invert = true;
     else delete c.invert;
-    if (t !== "markdown") delete c.content;
-    if (Array.isArray(c.entities) && !c.entities.length && !NEEDS_ENTITIES.has(t)) delete c.entities;
+    if (kind !== "markdown") delete c.content;
+    if (Array.isArray(c.entities) && !c.entities.length && !NEEDS_ENTITIES.has(kind)) delete c.entities;
     return c;
   };
 
@@ -211,11 +210,11 @@ export function CardModal(props: {
       version.update((n) => n + 1);
     },
     validate: (v) => {
-      if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("A card is a JSON object");
-      const t = (v as { type?: unknown }).type;
-      if (typeof t !== "string" || !t) throw new Error('A card needs a "type"');
+      if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error(t("dashboards.card_modal.json_not_object"));
+      const kind = (v as { type?: unknown }).type;
+      if (typeof kind !== "string" || !kind) throw new Error(t("dashboards.card_modal.json_no_type"));
       const vis = (v as { visibility?: unknown }).visibility;
-      if (vis !== undefined && !Array.isArray(vis)) throw new Error('"visibility" must be a list of conditions');
+      if (vis !== undefined && !Array.isArray(vis)) throw new Error(t("dashboards.card_modal.json_bad_visibility"));
       return v as DashboardCard;
     },
   });
@@ -230,11 +229,11 @@ export function CardModal(props: {
   const commit = () => {
     if (tab() === "json" && !json.leave()) return;
     const c = assemble();
-    if (c.type === "widget" && (!c.entity || !entityIds().includes(c.entity))) return void toast.warning("Choose an entity");
-    if (c.type === "kpi" && !c.entity) return void toast.warning("Choose an entity");
-    if (NEEDS_ENTITIES.has(c.type) && !(c.entities ?? []).length) return void toast.warning("Add at least one entity");
-    if (c.type === "area" && !c.area_id) return void toast.warning("Choose an area");
-    if (c.type === "heading" && !c.title) return void toast.warning("Give the heading a title");
+    if (c.type === "widget" && (!c.entity || !entityIds().includes(c.entity))) return void toast.warning(t("dashboards.card_modal.need_entity"));
+    if (c.type === "kpi" && !c.entity) return void toast.warning(t("dashboards.card_modal.need_entity"));
+    if (NEEDS_ENTITIES.has(c.type) && !(c.entities ?? []).length) return void toast.warning(t("dashboards.card_modal.need_entities"));
+    if (c.type === "area" && !c.area_id) return void toast.warning(t("dashboards.card_modal.need_area"));
+    if (c.type === "heading" && !c.title) return void toast.warning(t("dashboards.card_modal.need_heading_title"));
     props.onCommit(c);
   };
 
@@ -245,42 +244,42 @@ export function CardModal(props: {
 
   const areaItems = (any: string) => [{ value: "", label: any }, ...areas().map((a) => ({ value: a.id, label: a.name }))];
 
-  const form = (t: string) => {
-    if (t === "markdown")
+  const form = (kind: string) => {
+    if (kind === "markdown")
       return (
         <div class="flex flex-col gap-1">
-          <span class="text-sm font-medium">Text (Markdown)</span>
+          <span class="text-sm font-medium">{t("dashboards.card_modal.markdown_label")}</span>
           <TextArea
             variant={FIELD}
-            aria-label="Markdown text"
+            aria-label={t("dashboards.card_modal.markdown_aria")}
             class="min-h-[8rem] w-full font-mono text-sm"
             value={() => card().content ?? ""}
             onInput={(e) => patch({ content: e.currentTarget.value })}
           />
         </div>
       );
-    if (t === "area") return <Pick variant={FIELD} label="Area" items={areaItems("Choose an area…")} value={areaId} />;
-    if (t === "energy") return <p class="text-sm text-muted">Shows today's grid consumption, solar and cost from the Energy settings.</p>;
-    if (t === "heading")
+    if (kind === "area") return <Pick variant={FIELD} label={t("dashboards.card_modal.area")} items={areaItems(t("dashboards.card_modal.choose_area"))} value={areaId} />;
+    if (kind === "energy") return <p class="text-sm text-muted">{t("dashboards.card_modal.energy_hint")}</p>;
+    if (kind === "heading")
       return (
         <div class="flex flex-col gap-4">
           <Pick
             variant={FIELD}
-            label="Style"
+            label={t("dashboards.card_modal.style")}
             items={[
-              { value: "title", label: "Title" },
-              { value: "subtitle", label: "Small label" },
+              { value: "title", label: t("dashboards.card_modal.style_title") },
+              { value: "subtitle", label: t("dashboards.card_modal.style_subtitle") },
             ]}
             value={headingStyle}
           />
           <div class="flex flex-col gap-2">
-            <span class="text-sm font-medium">Chips (optional)</span>
+            <span class="text-sm font-medium">{t("dashboards.card_modal.chips_optional")}</span>
             <EntityField
               multiple
               variant="chips"
               strict
-              emptyText="No chips."
-              placeholder="Type to search, e.g. sensor.living_temperature"
+              emptyText={t("dashboards.card_modal.no_chips")}
+              placeholder={t("dashboards.card_modal.search_placeholder", { example: "sensor.living_temperature" })}
               value={() => badgeIds(card().badges ?? card().entities)}
               onChange={(v) => {
                 const ids = Array.isArray(v) ? v : [];
@@ -292,42 +291,42 @@ export function CardModal(props: {
           </div>
         </div>
       );
-    if (t === "kpi")
+    if (kind === "kpi")
       return (
         <div class="flex flex-col gap-4">
           <EntityField
-            placeholder="Type to search, e.g. sensor.energy_today"
+            placeholder={t("dashboards.card_modal.search_placeholder", { example: "sensor.energy_today" })}
             filter={(id) => id.startsWith("sensor.") || Number.isFinite(Number(entity(id)()?.state))}
             value={() => oneEntity()}
             onChange={(v) => oneEntity.set(typeof v === "string" ? v : "")}
           />
-          <Pick variant={FIELD} label="Compare" items={COMPARE} value={period} />
-          <Switch isSelected={invert} label="Lower is better (a drop shows green)" />
-          <p class="text-xs text-muted">Meters (kWh, litres) show the amount so far; other sensors show the current value and compare averages.</p>
+          <Pick variant={FIELD} label={t("dashboards.card_modal.compare_label")} items={compares()} value={period} />
+          <Switch isSelected={invert} label={t("dashboards.card_modal.invert")} />
+          <p class="text-xs text-muted">{t("dashboards.card_modal.kpi_hint")}</p>
         </div>
       );
-    if (t === "activity")
+    if (kind === "activity")
       return (
         <div class="flex flex-col gap-4">
-          <Pick variant={FIELD} label="Room (optional)" items={areaItems("Any room")} value={areaId} />
-          <EntityPicker label="Entities (optional)" value={() => card().entities ?? []} onChange={(ids) => patch({ entities: ids })} />
-          <Pick variant={FIELD} label="How far back" items={HOURS} value={hours} />
-          <Switch isSelected={alfred} label="Include what Alfred did" />
+          <Pick variant={FIELD} label={t("dashboards.card_modal.room_optional")} items={areaItems(t("dashboards.card_modal.any_room"))} value={areaId} />
+          <EntityPicker label={t("dashboards.card_modal.entities_optional")} value={() => card().entities ?? []} onChange={(ids) => patch({ entities: ids })} />
+          <Pick variant={FIELD} label={t("dashboards.card_modal.how_far_back")} items={hourItems()} value={hours} />
+          <Switch isSelected={alfred} label={t("dashboards.card_modal.include_alfred")} />
         </div>
       );
-    if (t === "widget")
+    if (kind === "widget")
       return (
         <div class="flex flex-col gap-4">
           <SuggestInput
-            label="Entity"
+            label={t("dashboards.card_modal.entity")}
             options={entityIds().map((id) => ({ id, label: entityName(id) }))}
-            placeholder="Type to search, e.g. climate.living_room"
+            placeholder={t("dashboards.card_modal.search_placeholder", { example: "climate.living_room" })}
             value={oneEntity()}
             onChange={(v) => oneEntity.set(v)}
           />
           {() => {
             const id = oneEntity();
-            if (!entityIds().includes(id)) return <p class="text-xs text-muted">Pick an entity to see its widgets.</p>;
+            if (!entityIds().includes(id)) return <p class="text-xs text-muted">{t("dashboards.card_modal.pick_entity_first")}</p>;
             return untrack(() => (
               <WidgetPicker
                 entityId={id}
@@ -341,11 +340,11 @@ export function CardModal(props: {
       );
     return (
       <div class="flex flex-col gap-4">
-        {t === "statistics" && <Pick variant={FIELD} label="Period" items={PERIODS} value={period} />}
+        {kind === "statistics" && <Pick variant={FIELD} label={t("dashboards.card_modal.period_label")} items={periods()} value={period} />}
         <EntityPicker
           value={() => card().entities ?? []}
           onChange={(ids) => patch({ entities: ids })}
-          numericOnly={t === "sensor_graph" || t === "statistics"}
+          numericOnly={kind === "sensor_graph" || kind === "statistics"}
         />
       </div>
     );
@@ -354,12 +353,13 @@ export function CardModal(props: {
   return (
     <Modal.Content isOpen={props.open} size={type() === "widget" ? "lg" : "md"} scroll="inside">
       <Modal.Header>
-        <Modal.Heading>{initial ? "Edit card" : "Add card"}</Modal.Heading>
+        <Modal.Heading>{initial ? t("dashboards.editor.card_edit") : t("dashboards.editor.add_card")}</Modal.Heading>
       </Modal.Header>
       <Modal.Body>
         <Tabs class="w-full" selectedKey={tab()} onSelectionChange={selectTab}>
-          <Tabs.List aria-label="Editor mode">
-            <Tabs.Tab id="visual">Visual</Tabs.Tab>
+          <Tabs.List aria-label={t("dashboards.card_modal.editor_mode")}>
+            <Tabs.Tab id="visual">{t("dashboards.card_modal.visual")}</Tabs.Tab>
+            {/* i18n-ignore */}
             <Tabs.Tab id="json">JSON</Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel id="visual" class="pt-4">
@@ -367,19 +367,19 @@ export function CardModal(props: {
               version();
               return untrack(() => (
                 <div class="flex flex-col gap-4">
-                  <Pick variant={FIELD} label="Card type" items={CARD_TYPES.map((t) => ({ value: t.value, label: t.label }))} value={type} />
-                  <p class="-mt-2 text-xs text-muted">{CARD_TYPES.find((t) => t.value === type())?.hint}</p>
-                  <TextField variant={FIELD} label={type() === "heading" ? "Title" : "Title (optional)"} value={title} />
+                  <Pick variant={FIELD} label={t("dashboards.card_modal.card_type")} items={CARD_TYPES.map((value) => ({ value, label: cardTypeLabel(value) }))} value={type} />
+                  <p class="-mt-2 text-xs text-muted">{tOr(`dashboards.card_modal.type_hint.${type()}`, "")}</p>
+                  <TextField variant={FIELD} label={type() === "heading" ? t("dashboards.card_modal.title") : t("dashboards.card_modal.title_optional")} value={title} />
                   {() => {
-                    const t = type();
-                    return untrack(() => form(t));
+                    const kind = type();
+                    return untrack(() => form(kind));
                   }}
                 </div>
               ));
             }}
           </Tabs.Panel>
           <Tabs.Panel id="json" class="pt-4">
-            {() => <JsonPane mode={json} label="Card JSON" class="min-h-[18rem]" status='Add "visibility": [ … ] here to show the card only sometimes.' />}
+            {() => <JsonPane mode={json} label={t("dashboards.card_modal.json_label")} class="min-h-[18rem]" status={t("dashboards.card_modal.json_status")} />}
           </Tabs.Panel>
         </Tabs>
         <div class="mt-4 flex flex-wrap items-center gap-2 rounded-xl bg-surface-secondary px-3 py-2.5">
@@ -389,16 +389,16 @@ export function CardModal(props: {
           </p>
           <Button size="sm" variant="ghost" onPress={() => props.onAsk()}>
             <Icon icon={Sparkles} size={14} />
-            Change with Alfred
+            {t("dashboards.card_modal.change_with_alfred")}
           </Button>
         </div>
       </Modal.Body>
       <Modal.Footer>
         <Button slot="close" variant="secondary">
-          Cancel
+          {t("common.action.cancel")}
         </Button>
         <Button variant="primary" onPress={commit}>
-          {initial ? "Apply" : "Add"}
+          {initial ? t("dashboards.card_modal.apply") : t("common.action.add")}
         </Button>
       </Modal.Footer>
     </Modal.Content>
@@ -409,13 +409,13 @@ export function CardModal(props: {
 function EntityPicker(props: { value: () => string[]; onChange: (ids: string[]) => void; numericOnly?: boolean; label?: string }) {
   return (
     <div class="flex flex-col gap-2">
-      <span class="text-sm font-medium">{props.label ?? "Entities"}</span>
+      <span class="text-sm font-medium">{props.label ?? t("dashboards.card_modal.entities")}</span>
       <EntityField
         multiple
         reorder
         strict
-        emptyText="No entities yet."
-        placeholder="Type to search, e.g. light.kitchen"
+        emptyText={t("dashboards.card_modal.no_entities_yet")}
+        placeholder={t("dashboards.card_modal.search_placeholder", { example: "light.kitchen" })}
         filter={(id) => !props.numericOnly || Number.isFinite(Number(entity(id)()?.state)) || id.startsWith("sensor.")}
         value={props.value}
         onChange={(v) => props.onChange(Array.isArray(v) ? v : [])}

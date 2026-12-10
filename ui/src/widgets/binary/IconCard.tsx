@@ -1,3 +1,4 @@
+// i18n: strict
 // binary_sensor.icon: large device-class-aware icon card (door open / closed, motion detected / clear, wet / dry, …).
 import { Icon } from "@rivetjs/kit/icon";
 import { computed } from "@rivetjs/reactivity";
@@ -45,6 +46,7 @@ import type { IconData } from "../../lib/icons.ts";
 import { deviceClass } from "../caps.ts";
 import { EntityTitle, WidgetFrame } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
+import { t } from "../../lib/i18n.ts";
 
 /** [on icon, off icon, "on" is an alert (warm accent) rather than a neutral activity]. */
 const CLASSES: Record<string, [IconData, IconData, boolean]> = {
@@ -104,7 +106,7 @@ export function BinaryIconCard(props: WidgetProps) {
           <span class={["font-semibold tracking-tight", big() ? "text-3xl" : "text-xl", alert() && "text-danger"]} aria-live="polite">
             {formatState(st())}
           </span>
-          <EntityTitle entityId={props.entityId} subtitle={st()?.last_changed ? `Changed ${relativeTime(st()!.last_changed)}` : ""} />
+          <EntityTitle entityId={props.entityId} subtitle={st()?.last_changed ? t("dashboards.widget.binary.changed", { when: relativeTime(st()!.last_changed) }) : ""} />
         </div>
       </div>
     </WidgetFrame>

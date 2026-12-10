@@ -1,3 +1,4 @@
+// i18n: strict
 // Overview dashboard: a stored dashboard when one exists, otherwise auto-generated tiles grouped by area.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
@@ -9,6 +10,7 @@ import { Skeleton } from "@rivetjs/ui/skeleton";
 import { Pencil, Shapes, SlidersHorizontal, Workflow } from "lucide";
 import { api } from "../api/client.ts";
 import { areaById, areas, attempt, config, displayName, isAdmin, domainOf, entityAreaId, entityName, registryById } from "../api/store.ts";
+import type { Content } from "@rivetjs/runtime/jsx-runtime";
 import type { Dashboard, DashboardCard } from "../api/types.ts";
 import { entity, entityIds, entitiesLoaded } from "../api/ws.ts";
 import { Empty, lazyOptions, Loading } from "../components/common.tsx";
@@ -16,6 +18,7 @@ import { chunkLoaded } from "../lib/chunks.ts";
 import { EntityTile } from "../components/EntityTile.tsx";
 import { HistoryChart } from "../components/HistoryChart.tsx";
 import { formatNumber, isActive, now } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import { areaIcon, domainIcon, type IconData } from "../lib/icons.ts";
 import { isInternalDashboard } from "../widgets/prefs.ts";
 import { BadgeRow, dashboardContext, Gate, shownIds, viewportWidth } from "../components/dashboard/EntityChip.tsx";
@@ -25,7 +28,7 @@ import { dashboardViews, isVisible, normalizeCard } from "../lib/visibility.ts";
 const DashboardEditor = lazyComponent(
   () => import("./DashboardEditor.tsx"),
   (m) => chunkLoaded(m).DashboardEditor,
-  lazyOptions(() => <Loading label="Loading editor…" />, "the dashboard editor"),
+  lazyOptions(() => <Loading label={t("dashboards.overview.loading_editor")} />, "the dashboard editor"),
 );
 const EnergyCard = lazyComponent(
   () => import("../components/DashboardCards.tsx"),
@@ -73,24 +76,25 @@ const DOMAIN_ORDER = [
 ];
 const OVERVIEW_EXCLUDED = new Set(["sun", "person", "device_tracker", "zone", "update", "persistent_notification"]);
 const AUTOMATION_DOMAINS = new Set(["automation", "script", "scene"]);
-const DOMAIN_GROUP_LABEL: Record<string, string> = {
-  light: "Lights",
-  switch: "Switches",
-  fan: "Fans",
-  cover: "Covers",
-  climate: "Climate",
-  lock: "Locks",
-  media_player: "Media",
-  sensor: "Sensors",
-  binary_sensor: "Binary sensors",
-  camera: "Cameras",
-  weather: "Weather",
-  alarm_control_panel: "Alarm",
-  valve: "Valves",
-  timer: "Timers",
-  todo: "To-do lists",
-  schedule: "Schedules",
-};
+/** Domains with their own group when not in an area; label `dashboards.overview.group.<domain>`. */
+const DOMAIN_GROUPS = new Set([
+  "light",
+  "switch",
+  "fan",
+  "cover",
+  "climate",
+  "lock",
+  "media_player",
+  "sensor",
+  "binary_sensor",
+  "camera",
+  "weather",
+  "alarm_control_panel",
+  "valve",
+  "timer",
+  "todo",
+  "schedule",
+]);
 
 interface Group {
   id: string;
@@ -123,7 +127,7 @@ const groups = computed<Group[]>(() => {
       if (!byArea.has(area)) byArea.set(area, []);
       byArea.get(area)!.push(id);
     } else {
-      const key = DOMAIN_GROUP_LABEL[domain] ? domain : "other";
+      const key = DOMAIN_GROUPS.has(domain) ? domain : "other";
       if (!unassigned.has(key)) unassigned.set(key, []);
       unassigned.get(key)!.push(id);
     }
@@ -145,7 +149,7 @@ const groups = computed<Group[]>(() => {
   for (const k of unassignedKeys) {
     out.push({
       id: `domain:${k}`,
-      title: DOMAIN_GROUP_LABEL[k] ?? "Other",
+      title: t(`dashboards.overview.group.${k}`),
       icon: k === "other" ? Shapes : domainIcon(k),
       entities: sortIds(unassigned.get(k)!),
     });
@@ -153,7 +157,7 @@ const groups = computed<Group[]>(() => {
   if (auto.length)
     out.push({
       id: "automations",
-      title: "Scenes, scripts & automations",
+      title: t("dashboards.overview.group.automations"),
       icon: Workflow,
       entities: sortIds(auto),
     });
@@ -167,9 +171,9 @@ function seedDashboard(): Dashboard {
   );
   return {
     id: "default",
-    title: "Home",
+    title: t("dashboards.overview.home"),
     icon: "house",
-    views: [{ title: "Home", cards }],
+    views: [{ title: t("dashboards.overview.home"), cards }],
   };
 }
 
@@ -209,7 +213,28 @@ function phase(): "morning" | "day" | "evening" | "night" {
 
 function greeting(): string {
   const h = new Date(now()).getHours();
-  return h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  return t("dashboards.overview.greeting", { part: h < 5 ? "night" : h < 12 ? "morning" : h < 18 ? "afternoon" : "evening" });
+}
+
+/** The hero sentence: a catalog message whose `{lights}` / `{open}` parts render emphasized (no markup in messages). */
+function SummaryLine(props: { lightsOn: number; open: number }) {
+  const parts = (): Content[] => {
+    const key = `dashboards.overview.summary.${props.lightsOn ? "lights" : "off"}_${props.open ? "open" : "closed"}`;
+    const text = t(key, { lights: "\u0001", open: "\u0002" });
+    return text
+      .split(/([\u0001\u0002])/)
+      .filter(Boolean)
+      .map((p) =>
+        p === "\u0001" ? (
+          <span class="hero__strong font-medium">{t("dashboards.overview.summary.lights", { n: props.lightsOn })}</span>
+        ) : p === "\u0002" ? (
+          <span class="hero__strong font-medium">{t("dashboards.overview.summary.open", { n: props.open })}</span>
+        ) : (
+          p
+        ),
+      );
+  };
+  return <>{() => parts()}</>;
 }
 
 /** Room / group heading: the name large, with what matters at a glance (temperature, how many things are on). */
@@ -234,8 +259,8 @@ function GroupHeading(props: { title: string; icon: IconData; ids: string[] }) {
         <span class="truncate">{props.title}</span>
       </h2>
       <p class="flex shrink-0 items-baseline gap-3 text-sm text-muted">
-        {glance().on > 0 && <span class="font-medium text-warning-soft-foreground">{glance().on} on</span>}
-        {glance().temp !== null && <span class="font-display text-lg font-medium tabular-nums text-foreground">{formatNumber(glance().temp!)}°</span>}
+        {glance().on > 0 && <span class="font-medium text-warning-soft-foreground">{t("dashboards.overview.on_count", { n: glance().on })}</span>}
+        {glance().temp !== null && <span class="font-display text-lg font-medium tabular-nums text-foreground">{t("dashboards.controls.degrees", { temp: formatNumber(glance().temp!) })}</span>}
       </p>
     </div>
   );
@@ -248,7 +273,7 @@ function HeroStat(props: { label: string; value: string; unit: string }) {
       <p class="hero__muted text-xs font-medium uppercase tracking-[0.1em]">{props.label}</p>
       <p class="font-display mt-1 whitespace-nowrap text-6xl font-light tabular-nums tracking-[-0.05em] @5xl:text-7xl">
         {props.value}
-        <span class="hero__muted ml-0.5 align-top text-2xl font-normal @5xl:text-3xl">{props.unit}</span>
+        <span class="hero__muted ms-0.5 align-top text-2xl font-normal @5xl:text-3xl">{props.unit}</span>
       </p>
     </div>
   );
@@ -278,7 +303,7 @@ function WidgetCardGrid(props: { cards: DashboardCard[] }) {
           ) : c.entity ? (
             () => (shownIds([c.entity!]).length ? <EntityTile entityId={c.entity!} widget={c.widget} size={c.size} options={c.options} /> : null)
           ) : (
-            <div class="rounded-2xl border border-dashed border-separator p-4 text-sm text-muted">Widget card without an entity.</div>
+            <div class="rounded-2xl border border-dashed border-separator p-4 text-sm text-muted">{t("dashboards.overview.widget_no_entity")}</div>
           )}
         </Gate>
       ))}
@@ -314,11 +339,11 @@ function AutoDashboard() {
         ) : groups().length === 0 ? (
           <Empty
             icon={Shapes}
-            title="No devices yet"
-            description="Add an integration or install a plugin to bring your devices into Alfred."
+            title={t("dashboards.overview.empty_title")}
+            description={t("dashboards.overview.empty_body")}
             action={
               <a class="text-sm text-accent hover:underline" href="#/integrations">
-                Browse integrations
+                {t("dashboards.overview.browse_integrations")}
               </a>
             }
           />
@@ -375,7 +400,7 @@ function CardBody(props: { card: DashboardCard }) {
     );
   }
   if (c.type !== "area" && c.type !== "tile" && c.type !== "entities") {
-    return <div class="col-span-full rounded-2xl border border-dashed border-separator p-4 text-sm text-muted">Unsupported card type “{String(c.type)}”.</div>;
+    return <div class="col-span-full rounded-2xl border border-dashed border-separator p-4 text-sm text-muted">{t("dashboards.overview.unsupported", { type: String(c.type) })}</div>;
   }
   // `area_id` is the current field; older dashboards listed area ids in `entities`.
   const areaIds = c.area_id ? [c.area_id] : (c.entities ?? []);
@@ -423,7 +448,7 @@ function StoredDashboard(props: { dashboard: Dashboard }) {
     <div class="flex flex-col gap-6">
       {() =>
         views().length > 1 ? (
-          <Segment aria-label="Views" selectedKey={view} class="self-start">
+          <Segment aria-label={t("dashboards.overview.views")} selectedKey={view} class="self-start">
             {views().map((x) => (
               <Segment.Item id={x.key}>{x.v.title}</Segment.Item>
             ))}
@@ -442,7 +467,7 @@ function StoredDashboard(props: { dashboard: Dashboard }) {
               )}
             </div>
           ) : (
-            <Empty icon={Shapes} title="Nothing to show" description="This dashboard has no view for you right now." />
+            <Empty icon={Shapes} title={t("dashboards.overview.no_view_title")} description={t("dashboards.overview.no_view_body")} />
           ),
         );
       }}
@@ -471,7 +496,7 @@ export function Overview() {
         selected.set(saved.id);
         editing.set(true);
       },
-      "Could not create the dashboard",
+      t("dashboards.overview.create_failed"),
       undefined,
       customizing,
     );
@@ -494,7 +519,7 @@ export function Overview() {
     <div class="@container">
       <header class="mb-8 flex flex-col gap-6">
         <div class="flex items-center justify-between gap-3">
-          <p class="text-sm font-medium text-muted">{config()?.location_name ?? "Home"}</p>
+          <p class="text-sm font-medium text-muted">{config()?.location_name ?? t("dashboards.overview.home")}</p>
           {() =>
             // Dashboards are saved by admins only: no edit / customize for anyone else (kiosk included).
             editing() || !isAdmin() ? null : (
@@ -502,12 +527,12 @@ export function Overview() {
                 {current() ? (
                   <Button size="sm" variant="ghost" onPress={() => editing.set(true)}>
                     <Icon icon={Pencil} size={14} />
-                    Edit dashboard
+                    {t("dashboards.overview.edit")}
                   </Button>
                 ) : entitiesLoaded() && groups().length > 0 ? (
                   <Button size="sm" variant="ghost" isPending={customizing()} onPress={() => void customize()}>
                     <Icon icon={SlidersHorizontal} size={14} />
-                    Customize
+                    {t("dashboards.overview.customize")}
                   </Button>
                 ) : null}
               </div>
@@ -517,43 +542,26 @@ export function Overview() {
         <div class="hero -mt-2 grid gap-7 @3xl:grid-cols-[minmax(0,1fr)_auto] @3xl:items-end" data-phase={phase()}>
           <div class="min-w-0">
             <h1 class="text-[2.75rem] font-semibold leading-[1.0] tracking-[-0.045em] @xl:text-6xl @5xl:text-7xl">
-              {greeting()}
               {displayName() ? (
                 <>
-                  ,<br />
-                  <span class="hero__name">{displayName().split(" ")[0]}.</span>
+                  {t("dashboards.overview.greeting_line", { greeting: greeting() })}
+                  <br />
+                  <span class="hero__name">{t("dashboards.overview.greeting_name", { name: displayName().split(" ")[0] })}</span>
                 </>
               ) : (
-                "."
+                t("dashboards.overview.greeting_alone", { greeting: greeting() })
               )}
             </h1>
             <p class="hero__muted mt-5 max-w-xl text-lg leading-snug @xl:text-xl">
-              {summary().lightsOn ? (
-                <span class="hero__strong font-medium">
-                  {summary().lightsOn} light{summary().lightsOn === 1 ? "" : "s"} on
-                </span>
-              ) : (
-                "All lights off"
-              )}
-              {summary().open ? (
-                <>
-                  {", "}
-                  <span class="hero__strong font-medium">
-                    {summary().open} {summary().open === 1 ? "thing" : "things"} open
-                  </span>
-                  .
-                </>
-              ) : (
-                " and everything is closed."
-              )}
+              <SummaryLine lightsOn={summary().lightsOn} open={summary().open} />
             </p>
           </div>
           {(summary().temp !== null || summary().power !== null) && (
             <div class="flex gap-8 @3xl:gap-10">
-              {summary().temp !== null && <HeroStat label="Inside" value={formatNumber(summary().temp!)} unit="°" />}
+              {summary().temp !== null && <HeroStat label={t("dashboards.overview.inside")} value={formatNumber(summary().temp!)} unit="°" />}
               {summary().power !== null && (
                 <HeroStat
-                  label="Using now"
+                  label={t("dashboards.overview.using_now")}
                   value={summary().power! >= 1000 ? formatNumber(summary().power! / 1000, 1) : formatNumber(summary().power!, 0)}
                   unit={summary().power! >= 1000 ? "kW" : "W"}
                 />
@@ -563,8 +571,8 @@ export function Overview() {
         </div>
         {() =>
           editing() || dashboards().length === 0 ? null : (
-            <Segment aria-label="Dashboard" selectedKey={selected} class="self-start">
-              <Segment.Item id="auto">Auto</Segment.Item>
+            <Segment aria-label={t("dashboards.overview.dashboard")} selectedKey={selected} class="self-start">
+              <Segment.Item id="auto">{t("dashboards.overview.auto")}</Segment.Item>
               {dashboards().map((d) => (
                 <Segment.Item id={d.id}>{d.title}</Segment.Item>
               ))}

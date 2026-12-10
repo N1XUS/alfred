@@ -1,3 +1,4 @@
+// i18n: strict
 // Shared building blocks of widgets: the card frame, the icon + name header and small helpers.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed } from "@rivetjs/reactivity";
@@ -7,9 +8,10 @@ import type { State } from "../api/types.ts";
 import { entity } from "../api/ws.ts";
 import { EntityToggle, TOGGLE_DOMAINS, toggle } from "../components/controls.tsx";
 import { openEntity } from "../components/entityDialog.ts";
-import { formatState, isActive } from "../lib/format.ts";
+import { formatNumber, formatState, isActive, stateWord } from "../lib/format.ts";
 import { entityIcon } from "../lib/icons.ts";
 import type { WidgetSize } from "./types.ts";
+import { t, tOr } from "../lib/i18n.ts";
 
 /** Grid spans per size (the grid uses `grid-flow-row-dense`). */
 export const SIZE_SPAN: Record<WidgetSize, string> = {
@@ -76,7 +78,7 @@ export function WidgetHeader(props: { entityId: string; subtitle?: string; showT
             "flex size-10 shrink-0 items-center justify-center rounded-xl outline-none transition-[background-color,color,box-shadow] duration-300 focus-visible:ring-2 focus-visible:ring-focus",
             props.tone ?? bubbleTone(st()),
           ]}
-          aria-label={toggles ? `Toggle ${name()}` : `Open ${name()}`}
+          aria-label={toggles ? t("dashboards.widget.parts.toggle", { name: name() }) : t("dashboards.widget.parts.open", { name: name() })}
           onClick={() => (toggles ? toggle(st()) : open())}
         >
           <Icon icon={icon()} size={20} />
@@ -100,7 +102,7 @@ export function EntityTitle(props: { entityId: string; subtitle?: string; class?
   return (
     <button
       type="button"
-      class={["-mt-1 min-w-0 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-focus", props.class]}
+      class={["-mt-1 min-w-0 rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-focus", props.class]}
       onClick={() => openEntity(props.entityId)}
     >
       <span class="block truncate text-[0.9375rem] font-medium tracking-[-0.01em] text-foreground" title={name()}>
@@ -111,21 +113,19 @@ export function EntityTitle(props: { entityId: string; subtitle?: string; class?
   );
 }
 
-const DEVICE_CLASS_LABEL: Record<string, string> = {
-  pm25: "PM2.5",
-  pm10: "PM10",
-  pm1: "PM1",
-  carbon_dioxide: "Carbon dioxide",
-  co2: "CO₂",
-  volatile_organic_compounds: "VOC",
-  aqi: "Air quality",
-};
+// Symbols and abbreviations, the same in every language.
+// i18n-ignore
+const DEVICE_CLASS_SYMBOL: Record<string, string> = { pm25: "PM2.5", pm10: "PM10", pm1: "PM1", co2: "CO₂", volatile_organic_compounds: "VOC" };
 
+/** Device class in words: `dashboards.widget.device_class.<dc>` when the catalog has it, else prettified. */
 export function deviceClassLabel(dc: string | undefined): string {
-  if (!dc) return "Sensor";
-  return DEVICE_CLASS_LABEL[dc] ?? dc.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+  if (!dc) return t("dashboards.widget.device_class.sensor");
+  return DEVICE_CLASS_SYMBOL[dc] ?? tOr(`dashboards.widget.device_class.${dc}`, dc.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase()));
 }
+
+/** A mode / preset value ("eco", "fan_only") in words: `dashboards.widget.mode.<m>` when the catalog has it, else the shared state word. */
+export const modeWord = (m: string) => tOr(`dashboards.widget.mode.${m}`, stateWord(m));
 
 export const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 export const roundStep = (v: number, step: number) => Math.round(v / step) * step;
-export const fmtTemp = (v: number | undefined) => (v === undefined ? "–" : `${Number(v.toFixed(1))}°`);
+export const fmtTemp = (v: number | undefined) => (v === undefined ? "–" : `${formatNumber(v, 1)}°`);

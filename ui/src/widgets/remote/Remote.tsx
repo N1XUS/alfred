@@ -1,3 +1,4 @@
+// i18n: strict
 // remote.buttons: a button grid of learned IR commands (attribute `commands`), `remote.send_command` on press,
 // plus a "learn new" flow (`remote.learn_command`) and removal (`remote.delete_command`).
 // Remotes with `layout: "tv"` (webostv / samsungtv) get a TV remote instead: D-pad, OK, back / home / menu,
@@ -55,6 +56,7 @@ import { WidgetFrame, WidgetHeader } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
 import { FIELD } from "../../components/common.tsx";
 import { Tip } from "../../components/Tip.tsx";
+import { t } from "../../lib/i18n.ts";
 
 const CMD_ICONS: [RegExp, IconData][] = [
   [/temp(erature)?_?(up|\+)/, Plus],
@@ -101,7 +103,7 @@ async function remoteCall(service: string, data: Record<string, unknown>): Promi
     applyStates(res?.changed_states ?? []);
     return true;
   } catch (err) {
-    toast.danger(`remote.${service} failed`, {
+    toast.danger(t("common.toast.service_failed", { service: `remote.${service}` }), {
       description: errorMessage(err),
       timeout: 8000,
     });
@@ -145,14 +147,14 @@ function TvRemote(props: { entityId: string; compact?: boolean }) {
     ["blue", "bg-blue-500"],
   ];
   return (
-    <div class="flex flex-col items-center gap-3" role="group" aria-label="TV remote">
+    <div class="flex flex-col items-center gap-3" role="group" aria-label={t("dashboards.widget.remote.tv_remote")}>
       <div class="flex w-full items-center justify-between">
-        <Tip label={on() ? "Turn off" : "Turn on"}>
+        <Tip label={on() ? t("dashboards.widget.control.turn_off") : t("dashboards.widget.control.turn_on")}>
           <Button
             isIconOnly
             size="sm"
             variant={on() ? "danger-soft" : "secondary"}
-            aria-label={on() ? "Turn off" : "Turn on"}
+            aria-label={on() ? t("dashboards.widget.control.turn_off") : t("dashboards.widget.control.turn_on")}
             isDisabled={dis()}
             onPress={() => void remoteCall(on() ? "turn_off" : "turn_on", { entity_id: props.entityId })}
           >
@@ -160,14 +162,14 @@ function TvRemote(props: { entityId: string; compact?: boolean }) {
           </Button>
         </Tip>
         <div class="flex gap-1">
-          {key("info", "Info", Info)}
-          {key("menu", "Menu", Menu)}
-          <Tip label="Number pad">
+          {key("info", t("dashboards.widget.remote.info"), Info)}
+          {key("menu", t("dashboards.widget.remote.menu"), Menu)}
+          <Tip label={t("dashboards.widget.remote.number_pad")}>
             <Button
               size="sm"
               variant={numbers() ? "primary" : "ghost"}
               aria-pressed={numbers() ? "true" : "false"}
-              aria-label="Number pad"
+              aria-label={t("dashboards.widget.remote.number_pad")}
               isDisabled={dis() || !on()}
               onPress={() => numbers.update((v) => !v)}
             >
@@ -176,67 +178,68 @@ function TvRemote(props: { entityId: string; compact?: boolean }) {
           </Tip>
         </div>
       </div>
-      <div class="grid grid-cols-3 gap-1.5">
+      {/* D-pad: physical directions, laid out left to right in every language. */}
+      <div dir="ltr" class="grid grid-cols-3 gap-1.5">
         <span />
-        {key("up", "Up", ChevronUp)}
+        {key("up", t("dashboards.widget.remote.up"), ChevronUp)}
         <span />
-        {key("left", "Left", ChevronLeft)}
-        {key("ok", "OK", CircleDot, "rounded-full")}
-        {key("right", "Right", ChevronRight)}
-        {key("back", "Back", Undo2)}
-        {key("down", "Down", ChevronDown)}
-        {key("home", "Home", House)}
+        {key("left", t("dashboards.widget.remote.left"), ChevronLeft)}
+        {key("ok", t("dashboards.widget.remote.ok"), CircleDot, "rounded-full")}
+        {key("right", t("dashboards.widget.remote.right"), ChevronRight)}
+        {key("back", t("dashboards.widget.remote.back"), Undo2)}
+        {key("down", t("dashboards.widget.remote.down"), ChevronDown)}
+        {key("home", t("dashboards.widget.remote.home"), House)}
       </div>
       <div class="flex w-full items-stretch justify-between gap-3">
         <div class="flex flex-col items-center gap-1 rounded-2xl bg-surface-secondary p-1">
-          {key("volume_up", "Volume up", Plus)}
-          <Tip label="Mute">
+          {key("volume_up", t("dashboards.widget.media.volume_up"), Plus)}
+          <Tip label={t("dashboards.widget.media.mute")}>
             <Button
               isIconOnly
               size="sm"
               variant={st()?.attributes.is_volume_muted === true ? "primary" : "ghost"}
-              aria-label="Mute"
+              aria-label={t("dashboards.widget.media.mute")}
               isDisabled={dis() || !on()}
               onPress={() => void send("mute")}
             >
               <Icon icon={st()?.attributes.is_volume_muted === true ? VolumeX : Volume2} size={14} />
             </Button>
           </Tip>
-          {key("volume_down", "Volume down", Minus)}
+          {key("volume_down", t("dashboards.widget.media.volume_down"), Minus)}
         </div>
         <div class="flex flex-1 flex-col items-center justify-center gap-2">
           <div class="flex gap-1.5">
             {COLORS.map(([c, bg]) => (
-              <Tip label={prettify(c)}>
-                <Button isIconOnly size="sm" variant="ghost" aria-label={`${prettify(c)} button`} isDisabled={dis() || !on()} onPress={() => void send(c)}>
+              <Tip label={t(`dashboards.widget.threshold.tone.${c}`)}>
+                <Button isIconOnly size="sm" variant="ghost" aria-label={t("dashboards.widget.remote.color_button", { color: t(`dashboards.widget.threshold.tone.${c}`) })} isDisabled={dis() || !on()} onPress={() => void send(c)}>
                   <span class={["block size-3 rounded-full", bg]} aria-hidden="true" />
                 </Button>
               </Tip>
             ))}
           </div>
           <div class="flex gap-1">
-            {key("rewind", "Rewind", Rewind)}
-            {key("play", "Play", Play)}
-            {key("pause", "Pause", Pause)}
-            {key("fast_forward", "Fast forward", FastForward)}
+            {key("rewind", t("dashboards.widget.remote.rewind"), Rewind)}
+            {key("play", t("dashboards.widget.media.play"), Play)}
+            {key("pause", t("dashboards.widget.control.pause"), Pause)}
+            {key("fast_forward", t("dashboards.widget.remote.fast_forward"), FastForward)}
           </div>
         </div>
         <div class="flex flex-col items-center gap-1 rounded-2xl bg-surface-secondary p-1">
-          {key("channel_up", "Channel up", ChevronUp)}
-          <span class="py-1 text-[10px] font-semibold uppercase text-muted">CH</span>
-          {key("channel_down", "Channel down", ChevronDown)}
+          {key("channel_up", t("dashboards.widget.media.channel_up"), ChevronUp)}
+          <span class="py-1 text-[10px] font-semibold uppercase text-muted">{t("dashboards.widget.remote.ch")}</span>
+          {key("channel_down", t("dashboards.widget.media.channel_down"), ChevronDown)}
         </div>
       </div>
       {() =>
         numbers() ? (
-          <div class="grid grid-cols-3 gap-1.5" role="group" aria-label="Number pad">
+          <div dir="ltr" class="grid grid-cols-3 gap-1.5" role="group" aria-label={t("dashboards.widget.remote.number_pad")}>
             {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((n) => (
-              <Button size="sm" variant="secondary" aria-label={`Number ${n}`} isDisabled={dis() || !on()} onPress={() => void send(n)}>
+              <Button size="sm" variant="secondary" aria-label={t("dashboards.widget.remote.number", { n })} isDisabled={dis() || !on()} onPress={() => void send(n)}>
                 {n}
               </Button>
             ))}
             <span />
-            <Button size="sm" variant="secondary" aria-label="Number 0" isDisabled={dis() || !on()} onPress={() => void send("0")}>
+            <Button size="sm" variant="secondary" aria-label={t("dashboards.widget.remote.number", { n: 0 })} isDisabled={dis() || !on()} onPress={() => void send("0")}>
               0
             </Button>
             <span />
@@ -270,14 +273,14 @@ function CommandGrid(props: { entityId: string; device?: string; columns?: numbe
         command,
       })
     )
-      toast.success(`Removed ${prettify(command)}`);
+      toast.success(t("dashboards.widget.remote.removed", { name: prettify(command) }));
   };
   return (
     <div class="flex flex-col gap-3">
-      {() => (!groups().length ? <p class="text-sm text-muted">No learned commands yet.</p> : null)}
+      {() => (!groups().length ? <p class="text-sm text-muted">{t("dashboards.widget.remote.no_commands")}</p> : null)}
       <For each={groups()} by={(g) => g.device}>
         {(g) => (
-          <section class="flex flex-col gap-1.5" aria-label={g().device ? prettify(g().device) : "Commands"}>
+          <section class="flex flex-col gap-1.5" aria-label={g().device ? prettify(g().device) : t("dashboards.widget.remote.commands")}>
             {!props.device && g().device && <h4 class="text-xs font-semibold uppercase tracking-wide text-muted">{prettify(g().device)}</h4>}
             <div
               class="grid gap-1.5"
@@ -290,7 +293,13 @@ function CommandGrid(props: { entityId: string; device?: string; columns?: numbe
                   size={props.compact ? "sm" : "md"}
                   variant={props.editing ? "danger-soft" : flash() === `${g().device}/${cmd}` ? "primary" : "secondary"}
                   class="h-14 w-full min-w-0 flex-col gap-1 px-1 text-[11px] leading-tight"
-                  aria-label={props.editing ? `Remove ${prettify(cmd)}` : `Send ${prettify(cmd)}${g().device ? ` to ${prettify(g().device)}` : ""}`}
+                  aria-label={
+                    props.editing
+                      ? t("dashboards.widget.remote.remove_named", { name: prettify(cmd) })
+                      : g().device
+                        ? t("dashboards.widget.remote.send_to", { name: prettify(cmd), device: prettify(g().device) })
+                        : t("dashboards.widget.remote.send", { name: prettify(cmd) })
+                  }
                   isDisabled={isUnavailable(st())}
                   onPress={() => (props.editing ? void remove(g().device, cmd) : void send(g().device, cmd))}
                 >
@@ -322,7 +331,7 @@ function LearnDialog(props: { entityId: string; open: ReturnType<typeof signal<b
     const dev = device().trim().toLowerCase().replace(/\s+/g, "_");
     const cmd = command().trim().toLowerCase().replace(/\s+/g, "_");
     if (!dev || !cmd) {
-      toast.warning("Name the device and the command");
+      toast.warning(t("dashboards.widget.remote.name_both"));
       return;
     }
     learning.set(true);
@@ -334,8 +343,8 @@ function LearnDialog(props: { entityId: string; open: ReturnType<typeof signal<b
     });
     learning.set(false);
     if (ok) {
-      toast.success(`Learned ${prettify(cmd)}`, {
-        description: `Saved for ${prettify(dev)}.`,
+      toast.success(t("dashboards.widget.remote.learned", { name: prettify(cmd) }), {
+        description: t("dashboards.widget.remote.saved_for", { device: prettify(dev) }),
       });
       command.set("");
     }
@@ -343,15 +352,15 @@ function LearnDialog(props: { entityId: string; open: ReturnType<typeof signal<b
   return (
     <Modal.Content isOpen={props.open} size="sm">
       <Modal.Header>
-        <Modal.Heading>Learn a command</Modal.Heading>
+        <Modal.Heading>{t("dashboards.widget.remote.learn_title")}</Modal.Heading>
       </Modal.Header>
       <Modal.Body>
         {() =>
           learning() ? (
             <div class="flex flex-col items-center gap-3 py-6 text-center" role="status" aria-live="polite">
               <Spinner size="lg" />
-              <p class="font-medium">Point the remote at the blaster and press the button now</p>
-              <p class="text-xs text-muted">Waiting up to {timeout()} s for the code…</p>
+              <p class="font-medium">{t("dashboards.widget.remote.learn_now")}</p>
+              <p class="text-xs text-muted">{t("dashboards.widget.remote.learn_waiting", { n: Number(timeout()) })}</p>
             </div>
           ) : (
             <form
@@ -362,31 +371,27 @@ function LearnDialog(props: { entityId: string; open: ReturnType<typeof signal<b
               }}
             >
               <SuggestInput
-                label="Device"
+                label={t("dashboards.widget.remote.device")}
                 mono={false}
                 options={devices().map((d) => ({ id: d }))}
-                placeholder="e.g. tv, aircon"
+                placeholder={t("dashboards.widget.remote.device_placeholder")}
                 value={device()}
                 onChange={(v) => device.set(v)}
               />
               <TextField
                 variant={FIELD}
-                label="Command"
+                label={t("dashboards.widget.remote.command")}
                 value={command}
-                placeholder="e.g. power, volume_up"
+                placeholder={t("dashboards.widget.remote.command_placeholder")}
                 autoComplete="off"
                 isRequired
                 autoFocus
-                description="Lower case, spaces become underscores."
+                description={t("dashboards.widget.remote.command_hint")}
               />
               <Pick
                 variant={FIELD}
-                label="Wait for the code"
-                items={[
-                  { value: "15", label: "15 seconds" },
-                  { value: "30", label: "30 seconds" },
-                  { value: "60", label: "60 seconds" },
-                ]}
+                label={t("dashboards.widget.remote.wait")}
+                items={[15, 30, 60].map((n) => ({ value: String(n), label: t("dashboards.widget.remote.seconds", { n }) }))}
                 value={timeout}
               />
               <button type="submit" class="hidden" />
@@ -396,11 +401,11 @@ function LearnDialog(props: { entityId: string; open: ReturnType<typeof signal<b
       </Modal.Body>
       <Modal.Footer>
         <Button slot="close" variant="secondary">
-          Done
+          {t("common.action.done")}
         </Button>
         <Button variant="primary" isPending={learning()} onPress={() => void learn()}>
           <Icon icon={WandSparkles} size={16} />
-          Learn
+          {t("dashboards.widget.remote.learn")}
         </Button>
       </Modal.Footer>
     </Modal.Content>
@@ -420,8 +425,8 @@ export function RemoteButtons(props: WidgetProps) {
         showToggle={false}
         trailing={
           tv() ? undefined : (
-            <Tip label="Learn a new command">
-              <Button size="sm" variant="ghost" isIconOnly aria-label="Learn a new command" onPress={() => learnOpen.set(true)}>
+            <Tip label={t("dashboards.widget.remote.learn_new")}>
+              <Button size="sm" variant="ghost" isIconOnly aria-label={t("dashboards.widget.remote.learn_new")} onPress={() => learnOpen.set(true)}>
                 <Icon icon={Plus} size={16} />
               </Button>
             </Tip>
@@ -456,11 +461,11 @@ export function RemotePanel(props: { entityId: string }) {
           <div class="flex flex-wrap gap-2">
             <Button variant="primary" size="sm" onPress={() => learnOpen.set(true)}>
               <Icon icon={WandSparkles} size={14} />
-              Learn new command
+              {t("dashboards.widget.remote.learn_new")}
             </Button>
             <Button variant={editing() ? "secondary" : "ghost"} size="sm" aria-pressed={editing() ? "true" : "false"} onPress={() => editing.update((v) => !v)}>
               <Icon icon={Trash2} size={14} />
-              {editing() ? "Done removing" : "Remove commands"}
+              {editing() ? t("dashboards.widget.remote.done_removing") : t("dashboards.widget.remote.remove_commands")}
             </Button>
           </div>
           <CommandGrid entityId={props.entityId} columns={4} editing={editing()} />

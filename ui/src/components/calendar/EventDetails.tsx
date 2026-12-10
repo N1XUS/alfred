@@ -1,3 +1,4 @@
+// i18n: strict
 // One event: when, calendar, place, notes; Edit / Delete when its calendar is writable for this user.
 import { Icon } from "@rivetjs/kit/icon";
 import { signal, type Signal } from "@rivetjs/reactivity";
@@ -7,6 +8,7 @@ import { AlignLeft, Clock, MapPin, Pencil, Repeat, Trash2 } from "lucide";
 import { api, errorMessage } from "../../api/client.ts";
 import { eventWhen, repeatText, type CalEvent } from "../../lib/calendar.ts";
 import { houseTimeZone } from "../../lib/format.ts";
+import { t } from "../../lib/i18n.ts";
 import { confirm } from "../confirm.tsx";
 import { toast } from "@rivetjs/ui/toast";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
@@ -16,18 +18,18 @@ export function EventDetails(props: { open: Signal<boolean>; event: () => CalEve
   const busy = signal(false);
   const remove = async (e: CalEvent) => {
     const ok = await confirm({
-      title: `Delete "${e.summary}"?`,
-      body: e.rrule ? "This event repeats: every occurrence is deleted." : `It is removed from ${e.calendarName}.`,
+      title: t("calendar.details.delete_q", { title: e.summary }),
+      body: e.rrule ? t("calendar.details.delete_series") : t("calendar.details.delete_body", { calendar: e.calendarName }),
     });
     if (!ok) return;
     busy.set(true);
     try {
       await api.callService("calendar", "delete_event", { entity_id: e.entityId, uid: e.uid });
       props.open.set(false);
-      toast.success("Event deleted", { description: e.summary });
+      toast.success(t("calendar.details.deleted"), { description: e.summary });
       props.onDeleted();
     } catch (err) {
-      toast.danger("Couldn't delete the event", { description: errorMessage(err), timeout: 7000 });
+      toast.danger(t("calendar.details.delete_failed"), { description: errorMessage(err), timeout: 7000 });
     } finally {
       busy.set(false);
     }
@@ -41,7 +43,7 @@ export function EventDetails(props: { open: Signal<boolean>; event: () => CalEve
         return (
           <>
             <Modal.Header>
-              <Modal.Heading class="pr-8">{e.summary}</Modal.Heading>
+              <Modal.Heading class="pe-8">{e.summary}</Modal.Heading>
               <p class="mt-1 flex items-center gap-2 text-sm text-muted">
                 <span class="size-2.5 shrink-0 rounded-full" style={{ background: e.color }} aria-hidden="true" />
                 {e.calendarName}
@@ -49,42 +51,42 @@ export function EventDetails(props: { open: Signal<boolean>; event: () => CalEve
             </Modal.Header>
             <Modal.Body>
               <dl class="flex flex-col gap-3 text-sm">
-                <Row icon={Clock} label="When">
+                <Row icon={Clock} label={t("calendar.details.when")}>
                   {eventWhen(e, houseTimeZone())}
                 </Row>
                 {e.rrule && (
-                  <Row icon={Repeat} label="Repeats">
+                  <Row icon={Repeat} label={t("calendar.details.repeats")}>
                     {repeatText(e.rrule)}
                   </Row>
                 )}
                 {e.location && (
-                  <Row icon={MapPin} label="Place">
+                  <Row icon={MapPin} label={t("calendar.details.place")}>
                     {e.location}
                   </Row>
                 )}
                 {e.description && (
-                  <Row icon={AlignLeft} label="Notes">
+                  <Row icon={AlignLeft} label={t("calendar.details.notes")}>
                     <span class="whitespace-pre-line">{e.description}</span>
                   </Row>
                 )}
               </dl>
-              {!e.writable && <p class="mt-4 text-xs text-muted">This calendar is read-only here.</p>}
+              {!e.writable && <p class="mt-4 text-xs text-muted">{t("calendar.details.read_only")}</p>}
             </Modal.Body>
             <Modal.Footer>
               {e.writable ? (
                 <>
                   <Button variant="danger-soft" isPending={busy()} onPress={() => void remove(e)}>
                     <Icon icon={Trash2} size={14} />
-                    Delete
+                    {t("common.action.delete")}
                   </Button>
                   <Button variant="primary" onPress={() => props.onEdit(e)}>
                     <Icon icon={Pencil} size={14} />
-                    Edit
+                    {t("common.action.edit")}
                   </Button>
                 </>
               ) : (
                 <Button slot="close" variant="secondary">
-                  Close
+                  {t("common.action.close")}
                 </Button>
               )}
             </Modal.Footer>

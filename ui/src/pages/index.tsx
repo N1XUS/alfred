@@ -1,9 +1,11 @@
+// i18n: strict
 // Page switch for the hash router. A page is re-created when the route path changes (not on query changes).
 import { computed, untrack } from "@rivetjs/reactivity";
 import { clientEffect, ErrorBoundary, lazyComponent } from "@rivetjs/runtime/dom";
 import { route } from "../router.ts";
 import { LazyLoadError, lazyOptions, LoadError, Loading } from "../components/common.tsx";
 import { chunkLoaded, isChunkLoadError } from "../lib/chunks.ts";
+import { t } from "../lib/i18n.ts";
 
 // Each page is its own chunk (dynamic import, resolved relative to the module, so base "./" keeps working).
 // A failed chunk load usually means a new version was deployed: LazyLoadError reloads once to fetch the new chunk names.
@@ -147,7 +149,8 @@ export interface PageMeta {
   heading: boolean;
 }
 
-const adv = (group: string): Crumb[] => [{ label: "Advanced" }, { label: group }];
+/** Called while computing `pageMeta` (reactive): labels follow the active language. */
+const adv = (group: "views" | "automation" | "devices"): Crumb[] => [{ label: t("shell.nav.advanced") }, { label: t(`shell.nav.group_${group}`) }];
 
 function page(title: string, trail: Crumb[], heading = true): PageMeta {
   return { title, trail, heading };
@@ -157,52 +160,53 @@ function meta(segments: string[]): PageMeta {
   const [a, b] = segments;
   switch (a) {
     case undefined:
-      return page("Home", []);
+      return page(t("shell.nav.home"), []);
     case "overview":
-      return page("Dashboard", adv("Views"), false);
+      return page(t("shell.nav.overview"), adv("views"), false);
     case "heating":
-      return page("Heating", adv("Views"), false);
+      return page(t("shell.nav.heating"), adv("views"), false);
     case "energy":
-      return page("Energy", adv("Views"));
+      return page(t("shell.nav.energy"), adv("views"));
     case "media":
-      return page("Media", adv("Views"));
+      return page(t("shell.nav.media"), adv("views"));
     case "calendar":
-      return page("Calendar", adv("Views"));
+      return page(t("dashboards.page.calendar"), adv("views"));
     case "logbook":
     case "history":
-      return page("Logbook & history", adv("Views"));
+      return page(t("shell.nav.logbook"), adv("views"));
     case "automations": {
-      if (b !== "edit" && b !== "new") return page("Automations", adv("Automation"));
-      return page("Automation editor", [...adv("Automation"), { label: "Automations", href: "#/automations" }]);
+      if (b !== "edit" && b !== "new") return page(t("shell.nav.automations"), adv("automation"));
+      return page(t("dashboards.page.automation_editor"), [...adv("automation"), { label: t("shell.nav.automations"), href: "#/automations" }]);
     }
     case "scripts":
-      return page("Scripts & scenes", adv("Automation"));
+      return page(t("shell.nav.scripts"), adv("automation"));
     case "blueprints":
-      return page("Blueprints", adv("Automation"));
+      return page(t("shell.nav.blueprints"), adv("automation"));
     case "assistant":
-      return page("Chats", [], false);
+      return page(t("dashboards.page.chats"), [], false);
     case "entities":
-      return page("Entities", adv("Devices"));
+      return page(t("shell.nav.entities"), adv("devices"));
     case "integrations":
-      return page("Integrations & Plugins", adv("Devices"));
+      return page(t("dashboards.page.integrations_plugins"), adv("devices"));
     case "zigbee":
-      return page("Zigbee", adv("Devices"));
+      return page(t("shell.nav.zigbee"), adv("devices"));
     case "bluetooth":
-      return page("Bluetooth", adv("Devices"));
+      return page(t("shell.nav.bluetooth"), adv("devices"));
     case "wifi-sensing":
-      return page("Wi-Fi sensing", adv("Devices"));
+      return page(t("shell.nav.wifi_sensing"), adv("devices"));
     case "zwave":
     case "matter": {
-      return page(a === "zwave" ? "Z-Wave" : "Matter", [...adv("Devices"), { label: "Integrations", href: "#/integrations" }]);
+      // i18n-ignore (product names)
+      return page(a === "zwave" ? "Z-Wave" : "Matter", [...adv("devices"), { label: t("shell.nav.integrations"), href: "#/integrations" }]);
     }
     case "ai-mcp":
-      return page("AI & MCP", adv("Devices"));
+      return page(t("shell.nav.ai_mcp"), adv("devices"));
     case "developer":
-      return page("Developer tools", adv("Devices"));
+      return page(t("dashboards.page.developer"), adv("devices"));
     case "settings":
-      return page("Settings", []);
+      return page(t("shell.nav.settings"), []);
     default:
-      return page("Not found", []);
+      return page(t("dashboards.page.not_found"), []);
   }
 }
 
@@ -266,7 +270,7 @@ function render(p: string) {
 
 export function Pages() {
   clientEffect(() => {
-    document.title = `${pageTitle()} · Alfred`;
+    document.title = t("dashboards.page.document_title", { title: pageTitle() });
   });
   return (
     <>
@@ -280,7 +284,7 @@ export function Pages() {
               isChunkLoadError(err) ? (
                 <LazyLoadError error={err} />
               ) : (
-                <LoadError message={`This page crashed: ${String((err as Error)?.message ?? err)}`} onRetry={reset} />
+                <LoadError message={t("dashboards.page.crashed", { error: String((err as Error)?.message ?? err) })} onRetry={reset} />
               )
             }
           >

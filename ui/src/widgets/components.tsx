@@ -1,3 +1,4 @@
+// i18n: strict
 // Widget components: light ones are bundled with the dashboard, heavy ones (dial, color wheel, charts) are lazy chunks.
 import { lazyComponent } from "@rivetjs/runtime/dom";
 import { Skeleton } from "@rivetjs/ui/skeleton";
@@ -23,7 +24,8 @@ export { VacuumWidget } from "./helpers/Vacuum.tsx";
 export { EventWidget, HumidifierWidget, ImageWidget, LawnMowerWidget, WaterHeaterWidget } from "./helpers/Appliances.tsx";
 export { UpdateWidget, ValveWidget } from "./helpers/Misc.tsx";
 
-const card = (h: string) => lazyOptions(() => <Skeleton class={`h-full w-full rounded-2xl ${h}`} />, "this widget");
+// `what` only names the chunk in the console.
+const card = (h: string) => lazyOptions(() => <Skeleton class={`h-full w-full rounded-2xl ${h}`} />, "this widget"); // i18n-ignore
 
 export const ClimateDial = lazyComponent(
   () => import("./climate/Dial.tsx"),
@@ -46,7 +48,7 @@ export const SensorGraph = lazyComponent(
   card("min-h-[12rem]"),
 );
 
-const panel = lazyOptions(() => <Skeleton class="h-72 w-full rounded-2xl" />, "these controls");
+const panel = lazyOptions(() => <Skeleton class="h-72 w-full rounded-2xl" />, "these controls"); // i18n-ignore
 /** Detail-dialog panels (lazy: they pull in the dial / color wheel). */
 export const ThermostatPanel = lazyComponent(
   () => import("./climate/Panel.tsx"),

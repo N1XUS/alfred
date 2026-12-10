@@ -1,3 +1,4 @@
+// i18n: strict
 // Color math for lights: HSV (V = 100 %) to / from RGB, Kelvin to approximate RGB for previews.
 import type { State } from "../../api/types.ts";
 import { num } from "../caps.ts";

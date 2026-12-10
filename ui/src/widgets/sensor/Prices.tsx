@@ -1,12 +1,14 @@
+// i18n: strict
 // sensor.prices: today's (and tomorrow's, once published) electricity prices as bars, the current period
 // highlighted, cheapest/priciest marked. Reads `raw_today` / `raw_tomorrow` ([{start, end, value}]) like
 // Nord Pool / Tibber / Octopus style sensors.
 import { computed } from "@rivetjs/reactivity";
 import { entity } from "../../api/ws.ts";
 import type { State } from "../../api/types.ts";
-import { formatNumber, now } from "../../lib/format.ts";
+import { formatNumber, now, timeOnly } from "../../lib/format.ts";
 import { WidgetFrame, WidgetHeader } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
+import { t } from "../../lib/i18n.ts";
 
 interface Slot {
   start: string;
@@ -54,26 +56,26 @@ function PriceBars(props: { entityId: string; tomorrow?: boolean }) {
     const f = span > 0 ? (v - lo()) / span : 0.5;
     return f <= 0.25 ? "bg-success" : f >= 0.75 ? "bg-danger" : "bg-accent/60";
   };
-  const hour = (s: Slot) => new Date(s.start).getHours();
   return (
     <div class="flex min-h-0 flex-1 flex-col gap-1">
       <div class="flex items-baseline justify-between text-xs text-muted">
         <span>
-          Low <span class="tabular-nums text-foreground">{all().length ? formatNumber(lo(), 3) : "–"}</span> · High{" "}
-          <span class="tabular-nums text-foreground">{all().length ? formatNumber(hi(), 3) : "–"}</span> {unit()}
+          {t("dashboards.widget.prices.low")} <span class="tabular-nums text-foreground">{all().length ? formatNumber(lo(), 3) : "–"}</span> ·{" "}
+          {t("dashboards.widget.prices.high")} <span class="tabular-nums text-foreground">{all().length ? formatNumber(hi(), 3) : "–"}</span> {unit()}
         </span>
-        {props.tomorrow && <span>{next().length ? "Today + tomorrow" : "Tomorrow after ~13:00"}</span>}
+        {props.tomorrow && <span>{next().length ? t("dashboards.widget.prices.today_tomorrow") : t("dashboards.widget.prices.tomorrow_later")}</span>}
       </div>
-      <div class="flex min-h-16 flex-1 items-end gap-px" role="img" aria-label={`Prices per hour, ${unit()}`}>
+      <div dir="ltr" class="flex min-h-16 flex-1 items-end gap-px" role="img" aria-label={t("dashboards.widget.prices.chart_label", { unit: unit() })}>
         {all().map((s) => (
           <div
             class={["flex-1 rounded-t-sm", tone(s.value), isNow(s) && "outline outline-2 outline-foreground"]}
             style={{ height: `${height(s.value)}%` }}
-            title={`${String(hour(s)).padStart(2, "0")}:00 · ${formatNumber(s.value, 3)} ${unit()}`}
+            title={t("dashboards.widget.prices.bar_title", { time: timeOnly(s.start), price: formatNumber(s.value, 3), unit: unit() })}
           />
         ))}
       </div>
-      <div class="flex justify-between text-[10px] tabular-nums text-muted">
+      {/* Hour axis: the chart runs left to right in every language. */}
+      <div dir="ltr" class="flex justify-between text-[10px] tabular-nums text-muted">
         <span>00</span>
         <span>06</span>
         <span>12</span>

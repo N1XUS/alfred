@@ -1,3 +1,4 @@
+// i18n: strict
 // camera.snapshot widget and the shared pieces of camera views: auto-refreshing snapshot (entity_picture + cache-busting
 // counter, paused while the page is hidden), "camera off" placeholder, caption bar and the edge-to-edge widget frame.
 import { Icon } from "@rivetjs/kit/icon";
@@ -12,6 +13,7 @@ import { openEntity } from "../../components/entityDialog.ts";
 import { formatState } from "../../lib/format.ts";
 import { WidgetFrame } from "../parts.tsx";
 import type { WidgetProps, WidgetSize } from "../types.ts";
+import { t } from "../../lib/i18n.ts";
 
 export const FIT = { cover: "absolute inset-0 h-full w-full object-cover", contain: "absolute inset-0 h-full w-full object-contain" };
 
@@ -21,7 +23,7 @@ export function CameraOff(props: { entityId: string; compact?: boolean }) {
   return (
     <div class="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-neutral-900 text-neutral-400">
       <Icon icon={VideoOff} size={props.compact ? 22 : 30} />
-      {!props.compact && <span class="text-xs">{st()?.state === "off" ? "Camera is off" : formatState(st())}</span>}
+      {!props.compact && <span class="text-xs">{st()?.state === "off" ? t("dashboards.widget.camera.camera_off") : formatState(st())}</span>}
     </div>
   );
 }
@@ -81,7 +83,7 @@ export function CaptionBar(props: { entityId: string }) {
   return (
     <button
       type="button"
-      class="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/75 to-transparent px-3 pb-2 pt-6 text-left outline-none focus-visible:ring-2 focus-visible:ring-focus"
+      class="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/75 to-transparent px-3 pb-2 pt-6 text-start outline-none focus-visible:ring-2 focus-visible:ring-focus"
       onClick={() => openEntity(props.entityId)}
     >
       <span class="min-w-0 truncate text-sm font-medium text-white">{entityName(props.entityId, st())}</span>
@@ -102,7 +104,7 @@ export function CameraFrame(props: WidgetProps & { widget: string; children?: Co
 export function CameraSnapshotWidget(props: WidgetProps) {
   return (
     <CameraFrame {...props} widget="camera.snapshot">
-      <button type="button" class="absolute inset-0 outline-none" aria-label={`Open ${entityName(props.entityId)}`} onClick={() => openEntity(props.entityId)}>
+      <button type="button" class="absolute inset-0 outline-none" aria-label={t("dashboards.widget.parts.open", { name: entityName(props.entityId) })} onClick={() => openEntity(props.entityId)}>
         <CameraSnapshot entityId={props.entityId} interval={Number(props.options.interval ?? 10)} paused={props.preview} />
       </button>
       <CaptionBar entityId={props.entityId} />

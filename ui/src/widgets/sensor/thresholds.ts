@@ -1,3 +1,4 @@
+// i18n: strict
 // Threshold rules for value-driven colors/icons (sensor.big_icon), with presets per device class.
 import {
   Battery,

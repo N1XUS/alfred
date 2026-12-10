@@ -1,3 +1,4 @@
+// i18n: strict
 // todo.list: items of a to-do list (todo.get_items) with add, complete, move up and remove.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
@@ -7,11 +8,13 @@ import { Input } from "@rivetjs/ui/input";
 import { ChevronUp, Circle, CircleCheck, Eraser, Plus, Trash2 } from "lucide";
 import { api } from "../../api/client.ts";
 import { callService } from "../../api/store.ts";
+import { dateTime, dayLabel } from "../../lib/format.ts";
 import { entity } from "../../api/ws.ts";
 import { FIELD } from "../../components/common.tsx";
 import { EntityTitle, WidgetFrame } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
 import { Tip } from "../../components/Tip.tsx";
+import { t } from "../../lib/i18n.ts";
 
 interface TodoItem {
   uid: string;
@@ -20,6 +23,9 @@ interface TodoItem {
   description?: string;
   due?: string;
 }
+
+/** Due date / time of an item in words (all-day `YYYY-MM-DD` as "Tomorrow", "Monday, 12 Jan", …). */
+const dueText = (due: string | undefined) => (!due ? "" : due.length === 10 ? dayLabel(due) : dateTime(due));
 
 export function TodoList(props: { entityId: string; preview?: boolean; maxHeight?: string }) {
   const st = entity(props.entityId);
@@ -52,12 +58,12 @@ export function TodoList(props: { entityId: string; preview?: boolean; maxHeight
   };
   const row = (item: () => TodoItem, index: () => number) => (
     <li class="group/item flex items-center gap-2 py-1">
-      <Tip label={item().status === "completed" ? "Mark as not done" : "Mark as done"}>
+      <Tip label={item().status === "completed" ? t("dashboards.widget.todo.mark_undone") : t("dashboards.widget.todo.mark_done")}>
         <Button
           size="sm"
           variant="ghost"
           isIconOnly
-          aria-label={item().status === "completed" ? `Mark ${item().summary} as not done` : `Mark ${item().summary} as done`}
+          aria-label={item().status === "completed" ? t("dashboards.widget.todo.mark_undone_named", { name: item().summary }) : t("dashboards.widget.todo.mark_done_named", { name: item().summary })}
           onPress={() => void act("update_item", { item: item().uid, status: item().status === "completed" ? "needs_action" : "completed" })}
         >
           <Icon icon={item().status === "completed" ? CircleCheck : Circle} size={16} class={item().status === "completed" ? "text-success" : "text-muted"} />
@@ -65,23 +71,23 @@ export function TodoList(props: { entityId: string; preview?: boolean; maxHeight
       </Tip>
       <div class="min-w-0 flex-1">
         <p class={["truncate text-sm", item().status === "completed" && "text-muted line-through"]}>{item().summary}</p>
-        {(item().description || item().due) && <p class="truncate text-xs text-muted">{[item().due, item().description].filter(Boolean).join(" · ")}</p>}
+        {(item().description || item().due) && <p class="truncate text-xs text-muted">{[dueText(item().due), item().description].filter(Boolean).join(" · ")}</p>}
       </div>
       {item().status === "needs_action" && index() > 0 && (
-        <Tip label="Move up">
+        <Tip label={t("dashboards.widget.todo.move_up")}>
           <Button
             size="sm"
             variant="ghost"
             isIconOnly
-            aria-label={`Move ${item().summary} up`}
+            aria-label={t("dashboards.widget.todo.move_up_named", { name: item().summary })}
             onPress={() => void act("move_item", { uid: item().uid, previous_uid: open()[index() - 2]?.uid ?? null })}
           >
             <Icon icon={ChevronUp} size={14} />
           </Button>
         </Tip>
       )}
-      <Tip label="Remove">
-        <Button size="sm" variant="ghost" isIconOnly aria-label={`Remove ${item().summary}`} onPress={() => void act("remove_item", { item: item().uid })}>
+      <Tip label={t("common.action.remove")}>
+        <Button size="sm" variant="ghost" isIconOnly aria-label={t("dashboards.widget.todo.remove_named", { name: item().summary })} onPress={() => void act("remove_item", { item: item().uid })}>
           <Icon icon={Trash2} size={14} />
         </Button>
       </Tip>
@@ -99,20 +105,20 @@ export function TodoList(props: { entityId: string; preview?: boolean; maxHeight
         <Input
           variant={FIELD}
           class="min-w-0 flex-1"
-          aria-label="New item"
-          placeholder="Add an item"
+          aria-label={t("dashboards.widget.todo.new_item")}
+          placeholder={t("dashboards.widget.todo.add_placeholder")}
           autoComplete="off"
           value={() => draft()}
           onInput={(e) => draft.set(e.currentTarget.value)}
         />
-        <Tip label="Add item">
-          <Button type="submit" size="sm" variant="secondary" isIconOnly aria-label="Add item">
+        <Tip label={t("dashboards.widget.todo.add")}>
+          <Button type="submit" size="sm" variant="secondary" isIconOnly aria-label={t("dashboards.widget.todo.add")}>
             <Icon icon={Plus} size={14} />
           </Button>
         </Tip>
       </form>
       <div class={["min-h-0 flex-1 overflow-y-auto", props.maxHeight]}>
-        {() => (!items().length ? <p class="py-2 text-center text-xs text-muted">Nothing to do.</p> : null)}
+        {() => (!items().length ? <p class="py-2 text-center text-xs text-muted">{t("dashboards.widget.todo.empty")}</p> : null)}
         <ul class="divide-y divide-separator">
           <For each={open()} by={(i) => i.uid}>
             {(item, index) => row(item, index)}
@@ -122,10 +128,10 @@ export function TodoList(props: { entityId: string; preview?: boolean; maxHeight
           done().length ? (
             <div class="mt-2">
               <div class="flex items-center justify-between">
-                <span class="text-xs font-medium uppercase tracking-wide text-muted">Completed · {done().length}</span>
+                <span class="text-xs font-medium uppercase tracking-wide text-muted">{t("dashboards.widget.todo.completed", { n: done().length })}</span>
                 <Button size="sm" variant="ghost" onPress={() => void act("remove_completed_items", {})}>
                   <Icon icon={Eraser} size={12} />
-                  Clear
+                  {t("dashboards.widget.todo.clear")}
                 </Button>
               </div>
               <ul class="divide-y divide-separator">

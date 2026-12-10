@@ -1,7 +1,10 @@
 // Unit tests for the calendar page logic (`npm test`).
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { readFileSync } from "node:fs";
+import { beforeEach, describe, it } from "node:test";
 import type { CalendarInfo } from "../api/types.ts";
+import { setTimeZoneSource } from "./format.ts";
+import { locale, setCatalog } from "./i18n.ts";
 import {
   addDays,
   addMonths,
@@ -27,6 +30,14 @@ import {
 } from "./calendar.ts";
 
 const TZ = "Europe/Berlin";
+
+// Texts come from the English catalog (`calendar.*`), dates follow the active language ("en") in the house zone.
+const en = JSON.parse(readFileSync(new URL("../locales/en/calendar.json", import.meta.url), "utf8")) as Record<string, string>;
+setCatalog("en", Object.fromEntries(Object.entries(en).map(([k, v]) => [`calendar.${k}`, v])));
+beforeEach(() => {
+  locale.set("en");
+  setTimeZoneSource(() => TZ);
+});
 
 const cals: CalendarInfo[] = [
   {
@@ -67,9 +78,10 @@ describe("days and periods", () => {
   });
 
   it("titles the period", () => {
-    assert.equal(periodTitle("month", "2026-12-10", 1, "en-GB"), "December 2026");
-    assert.match(periodTitle("day", "2026-12-10", 1, "en-GB"), /^Thursday,? 10 December 2026$/);
-    assert.match(periodTitle("week", "2026-12-10", 1, "en-GB"), /^7.+13 Dec 2026$/);
+    assert.equal(periodTitle("month", "2026-12-10", 1), "December 2026");
+    assert.equal(periodTitle("day", "2026-12-10", 1), "Thursday, December 10, 2026");
+    assert.equal(periodTitle("week", "2026-12-10", 1), "Dec 7 – Dec 13, 2026");
+    assert.equal(periodTitle("week", "2026-12-31", 1), "Dec 28, 2026 – Jan 3, 2027", "year on both ends across new year");
   });
 });
 
@@ -136,14 +148,16 @@ describe("events", () => {
 
   it("says when", () => {
     const [hol, , dentist] = collectEvents(cals, new Set());
-    assert.equal(eventWhen(dentist, TZ, "en-GB"), "Thu 10 Dec · 09:00 – 10:00");
-    assert.match(eventWhen(hol, TZ, "en-GB"), /^Wed 9.+Fri 11 Dec · all day$/);
-    assert.equal(eventWhen({ start: "2026-12-10", end: "2026-12-11", allDay: true }, TZ, "en-GB"), "All day · Thu 10 Dec");
-    assert.equal(eventWhen({ start: "2026-12-10T21:00:00Z", end: "2026-12-11T01:00:00Z", allDay: false }, TZ, "en-GB"), "Thu 10 Dec 22:00 – Fri 11 Dec 02:00");
+    assert.equal(eventWhen(dentist, TZ), "Thu, Dec 10 · 09:00 AM – 10:00 AM");
+    assert.equal(eventWhen(hol, TZ), "Wed, Dec 9 – Fri, Dec 11 · all day");
+    assert.equal(eventWhen({ start: "2026-12-10", end: "2026-12-11", allDay: true }, TZ), "All day · Thu, Dec 10");
+    assert.equal(eventWhen({ start: "2026-12-10T21:00:00Z", end: "2026-12-11T01:00:00Z", allDay: false }, TZ), "Thu, Dec 10, 10:00 PM – Fri, Dec 11, 02:00 AM");
     assert.equal(isLive(dentist, Date.parse("2026-12-10T08:30:00Z")), true);
     assert.equal(isLive(hol, Date.parse("2026-12-10T08:30:00Z")), false);
     assert.equal(repeatText("FREQ=WEEKLY;BYDAY=FR"), "Every week");
     assert.equal(repeatText("FREQ=MONTHLY;INTERVAL=2"), "Every 2 months");
+    assert.equal(repeatText("FREQ=DAILY;INTERVAL=1"), "Every day");
+    assert.equal(repeatText("FREQ=SECONDLY"), "Repeats");
     assert.equal(repeatText(undefined), "");
   });
 });

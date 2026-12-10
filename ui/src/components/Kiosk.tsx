@@ -1,3 +1,4 @@
+// i18n: strict
 // Kiosk mode (guest link with `kiosk`): the dashboard for the guest's scope and nothing else. No sidebar, no chat,
 // no settings; the hash route is ignored, so a link inside a card cannot lead elsewhere. Leaving = signing out.
 import { Icon } from "@rivetjs/kit/icon";
@@ -8,6 +9,7 @@ import { LogOut } from "lucide";
 import { config, displayName, logout, user } from "../api/store.ts";
 import { chunkLoaded } from "../lib/chunks.ts";
 import { dateTime } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import { lazyOptions, Loading } from "./common.tsx";
 import { confirm, ConfirmHost } from "./confirm.tsx";
 
@@ -23,13 +25,13 @@ const EntityDetailHost = lazyComponent(
 );
 
 export function Kiosk() {
-  const hubName = computed(() => (config()?.location_name ?? "").trim() || "Alfred");
+  const hubName = computed(() => (config()?.location_name ?? "").trim() || "Alfred"); // i18n-ignore
   const until = computed(() => user()?.session?.expires_at ?? user()?.expires_at ?? null);
   const signOut = async () => {
     const yes = await confirm({
-      title: "Sign out of this screen?",
-      body: "It needs the guest link again (and its PIN) to come back.",
-      confirmLabel: "Sign out",
+      title: t("dashboards.kiosk.sign_out_q"),
+      body: t("dashboards.kiosk.sign_out_body"),
+      confirmLabel: t("dashboards.kiosk.sign_out"),
     });
     if (yes) await logout();
   };
@@ -40,13 +42,12 @@ export function Kiosk() {
         <div class="min-w-0 flex-1">
           <p class="truncate font-semibold tracking-tight">{hubName()}</p>
           <p class="truncate text-xs text-muted">
-            {displayName()}
-            {until() ? ` · until ${dateTime(until())}` : ""}
+            {until() ? t("dashboards.kiosk.name_until", { name: displayName(), until: dateTime(until()) }) : displayName()}
           </p>
         </div>
         <Button size="sm" variant="ghost" onPress={() => void signOut()}>
-          <Icon icon={LogOut} size={14} />
-          Sign out
+          <Icon icon={LogOut} size={14} class="rtl:-scale-x-100" />
+          {t("dashboards.kiosk.sign_out")}
         </Button>
       </header>
       <main class="mx-auto w-full max-w-7xl flex-1 px-4 pb-10 pt-4 sm:px-6 lg:px-8">

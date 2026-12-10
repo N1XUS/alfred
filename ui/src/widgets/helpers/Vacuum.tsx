@@ -1,3 +1,4 @@
+// i18n: strict
 // vacuum.controls: activity + battery, one primary action (clean / pause), dock, locate,
 // and the suction level when the vacuum supports it.
 import { Icon } from "@rivetjs/kit/icon";
@@ -8,22 +9,17 @@ import { callService, isUnavailable } from "../../api/store.ts";
 import { entity } from "../../api/ws.ts";
 import { Pick } from "../../components/Pick.tsx";
 import { Tip } from "../../components/Tip.tsx";
-import { cap } from "../../lib/format.ts";
+import { formatNumber, stateWord } from "../../lib/format.ts";
 import { list, num } from "../caps.ts";
-import { WidgetFrame, WidgetHeader } from "../parts.tsx";
+import { modeWord, WidgetFrame, WidgetHeader } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
+import { t, tOr } from "../../lib/i18n.ts";
 
 /** HA VacuumEntityFeature bits used here. */
 const F = { PAUSE: 4, RETURN_HOME: 16, FAN_SPEED: 32, BATTERY: 64, LOCATE: 512, START: 8192 } as const;
 
-const ACTIVITY: Record<string, string> = {
-  cleaning: "Cleaning",
-  docked: "Docked",
-  paused: "Paused",
-  idle: "Idle",
-  returning: "Going home",
-  error: "Needs help",
-};
+/** Activity in words: `dashboards.widget.activity.<state>` (cleaning, docked, returning, error, …), else the shared state word. */
+const activity = (s: string) => tOr(`dashboards.widget.activity.${s}`, stateWord(s));
 
 export function VacuumControls(props: { entityId: string; size?: "sm" | "md" }) {
   const st = entity(props.entityId);
@@ -42,11 +38,11 @@ export function VacuumControls(props: { entityId: string; size?: "sm" | "md" }) 
   return (
     <div class="flex flex-col gap-3">
       <div class="flex items-center justify-between gap-2 text-sm">
-        <span class={["font-medium", st()?.state === "error" ? "text-danger" : "text-foreground"]}>{ACTIVITY[st()?.state ?? ""] ?? cap(st()?.state ?? "")}</span>
+        <span class={["font-medium", st()?.state === "error" ? "text-danger" : "text-foreground"]}>{st()?.state ? activity(st()!.state) : ""}</span>
         {has(F.BATTERY) && battery() !== undefined && (
           <span class="inline-flex items-center gap-1 tabular-nums text-muted">
             <Icon icon={batteryIcon()} size={16} />
-            {battery()}%
+            {t("dashboards.widget.percent", { pct: formatNumber(battery()!, 0) })}
           </span>
         )}
       </div>
@@ -59,18 +55,18 @@ export function VacuumControls(props: { entityId: string; size?: "sm" | "md" }) 
           onPress={() => run(cleaning() ? "pause" : "start")}
         >
           <Icon icon={cleaning() ? Pause : Play} size={14} />
-          {cleaning() ? "Pause" : st()?.state === "paused" ? "Resume" : "Clean"}
+          {cleaning() ? t("dashboards.widget.control.pause") : st()?.state === "paused" ? t("dashboards.widget.control.resume") : t("dashboards.widget.control.clean")}
         </Button>
         {has(F.RETURN_HOME) && (
-          <Tip label="Send home">
-            <Button size={props.size ?? "sm"} variant="secondary" isIconOnly aria-label="Send home" isDisabled={disabled() || st()?.state === "docked"} onPress={() => run("return_to_base")}>
+          <Tip label={t("dashboards.widget.vacuum.send_home")}>
+            <Button size={props.size ?? "sm"} variant="secondary" isIconOnly aria-label={t("dashboards.widget.vacuum.send_home")} isDisabled={disabled() || st()?.state === "docked"} onPress={() => run("return_to_base")}>
               <Icon icon={House} size={14} />
             </Button>
           </Tip>
         )}
         {has(F.LOCATE) && (
-          <Tip label="Locate">
-            <Button size={props.size ?? "sm"} variant="secondary" isIconOnly aria-label="Locate" isDisabled={disabled()} onPress={() => run("locate")}>
+          <Tip label={t("dashboards.widget.vacuum.locate")}>
+            <Button size={props.size ?? "sm"} variant="secondary" isIconOnly aria-label={t("dashboards.widget.vacuum.locate")} isDisabled={disabled()} onPress={() => run("locate")}>
               <Icon icon={Locate} size={14} />
             </Button>
           </Tip>
@@ -78,8 +74,8 @@ export function VacuumControls(props: { entityId: string; size?: "sm" | "md" }) 
       </div>
       {has(F.FAN_SPEED) && speeds().length > 0 && (
         <Pick
-          aria-label="Suction"
-          items={speeds().map((s) => ({ value: s, label: cap(s.replace(/_/g, " ")) }))}
+          aria-label={t("dashboards.widget.vacuum.suction")}
+          items={speeds().map((s) => ({ value: s, label: modeWord(s) }))}
           value={String(st()?.attributes.fan_speed ?? "")}
           isDisabled={disabled()}
           onChange={(v) => run("set_fan_speed", { fan_speed: v })}

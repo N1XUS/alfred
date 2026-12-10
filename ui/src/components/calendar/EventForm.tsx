@@ -1,3 +1,4 @@
+// i18n: strict
 // Create / edit an event (calendar.create_event / update_event). Times are house-local; a repeating event keeps its
 // dates (editing them here would move the whole series), only its text changes.
 import { signal, type Signal } from "@rivetjs/reactivity";
@@ -10,6 +11,7 @@ import { CalendarPlus, Save } from "lucide";
 import { api, errorMessage } from "../../api/client.ts";
 import type { CalendarInfo } from "../../api/types.ts";
 import { draftToService, validateDraft, type Draft } from "../../lib/calendar.ts";
+import { t } from "../../lib/i18n.ts";
 import { FIELD, FormDialog } from "../common.tsx";
 import { DateInput, TimeInput } from "../DateTimeInputs.tsx";
 import { Pick } from "../Pick.tsx";
@@ -48,8 +50,8 @@ export function EventForm(props: {
   return (
     <FormDialog
       open={props.open}
-      title={editing() ? "Edit event" : "New event"}
-      saveLabel={editing() ? "Save" : "Add event"}
+      title={editing() ? t("calendar.form.edit_title") : t("calendar.form.new_title")}
+      saveLabel={editing() ? t("common.action.save") : t("calendar.form.add")}
       saveIcon={editing() ? Save : CalendarPlus}
       pending={busy()}
       onSave={() => void save()}
@@ -57,12 +59,10 @@ export function EventForm(props: {
       <div class="flex flex-col gap-4">
         {() =>
           editing() ? (
-            <p class="text-sm text-muted">
-              Calendar: <span class="text-foreground">{calendarName()}</span>
-            </p>
+            <p class="text-sm text-muted">{t("calendar.form.calendar_name", { name: calendarName() })}</p>
           ) : (
             <Pick
-              label="Calendar"
+              label={t("calendar.form.calendar")}
               items={props.calendars().map((c) => ({ value: c.entity_id, label: c.name }))}
               value={d().entityId}
               onChange={(v) => set("entityId", v)}
@@ -71,43 +71,43 @@ export function EventForm(props: {
         }
         <div class="flex flex-col gap-1">
           <Label for="cal-ev-title" isRequired class="text-sm">
-            Title
+            {t("calendar.form.title")}
           </Label>
-          <Input variant={FIELD} id="cal-ev-title" autoComplete="off" placeholder="e.g. Dentist" value={() => d().summary} onInput={(e) => set("summary", e.currentTarget.value)} />
+          <Input variant={FIELD} id="cal-ev-title" autoComplete="off" placeholder={t("calendar.form.title_placeholder")} value={() => d().summary} onInput={(e) => set("summary", e.currentTarget.value)} />
         </div>
         <Show
           when={() => !(editing() && d().recurring)}
-          fallback={<p class="rounded-lg bg-default px-3 py-2 text-sm text-muted">This event repeats. Its title, place and notes change for every occurrence; to move the series, ask Alfred.</p>}
+          fallback={<p class="rounded-lg bg-default px-3 py-2 text-sm text-muted">{t("calendar.form.series_hint")}</p>}
         >
           {() => (
             <div class="flex flex-col gap-3">
-              <Switch isSelected={() => d().allDay} onChange={(v: boolean) => set("allDay", v)} label="All day" />
+              <Switch isSelected={() => d().allDay} onChange={(v: boolean) => set("allDay", v)} label={t("calendar.form.all_day")} />
               <div class="grid grid-cols-[1fr_auto] items-end gap-2">
                 <div class="flex flex-col gap-1">
-                  <Label class="text-sm">{d().allDay ? "First day" : "Starts"}</Label>
-                  <DateInput aria-label="Start date" value={() => d().startDate} onChange={(v) => set("startDate", v)} />
+                  <Label class="text-sm">{d().allDay ? t("calendar.form.first_day") : t("calendar.form.starts")}</Label>
+                  <DateInput aria-label={t("calendar.form.start_date")} value={() => d().startDate} onChange={(v) => set("startDate", v)} />
                 </div>
-                {() => !d().allDay && <TimeInput aria-label="Start time" class="w-24" value={() => d().startTime} onChange={(v) => set("startTime", v)} />}
+                {() => !d().allDay && <TimeInput aria-label={t("calendar.form.start_time")} class="w-24" value={() => d().startTime} onChange={(v) => set("startTime", v)} />}
               </div>
               <div class="grid grid-cols-[1fr_auto] items-end gap-2">
                 <div class="flex flex-col gap-1">
-                  <Label class="text-sm">{d().allDay ? "Last day" : "Ends"}</Label>
-                  <DateInput aria-label="End date" value={() => d().endDate} onChange={(v) => set("endDate", v)} />
+                  <Label class="text-sm">{d().allDay ? t("calendar.form.last_day") : t("calendar.form.ends")}</Label>
+                  <DateInput aria-label={t("calendar.form.end_date")} value={() => d().endDate} onChange={(v) => set("endDate", v)} />
                 </div>
-                {() => !d().allDay && <TimeInput aria-label="End time" class="w-24" value={() => d().endTime} onChange={(v) => set("endTime", v)} />}
+                {() => !d().allDay && <TimeInput aria-label={t("calendar.form.end_time")} class="w-24" value={() => d().endTime} onChange={(v) => set("endTime", v)} />}
               </div>
             </div>
           )}
         </Show>
         <div class="flex flex-col gap-1">
           <Label for="cal-ev-location" class="text-sm">
-            Place
+            {t("calendar.form.place")}
           </Label>
           <Input variant={FIELD} id="cal-ev-location" autoComplete="off" value={() => d().location} onInput={(e) => set("location", e.currentTarget.value)} />
         </div>
         <div class="flex flex-col gap-1">
           <Label for="cal-ev-notes" class="text-sm">
-            Notes
+            {t("calendar.form.notes")}
           </Label>
           <TextArea variant={FIELD} id="cal-ev-notes" class="min-h-[4.5rem] w-full" value={() => d().description} onInput={(e) => set("description", e.currentTarget.value)} />
         </div>

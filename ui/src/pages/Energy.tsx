@@ -1,3 +1,4 @@
+// i18n: strict
 // Energy: grid / solar / battery / gas / water usage over a day, week, month or year, plus a device
 // breakdown. Sensors are picked in a config modal from the long-term statistics that have a sum.
 import { Icon } from "@rivetjs/kit/icon";
@@ -25,6 +26,7 @@ import type { Content } from "@rivetjs/runtime/jsx-runtime";
 import { getTariff, setTariff, unitFor } from "../api/tariff.ts";
 import { SmartCharging } from "../components/energy/SmartCharging.tsx";
 import { EntityField } from "../components/EntityField.tsx";
+import { t } from "../lib/i18n.ts";
 
 type RangeKind = "day" | "week" | "month" | "year";
 const PERIOD_OF: Record<RangeKind, EnergyPeriod> = {
@@ -34,16 +36,8 @@ const PERIOD_OF: Record<RangeKind, EnergyPeriod> = {
   year: "month",
 };
 
-const SOURCE_LABELS: Record<EnergyKey | "devices", string> = {
-  grid_import: "Grid consumption",
-  grid_export: "Returned to grid",
-  solar: "Solar production",
-  battery_in: "Battery charging",
-  battery_out: "Battery discharging",
-  gas: "Gas",
-  water: "Water",
-  devices: "Individual devices",
-};
+/** Label of a meter group in the settings dialog (`energy.source.<key>`); call while rendering. */
+const sourceLabel = (k: EnergyKey | "devices") => t(`energy.source.${k}`);
 
 /** [start, end) of the range `offset` steps away from the current one (local time). */
 function rangeBounds(kind: RangeKind, offset: number): { start: Date; end: Date } {
@@ -170,15 +164,15 @@ export function Energy() {
   });
   const chartSeries = computed(() => {
     const c = config();
-    const out = [{ key: "grid", label: "From grid", color: "var(--chart-1)" }];
-    if (c?.solar.length) out.push({ key: "solar", label: "Solar used", color: "var(--warning)" });
+    const out = [{ key: "grid", label: t("energy.series.from_grid"), color: "var(--chart-1)" }];
+    if (c?.solar.length) out.push({ key: "solar", label: t("energy.series.solar_used"), color: "var(--warning)" });
     if (c?.battery_out.length)
       out.push({
         key: "battery",
-        label: "From battery",
+        label: t("energy.series.from_battery"),
         color: "var(--success)",
       });
-    if (c?.grid_export.length) out.push({ key: "exported", label: "Returned", color: "var(--chart-3)" });
+    if (c?.grid_export.length) out.push({ key: "exported", label: t("energy.series.returned"), color: "var(--chart-3)" });
     return out;
   });
 
@@ -201,32 +195,32 @@ export function Energy() {
   return (
     <div>
       <PageHeader
-        title="Energy"
-        subtitle="Consumption, production and costs from your energy meters."
+        title={t("energy.page.title")}
+        subtitle={t("energy.page.subtitle")}
         actions={
           isAdmin() && (
             <Button variant="secondary" onPress={() => configOpen.set(true)}>
               <Icon icon={Settings2} size={16} />
-              Configure
+              {t("energy.page.configure")}
             </Button>
           )
         }
       />
       {() =>
         configError() ? (
-          <LoadError message={`Could not load the energy settings: ${configError()}`} onRetry={loadConfig} />
+          <LoadError message={t("energy.page.config_load_failed", { error: configError() })} onRetry={loadConfig} />
         ) : !config() ? (
           <Skeleton class="h-64 rounded-2xl" />
         ) : !hasEnergy(config()) ? (
           <Empty
             icon={Zap}
-            title="Energy is not set up yet"
-            description="Pick the meters that measure grid consumption, solar production, gas or water. Any sensor with long-term statistics that keeps a running total can be used."
+            title={t("energy.page.empty_title")}
+            description={t("energy.page.empty_description")}
             action={
               isAdmin() ? (
                 <Button variant="primary" onPress={() => configOpen.set(true)}>
                   <Icon icon={Settings2} size={16} />
-                  Configure energy
+                  {t("energy.page.configure_energy")}
                 </Button>
               ) : undefined
             }
@@ -235,76 +229,76 @@ export function Energy() {
           untrack(() => (
             <div class="flex flex-col gap-5">
               <div class="flex flex-wrap items-center gap-3">
-                <Segment aria-label="Range" selectedKey={kind} onSelectionChange={() => offset.set(0)}>
-                  <Segment.Item id="day">Today</Segment.Item>
-                  <Segment.Item id="week">Week</Segment.Item>
-                  <Segment.Item id="month">Month</Segment.Item>
-                  <Segment.Item id="year">Year</Segment.Item>
+                <Segment aria-label={t("energy.range.label")} selectedKey={kind} onSelectionChange={() => offset.set(0)}>
+                  <Segment.Item id="day">{t("common.time.today")}</Segment.Item>
+                  <Segment.Item id="week">{t("energy.range.week")}</Segment.Item>
+                  <Segment.Item id="month">{t("energy.range.month")}</Segment.Item>
+                  <Segment.Item id="year">{t("energy.range.year")}</Segment.Item>
                 </Segment>
                 <div class="flex items-center gap-1">
-                  <Tip label="Previous period">
-                    <Button size="sm" variant="ghost" isIconOnly aria-label="Previous period" onPress={() => offset.set(offset() - 1)}>
-                      <Icon icon={ChevronLeft} size={16} />
+                  <Tip label={t("energy.range.previous")}>
+                    <Button size="sm" variant="ghost" isIconOnly aria-label={t("energy.range.previous")} onPress={() => offset.set(offset() - 1)}>
+                      <Icon icon={ChevronLeft} size={16} class="rtl:-scale-x-100" />
                     </Button>
                   </Tip>
-                  <Tip label="Next period">
-                    <Button size="sm" variant="ghost" isIconOnly aria-label="Next period" isDisabled={offset() >= 0} onPress={() => offset.set(offset() + 1)}>
-                      <Icon icon={ChevronRight} size={16} />
+                  <Tip label={t("energy.range.next")}>
+                    <Button size="sm" variant="ghost" isIconOnly aria-label={t("energy.range.next")} isDisabled={offset() >= 0} onPress={() => offset.set(offset() + 1)}>
+                      <Icon icon={ChevronRight} size={16} class="rtl:-scale-x-100" />
                     </Button>
                   </Tip>
                 </div>
                 <span class="text-sm font-medium">{label()}</span>
                 {offset() !== 0 && (
                   <Button size="sm" variant="ghost" onPress={() => offset.set(0)}>
-                    Back to now
+                    {t("energy.range.back_to_now")}
                   </Button>
                 )}
               </div>
 
               {() =>
                 loadError() ? (
-                  <LoadError message={`Could not load energy data: ${loadError()}`} onRetry={() => offset.set(offset())} />
+                  <LoadError message={t("energy.page.data_load_failed", { error: loadError() })} onRetry={() => offset.set(offset())} />
                 ) : !summary() ? (
                   <Skeleton class="h-80 rounded-2xl" />
                 ) : (
                   <div class={["flex flex-col gap-5 transition-opacity", loading() && "opacity-60"]}>
                     <div class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-                      <Stat icon={PlugZap} label="From grid" value={kwh(summary()!.totals.grid_import)} tone="text-accent" />
+                      <Stat icon={PlugZap} label={t("energy.series.from_grid")} value={kwh(summary()!.totals.grid_import)} tone="text-accent" />
                       {config()!.solar.length > 0 && (
                         <Stat
                           icon={Sun}
-                          label="Solar"
+                          label={t("energy.stat.solar")}
                           value={kwh(summary()!.totals.solar)}
                           hint={
                             summary()!.totals.solar > 0
-                              ? `${formatNumber((summary()!.totals.self_consumed_solar / summary()!.totals.solar) * 100, 0)}% used at home`
+                              ? t("energy.stat.solar_used_hint", { pct: formatNumber((summary()!.totals.self_consumed_solar / summary()!.totals.solar) * 100, 0) })
                               : undefined
                           }
                           tone="text-warning"
                         />
                       )}
-                      {config()!.grid_export.length > 0 && <Stat icon={Upload} label="Returned" value={kwh(summary()!.totals.grid_export)} />}
+                      {config()!.grid_export.length > 0 && <Stat icon={Upload} label={t("energy.series.returned")} value={kwh(summary()!.totals.grid_export)} />}
                       {config()!.solar.length > 0 && (
-                        <Stat icon={SolarPanel} label="Self-consumed" value={kwh(summary()!.totals.self_consumed_solar)} tone="text-success" />
+                        <Stat icon={SolarPanel} label={t("energy.stat.self_consumed")} value={kwh(summary()!.totals.self_consumed_solar)} tone="text-success" />
                       )}
                       {config()!.gas.length > 0 && (
-                        <Stat icon={Flame} label="Gas" value={`${formatNumber(summary()!.totals.gas, 2)} ${summary()!.units.gas}`} tone="text-danger" />
+                        <Stat icon={Flame} label={t("energy.stat.gas")} value={`${formatNumber(summary()!.totals.gas, 2)} ${summary()!.units.gas}`} tone="text-danger" />
                       )}
                       {config()!.water.length > 0 && (
-                        <Stat icon={Droplet} label="Water" value={`${formatNumber(summary()!.totals.water, 0)} ${summary()!.units.water}`} tone="text-accent" />
+                        <Stat icon={Droplet} label={t("energy.stat.water")} value={`${formatNumber(summary()!.totals.water, 0)} ${summary()!.units.water}`} tone="text-accent" />
                       )}
                       {summary()!.totals.cost != null && (
                         <Stat
                           icon={Wallet}
-                          label="Net cost"
+                          label={t("energy.stat.net_cost")}
                           value={`${formatNumber(summary()!.totals.cost!, 2)} ${config()!.currency ?? ""}`}
-                          hint="Grid consumption minus returned energy"
+                          hint={t("energy.stat.net_cost_hint")}
                         />
                       )}
                     </div>
 
                     <Panel>
-                      <SectionTitle title="Electricity" icon={Zap} />
+                      <SectionTitle title={t("energy.chart.title")} icon={Zap} />
                       {chart().length ? (
                         <BarChart
                           data={chart()}
@@ -314,16 +308,16 @@ export function Energy() {
                           height={280}
                           showLegend
                           valueFormatter={(v: number) => `${formatNumber(v, 2)} kWh`}
-                          aria-label="Electricity per period"
+                          aria-label={t("energy.chart.aria")}
                         />
                       ) : (
-                        <p class="py-10 text-center text-sm text-muted">No data in this period.</p>
+                        <p class="py-10 text-center text-sm text-muted">{t("energy.chart.no_data")}</p>
                       )}
                     </Panel>
 
                     {devices().length > 0 && (
                       <Panel>
-                        <SectionTitle title="Devices" icon={PlugZap} count={devices().length} />
+                        <SectionTitle title={t("energy.devices.title")} icon={PlugZap} count={devices().length} />
                         <ul class="flex flex-col gap-3">
                           <For each={devices()} by={(d) => d.id}>
                             {(d) => (
@@ -331,7 +325,7 @@ export function Energy() {
                                 <div class="flex items-baseline justify-between gap-3 text-sm">
                                   <span class="truncate font-medium">{d().name}</span>
                                   <span class="shrink-0 tabular-nums text-muted">
-                                    {kwh(d().value)} · {formatNumber(d().share, 0)}%
+                                    {`${kwh(d().value)} · ${formatNumber(d().share, 0)}%`}
                                   </span>
                                 </div>
                                 <div class="h-2 overflow-hidden rounded-full bg-surface-secondary">
@@ -387,7 +381,7 @@ function EnergyConfigModal(props: { open: ReturnType<typeof signal<boolean>>; co
 
   clientEffect(() => {
     getTariff()
-      .then((t) => fillDraft(tariff, t))
+      .then((tf) => fillDraft(tariff, tf))
       .catch(() => undefined);
   });
 
@@ -401,26 +395,26 @@ function EnergyConfigModal(props: { open: ReturnType<typeof signal<boolean>>; co
   });
 
   const save = async () => {
-    const t = buildTariff(tariff, unitFor(currency(), tariff.loaded()?.unit ?? "€/kWh"));
-    if (typeof t === "string") {
-      toast.danger(t);
+    const built = buildTariff(tariff, unitFor(currency(), tariff.loaded()?.unit ?? "€/kWh"));
+    if (typeof built === "string") {
+      toast.danger(built);
       return;
     }
     await attempt(
       async () => {
-        if (t) await setTariff(t);
+        if (built) await setTariff(built);
         const body: EnergyConfig = {
           ...draft(),
           // Standard price: the energy cost uses it when there are no cheaper hours.
-          price_per_kwh: t ? t.price : tariff.mode() === "flat" || tariff.mode() === "tou" ? null : (init?.price_per_kwh ?? null),
+          price_per_kwh: built ? built.price : tariff.mode() === "flat" || tariff.mode() === "tou" ? null : (init?.price_per_kwh ?? null),
           currency: currency().trim() || null,
         };
         const saved = await api.saveEnergyConfig(body);
         props.onSaved(saved);
         props.open.set(false);
-        toast.success("Energy settings saved");
+        toast.success(t("energy.settings.saved"));
       },
-      "Could not save",
+      t("energy.settings.save_failed"),
       undefined,
       saving,
     );
@@ -428,26 +422,27 @@ function EnergyConfigModal(props: { open: ReturnType<typeof signal<boolean>>; co
 
   const keys = [...ENERGY_KEYS, "devices"] as (EnergyKey | "devices")[];
   const meterCount = () => keys.reduce((n, k) => n + (draft()[k]?.length ?? 0), 0);
-  const meterSummary = () => (meterCount() ? `${meterCount()} meter${meterCount() === 1 ? "" : "s"} picked` : "None picked yet");
+  const meterSummary = () => (meterCount() ? t("energy.settings.meters_picked", { n: meterCount() }) : t("energy.settings.meters_none"));
   // Meters open until some are picked; the price section stays open (it is short).
   const metersOpen = signal(untrack(meterCount) === 0);
   const priceOpen = signal(true);
 
   return (
-    <FormDialog open={props.open} title="Energy settings" size="lg" pending={saving()} onSave={save}>
+    <FormDialog open={props.open} title={t("energy.settings.title")} size="lg" pending={saving()} onSave={save}>
       <div class="flex flex-col gap-3">
-        <Section title="Electricity price" hint={tariffSummary(tariff)} open={priceOpen}>
+        <Section title={t("energy.settings.price")} hint={tariffSummary(tariff)} open={priceOpen}>
           <TariffEditor draft={tariff} />
-          <TextField variant={FIELD} class="max-w-56" label="Currency" value={currency} placeholder="EUR" />
+          {/* i18n-ignore: currency code placeholder */}
+          <TextField variant={FIELD} class="max-w-56" label={t("energy.settings.currency")} value={currency} placeholder="EUR" />
         </Section>
-        <Section title="Meters" hint={meterSummary()} open={metersOpen}>
+        <Section title={t("energy.settings.meters")} hint={meterSummary()} open={metersOpen}>
           <p class="text-sm text-muted">
-            Pick meters that keep a running total (energy in kWh, gas in m³, water in L). Only sensors with long-term statistics are listed.
+            {t("energy.settings.meters_hint")}
           </p>
-          {metaError() && <p class="text-sm text-danger">Could not load sensors: {metaError()}</p>}
+          {metaError() && <p class="text-sm text-danger">{t("energy.settings.sensors_load_failed", { error: metaError() })}</p>}
           {keys.map((k) => (
             <SourcePicker
-              label={SOURCE_LABELS[k]}
+              label={sourceLabel(k)}
               value={() => draft()[k] ?? []}
               options={() => meta() ?? []}
               onChange={(ids) => draft.set({ ...draft(), [k]: ids })}
@@ -465,7 +460,7 @@ function Section(props: { title: string; hint: string; open: ReturnType<typeof s
     <Disclosure isExpanded={props.open} class="rounded-xl border border-separator/70 bg-surface px-4">
       <Disclosure.Heading>
         <Button slot="trigger" variant="ghost" class="-mx-2 w-[calc(100%+1rem)] justify-between font-normal">
-          <span class="flex flex-col items-start text-left">
+          <span class="flex flex-col items-start text-start">
             <span class="font-medium">{props.title}</span>
             <span class="text-xs text-muted">{props.hint}</span>
           </span>
@@ -487,7 +482,7 @@ function SourcePicker(props: { label: string; value: () => string[]; options: ()
         multiple
         strict
         variant="chips"
-        placeholder="Add a sensor…"
+        placeholder={t("energy.settings.add_sensor")}
         options={() => props.options().map((m) => ({ id: m.entity_id, label: `${m.name || m.entity_id}${m.unit ? ` (${m.unit})` : ""}` }))}
         value={props.value}
         onChange={(v) => props.onChange(Array.isArray(v) ? v : [])}

@@ -1,3 +1,4 @@
+// i18n: strict
 // Per-entity default widget ("show this thermostat as a dial everywhere").
 // Storage, in order of preference:
 //  1. Entity registry `options.ui` = { widget, widget_size, widget_options } via PATCH /api/entities/{id}
@@ -10,6 +11,7 @@ import { api } from "../api/client.ts";
 import { attempt, registry, registryById, upsertRegistry } from "../api/store.ts";
 import type { Dashboard, Dict } from "../api/types.ts";
 import type { WidgetChoice, WidgetSize } from "./types.ts";
+import { t } from "../lib/i18n.ts";
 
 const PREFS_DOC_ID = "_entity_widgets";
 
@@ -94,7 +96,7 @@ export async function saveEntityChoice(entityId: string, choice: WidgetChoice | 
     else delete entities[entityId];
     await api.saveDashboard({
       id: PREFS_DOC_ID,
-      title: "Entity widgets (internal)",
+      title: "Entity widgets (internal)", // i18n-ignore
       icon: null,
       views: [],
       ...(doc ?? {}),
@@ -102,6 +104,6 @@ export async function saveEntityChoice(entityId: string, choice: WidgetChoice | 
     } as Dashboard);
     kvPrefs.set(entities);
     return true;
-  }, "Could not save the widget");
+  }, t("dashboards.widget.prefs.save_failed"));
   return ok ?? false;
 }

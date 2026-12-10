@@ -1,3 +1,4 @@
+// i18n: strict
 // Dashboard cards that fetch their own data: today's energy summary, long-term statistics charts, recent activity
 // (logbook + what Alfred did) and single-number KPIs. Loaded on demand by the Overview so the main dashboard chunk stays
 // small.
@@ -14,10 +15,11 @@ import { entityAreaId, entityName } from "../api/store.ts";
 import type { DashboardCard, EnergyConfig, EnergySummary, LogbookEntry, StatPeriod, StatRow } from "../api/types.ts";
 import { entity } from "../api/ws.ts";
 import { brief, refreshBrief } from "../lib/brief.ts";
-import { formatNumber, formatState, isNumeric, now, relativeTime } from "../lib/format.ts";
+import { formatNumber, formatState, isNumeric, money, now, relativeTime } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import { entityIcon, namedIcon, type IconData } from "../lib/icons.ts";
 import { href } from "../router.ts";
-import { COMPARE_LABEL, kpiFigures, kpiGranularity, kpiWindows, PERIOD_NOUN, trendOf, type KpiFigures } from "./dashboard/kpi.ts";
+import { kpiFigures, kpiGranularity, kpiWindows, trendOf, type KpiFigures } from "./dashboard/kpi.ts";
 import { openEntity } from "./entityDialog.ts";
 import { StatisticsChart, defaultRange } from "./StatisticsChart.tsx";
 
@@ -49,32 +51,36 @@ export function EnergyCard(props: { card: DashboardCard }) {
       <div class="mb-3 flex items-center justify-between gap-2">
         <h3 class="flex items-center gap-2 font-semibold">
           <Icon icon={Zap} size={16} class="text-warning" />
-          {props.card.title || "Energy today"}
+          {props.card.title || t("dashboards.card.energy_title")}
         </h3>
         <a href={href("/energy")} class="inline-flex items-center gap-1 text-xs text-accent hover:underline">
-          Details
-          <Icon icon={ArrowRight} size={12} />
+          {t("dashboards.card.details")}
+          <Icon icon={ArrowRight} size={12} class="rtl:-scale-x-100" />
         </a>
       </div>
       {() =>
         error() ? (
-          <p class="text-sm text-muted">Energy data unavailable: {error()}</p>
+          <p class="text-sm text-muted">{t("dashboards.card.energy_unavailable", { error: error() })}</p>
         ) : !data() ? (
           <Skeleton class="h-12 rounded-xl" />
         ) : (
           <div class="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            <Figure icon={PlugZap} label="From grid" value={`${formatNumber(data()!.summary.totals.grid_import, 1)} kWh`} tone="text-accent" />
+            <Figure icon={PlugZap} label={t("dashboards.card.from_grid")} value={t("dashboards.card.kwh", { value: formatNumber(data()!.summary.totals.grid_import, 1) })} tone="text-accent" />
             {data()!.config.solar.length > 0 && (
-              <Figure icon={Sun} label="Solar" value={`${formatNumber(data()!.summary.totals.solar, 1)} kWh`} tone="text-warning" />
+              <Figure icon={Sun} label={t("dashboards.card.solar")} value={t("dashboards.card.kwh", { value: formatNumber(data()!.summary.totals.solar, 1) })} tone="text-warning" />
             )}
             {data()!.config.grid_export.length > 0 && (
-              <Figure icon={Upload} label="Returned" value={`${formatNumber(data()!.summary.totals.grid_export, 1)} kWh`} tone="text-muted" />
+              <Figure icon={Upload} label={t("dashboards.card.returned")} value={t("dashboards.card.kwh", { value: formatNumber(data()!.summary.totals.grid_export, 1) })} tone="text-muted" />
             )}
             {data()!.summary.totals.cost != null && (
               <Figure
                 icon={Wallet}
-                label="Net cost"
-                value={`${formatNumber(data()!.summary.totals.cost!, 2)} ${data()!.config.currency ?? ""}`}
+                label={t("dashboards.card.net_cost")}
+                value={
+                  data()!.config.currency
+                    ? money(data()!.summary.totals.cost!, data()!.config.currency!)
+                    : formatNumber(data()!.summary.totals.cost!, 2)
+                }
                 tone="text-success"
               />
             )}
@@ -180,16 +186,16 @@ export function ActivityCard(props: { card: DashboardCard }) {
       <div class="mb-2 flex items-center justify-between gap-2">
         <h3 class="flex items-center gap-2 font-semibold">
           <Icon icon={History} size={16} class="text-muted" />
-          {props.card.title || "Recent activity"}
+          {props.card.title || t("dashboards.card.activity_title")}
         </h3>
         <a href={href("/logbook")} class="inline-flex items-center gap-1 text-xs text-accent hover:underline">
-          Logbook
-          <Icon icon={ArrowRight} size={12} />
+          {t("dashboards.card.logbook")}
+          <Icon icon={ArrowRight} size={12} class="rtl:-scale-x-100" />
         </a>
       </div>
       {() =>
         error() && !log() ? (
-          <p class="text-sm text-muted">Activity unavailable: {error()}</p>
+          <p class="text-sm text-muted">{t("dashboards.card.activity_unavailable", { error: error() })}</p>
         ) : !log() ? (
           <div class="flex flex-col gap-2">
             <Skeleton class="h-9 rounded-xl" />
@@ -197,7 +203,7 @@ export function ActivityCard(props: { card: DashboardCard }) {
             <Skeleton class="h-9 rounded-xl" />
           </div>
         ) : !rows().length ? (
-          <p class="py-3 text-sm text-muted">Nothing happened in the last {hours() === 24 ? "day" : `${hours()} hours`}.</p>
+          <p class="py-3 text-sm text-muted">{t("dashboards.card.activity_empty", { hours: hours() })}</p>
         ) : null
       }
       <ul class="-mx-2 flex flex-col">
@@ -206,7 +212,7 @@ export function ActivityCard(props: { card: DashboardCard }) {
             <li>
               <button
                 type="button"
-                class="flex w-full items-start gap-3 rounded-xl px-2 py-2 text-left outline-none hover:bg-surface-secondary focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-default disabled:hover:bg-transparent"
+                class="flex w-full items-start gap-3 rounded-xl px-2 py-2 text-start outline-none hover:bg-surface-secondary focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-default disabled:hover:bg-transparent"
                 disabled={!r().entityId}
                 onClick={() => {
                   const id = r().entityId;
@@ -226,6 +232,7 @@ export function ActivityCard(props: { card: DashboardCard }) {
                     <span class="truncate text-sm font-medium">{r().title}</span>
                     {r().alfred && (
                       <Chip size="sm" variant="soft" color="accent">
+                        {/* i18n-ignore */}
                         Alfred
                       </Chip>
                     )}
@@ -262,8 +269,8 @@ export function KpiCard(props: { card: DashboardCard }) {
         .catch(() => figures.set({ kind: "mean", current: null, previous: null, delta: null }));
     };
     load();
-    const t = setInterval(load, 5 * 60_000);
-    return () => clearInterval(t);
+    const timer = setInterval(load, 5 * 60_000);
+    return () => clearInterval(timer);
   });
   const st = () => entity(id())();
   const counter = () => figures()?.kind === "change" && figures()!.current !== null;
@@ -280,25 +287,25 @@ export function KpiCard(props: { card: DashboardCard }) {
   };
   const delta = () => figures()?.delta ?? null;
   const description = () => {
-    if (!id()) return "No entity chosen";
+    if (!id()) return t("dashboards.kpi.no_entity");
     const f = figures();
-    if (!f) return "Loading the trend…";
-    const soFar = counter() ? `${PERIOD_NOUN[period()]} so far` : "";
-    if (delta() !== null) return soFar ? `${soFar}, ${COMPARE_LABEL[period()]}` : `Average ${COMPARE_LABEL[period()]}`;
-    return soFar || "No history to compare yet";
+    if (!f) return t("dashboards.kpi.loading");
+    const p = period();
+    if (delta() !== null) return counter() ? t(`dashboards.kpi.so_far_vs.${p}`) : t(`dashboards.kpi.average_vs.${p}`);
+    return counter() ? t(`dashboards.kpi.so_far.${p}`) : t("dashboards.kpi.no_history");
   };
   return (
     <button
       type="button"
-      class="col-span-2 rounded-[min(28px,var(--radius-3xl))] text-left outline-none focus-visible:ring-2 focus-visible:ring-focus"
-      aria-label={`${props.card.title || entityName(id(), st())}: ${value()} ${unit()}`}
+      class="col-span-2 rounded-[min(28px,var(--radius-3xl))] text-start outline-none focus-visible:ring-2 focus-visible:ring-focus"
+      aria-label={t("dashboards.kpi.aria", { title: props.card.title || entityName(id(), st()), value: unit() ? t("dashboards.card.value_unit", { value: value(), unit: unit() }) : value() })}
       onClick={() => {
         if (id()) openEntity(id());
       }}
     >
       <Kpi class="h-full border border-separator shadow-xs">
         <Kpi.Header>
-          <Kpi.Title>{props.card.title || (id() ? entityName(id(), st()) : "KPI")}</Kpi.Title>
+          <Kpi.Title>{props.card.title || (id() ? entityName(id(), st()) : t("dashboards.kpi.fallback_title"))}</Kpi.Title>
           <Kpi.Icon>
             <Icon icon={namedIcon(props.card.icon) ?? entityIcon(id(), st())} size={16} />
           </Kpi.Icon>
@@ -306,11 +313,11 @@ export function KpiCard(props: { card: DashboardCard }) {
         <Kpi.Content>
           <Kpi.Value>
             <span class="font-display text-3xl font-semibold tabular-nums tracking-[-0.03em]">{value()}</span>
-            {unit() && <span class="ml-1 text-base font-normal text-muted">{unit()}</span>}
+            {unit() && <span class="ms-1 text-base font-normal text-muted">{unit()}</span>}
           </Kpi.Value>
           {delta() !== null && (
             <TrendChip trend={trendOf(delta())} isInverted={props.card.invert === true}>
-              {formatNumber(Math.abs(delta()! * 100), 0)}%
+              {t("dashboards.widget.percent", { pct: formatNumber(Math.abs(delta()! * 100), 0) })}
             </TrendChip>
           )}
         </Kpi.Content>

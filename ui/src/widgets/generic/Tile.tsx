@@ -1,3 +1,4 @@
+// i18n: strict
 // The classic tile (domain default for most entities): icon, name, state and one quick control per domain.
 import { domainOf, entityName } from "../../api/store.ts";
 import { entity } from "../../api/ws.ts";
@@ -16,6 +17,7 @@ import {
 import { formatNumber, formatState, isNumeric } from "../../lib/format.ts";
 import { deviceClassLabel, WidgetFrame, WidgetHeader } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
+import { t } from "../../lib/i18n.ts";
 
 export function TileWidget(props: WidgetProps & { widget?: string }) {
   const st = entity(props.entityId);
@@ -45,7 +47,7 @@ function TileFooter(props: { entityId: string }) {
       return (
         <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <span class="text-xs text-muted">
-            {st()?.attributes.current_temperature !== undefined ? `Now ${formatNumber(st()!.attributes.current_temperature!)}°` : ""}
+            {st()?.attributes.current_temperature !== undefined ? t("dashboards.widget.tile.now", { temp: formatNumber(st()!.attributes.current_temperature!) }) : ""}
           </span>
           <ClimateStepper state={st} />
         </div>
@@ -106,7 +108,7 @@ function TileFooter(props: { entityId: string }) {
           <span class="font-display text-2xl font-semibold tabular-nums">
             {st()?.attributes.temperature !== undefined ? `${formatNumber(Number(st()!.attributes.temperature))}°` : "–"}
           </span>
-          <span class="text-sm text-muted">{st()?.attributes.humidity !== undefined ? `${st()!.attributes.humidity}% RH` : ""}</span>
+          <span class="text-sm text-muted">{st()?.attributes.humidity !== undefined ? t("dashboards.widget.tile.humidity", { pct: formatNumber(Number(st()!.attributes.humidity), 0) }) : ""}</span>
         </div>
       );
     default:

@@ -1,3 +1,4 @@
+// i18n: strict
 // Widget registry: every way an entity can be shown, with the capabilities it needs.
 // The domain default (`isDefault`) is the classic tile, so dashboards look as before until a widget is picked.
 import { domainOf } from "../api/store.ts";
@@ -58,16 +59,21 @@ import { hasPriceProfile, PricesWidget } from "./sensor/Prices.tsx";
 import { CameraLiveWidget, CameraSnapshotWidget } from "./camera/index.tsx";
 import { presetFor } from "./sensor/thresholds.ts";
 import type { WidgetDef, WidgetSize } from "./types.ts";
+import { t } from "../lib/i18n.ts";
 
 const SMALL_WIDE: WidgetSize[] = ["small", "medium"];
 const ALL: WidgetSize[] = ["small", "medium", "large"];
 
 /** Classic tile as the default of one or more domains. */
-function tile(id: string, domains: string[], description = "Icon, name, state and a quick control."): WidgetDef {
+function tile(id: string, domains: string[], description: () => string = () => t("dashboards.widget.registry.desc.tile")): WidgetDef {
   return {
     id,
-    label: "Tile",
-    description,
+    get label() {
+      return t("dashboards.widget.registry.label.tile");
+    },
+    get description() {
+      return description();
+    },
     domains,
     sizes: SMALL_WIDE,
     defaultSize: "small",
@@ -83,11 +89,15 @@ const obj = (properties: Record<string, JSONSchema>): JSONSchema => ({
 
 const WIDGETS: WidgetDef[] = [
   // ---------- climate ----------
-  tile("climate.compact", ["climate"], "Current temperature and a target stepper."),
+  tile("climate.compact", ["climate"], () => t("dashboards.widget.registry.desc.climate_compact")),
   {
     id: "climate.gauge",
-    label: "Gauge",
-    description: "Arc gauge of the current temperature against the target.",
+    get label() {
+      return t("dashboards.widget.registry.label.gauge");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.climate_gauge");
+    },
     domains: ["climate"],
     supports: (st) => climateHasTarget(st) || climateHasRange(st) || climateCurrent(st) !== undefined,
     sizes: ALL,
@@ -96,26 +106,38 @@ const WIDGETS: WidgetDef[] = [
   },
   {
     id: "climate.dial",
-    label: "Dial",
-    description: "Round thermostat dial: drag to set the target (two handles for heat/cool ranges), modes and presets.",
+    get label() {
+      return t("dashboards.widget.registry.label.dial");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.climate_dial");
+    },
     domains: ["climate"],
     supports: (st) => climateHasTarget(st) || climateHasRange(st),
     sizes: ["medium", "large"],
     defaultSize: "large",
     lazy: true,
     options: obj({
-      show_modes: { type: "boolean", title: "Show modes", default: true },
-      show_presets: { type: "boolean", title: "Show presets", default: true },
+      show_modes: { type: "boolean", get title() {
+          return t("dashboards.widget.registry.opt.show_modes");
+        }, default: true },
+      show_presets: { type: "boolean", get title() {
+          return t("dashboards.widget.registry.opt.show_presets");
+        }, default: true },
     }),
     component: ClimateDial,
   },
 
   // ---------- sensor ----------
-  tile("sensor.value", ["sensor"], "The value with its unit."),
+  tile("sensor.value", ["sensor"], () => t("dashboards.widget.registry.desc.sensor_value")),
   {
     id: "sensor.prices",
-    label: "Price bars",
-    description: "Electricity prices per hour today (large: and tomorrow), the current hour outlined, cheap hours green.",
+    get label() {
+      return t("dashboards.widget.registry.label.price_bars");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.sensor_prices");
+    },
     domains: ["sensor"],
     supports: hasPriceProfile,
     sizes: ["medium", "large"],
@@ -124,8 +146,12 @@ const WIDGETS: WidgetDef[] = [
   },
   {
     id: "sensor.big_icon",
-    label: "Big icon",
-    description: "Large icon whose color and symbol follow thresholds (e.g. cold = blue snowflake, hot = orange flame).",
+    get label() {
+      return t("dashboards.widget.registry.label.big_icon");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.sensor_big_icon");
+    },
     domains: ["sensor"],
     supports: isNumericState,
     sizes: ALL,
@@ -136,20 +162,34 @@ const WIDGETS: WidgetDef[] = [
   },
   {
     id: "sensor.gauge",
-    label: "Gauge",
-    description: "Arc gauge between a minimum and maximum, with warning and critical bands.",
+    get label() {
+      return t("dashboards.widget.registry.label.gauge");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.sensor_gauge");
+    },
     domains: ["sensor"],
     supports: isNumericState,
     sizes: ALL,
     defaultSize: "small",
     options: obj({
-      min: { type: "number", title: "Minimum" },
-      max: { type: "number", title: "Maximum" },
-      warn: { type: "number", title: "Warning from" },
-      crit: { type: "number", title: "Critical from" },
+      min: { type: "number", get title() {
+          return t("dashboards.widget.registry.opt.minimum");
+        } },
+      max: { type: "number", get title() {
+          return t("dashboards.widget.registry.opt.maximum");
+        } },
+      warn: { type: "number", get title() {
+          return t("dashboards.widget.registry.opt.warning_from");
+        } },
+      crit: { type: "number", get title() {
+          return t("dashboards.widget.registry.opt.critical_from");
+        } },
       invert: {
         type: "boolean",
-        title: "Lower values are worse (e.g. battery)",
+        get title() {
+          return t("dashboards.widget.registry.opt.lower_values_are_worse");
+        },
       },
     }),
     customDefaults: gaugeDefaults,
@@ -157,8 +197,12 @@ const WIDGETS: WidgetDef[] = [
   },
   {
     id: "sensor.sparkline",
-    label: "Sparkline",
-    description: "The value with a mini chart of recent history.",
+    get label() {
+      return t("dashboards.widget.registry.label.sparkline");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.sensor_sparkline");
+    },
     domains: ["sensor"],
     supports: isNumericState,
     sizes: SMALL_WIDE,
@@ -167,7 +211,9 @@ const WIDGETS: WidgetDef[] = [
     options: obj({
       hours: {
         type: "integer",
-        title: "Hours of history",
+        get title() {
+          return t("dashboards.widget.registry.opt.hours_of_history");
+        },
         enum: [6, 12, 24, 48],
         default: 24,
       },
@@ -176,8 +222,12 @@ const WIDGETS: WidgetDef[] = [
   },
   {
     id: "sensor.graph",
-    label: "Graph",
-    description: "History chart with a range switch and min / mean / max.",
+    get label() {
+      return t("dashboards.widget.registry.label.graph");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.sensor_graph");
+    },
     domains: ["sensor"],
     supports: isNumericState,
     sizes: ["medium", "large"],
@@ -186,13 +236,17 @@ const WIDGETS: WidgetDef[] = [
     options: obj({
       hours: {
         type: "integer",
-        title: "Default range (hours)",
+        get title() {
+          return t("dashboards.widget.registry.opt.default_range_hours");
+        },
         enum: [6, 24, 168],
         default: 24,
       },
       show_stats: {
         type: "boolean",
-        title: "Show min / mean / max",
+        get title() {
+          return t("dashboards.widget.registry.opt.show_min_mean_max");
+        },
         default: true,
       },
     }),
@@ -203,8 +257,12 @@ const WIDGETS: WidgetDef[] = [
   tile("binary_sensor.tile", ["binary_sensor"]),
   {
     id: "binary_sensor.icon",
-    label: "Icon card",
-    description: "Large icon and wording for the device class (open / closed, detected / clear, wet / dry …).",
+    get label() {
+      return t("dashboards.widget.registry.label.icon_card");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.binary_sensor_icon");
+    },
     domains: ["binary_sensor"],
     sizes: ALL,
     defaultSize: "small",
@@ -212,11 +270,15 @@ const WIDGETS: WidgetDef[] = [
   },
 
   // ---------- light ----------
-  tile("light.tile", ["light"], "Toggle and brightness."),
+  tile("light.tile", ["light"], () => t("dashboards.widget.registry.desc.light_tile")),
   {
     id: "light.color",
-    label: "Color",
-    description: "Hue-style: color wheel, white temperature, brightness, favorite colors and effects (only what the light supports).",
+    get label() {
+      return t("dashboards.widget.registry.label.color");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.light_color");
+    },
     domains: ["light"],
     supports: (st) => lightHasColor(st) || lightHasColorTemp(st),
     sizes: ALL,
@@ -225,12 +287,18 @@ const WIDGETS: WidgetDef[] = [
     options: obj({
       favorites: {
         type: "string",
-        title: "Favorite colors",
-        description: "Hex colors separated by commas, e.g. #ff9500, #007aff.",
+        get title() {
+          return t("dashboards.widget.registry.opt.favorite_colors");
+        },
+        get description() {
+          return t("dashboards.widget.registry.opt_hint.hex_colors_separated");
+        },
       },
       show_effects: {
         type: "boolean",
-        title: "Show effects (large size)",
+        get title() {
+          return t("dashboards.widget.registry.opt.show_effects_large_size");
+        },
         default: true,
       },
     }),
@@ -238,11 +306,15 @@ const WIDGETS: WidgetDef[] = [
   },
 
   // ---------- cover ----------
-  tile("cover.buttons", ["cover"], "Open, stop and close buttons."),
+  tile("cover.buttons", ["cover"], () => t("dashboards.widget.registry.desc.cover_buttons")),
   {
     id: "cover.position",
-    label: "Position",
-    description: "Position slider with a shade preview.",
+    get label() {
+      return t("dashboards.widget.registry.label.position");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.cover_position");
+    },
     domains: ["cover"],
     supports: coverHasPosition,
     sizes: SMALL_WIDE,
@@ -251,8 +323,12 @@ const WIDGETS: WidgetDef[] = [
   },
   {
     id: "cover.tilt",
-    label: "Tilt",
-    description: "Slat tilt slider and buttons.",
+    get label() {
+      return t("dashboards.widget.registry.label.tilt");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.cover_tilt");
+    },
     domains: ["cover"],
     supports: coverHasTilt,
     sizes: SMALL_WIDE,
@@ -261,11 +337,15 @@ const WIDGETS: WidgetDef[] = [
   },
 
   // ---------- fan ----------
-  tile("fan.tile", ["fan"], "Toggle and speed."),
+  tile("fan.tile", ["fan"], () => t("dashboards.widget.registry.desc.fan_tile")),
   {
     id: "fan.full",
-    label: "Full",
-    description: "Speed, preset modes, oscillation and direction.",
+    get label() {
+      return t("dashboards.widget.registry.label.full");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.fan_full");
+    },
     domains: ["fan"],
     supports: (st) => fanHasSpeed(st) || fanHasOscillate(st) || fanHasDirection(st) || fanPresets(st).length > 0,
     sizes: SMALL_WIDE,
@@ -274,16 +354,22 @@ const WIDGETS: WidgetDef[] = [
   },
 
   // ---------- media_player ----------
-  tile("media_player.compact", ["media_player"], "Title and play / pause."),
+  tile("media_player.compact", ["media_player"], () => t("dashboards.widget.registry.desc.media_player_compact")),
   {
     id: "media_player.full",
-    label: "Full",
-    description: "Artwork, transport, volume, mute and source.",
+    get label() {
+      return t("dashboards.widget.registry.label.full");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.media_player_full");
+    },
     domains: ["media_player"],
     sizes: ["medium", "large"],
     defaultSize: "medium",
     options: obj({
-      show_artwork: { type: "boolean", title: "Show artwork", default: true },
+      show_artwork: { type: "boolean", get title() {
+          return t("dashboards.widget.registry.opt.show_artwork");
+        }, default: true },
     }),
     component: MediaFull,
   },
@@ -292,8 +378,12 @@ const WIDGETS: WidgetDef[] = [
   tile("lock.tile", ["lock"]),
   {
     id: "lock.button",
-    label: "Big button",
-    description: "One large lock / unlock button.",
+    get label() {
+      return t("dashboards.widget.registry.label.big_button");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.lock_button");
+    },
     domains: ["lock"],
     sizes: ["small"],
     defaultSize: "small",
@@ -303,8 +393,12 @@ const WIDGETS: WidgetDef[] = [
   // ---------- select / number ----------
   {
     id: "heating.overview",
-    label: "Heating",
-    description: "House heating at a glance: power, today's cost, tariff, mode and every room.",
+    get label() {
+      return t("dashboards.widget.registry.label.heating");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.heating_overview");
+    },
     domains: ["select"],
     supports: (st) => st?.entity_id === "select.heating_mode",
     sizes: ALL,
@@ -313,22 +407,30 @@ const WIDGETS: WidgetDef[] = [
     lazy: true,
     component: HeatingOverview,
   },
-  tile("select.dropdown", ["select", "input_select"], "A dropdown of the options."),
+  tile("select.dropdown", ["select", "input_select"], () => t("dashboards.widget.registry.desc.select_dropdown")),
   {
     id: "select.buttons",
-    label: "Buttons",
-    description: "One button per option.",
+    get label() {
+      return t("dashboards.widget.registry.label.buttons");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.select_buttons");
+    },
     domains: ["select", "input_select"],
     supports: (st) => list(st?.attributes.options).length > 0 && list(st?.attributes.options).length <= 12,
     sizes: SMALL_WIDE,
     defaultSize: "medium",
     component: SelectButtons,
   },
-  tile("number.slider", ["number", "input_number"], "A slider between min and max."),
+  tile("number.slider", ["number", "input_number"], () => t("dashboards.widget.registry.desc.number_slider")),
   {
     id: "number.stepper",
-    label: "Stepper",
-    description: "Minus / plus buttons in steps.",
+    get label() {
+      return t("dashboards.widget.registry.label.stepper");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.number_stepper");
+    },
     domains: ["number", "input_number"],
     sizes: ["small"],
     defaultSize: "small",
@@ -336,8 +438,12 @@ const WIDGETS: WidgetDef[] = [
   },
   {
     id: "number.input",
-    label: "Input",
-    description: "Type an exact value.",
+    get label() {
+      return t("dashboards.widget.registry.label.input");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.number_input");
+    },
     domains: ["number", "input_number"],
     sizes: ["small"],
     defaultSize: "small",
@@ -347,8 +453,12 @@ const WIDGETS: WidgetDef[] = [
   // ---------- remote (IR) ----------
   {
     id: "remote.buttons",
-    label: "Buttons",
-    description: "A grid of learned commands, plus learning new ones.",
+    get label() {
+      return t("dashboards.widget.registry.label.buttons");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.remote_buttons");
+    },
     domains: ["remote"],
     sizes: ALL,
     defaultSize: "medium",
@@ -356,10 +466,16 @@ const WIDGETS: WidgetDef[] = [
     options: obj({
       device: {
         type: "string",
-        title: "Device",
-        description: "Only this device's commands (empty = all).",
+        get title() {
+          return t("dashboards.widget.registry.opt.device");
+        },
+        get description() {
+          return t("dashboards.widget.registry.opt_hint.only_this_device");
+        },
       },
-      columns: { type: "integer", title: "Columns", minimum: 2, maximum: 6 },
+      columns: { type: "integer", get title() {
+          return t("dashboards.widget.registry.opt.columns");
+        }, minimum: 2, maximum: 6 },
     }),
     component: RemoteButtons,
   },
@@ -368,8 +484,12 @@ const WIDGETS: WidgetDef[] = [
   // Forecast (with the condition illustration) is the weather default; listed first so it wins over the tile.
   {
     id: "weather.forecast",
-    label: "Forecast",
-    description: "Current conditions and a daily forecast.",
+    get label() {
+      return t("dashboards.widget.registry.label.forecast");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.weather_forecast");
+    },
     domains: ["weather"],
     sizes: ["medium", "large"],
     defaultSize: "medium",
@@ -377,7 +497,9 @@ const WIDGETS: WidgetDef[] = [
     options: obj({
       days: {
         type: "integer",
-        title: "Days",
+        get title() {
+          return t("dashboards.widget.registry.opt.days");
+        },
         minimum: 3,
         maximum: 7,
         default: 5,
@@ -385,24 +507,32 @@ const WIDGETS: WidgetDef[] = [
     }),
     component: WeatherForecast,
   },
-  tile("weather.compact", ["weather"], "Temperature and humidity."),
+  tile("weather.compact", ["weather"], () => t("dashboards.widget.registry.desc.weather_compact")),
 
   // ---------- helpers & newer domains ----------
   {
     id: "timer.countdown",
-    label: "Countdown",
-    description: "Remaining time with start, pause and cancel.",
+    get label() {
+      return t("dashboards.widget.registry.label.countdown");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.timer_countdown");
+    },
     domains: ["timer"],
     sizes: ALL,
     defaultSize: "small",
     isDefault: true,
     component: TimerWidget,
   },
-  tile("alarm.tile", ["alarm_control_panel"], "State of the alarm panel."),
+  tile("alarm.tile", ["alarm_control_panel"], () => t("dashboards.widget.registry.desc.alarm_tile")),
   {
     id: "alarm.keypad",
-    label: "Keypad",
-    description: "Code keypad, arm modes and disarm.",
+    get label() {
+      return t("dashboards.widget.registry.label.keypad");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.alarm_keypad");
+    },
     domains: ["alarm_control_panel"],
     sizes: ["medium", "large"],
     defaultSize: "large",
@@ -410,8 +540,12 @@ const WIDGETS: WidgetDef[] = [
   },
   {
     id: "todo.list",
-    label: "List",
-    description: "Items with add, complete, reorder and remove.",
+    get label() {
+      return t("dashboards.widget.registry.label.list");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.todo_list");
+    },
     domains: ["todo"],
     sizes: ["medium", "large"],
     defaultSize: "medium",
@@ -420,8 +554,12 @@ const WIDGETS: WidgetDef[] = [
   },
   {
     id: "calendar.agenda",
-    label: "Agenda",
-    description: "The next 7 days, grouped by day; the event in progress is marked.",
+    get label() {
+      return t("dashboards.widget.registry.label.agenda");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.calendar_agenda");
+    },
     domains: ["calendar"],
     sizes: ["medium", "large"],
     defaultSize: "medium",
@@ -430,8 +568,12 @@ const WIDGETS: WidgetDef[] = [
   },
   {
     id: "vacuum.controls",
-    label: "Controls",
-    description: "Activity and battery, clean or pause, send home, locate and suction level.",
+    get label() {
+      return t("dashboards.widget.registry.label.controls");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.vacuum_controls");
+    },
     domains: ["vacuum"],
     sizes: SMALL_WIDE,
     defaultSize: "medium",
@@ -440,8 +582,12 @@ const WIDGETS: WidgetDef[] = [
   },
   {
     id: "humidifier.controls",
-    label: "Controls",
-    description: "On/off, target humidity, mode and the current reading.",
+    get label() {
+      return t("dashboards.widget.registry.label.controls");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.humidifier_controls");
+    },
     domains: ["humidifier"],
     sizes: SMALL_WIDE,
     defaultSize: "medium",
@@ -450,8 +596,12 @@ const WIDGETS: WidgetDef[] = [
   },
   {
     id: "water_heater.controls",
-    label: "Controls",
-    description: "Water temperature, target stepper, operation mode and power.",
+    get label() {
+      return t("dashboards.widget.registry.label.controls");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.water_heater_controls");
+    },
     domains: ["water_heater"],
     sizes: SMALL_WIDE,
     defaultSize: "medium",
@@ -460,8 +610,12 @@ const WIDGETS: WidgetDef[] = [
   },
   {
     id: "lawn_mower.controls",
-    label: "Controls",
-    description: "Activity, mow or pause, send to dock.",
+    get label() {
+      return t("dashboards.widget.registry.label.controls");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.lawn_mower_controls");
+    },
     domains: ["lawn_mower"],
     sizes: SMALL_WIDE,
     defaultSize: "medium",
@@ -470,8 +624,12 @@ const WIDGETS: WidgetDef[] = [
   },
   {
     id: "event.last",
-    label: "Last event",
-    description: "What happened last (e.g. a doorbell ring) and when.",
+    get label() {
+      return t("dashboards.widget.registry.label.last_event");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.event_last");
+    },
     domains: ["event"],
     sizes: SMALL_WIDE,
     defaultSize: "small",
@@ -480,19 +638,27 @@ const WIDGETS: WidgetDef[] = [
   },
   {
     id: "image.picture",
-    label: "Picture",
-    description: "The current image, refreshed when it changes.",
+    get label() {
+      return t("dashboards.widget.registry.label.picture");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.image_picture");
+    },
     domains: ["image"],
     sizes: ["medium", "large"],
     defaultSize: "medium",
     isDefault: true,
     component: ImageWidget,
   },
-  tile("valve.tile", ["valve"], "State of the valve."),
+  tile("valve.tile", ["valve"], () => t("dashboards.widget.registry.desc.valve_tile")),
   {
     id: "valve.controls",
-    label: "Controls",
-    description: "Open, stop and close buttons, plus a position slider when supported.",
+    get label() {
+      return t("dashboards.widget.registry.label.controls");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.valve_controls");
+    },
     domains: ["valve"],
     sizes: SMALL_WIDE,
     defaultSize: "medium",
@@ -500,8 +666,12 @@ const WIDGETS: WidgetDef[] = [
   },
   {
     id: "update.card",
-    label: "Versions",
-    description: "Installed and latest version, skip a version.",
+    get label() {
+      return t("dashboards.widget.registry.label.versions");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.update_card");
+    },
     domains: ["update"],
     sizes: SMALL_WIDE,
     defaultSize: "medium",
@@ -512,27 +682,39 @@ const WIDGETS: WidgetDef[] = [
   // ---------- camera ----------
   {
     id: "camera.snapshot",
-    label: "Snapshot",
-    description: "Still image refreshed every few seconds (paused while the page is hidden), with name and state.",
+    get label() {
+      return t("dashboards.widget.registry.label.snapshot");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.camera_snapshot");
+    },
     domains: ["camera"],
     sizes: ALL,
     defaultSize: "medium",
     isDefault: true,
     options: obj({
-      interval: { type: "integer", title: "Refresh every (seconds)", minimum: 1, maximum: 3600, default: 10 },
+      interval: { type: "integer", get title() {
+          return t("dashboards.widget.registry.opt.refresh_every_seconds");
+        }, minimum: 1, maximum: 3600, default: 10 },
     }),
     component: CameraSnapshotWidget,
   },
   {
     id: "camera.live",
-    label: "Live",
-    description: "Live stream (WebRTC, MSE or MJPEG, with snapshot fallback), mute and PTZ controls.",
+    get label() {
+      return t("dashboards.widget.registry.label.live");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.camera_live");
+    },
     domains: ["camera"],
     sizes: ALL,
     defaultSize: "medium",
     lazy: true,
     options: obj({
-      show_ptz: { type: "boolean", title: "Show PTZ controls (PTZ cameras)", default: true },
+      show_ptz: { type: "boolean", get title() {
+          return t("dashboards.widget.registry.opt.show_ptz_controls_ptz");
+        }, default: true },
     }),
     component: CameraLiveWidget,
   },
@@ -540,8 +722,12 @@ const WIDGETS: WidgetDef[] = [
   // ---------- anything else ----------
   {
     id: "tile",
-    label: "Tile",
-    description: "Icon, name, state and a quick control.",
+    get label() {
+      return t("dashboards.widget.registry.label.tile");
+    },
+    get description() {
+      return t("dashboards.widget.registry.desc.tile");
+    },
     domains: ["*"],
     sizes: SMALL_WIDE,
     defaultSize: "small",
