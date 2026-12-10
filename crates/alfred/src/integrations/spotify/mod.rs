@@ -91,7 +91,7 @@ fn spec(o: &Map<String, Value>) -> Spec {
         token_url: format!("{accounts}/api/token"),
         scopes: SCOPES.iter().map(|s| (*s).to_owned()).collect(),
         pkce: true,
-        console_url: "https://developer.spotify.com/dashboard",
+        console_url: "https://developer.spotify.com/dashboard".into(),
         ..Default::default()
     }
 }

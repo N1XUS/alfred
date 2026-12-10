@@ -1,8 +1,9 @@
-//! Setup flows (admin) for built-in integrations and plugins, plugin config
-//! entries and plugin diagnostics. Contract: docs/api.md § Setup flows.
+//! Setup flows (admin) for built-in integrations and plugins (incl. entry
+//! flows: reauth / reconfigure / options), plugin config entries, and
+//! diagnostics of plugins and config entries. Contract: docs/api.md § Setup flows.
 
 use super::{redact_options, Admin, ApiResult, AppState};
-use crate::flows::{FlowView, StepInput};
+use crate::flows::{FlowView, StartReq, StepInput};
 use axum::extract::{Path, Query, State};
 use axum::http::header;
 use axum::response::IntoResponse;
@@ -17,17 +18,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/flows/{id}", get(current).post(step).delete(abort))
         .route("/api/plugin_entries/{entry_id}", put(update_entry).delete(delete_entry))
         .route("/api/plugins/{id}/diagnostics", get(diagnostics))
-}
-
-#[derive(Deserialize)]
-struct StartReq {
-    /// Integration or plugin domain.
-    handler: String,
-    #[serde(default)]
-    source: Option<String>,
-    /// Pre-filled values (discovery).
-    #[serde(default)]
-    prefill: Map<String, Value>,
+        .route("/api/integrations/entries/{entry_id}/diagnostics", get(entry_diagnostics))
 }
 
 /// Secrets in a created entry come back redacted.
@@ -40,7 +31,7 @@ fn redacted(s: &AppState, mut v: FlowView) -> Json<Value> {
 }
 
 async fn start(State(s): State<AppState>, _a: Admin, Json(r): Json<StartReq>) -> ApiResult<Json<Value>> {
-    let v = s.flows.start(r.handler.trim(), r.source.as_deref().unwrap_or("user"), r.prefill).await?;
+    let v = s.flows.start_with(r).await?;
     Ok(redacted(&s, v))
 }
 
@@ -83,7 +74,27 @@ struct DiagQuery {
 /// Download: `<plugin>-diagnostics.json` (redacted by the hub).
 async fn diagnostics(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Query(q): Query<DiagQuery>) -> ApiResult<impl IntoResponse> {
     let v = s.plugins.diagnostics(&id, q.entry_id.as_deref()).await?;
-    let body = serde_json::to_string_pretty(&v).unwrap_or_default();
-    let name = format!("attachment; filename=\"{}-diagnostics.json\"", id.replace(|c: char| !c.is_ascii_alphanumeric() && c != '_', ""));
-    Ok(([(header::CONTENT_TYPE, "application/json".to_owned()), (header::CONTENT_DISPOSITION, name)], body))
+    Ok(download(&id, &v))
+}
+
+/// Download: `<domain>-<entry>-diagnostics.json` of any config entry
+/// (built-in: entry, devices, entities, integration data; plugin entry: the
+/// plugin's diagnostics for it). Redacted by the hub.
+async fn entry_diagnostics(State(s): State<AppState>, _a: Admin, Path(entry_id): Path<String>) -> ApiResult<impl IntoResponse> {
+    let v = match s.integrations.entry(&entry_id) {
+        Some(_) => s.integrations.diagnostics(&entry_id).await?,
+        None => {
+            let e = s.plugins.entry(&entry_id).ok_or_else(|| anyhow::anyhow!("entry not found"))?;
+            let pid = s.plugins.plugin_for_domain(&e.domain).ok_or_else(|| anyhow::anyhow!("plugin for {} is not installed", e.domain))?;
+            s.plugins.diagnostics(&pid, Some(&entry_id)).await?
+        }
+    };
+    let domain = v.pointer("/entry/domain").or_else(|| v.pointer("/plugin/domain")).and_then(Value::as_str).unwrap_or("entry").to_owned();
+    Ok(download(&format!("{domain}-{entry_id}"), &v))
+}
+
+fn download(name: &str, v: &Value) -> impl IntoResponse {
+    let body = serde_json::to_string_pretty(v).unwrap_or_default();
+    let name = format!("attachment; filename=\"{}-diagnostics.json\"", name.replace(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-', ""));
+    ([(header::CONTENT_TYPE, "application/json".to_owned()), (header::CONTENT_DISPOSITION, name)], body)
 }

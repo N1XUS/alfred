@@ -777,7 +777,7 @@ async fn integrations(State(s): State<AppState>, _u: CurrentUser) -> Json<Value>
                     v
                 })
                 .collect();
-            json!({ "domain": i.domain(), "name": i.name(), "description": i.description(), "kind": "builtin", "config_schema": schema, "single_instance": i.single_instance(), "scannable": i.can_scan(), "config_flow": i.config_flow(), "configured": !es.is_empty(), "oauth2": oauth, "entries": es })
+            json!({ "domain": i.domain(), "name": i.name(), "description": i.description(), "kind": "builtin", "config_schema": schema, "single_instance": i.single_instance(), "scannable": i.can_scan(), "config_flow": i.config_flow(), "flows": s.flows.capabilities(i.domain()), "configured": !es.is_empty(), "oauth2": oauth, "entries": es })
         })
         .collect();
     for p in plugin_list(&s) {
@@ -792,7 +792,8 @@ async fn integrations(State(s): State<AppState>, _u: CurrentUser) -> Json<Value>
             vec![]
         };
         let domain = if p.multi_entry { p.domain.clone() } else { p.id.clone() };
-        out.push(json!({ "domain": domain, "name": p.name, "description": p.description, "kind": "plugin", "config_schema": p.config_schema, "configured": true, "config_flow": p.multi_entry, "multi_entry": p.multi_entry, "entries": es, "plugin": p }));
+        let flows = s.flows.capabilities(&domain);
+        out.push(json!({ "domain": domain, "name": p.name, "description": p.description, "kind": "plugin", "config_schema": p.config_schema, "configured": true, "config_flow": p.multi_entry, "multi_entry": p.multi_entry, "flows": flows, "entries": es, "plugin": p }));
     }
     Json(json!(out))
 }

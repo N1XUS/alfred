@@ -36,7 +36,7 @@ pub fn spec() -> Spec {
         scopes: vec!["read_thermostat".into(), "write_thermostat".into(), "read_station".into()],
         extra: vec![],
         pkce: false,
-        console_url: "https://dev.netatmo.com/apps/",
+        console_url: "https://dev.netatmo.com/apps/".into(),
         ..Default::default()
     }
 }

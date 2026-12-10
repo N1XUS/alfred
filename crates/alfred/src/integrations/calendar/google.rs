@@ -45,7 +45,7 @@ pub fn spec() -> Spec {
         // A refresh token on every consent (Google only sends it with prompt=consent).
         extra: vec![("access_type".into(), "offline".into()), ("prompt".into(), "consent".into())],
         pkce: true,
-        console_url: "https://console.cloud.google.com/apis/credentials",
+        console_url: "https://console.cloud.google.com/apis/credentials".into(),
         ..Default::default()
     };
     #[cfg(test)]
