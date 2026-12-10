@@ -19,6 +19,7 @@
 //! `oauth2/tokens/<entry_id>`); handlers never see refresh tokens or secrets.
 
 use crate::core::Hub;
+use crate::i18n::Msg;
 use crate::integrations::oauth2::{self, Token};
 use crate::integrations::{validate_options, ConfigEntry, EntryStatus, Integration, IntegrationManager};
 use crate::plugins::PluginManager;
@@ -144,6 +145,11 @@ impl<'de> Deserialize<'de> for MenuOption {
 
 fn empty_schema() -> Value {
     json!({ "type": "object", "properties": {} })
+}
+
+/// Abort for a plugin that cannot run a setup flow now (not running, or options-only).
+fn plugin_not_ready(e: anyhow::Error) -> FlowResult {
+    FlowResult::abort("plugin_not_ready").with_msg(Msg::new("flows.abort.plugin_not_ready").p("error", e.to_string()))
 }
 
 fn valid_id(s: &str) -> bool {
@@ -589,12 +595,14 @@ impl FlowManager {
         };
         let pre = match &handler {
             _ if is_entry_flow => match &handler {
-                Handler::Plugin(pid) if how == How::Handler => self.plugins.flow_precheck(pid).err().map(|e| FlowResult::abort("plugin_not_ready").with_description(e.to_string())),
+                Handler::Plugin(pid) if how == How::Handler => self.plugins.flow_precheck(pid).err().map(plugin_not_ready),
                 _ => None,
             },
-            Handler::Builtin(i) if i.single_instance() && !self.existing(&handler, &domain).is_empty() => Some(FlowResult::abort("single_instance_allowed").with_description(format!("{} is already set up (one instance only).", i.name()))),
-            Handler::Builtin(i) if i.oauth2().is_some() && !i.config_flow() => Some(FlowResult::abort("use_oauth_connect").with_description(format!("{} signs in with an account: use Connect.", i.name()))),
-            Handler::Plugin(pid) => self.plugins.flow_precheck(pid).err().map(|e| FlowResult::abort("plugin_not_ready").with_description(e.to_string())),
+            Handler::Builtin(i) if i.single_instance() && !self.existing(&handler, &domain).is_empty() => {
+                Some(FlowResult::abort("single_instance_allowed").with_msg(Msg::new("flows.abort.single_instance_allowed")))
+            }
+            Handler::Builtin(i) if i.oauth2().is_some() && !i.config_flow() => Some(FlowResult::abort("use_oauth_connect").with_msg(Msg::new("flows.abort.use_oauth_connect").p("name", i.name()))),
+            Handler::Plugin(pid) => self.plugins.flow_precheck(pid).err().map(plugin_not_ready),
             _ => None,
         };
         let first_step = match how {
@@ -818,12 +826,12 @@ impl FlowManager {
                 opts.extend(options.clone());
                 let token = self.tokens.lock().remove(&flow.id).map(|(_, t)| t);
                 let r = match &flow.entry {
-                    Some(e) => self.update_existing(&flow.handler, e, opts, token).await.map_err(|e| ("update_failed", e)),
-                    None => self.create(&flow.handler, &flow.domain, title, opts, token).await.map_err(|e| ("create_failed", e)),
+                    Some(e) => self.update_existing(&flow.handler, e, opts, token).await.map_err(|e| ("update_failed", "flows.abort.update_failed", e)),
+                    None => self.create(&flow.handler, &flow.domain, title, opts, token).await.map_err(|e| ("create_failed", "flows.abort.create_failed", e)),
                 };
                 match r {
                     Ok(st) => view.entry = Some(st),
-                    Err((reason, e)) => view.result = FlowResult::abort(reason).with_description(format!("{e:#}")),
+                    Err((reason, key, e)) => view.result = FlowResult::abort(reason).with_msg(Msg::new(key).p("error", format!("{e:#}"))),
                 }
                 if let Handler::Plugin(pid) = &flow.handler {
                     self.plugins.flow_abort(pid, &flow.id);

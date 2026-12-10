@@ -71,5 +71,10 @@
   "repairs.reset_failed.description": "Нічого не видалено; ваші дані без змін. Причина: {reason}",
   "repairs.reset_failed.title": "Скидання не завершилося",
   "repairs.reset_leftovers.description": "Скидання завершено, але не вдалося видалити: {files}.",
-  "repairs.reset_leftovers.title": "Після скидання залишилися деякі файли"
+  "repairs.reset_leftovers.title": "Після скидання залишилися деякі файли",
+  "flows.abort.single_instance_allowed": "Можна налаштувати лише одне таке, і воно вже є.",
+  "flows.abort.plugin_not_ready": "Плагін не може почати налаштування: {error}",
+  "flows.abort.use_oauth_connect": "{name} входить через обліковий запис: натисніть «Підключити».",
+  "flows.abort.create_failed": "Не вдалося створити запис: {error}",
+  "flows.abort.update_failed": "Не вдалося зберегти зміни: {error}"
 }

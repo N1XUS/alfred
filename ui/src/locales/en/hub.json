@@ -71,5 +71,10 @@
   "repairs.reset_failed.description": "Nothing was erased; your data is as it was. Reason: {reason}",
   "repairs.reset_failed.title": "The reset didn't finish",
   "repairs.reset_leftovers.description": "The reset finished, but these could not be removed: {files}.",
-  "repairs.reset_leftovers.title": "Some files were left after the reset"
+  "repairs.reset_leftovers.title": "Some files were left after the reset",
+  "flows.abort.single_instance_allowed": "Only one of these can be set up, and it already is.",
+  "flows.abort.plugin_not_ready": "The plugin can't start a setup: {error}",
+  "flows.abort.use_oauth_connect": "{name} signs in with an account: use Connect.",
+  "flows.abort.create_failed": "The entry could not be created: {error}",
+  "flows.abort.update_failed": "The changes could not be saved: {error}"
 }

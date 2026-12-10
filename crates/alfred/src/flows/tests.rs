@@ -228,6 +228,12 @@ async fn oauth_integrations_point_to_connect() {
     let (fm, _im, _d) = manager();
     let v = fm.start("cloud", "user", Map::new()).await.unwrap();
     assert!(matches!(&v.result, FlowResult::Abort { reason, .. } if reason == "use_oauth_connect"), "{v:?}");
+    // Translatable: the UI renders `hub.flows.abort.use_oauth_connect` with the integration name.
+    let FlowResult::Abort { description, i18n, .. } = &v.result else { unreachable!() };
+    let i18n = i18n.as_ref().expect("i18n");
+    assert_eq!(i18n["description"], "flows.abort.use_oauth_connect");
+    assert!(i18n["params"]["name"].is_string(), "{i18n}");
+    assert!(description.as_deref().is_some_and(|d| d.ends_with("signs in with an account: use Connect.")), "{description:?}");
 }
 
 #[tokio::test]
