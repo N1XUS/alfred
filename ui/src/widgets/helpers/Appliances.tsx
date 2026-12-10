@@ -2,6 +2,7 @@
 // event (last press / ring) and image (still picture) cards.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed } from "@rivetjs/reactivity";
+import { Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Bell, House, ImageOff, Minus, Pause, Play, Plus, Power } from "lucide";
 import { hubUrl } from "../../api/camera.ts";
@@ -239,17 +240,24 @@ export function EventWidget(props: WidgetProps) {
 /** The entity's current picture (`entity_picture`, refreshed when the image changes). */
 export function ImageView(props: { entityId: string; class?: string }) {
   const st = entity(props.entityId);
+  // An unavailable / unknown image has no picture to serve: asking the image proxy would only fail (401 / 404).
+  const unavailable = () => st()?.state === "unavailable";
   const src = () => {
     const p = st()?.attributes.entity_picture;
-    return typeof p === "string" && p ? hubUrl(p) : undefined;
+    return !unavailable() && typeof p === "string" && p ? hubUrl(p) : undefined;
   };
-  return src() ? (
-    <img src={src()} alt={String(st()?.attributes.friendly_name ?? props.entityId)} class={["w-full rounded-lg bg-surface-secondary object-contain", props.class]} loading="lazy" />
-  ) : (
-    <div class={["flex w-full items-center justify-center gap-2 rounded-lg bg-surface-secondary py-8 text-sm text-muted", props.class]}>
-      <Icon icon={ImageOff} size={16} />
-      No image yet
-    </div>
+  return (
+    <Show
+      when={src()}
+      fallback={
+        <div class={["flex w-full items-center justify-center gap-2 rounded-lg bg-surface-secondary py-8 text-sm text-muted", props.class]}>
+          <Icon icon={ImageOff} size={16} />
+          {unavailable() ? "Image unavailable" : "No image yet"}
+        </div>
+      }
+    >
+      <img src={src()} alt={String(st()?.attributes.friendly_name ?? props.entityId)} class={["w-full rounded-lg bg-surface-secondary object-contain", props.class]} loading="lazy" />
+    </Show>
   );
 }
 
