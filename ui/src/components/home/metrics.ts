@@ -1,5 +1,5 @@
 // Glanceable home metrics, derived from websocket entity state (deltas) and the shared heating status. No timers here.
-import { computed, signal } from "@rivetjs/reactivity";
+import { computed } from "@rivetjs/reactivity";
 import { heating } from "../../api/heating.ts";
 import { domainOf, entityName } from "../../api/store.ts";
 import { entity, entityIds } from "../../api/ws.ts";
@@ -38,8 +38,6 @@ export const today = computed(() => {
   return h?.configured ? h.today : null;
 });
 
-/** Wall clock for relative texts ("empty for 25 min"); ticked by the home page (once a minute), not by a timer here. */
-export const now = signal(Date.now());
 
 /** Heating zones running right now (from the shared heating status). */
 const heatingZones = computed(() => (heating()?.zones ?? []).filter((z) => z.hvac_action === "heating"));

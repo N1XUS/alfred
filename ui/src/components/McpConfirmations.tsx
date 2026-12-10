@@ -14,8 +14,9 @@ import { Button } from "@rivetjs/ui/button";
 import { toast } from "@rivetjs/ui/toast";
 import { Check, ShieldAlert, X } from "lucide";
 import { mcpApi, type McpConfirmation } from "../api/mcp.ts";
-import { connection, subscribeEvents } from "../api/ws.ts";
+import { connection } from "../api/ws.ts";
 import { attempt } from "../api/store.ts";
+import { onHubEvent, poll } from "./live.tsx";
 
 /** Fallback poll while the websocket is not connected. */
 const OFFLINE_POLL_MS = 15000;
@@ -155,12 +156,7 @@ function Card(props: { c: McpConfirmation }) {
 
 export function McpConfirmations(props: { placement?: ApprovalPlacement; class?: string }) {
   // Slow fallback poll only while the socket is down.
-  clientEffect(() => {
-    if (connection() === "connected") return;
-    void refreshConfirmations();
-    const id = setInterval(() => void refreshConfirmations(), OFFLINE_POLL_MS);
-    return () => clearInterval(id);
-  });
+  poll(OFFLINE_POLL_MS, () => void refreshConfirmations(), { immediate: true, when: () => connection() !== "connected" });
   // Countdown tick, only while something is pending.
   clientEffect(() => {
     if (!pending().length) return;
@@ -169,12 +165,7 @@ export function McpConfirmations(props: { placement?: ApprovalPlacement; class?:
     return () => clearInterval(id);
   });
   // Push refresh: fetch and (re)subscribe whenever the socket is (re)connected.
-  clientEffect(() => {
-    if (connection() !== "connected") return;
-    void refreshConfirmations();
-    const offs = EVENTS.map((e) => subscribeEvents(e, () => void refreshConfirmations()));
-    return () => offs.forEach((off) => off());
-  });
+  onHubEvent(EVENTS, () => void refreshConfirmations(), { refresh: true });
   const placement = () => PLACEMENT[props.placement ?? "auto"];
   const below = () => (props.placement ?? "auto") === "top";
 

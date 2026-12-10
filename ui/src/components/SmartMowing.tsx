@@ -2,7 +2,7 @@
 // Everyone sees today's plan; admins turn it on and edit the times and days.
 import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
-import { clientEffect, For, Show } from "@rivetjs/runtime/dom";
+import { For, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Switch } from "@rivetjs/ui/switch";
 import { toast } from "@rivetjs/ui/toast";
@@ -11,6 +11,7 @@ import { getSmartMowing, removeSmartMowing, setSmartMowing, type SmartMower, typ
 import { attempt, isAdmin } from "../api/store.ts";
 import { TimeInput } from "./DateTimeInputs.tsx";
 import { Pick } from "./Pick.tsx";
+import { poll } from "./live.tsx";
 
 const HOURS = [1, 1.5, 2, 3, 4, 5, 6, 8].map((h) => ({ value: String(h), label: `${h} h` }));
 const DAYS = [
@@ -57,11 +58,7 @@ export function SmartMowing(props: { entityId: string }) {
     }
     loaded.set(true);
   };
-  clientEffect(() => {
-    void load();
-    const id = setInterval(() => void load(), 60_000);
-    return () => clearInterval(id);
-  });
+  poll(60_000, () => void load(), { immediate: true });
   const save = (d: Partial<SmartMower>, done?: string) =>
     attempt(async () => {
       await setSmartMowing({ entity_id: props.entityId, ...d });

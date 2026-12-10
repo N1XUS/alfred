@@ -12,20 +12,15 @@ import { entity } from "../../api/ws.ts";
 import { MediaBrowser } from "../../components/MediaBrowser.tsx";
 import { mmss } from "../../lib/format.ts";
 import { canBrowseMedia, canPlayMedia, canSeek } from "../caps.ts";
+import { ticker } from "../../components/live.tsx";
 
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
 /** Position bar from media_position + media_position_updated_at (extrapolated while playing) + media_duration. */
 export function MediaProgress(props: { entityId: string }) {
   const st = entity(props.entityId);
-  const clock = signal(0); // ms; 0 until the browser ticks (same markup on server and client)
   const playing = () => st()?.state === "playing";
-  clientEffect(() => {
-    if (!playing()) return;
-    clock.set(Date.now());
-    const id = setInterval(() => clock.set(Date.now()), 1000);
-    return () => clearInterval(id);
-  });
+  const clock = ticker(1000, playing); // ms; 0 until the browser ticks (same markup on server and client)
   const duration = computed(() => num(st()?.attributes.media_duration) ?? 0);
   const position = computed(() => {
     const a = st()?.attributes;

@@ -3,7 +3,7 @@
 // Polls `wifi_sensing.list_nodes` every 3 s while the tab is visible.
 import { Icon } from "@rivetjs/kit/icon";
 import { signal, untrack } from "@rivetjs/reactivity";
-import { clientEffect, For, Match, Show, Switch } from "@rivetjs/runtime/dom";
+import { For, Match, Show, Switch } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { Activity, Wifi } from "lucide";
@@ -14,6 +14,7 @@ import { Empty, LoadError, Loading, PageHeader, SectionTitle } from "../componen
 import { confirm } from "../components/confirm.tsx";
 import { now, relativeTime } from "../lib/format.ts";
 import { attempt } from "../api/store.ts";
+import { poll } from "../components/live.tsx";
 
 const POLL_MS = 3000;
 
@@ -36,14 +37,7 @@ export function WifiSensing(_props: Record<string, never> = {}) {
       error.set(errorMessage(err));
     }
   };
-  clientEffect(() => {
-    const tick = () => {
-      if (!document.hidden) void refresh();
-    };
-    tick();
-    const id = setInterval(tick, POLL_MS);
-    return () => clearInterval(id);
-  });
+  poll(POLL_MS, () => !document.hidden && void refresh(), { immediate: true });
   const load = () => (data() ? "ok" : error() ? "error" : "loading");
 
   return (

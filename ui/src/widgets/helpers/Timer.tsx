@@ -1,7 +1,6 @@
 // timer.countdown: live countdown of a timer helper with start / pause / cancel (and finish in the detail dialog).
 import { Icon } from "@rivetjs/kit/icon";
-import { computed, signal } from "@rivetjs/reactivity";
-import { clientEffect } from "@rivetjs/runtime/dom";
+import { computed } from "@rivetjs/reactivity";
 import { Button } from "@rivetjs/ui/button";
 import { Pause, Play, SkipForward, Square } from "lucide";
 import { callService, isUnavailable } from "../../api/store.ts";
@@ -10,19 +9,14 @@ import { entity } from "../../api/ws.ts";
 import { EntityTitle, WidgetFrame } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
 import { mmss, parseDuration } from "../../lib/format.ts";
+import { ticker } from "../../components/live.tsx";
 
 /** Seconds of an HA duration ("0:05:00", "1 day, 2:00:00"); 0 when unreadable. */
 const durationSeconds = (v: unknown): number => parseDuration(v) ?? 0;
 
 /** Remaining seconds, ticking while the timer runs. */
 function useRemaining(st: () => State | undefined) {
-  const now = signal(0);
-  clientEffect(() => {
-    if (st()?.state !== "active") return;
-    now.set(Date.now());
-    const id = setInterval(() => now.set(Date.now()), 250);
-    return () => clearInterval(id);
-  });
+  const now = ticker(250, () => st()?.state === "active");
   return computed(() => {
     const s = st();
     if (!s) return 0;

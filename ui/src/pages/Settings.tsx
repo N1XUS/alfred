@@ -77,6 +77,7 @@ import {
 import { setTheme, theme } from "../lib/theme.ts";
 import { navigate } from "../router.ts";
 import { copy } from "../lib/clipboard.ts";
+import { poll } from "../components/live.tsx";
 
 type SectionId =
   | "general"
@@ -1445,9 +1446,8 @@ function RemoteSection() {
   };
   clientEffect(() => {
     void load(true);
-    const id = setInterval(() => void load(), 5000);
-    return () => clearInterval(id);
   });
+  poll(5000, () => void load());
 
   const save = async () => {
     saving.set(true);

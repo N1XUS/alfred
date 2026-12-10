@@ -20,7 +20,6 @@ import { toast } from "@rivetjs/ui/toast";
 import { ArrowLeft, CircleCheck, EllipsisVertical, KeyRound, Minus, PencilLine, Plus, Radio, Route, ShieldAlert, SlidersHorizontal } from "lucide";
 import { errorMessage } from "../api/client.ts";
 import { attempt } from "../api/store.ts";
-import { connection, subscribeEvents } from "../api/ws.ts";
 import {
   SECURITY_CLASSES,
   zwaveApi,
@@ -34,6 +33,7 @@ import { Empty, FIELD, LoadError, Loading, PageHeader, Panel } from "../componen
 import { confirm } from "../components/confirm.tsx";
 import { navigate } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
+import { onHubEvent, poll } from "../components/live.tsx";
 
 const STATUS_COLOR: Record<string, "success" | "danger" | "warning" | "default" | "accent"> = {
   alive: "success",
@@ -68,15 +68,8 @@ export function ZwavePanel(props: { entryId: string }) {
     void refresh();
   });
   // Poll: every 2 s while inclusion / exclusion / rebuild runs, else every 10 s (node status, interview stage).
-  clientEffect(() => {
-    const ms = busy() ? 2000 : 10000;
-    const id = setInterval(() => void refresh(), ms);
-    return () => clearInterval(id);
-  });
-  clientEffect(() => {
-    if (connection() !== "connected") return;
-    return subscribeEvents("zwave_js_inclusion", () => void refresh());
-  });
+  poll(() => (busy() ? 2000 : 10000), () => void refresh());
+  onHubEvent("zwave_js_inclusion", () => void refresh());
 
   const nodes = computed(() => [...(status()?.nodes ?? [])].sort((a, b) => a.node_id - b.node_id));
   const loadState = computed(() => (status() ? "ok" : error() ? "error" : "loading"));

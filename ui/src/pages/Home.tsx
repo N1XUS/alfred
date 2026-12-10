@@ -19,10 +19,9 @@ import { BriefCard } from "../components/home/BriefCard.tsx";
 import { brief, refreshBrief } from "../lib/brief.ts";
 import { InterviewCard } from "../components/home/Interview.tsx";
 import { interview, interviewClosed, interviewFloor, loadInterview, restartInterview } from "../api/interview.ts";
-import { connection, subscribeEvents } from "../api/ws.ts";
 import { DeviceCard, DeviceRow, GlassCard, RoomCard } from "../components/home/Cards.tsx";
 import { Composer } from "../components/home/Composer.tsx";
-import { alerts, lightsOn, now, openings, summaryParts } from "../components/home/metrics.ts";
+import { alerts, lightsOn, openings, summaryParts } from "../components/home/metrics.ts";
 import { roomLiveMap, type RoomLive } from "../components/house/live.ts";
 import type { ViewMode } from "../components/house/geom.ts";
 import { webglTier } from "../components/house/tier.ts";
@@ -32,6 +31,7 @@ import { activeId, ask, loadConversations, openConversation, sheetOpen } from ".
 import { navigate, route } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
 import { money } from "../lib/format.ts";
+import { onHubEvent, poll } from "../components/live.tsx";
 
 // The renderer (and anything heavy it pulls in) is its own chunk: the summary + composer paint first.
 const HouseScene = lazyComponent(
@@ -68,25 +68,16 @@ export function Home() {
   });
   clientEffect(() => watchHeating());
   // What Alfred did on its own (everyone sees it; undo is for admins)
-  clientEffect(() => {
-    void refreshBrief();
-    const t = setInterval(() => void refreshBrief(), 2 * 60_000);
-    return () => clearInterval(t);
-  });
-  clientEffect(() => {
-    if (!isAdmin()) return;
-    const refresh = () => {
+  poll(2 * 60_000, () => void refreshBrief(), { immediate: true });
+  poll(
+    5 * 60_000,
+    () => {
       void refreshRepairs();
       void refreshIdeas();
-    };
-    refresh();
-    const t = setInterval(refresh, 5 * 60_000);
-    return () => clearInterval(t);
-  });
-  clientEffect(() => {
-    if (connection() !== "connected") return;
-    return subscribeEvents("house_updated", () => void loadHouse());
-  });
+    },
+    { immediate: true, when: isAdmin },
+  );
+  onHubEvent("house_updated", () => void loadHouse());
   // First-run interview (admins): shown in the composer's place while it runs, and its summary once it ends.
   const sawInterview = signal(false);
   clientEffect(() => {
@@ -107,12 +98,6 @@ export function Home() {
     importing.set(false);
     const iv = interview();
     if (iv?.active && iv.step === "floors" && !iv.house_from_interview) void restartInterview().catch(() => {});
-  });
-  // relative texts ("empty for 25 min"): one tick a minute, only while the home page is mounted
-  clientEffect(() => {
-    now.set(Date.now());
-    const id = setInterval(() => now.set(Date.now()), 60_000);
-    return () => clearInterval(id);
   });
   // `#/?chat=<id>` (sidebar recents) opens that conversation in the sheet; `#/?room=<id>` (sidebar rooms) its card.
   clientEffect(() => {

@@ -2,7 +2,7 @@
 // TVs that need their own accessory-mode entry, and the reset-pairing action.
 import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
-import { clientEffect, For, Show } from "@rivetjs/runtime/dom";
+import { For, Show } from "@rivetjs/runtime/dom";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
@@ -12,6 +12,7 @@ import { homekitApi } from "../api/homekit.ts";
 import { attempt, entityName, isAdmin } from "../api/store.ts";
 import { confirm } from "./confirm.tsx";
 import { Loaded, useLoad } from "./common.tsx";
+import { poll } from "./live.tsx";
 
 const KIND_LABEL: Record<string, string> = {
   light: "Light",
@@ -47,11 +48,8 @@ export function HomeKitPanel(props: { entryId: string; onEntriesChanged: () => v
   const { data: status, reload: load } = loader;
   const busy = signal(false);
 
-  clientEffect(() => {
-    // Pairing happens on the phone: refresh while the panel is open.
-    const id = setInterval(() => void load(), 5000);
-    return () => clearInterval(id);
-  });
+  // Pairing happens on the phone: refresh while the panel is open.
+  poll(5000, () => void load());
 
   const reset = async () => {
     const yes = await confirm({

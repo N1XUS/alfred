@@ -18,7 +18,6 @@ import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
 import { BatteryLow, BatteryMedium, BatteryFull, EllipsisVertical, ExternalLink, PencilLine, Plus, Radio, RadioTower, SearchX, Square } from "lucide";
 import { attempt } from "../api/store.ts";
-import { connection, subscribeEvents } from "../api/ws.ts";
 import { PERMIT_JOIN_MAX, refreshZigbee, zigbeeApi, zigbeeError, zigbeeStatus, type Z2mBridge, type Z2mDevice } from "../api/zigbee.ts";
 import { Empty, FIELD, FIELD_CLASS, LoadError, Loading, PageHeader, Panel } from "../components/common.tsx";
 import { confirm } from "../components/confirm.tsx";
@@ -27,6 +26,7 @@ import { startPairing, ZigbeePairingDialog } from "../components/ZigbeePairing.t
 import { mmss, now, relativeTime } from "../lib/format.ts";
 import { navigate } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
+import { onHubEvent, ticker } from "../components/live.tsx";
 
 interface Row {
   id: string;
@@ -79,25 +79,14 @@ export function Zigbee(_props: Record<string, never> = {}) {
   clientEffect(() => {
     void refreshZigbee();
   });
-  clientEffect(() => {
-    if (connection() !== "connected") return;
-    void refreshZigbee();
-    return subscribeEvents("zigbee2mqtt_updated", () => void refreshZigbee());
-  });
+  onHubEvent("zigbee2mqtt_updated", () => void refreshZigbee(), { refresh: true });
 
   const bridge = computed(() => zigbeeStatus()?.bridge ?? null);
   const bridgeOnline = computed(() => bridge()?.state === "online");
 
   // ---------- permit-join countdown (ticks only while pairing is open) ----------
-  const tick = signal(0);
   const permitEnd = computed(() => (bridge()?.permit_join ? (bridge()?.permit_join_end ?? null) : null));
-  clientEffect(() => {
-    const end = permitEnd();
-    if (!end) return;
-    tick.set(Date.now());
-    const id = setInterval(() => tick.set(Date.now()), 1000);
-    return () => clearInterval(id);
-  });
+  const tick = ticker(1000, () => !!permitEnd());
   const remaining = computed(() => {
     const end = permitEnd();
     const t = tick();

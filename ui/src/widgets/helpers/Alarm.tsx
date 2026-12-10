@@ -1,7 +1,6 @@
 // alarm.keypad: alarm panel state, code keypad (numeric codes) or code field (text codes), arm modes and disarm.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
-import { clientEffect } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Input } from "@rivetjs/ui/input";
 import { Delete, House, LogOut, Luggage, Moon, ShieldEllipsis, ShieldOff, Siren } from "lucide";
@@ -14,6 +13,7 @@ import { num } from "../caps.ts";
 import { EntityTitle, WidgetFrame } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
 import { Tip } from "../../components/Tip.tsx";
+import { ticker } from "../../components/live.tsx";
 
 /** Arm modes: [service suffix, label, supported_features bit, icon]. */
 const MODES: [string, string, number, IconData][] = [
@@ -41,19 +41,13 @@ function tone(state: string | undefined): string {
 export function AlarmPanel(props: { entityId: string; compact?: boolean }) {
   const st = entity(props.entityId);
   const code = signal("");
-  const now = signal(0);
   const a = () => st()?.attributes ?? {};
   const format = () => a().code_format as string | null | undefined;
   const features = computed(() => num(a().supported_features) ?? 63);
   const modes = computed(() => MODES.filter((m) => features() & m[2]));
   const disarmed = () => st()?.state === "disarmed";
   const needCode = () => !!format() && (!disarmed() || a().code_arm_required !== false);
-  clientEffect(() => {
-    if (typeof st()?.attributes.delay_until !== "string") return;
-    now.set(Date.now());
-    const id = setInterval(() => now.set(Date.now()), 500);
-    return () => clearInterval(id);
-  });
+  const now = ticker(500, () => typeof st()?.attributes.delay_until === "string");
   const left = computed(() => {
     const d = st()?.attributes.delay_until;
     return typeof d === "string" && now() ? Math.max(0, (Date.parse(d) - now()) / 1000) : undefined;

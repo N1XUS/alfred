@@ -24,6 +24,7 @@ import { confirm } from "../components/confirm.tsx";
 import { navigate } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
 import { copy } from "../lib/clipboard.ts";
+import { poll } from "../components/live.tsx";
 
 /** Accept "MT:…" QR payloads and 11/21-digit manual codes (dashes / spaces ignored). */
 function validPairingCode(raw: string): boolean {
@@ -54,11 +55,7 @@ export function MatterPanel(props: { entryId: string }) {
       error.set(errorMessage(e));
     }
   }
-  clientEffect(() => {
-    void refresh();
-    const id = setInterval(() => void refresh(), 10000);
-    return () => clearInterval(id);
-  });
+  poll(10000, () => void refresh(), { immediate: true });
 
   const nodes = computed(() => [...(status()?.nodes ?? [])].sort((a, b) => a.node_id - b.node_id));
   const loadState = computed(() => (status() ? "ok" : error() ? "error" : "loading"));

@@ -10,9 +10,10 @@ import { Modal } from "@rivetjs/ui/modal";
 import { Spinner } from "@rivetjs/ui/spinner";
 import { CircleCheck, CircleX, Radio, TimerOff } from "lucide";
 import { attempt } from "../api/store.ts";
-import { connection, subscribeEvents } from "../api/ws.ts";
+import { connection } from "../api/ws.ts";
 import { PERMIT_JOIN_MAX, refreshZigbee, zigbeeApi, type Z2mLiveEvent } from "../api/zigbee.ts";
 import { mmss } from "../lib/format.ts";
+import { onHubEvent } from "./live.tsx";
 
 type JoinStatus = "joined" | "interviewing" | "successful" | "failed";
 
@@ -62,14 +63,15 @@ export function ZigbeePairingDialog(props: { open: Signal<boolean>; remaining: (
     if (props.open()) joined.set([]);
   });
 
-  clientEffect(() => {
-    if (!props.open() || connection() !== "connected") return;
-    return subscribeEvents("zigbee2mqtt_event", (raw) => {
+  onHubEvent(
+    "zigbee2mqtt_event",
+    (raw) => {
       const ev = ((raw as { data?: unknown })?.data ?? raw) as Z2mLiveEvent;
       joined.update((l) => applyJoinEvent(l, ev));
       if (ev.type === "device_interview" && ev.data?.status !== "started") void refreshZigbee();
-    });
-  });
+    },
+    { when: () => props.open() },
+  );
 
   async function stopAndClose(): Promise<void> {
     await attempt(() => zigbeeApi.permitJoin(0), "Could not stop pairing", "Pairing stopped");

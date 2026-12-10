@@ -12,7 +12,7 @@ import { Box, Building2, Droplet, Flame, Info, Layers, Map as MapIcon, MapPinPlu
 import { watchHeating } from "../../api/heating.ts";
 import { house, houseError, loadHouse, type Compass, type DRoom, type HouseResponse } from "../../api/house.ts";
 import { callService, entityName } from "../../api/store.ts";
-import { connection, entity, subscribeEvents } from "../../api/ws.ts";
+import { entity } from "../../api/ws.ts";
 import { HeatingRoomCard } from "../heating/RoomCard.tsx";
 import { HeatingTiles } from "../heating/Tiles.tsx";
 import { EntityField } from "../EntityField.tsx";
@@ -25,6 +25,7 @@ import { chunkLoaded } from "../../lib/chunks.ts";
 import { lazyOptions } from "../common.tsx";
 import { webglTier } from "./tier.ts";
 import { Tip } from "../Tip.tsx";
+import { onHubEvent } from "../live.tsx";
 
 // three.js lives in its own chunk, fetched only when the 3D view is shown
 const House3D = lazyComponent(
@@ -40,10 +41,7 @@ export function HouseView(props: { tiles?: boolean; onDevice?: (entityId: string
   });
   clientEffect(() => watchHeating());
   // live reload after edits (re-subscribes whenever the socket reconnects)
-  clientEffect(() => {
-    if (connection() !== "connected") return;
-    return subscribeEvents("house_updated", () => void loadHouse());
-  });
+  onHubEvent("house_updated", () => void loadHouse());
 
   const view = computed(() => {
     const h = house();
