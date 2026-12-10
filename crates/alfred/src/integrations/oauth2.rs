@@ -95,11 +95,6 @@ pub fn client(hub: &Hub, domain: &str, spec: &Spec) -> Option<AppCredential> {
     }
 }
 
-/// Domains with stored credentials.
-pub fn credential_domains(hub: &Hub) -> Vec<String> {
-    hub.storage.scan::<AppCredential>(K_CRED).unwrap_or_default().into_iter().map(|(k, _)| k.trim_start_matches(K_CRED).to_owned()).collect()
-}
-
 // ------------------------------------------------------------------ tokens
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]

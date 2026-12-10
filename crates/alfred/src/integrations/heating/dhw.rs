@@ -14,7 +14,6 @@
 
 use super::config::*;
 use super::learn::{DhwLearned, Learned};
-use super::model::Inputs;
 use super::planner::Horizon;
 use chrono::{DateTime, Datelike, Duration, Timelike, Utc};
 use chrono_tz::Tz;
@@ -294,11 +293,6 @@ pub fn apply(cyls: &[Cyl], plans: &[DhwPlan], hz: &mut Horizon, n_sources: usize
             }
         }
     }
-}
-
-/// Model inputs of step `k` (without the buffer charge, which the planner decides).
-pub fn inputs_at(hz: &Horizon, k: usize) -> Inputs {
-    Inputs { buffer_charge: false, reserved_kw: hz.reserved_kw.get(k).copied().unwrap_or(0.0), source_busy: hz.source_busy.get(k).cloned().unwrap_or_default() }
 }
 
 /// Why-texts of a cylinder's jobs, e.g. "Hot water: charging 05:30–06:30, ready for the 06:30 peak".

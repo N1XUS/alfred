@@ -13,10 +13,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 
-fn d<T: Default>() -> T {
-    T::default()
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum KnobPolicy {
@@ -1485,7 +1481,3 @@ pub const SCHEDULE_TEMPLATES: [(&str, &str, &str); 5] = [
     ("office", "Office", "Weekdays 08:00–17:30"),
     ("bathroom", "Bathroom", "Comfort mornings 06:00–08:30 and evenings 18:00–22:30 (weekends from 07:30)"),
 ];
-
-pub fn d_default<T: Default>() -> T {
-    d()
-}
