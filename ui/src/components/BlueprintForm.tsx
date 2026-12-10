@@ -42,7 +42,7 @@ export function cleanInputs(values: Dict): Dict {
 }
 
 /** Required inputs without a value → message per input key. Selector checks happen on the hub. */
-export function validateInputs(bp: Blueprint, values: Dict): Record<string, string> {
+export function validateInputs(bp: { inputs: BlueprintInput[] }, values: Dict): Record<string, string> {
   const errors: Record<string, string> = {};
   for (const i of bp.inputs) if (i.required && isEmpty(values[i.key])) errors[i.key] = "Required";
   return errors;
@@ -117,7 +117,8 @@ function InputSectionBox(props: { section: string; description?: string; collaps
   );
 }
 
-function InputField(props: { input: BlueprintInput; value: () => unknown; onChange: (v: unknown) => void; error: () => string | undefined; idPrefix: string }) {
+/** One input: label, the control for its selector, then its error or description. */
+export function InputField(props: { input: BlueprintInput; value: () => unknown; onChange: (v: unknown) => void; error: () => string | undefined; idPrefix: string }) {
   const i = untrack(() => props.input);
   const id = `${props.idPrefix}-${i.key}`;
   const [type, opts] = selectorType(i.selector);
@@ -136,7 +137,8 @@ function InputField(props: { input: BlueprintInput; value: () => unknown; onChan
   );
 }
 
-function SelectorControl(props: {
+/** The native control for an HA selector (entity, device, area, number, time, select, …; JSON for the rest). */
+export function SelectorControl(props: {
   id: string;
   type: string;
   opts: Opts;

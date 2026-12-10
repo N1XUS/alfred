@@ -1,55 +1,44 @@
-// Run dialog for scripts with `fields:`: one input per field (from its HA-style selector), then
-// `script.turn_on` with the values as `variables`. Scripts without fields run straight away.
+// Run dialog for scripts with `fields:`: one control per field (from its HA selector, the same controls as blueprint
+// inputs), then `script.turn_on` with the values as `variables`. Scripts without fields run straight away.
 import { signal, type Signal } from "@rivetjs/reactivity";
-import type { Dict, JSONSchema, Script } from "../api/types.ts";
-import { cleanValues, SchemaForm, schemaDefaults, validateSchema } from "./SchemaForm.tsx";
+import type { BlueprintInput, Dict, Script, Selector } from "../api/types.ts";
+import { cleanInputs, InputField, validateInputs } from "./BlueprintForm.tsx";
 import { FormDialog } from "./common.tsx";
 
-type Field = { name?: string; description?: string; required?: boolean; default?: unknown; example?: unknown; selector?: Dict };
+type Field = { name?: string; description?: string; required?: boolean; default?: unknown; example?: unknown; selector?: Selector };
 
-/** HA script `fields` → JSON Schema for SchemaForm. Unknown selectors become text inputs. */
-function fieldsSchema(fields: Dict | undefined): JSONSchema {
-  const properties: Record<string, JSONSchema> = {};
-  const required: string[] = [];
-  for (const [key, raw] of Object.entries(fields ?? {})) {
+/** Selectors with their own control (see SelectorControl); `object` edits JSON. */
+const NATIVE = new Set(["entity", "device", "area", "number", "boolean", "select", "time", "duration", "action", "trigger", "condition", "target", "template", "text", "icon", "object"]);
+
+/** HA script `fields` → blueprint-style inputs. A field without a selector, or with one we do not render, is a text input. */
+function fieldInputs(fields: Dict | undefined): BlueprintInput[] {
+  return Object.entries(fields ?? {}).map(([key, raw]) => {
     const f = (raw ?? {}) as Field;
-    const sel = (f.selector ?? {}) as Dict;
-    const kind = Object.keys(sel)[0];
-    const opts = (sel[kind ?? ""] ?? {}) as Dict;
-    const hint = f.description ?? (f.example !== undefined ? `e.g. ${String(f.example)}` : undefined);
-    const p: JSONSchema = { title: f.name ?? key, description: hint, default: f.default };
-    if (kind === "number") Object.assign(p, { type: "number", minimum: opts.min, maximum: opts.max });
-    else if (kind === "boolean") p.type = "boolean";
-    else if (kind === "select" && Array.isArray(opts.options)) {
-      const o = opts.options as (string | { value: string; label?: string })[];
-      Object.assign(p, {
-        type: "string",
-        enum: o.map((x) => (typeof x === "string" ? x : x.value)),
-        enumNames: o.map((x) => (typeof x === "string" ? x : (x.label ?? x.value))),
-      });
-    } else if (kind === "entity") {
-      const d = opts.domain;
-      Object.assign(p, { type: "string", format: opts.multiple ? "entities" : "entity", "x-domains": d === undefined ? undefined : Array.isArray(d) ? d : [d] });
-    } else p.type = "string";
-    properties[key] = p;
-    if (f.required) required.push(key);
-  }
-  return { type: "object", properties, required };
+    return {
+      key,
+      name: f.name ?? key,
+      description: f.description ?? (f.example !== undefined ? `e.g. ${String(f.example)}` : undefined),
+      default: f.default,
+      selector: f.selector && NATIVE.has(Object.keys(f.selector)[0] ?? "") ? f.selector : { text: {} },
+      required: !!f.required,
+    };
+  });
 }
 
 export const hasFields = (s: Script) => Object.keys(s.fields ?? {}).length > 0;
 
 export function ScriptRunDialog(props: { script: Script; isOpen: Signal<boolean>; onRun: (variables: Dict) => Promise<boolean> }) {
-  const schema = fieldsSchema(props.script.fields);
-  const values = signal<Dict>(schemaDefaults(schema));
+  const inputs = fieldInputs(props.script.fields);
+  // Field defaults start filled in (HA only shows them; the script gets what the form sends).
+  const values = signal<Dict>(Object.fromEntries(inputs.filter((i) => i.default !== undefined).map((i) => [i.key, i.default])));
   const errors = signal<Record<string, string>>({});
   const busy = signal(false);
   const run = async () => {
-    const errs = validateSchema(schema, values());
+    const errs = validateInputs({ inputs }, values());
     errors.set(errs);
     if (Object.keys(errs).length) return;
     busy.set(true);
-    const ok = await props.onRun(cleanValues(values()));
+    const ok = await props.onRun(cleanInputs(values()));
     busy.set(false);
     if (ok) props.isOpen.set(false);
   };
@@ -63,7 +52,15 @@ export function ScriptRunDialog(props: { script: Script; isOpen: Signal<boolean>
         }}
       >
         {props.script.description && <p class="text-sm text-muted">{props.script.description}</p>}
-        {() => <SchemaForm schema={schema} values={values} errors={errors()} idPrefix={`run-${props.script.id}`} />}
+        {inputs.map((i) => (
+          <InputField
+            input={i}
+            value={() => values()[i.key]}
+            onChange={(v) => values.update((o) => ({ ...o, [i.key]: v }))}
+            error={() => errors()[i.key]}
+            idPrefix={`run-${props.script.id}`}
+          />
+        ))}
         <button type="submit" class="hidden" />
       </form>
     </FormDialog>
