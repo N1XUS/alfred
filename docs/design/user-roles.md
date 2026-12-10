@@ -249,10 +249,10 @@ Scope {
 - Guest: expiry rejects token; invite single-use; `local_only` via relay → 401.
 - Perf: 3k entities, 10 restricted users, 100 diffs/s → filter overhead < 1% CPU on armv7 (bench under `cargo test --release -- --ignored`).
 
-## 14. Open questions (only those that change the design)
+## 14. Decisions (2026-12-10)
 
-- Q1 Roles: is `owner` vs `admin` split wanted, or one `admin` role (owner = just first admin)? Affects user management and transfer flow.
-- Q2 Upgrade behaviour: existing members keep lock/alarm/garage control (grant on migration) or lose it until granted? Security vs. surprise.
-- Q3 Scripts run by a member: run as system (script = curated capability, proposed) or as the user (each step checked)?
-- Q4 Voice satellites: default role `restricted` + satellite's area, or `member` with full scope (today's behaviour minus sensitive)?
-- Q5 Guests: needed in phase 2 at all (personal-grade vs product, see roadmap "Open")? If personal-grade only, drop share links/kiosk and keep just `restricted`.
+- Q1 Owner: separate `owner` role (created at onboarding, can't be demoted/deleted by admins, can transfer ownership).
+- Q2 Upgrade: existing members keep lock/alarm/garage control (migration grants `sensitive`) + repair notice for owner.
+- Q3 Scripts run by a member: run as system; member needs `control` on the script entity.
+- Q4 Voice satellites: still open; phase 1 default = `restricted` + satellite's own area (doc proposal), revisit with voice work.
+- Q5 Guests: keep `guest` role in phase 1; share links + PIN + kiosk mode in phase 2.
