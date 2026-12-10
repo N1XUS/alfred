@@ -1,3 +1,4 @@
+// i18n: strict
 // A small YAML subset for the developer tools (service data, event data, state attributes), so people can paste the
 // YAML they know from Home Assistant docs. Pure: unit-tested by `npm test`.
 //
@@ -6,14 +7,47 @@
 // `|` / `>` block scalars. Not supported (an error, never a silent misread): anchors, aliases, tags, multi-document
 // streams, complex keys.
 
+import { t, type Params } from "./i18n.ts";
+
 export type DataFormat = "json" | "yaml";
 
+/** What went wrong (`developer.yaml.<code>` in the catalogs). */
+export type YamlErrorCode =
+  | "tabs"
+  | "multi_doc"
+  | "bad_quoted"
+  | "unsupported"
+  | "after_quote"
+  | "unexpected"
+  | "unclosed_quote"
+  | "expected_list"
+  | "expected_map"
+  | "empty_key"
+  | "multiline"
+  | "indent"
+  | "list_item"
+  | "expected_kv"
+  | "duplicate_key"
+  | "invalid_json"
+  | "not_mapping";
+
+/** A parse error: a code with its parameters and line; `message` is the text in the active language. */
 export class YamlError extends Error {
-  constructor(message: string, line?: number) {
-    super(line === undefined ? message : `Line ${line}: ${message}`);
+  readonly code: YamlErrorCode;
+  readonly params: Params;
+  readonly line?: number;
+  constructor(code: YamlErrorCode, params: Params = {}, line?: number) {
+    const text = t(`developer.yaml.${code}`, params);
+    super(line === undefined ? text : t("developer.yaml.at_line", { line, message: text }));
     this.name = "YamlError";
+    this.code = code;
+    this.params = params;
+    this.line = line;
   }
 }
+
+/** The same error at line `n` (errors of inline values learn their line from the caller). */
+const atLine = (e: unknown, n: number): YamlError => (e instanceof YamlError ? new YamlError(e.code, e.params, e.line ?? n) : (e as YamlError));
 
 interface Line {
   indent: number;
@@ -43,18 +77,18 @@ function stripComment(text: string): string {
 function structuralLines(raw: string[]): Line[] {
   const out: Line[] = [];
   raw.forEach((r, idx) => {
-    if (/^\s*\t/.test(r) && r.trim()) throw new YamlError("tabs are not allowed for indentation", idx + 1);
+    if (/^\s*\t/.test(r) && r.trim()) throw new YamlError("tabs", {}, idx + 1);
     const text = stripComment(r);
     if (!text.trim()) return;
     if (idx === 0 && text.trim() === "---") return;
-    if (text.trim() === "---" || text.trim() === "...") throw new YamlError("only one document is supported", idx + 1);
+    if (text.trim() === "---" || text.trim() === "...") throw new YamlError("multi_doc", {}, idx + 1);
     const indent = text.length - text.trimStart().length;
     out.push({ indent, text: text.trimStart(), n: idx + 1 });
   });
   return out;
 }
 
-const isSeqItem = (t: string) => t === "-" || t.startsWith("- ");
+const isSeqItem = (tx: string) => tx === "-" || tx.startsWith("- ");
 
 const KEY_RE = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#'"{[\]},&*!|>%@`?-][^#]*?|-[^\s#][^#]*?)\s*:(?:\s+(.*))?$/;
 
@@ -74,7 +108,7 @@ function parseDoubleQuoted(s: string, n: number): string {
   try {
     return JSON.parse(s.replace(/\\'/g, "'")) as string;
   } catch {
-    throw new YamlError(`bad quoted string ${s}`, n);
+    throw new YamlError("bad_quoted", { text: s }, n);
   }
 }
 
@@ -82,39 +116,39 @@ const NUM_RE = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/;
 
 /** A plain (unquoted, non-flow) scalar. */
 function plainScalar(s: string): unknown {
-  const t = s.trim();
-  if (t === "" || t === "~" || t === "null" || t === "Null" || t === "NULL") return null;
-  if (t === "true" || t === "True" || t === "TRUE") return true;
-  if (t === "false" || t === "False" || t === "FALSE") return false;
+  const tx = s.trim();
+  if (tx === "" || tx === "~" || tx === "null" || tx === "Null" || tx === "NULL") return null;
+  if (tx === "true" || tx === "True" || tx === "TRUE") return true;
+  if (tx === "false" || tx === "False" || tx === "FALSE") return false;
   // Leading zeros ("007", "08") stay text: ids and codes, not numbers.
-  if (NUM_RE.test(t) && !/^[-+]?0\d/.test(t)) return Number(t);
-  if (/^[&*!]/.test(t)) throw new YamlError(`anchors, aliases and tags are not supported (${t})`);
-  return t;
+  if (NUM_RE.test(tx) && !/^[-+]?0\d/.test(tx)) return Number(tx);
+  if (/^[&*!]/.test(tx)) throw new YamlError("unsupported", { text: tx });
+  return tx;
 }
 
 /** An inline value: quoted, flow collection or plain scalar. */
 function inlineValue(s: string, n: number): unknown {
-  const t = s.trim();
-  if (t.startsWith('"')) {
-    const end = closingQuote(t, '"');
-    if (end !== t.length - 1) throw new YamlError(`unexpected text after a quoted string`, n);
-    return parseDoubleQuoted(t, n);
+  const tx = s.trim();
+  if (tx.startsWith('"')) {
+    const end = closingQuote(tx, '"');
+    if (end !== tx.length - 1) throw new YamlError("after_quote", {}, n);
+    return parseDoubleQuoted(tx, n);
   }
-  if (t.startsWith("'")) {
-    const end = closingQuote(t, "'");
-    if (end !== t.length - 1) throw new YamlError(`unexpected text after a quoted string`, n);
-    return t.slice(1, -1).replace(/''/g, "'");
+  if (tx.startsWith("'")) {
+    const end = closingQuote(tx, "'");
+    if (end !== tx.length - 1) throw new YamlError("after_quote", {}, n);
+    return tx.slice(1, -1).replace(/''/g, "'");
   }
-  if (t.startsWith("[") || t.startsWith("{")) {
-    const p = new FlowParser(t, n);
+  if (tx.startsWith("[") || tx.startsWith("{")) {
+    const p = new FlowParser(tx, n);
     const v = p.value();
     p.end();
     return v;
   }
   try {
-    return plainScalar(t);
+    return plainScalar(tx);
   } catch (e) {
-    throw new YamlError((e as Error).message, n);
+    throw atLine(e, n);
   }
 }
 
@@ -147,12 +181,12 @@ class FlowParser {
   private ws() {
     while (this.i < this.s.length && /\s/.test(this.s[this.i]!)) this.i++;
   }
-  private fail(msg: string): never {
-    throw new YamlError(msg, this.n);
+  private fail(code: YamlErrorCode, params: Params = {}): never {
+    throw new YamlError(code, params, this.n);
   }
   end() {
     this.ws();
-    if (this.i < this.s.length) this.fail(`unexpected "${this.s.slice(this.i, this.i + 10)}"`);
+    if (this.i < this.s.length) this.fail("unexpected", { text: this.s.slice(this.i, this.i + 10) });
   }
   value(): unknown {
     this.ws();
@@ -166,7 +200,7 @@ class FlowParser {
     const rest = this.s.slice(this.i);
     const q = rest[0]!;
     const end = closingQuote(rest, q);
-    if (end < 0) this.fail("unclosed quote");
+    if (end < 0) this.fail("unclosed_quote");
     const tok = rest.slice(0, end + 1);
     this.i += end + 1;
     return q === '"' ? parseDoubleQuoted(tok, this.n) : tok.slice(1, -1).replace(/''/g, "'");
@@ -184,7 +218,7 @@ class FlowParser {
     try {
       return plainScalar(tok);
     } catch (e) {
-      return this.fail((e as Error).message);
+      throw atLine(e, this.n);
     }
   }
   private seq(): unknown[] {
@@ -200,7 +234,7 @@ class FlowParser {
       this.ws();
       const c = this.s[this.i++];
       if (c === "]") return out;
-      if (c !== ",") this.fail("expected , or ] in a list");
+      if (c !== ",") this.fail("expected_list");
       this.ws();
       if (this.s[this.i] === "]") {
         this.i++;
@@ -220,7 +254,7 @@ class FlowParser {
       this.ws();
       const c0 = this.s[this.i];
       const key = c0 === '"' || c0 === "'" ? this.quoted() : String(this.plain(true));
-      if (!key) this.fail("empty key in a mapping");
+      if (!key) this.fail("empty_key");
       this.ws();
       let v: unknown = null;
       if (this.s[this.i] === ":") {
@@ -232,7 +266,7 @@ class FlowParser {
       this.ws();
       const c = this.s[this.i++];
       if (c === "}") return out;
-      if (c !== ",") this.fail("expected , or } in a mapping");
+      if (c !== ",") this.fail("expected_map");
       this.ws();
       if (this.s[this.i] === "}") {
         this.i++;
@@ -263,7 +297,7 @@ class BlockParser {
     if (isSeqItem(l.text)) return this.seq(indent);
     if (mapEntry(l.text, l.n)) return this.map(indent);
     this.i++;
-    if (!this.done() && this.cur().indent > indent) throw new YamlError("multi-line plain text: quote it or use |", this.cur().n);
+    if (!this.done() && this.cur().indent > indent) throw new YamlError("multiline", {}, this.cur().n);
     return inlineValue(l.text, l.n);
   }
 
@@ -293,7 +327,7 @@ class BlockParser {
         out.push(this.scalarAt(rest, l, indent));
       }
     }
-    if (!this.done() && this.cur().indent > indent) throw new YamlError("bad indentation", this.cur().n);
+    if (!this.done() && this.cur().indent > indent) throw new YamlError("indent", {}, this.cur().n);
     return out;
   }
 
@@ -301,10 +335,10 @@ class BlockParser {
     const out: Record<string, unknown> = {};
     while (!this.done() && this.cur().indent === indent) {
       const l = this.cur();
-      if (isSeqItem(l.text)) throw new YamlError("a list item where a key was expected", l.n);
+      if (isSeqItem(l.text)) throw new YamlError("list_item", {}, l.n);
       const e = mapEntry(l.text, l.n);
-      if (!e) throw new YamlError(`expected "key: value", got "${l.text}"`, l.n);
-      if (Object.prototype.hasOwnProperty.call(out, e.key)) throw new YamlError(`duplicate key "${e.key}"`, l.n);
+      if (!e) throw new YamlError("expected_kv", { text: l.text }, l.n);
+      if (Object.prototype.hasOwnProperty.call(out, e.key)) throw new YamlError("duplicate_key", { key: e.key }, l.n);
       if (e.rest === "") {
         this.i++;
         out[e.key] = this.nested(indent, true);
@@ -312,7 +346,7 @@ class BlockParser {
         out[e.key] = this.scalarAt(e.rest, l, indent);
       }
     }
-    if (!this.done() && this.cur().indent > indent) throw new YamlError("bad indentation", this.cur().n);
+    if (!this.done() && this.cur().indent > indent) throw new YamlError("indent", {}, this.cur().n);
     return out;
   }
 
@@ -322,7 +356,7 @@ class BlockParser {
     if (!bs) {
       this.i++;
       if (!this.done() && this.cur().indent > indent && !isSeqItem(this.cur().text) && !mapEntry(this.cur().text, this.cur().n))
-        throw new YamlError("multi-line plain text: quote it or use |", this.cur().n);
+        throw new YamlError("multiline", {}, this.cur().n);
       return inlineValue(rest, l.n);
     }
     // Block scalar: raw lines after `l` that are blank or indented deeper than the key.
@@ -350,9 +384,9 @@ class BlockParser {
 function foldLines(lines: string[]): string {
   let out = "";
   for (let k = 0; k < lines.length; k++) {
-    const t = lines[k]!;
-    if (!t.trim()) out += "\n";
-    else out += (out && !out.endsWith("\n") ? " " : "") + t;
+    const tx = lines[k]!;
+    if (!tx.trim()) out += "\n";
+    else out += (out && !out.endsWith("\n") ? " " : "") + tx;
   }
   return out;
 }
@@ -364,7 +398,7 @@ export function parseYaml(src: string): unknown {
   if (!lines.length) return null;
   const p = new BlockParser(lines, raw);
   const v = p.block(lines[0]!.indent);
-  if (!p.done()) throw new YamlError("bad indentation", p.cur().n);
+  if (!p.done()) throw new YamlError("indent", {}, p.cur().n);
   return v;
 }
 
@@ -448,8 +482,8 @@ export function dumpYaml(v: unknown): string {
 
 /** JSON when the text starts with `{` or `[`, otherwise YAML. */
 export function detectFormat(text: string): DataFormat {
-  const t = text.trimStart();
-  return t.startsWith("{") || t.startsWith("[") ? "json" : "yaml";
+  const tx = text.trimStart();
+  return tx.startsWith("{") || tx.startsWith("[") ? "json" : "yaml";
 }
 
 /** Parse JSON or YAML text (auto-detected) into any value. Empty text is null. */
@@ -461,7 +495,7 @@ export function parseAny(text: string): unknown {
     } catch (e) {
       // `{a: 1}` (unquoted keys) is YAML flow style, not JSON: read it as that. Quoted-key text stays JSON.
       if (/[{,]\s*[A-Za-z_][\w.-]*\s*:/.test(text)) return parseYaml(text);
-      throw new YamlError(`Invalid JSON: ${(e as Error).message}`);
+      throw new YamlError("invalid_json", { detail: (e as Error).message });
     }
   }
   return parseYaml(text);
@@ -471,7 +505,7 @@ export function parseAny(text: string): unknown {
 export function parseData(text: string): Record<string, unknown> {
   const v = parseAny(text);
   if (v === null) return {};
-  if (!isPlainObject(v)) throw new YamlError("Data must be a mapping (key: value pairs), not a list or a single value");
+  if (!isPlainObject(v)) throw new YamlError("not_mapping");
   return v;
 }
 

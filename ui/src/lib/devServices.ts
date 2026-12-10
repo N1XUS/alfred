@@ -1,3 +1,4 @@
+// i18n: strict
 // Developer tools › Actions: service ids, a form schema from the hub's field hints, and the call body with a target.
 // Pure: unit-tested by `npm test`.
 import type { Dict, JSONSchema, ServiceDesc } from "../api/types.ts";
@@ -89,7 +90,7 @@ export interface TargetPick {
 
 export const emptyTarget = (): TargetPick => ({ entity_id: [], area_id: [], device_id: [] });
 
-export const hasTarget = (t: TargetPick) => t.entity_id.length + t.area_id.length + t.device_id.length > 0;
+export const hasTarget = (pick: TargetPick) => pick.entity_id.length + pick.area_id.length + pick.device_id.length > 0;
 
 const asList = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof v === "string" && v ? [v] : []);
 

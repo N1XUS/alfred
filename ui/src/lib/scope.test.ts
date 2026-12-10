@@ -1,7 +1,13 @@
 // Unit tests for the scope editor's live summary (`npm test`). Cases mirror crates/alfred/src/auth/perm/tests.rs.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { readFileSync } from "node:fs";
+import { setCatalog } from "./i18n.ts";
 import { compileScope, domainPatterns, grantsNothing, normalizeScope, summarizeScope, summaryText, type ScopeArea, type ScopeEntity } from "./scope.ts";
+
+// The English admin catalog, so texts read as in the UI (without it t() returns the keys).
+const en = JSON.parse(readFileSync(new URL("../locales/en/admin.json", import.meta.url), "utf8")) as Record<string, string>;
+setCatalog("en", Object.fromEntries(Object.entries(en).map(([k, v]) => [`admin.${k}`, v])));
 
 const AREAS: ScopeArea[] = [
   { id: "kids", name: "Kids room", floor: "up" },

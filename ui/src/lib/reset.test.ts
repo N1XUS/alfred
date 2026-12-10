@@ -90,20 +90,20 @@ describe("dependency warnings", () => {
 describe("checks", () => {
   it("needs the hub name, something ticked, home network", () => {
     const s = presetSelection("history", PLAN);
-    assert.match(blocker(emptySelection(), PLAN, "Maple House"), /Tick/);
-    assert.match(blocker(s, PLAN, "Home"), /Type Maple House/);
+    assert.equal(blocker(emptySelection(), PLAN, "Maple House"), "nothing");
+    assert.equal(blocker(s, PLAN, "Home"), "type_name");
     assert.equal(blocker(s, PLAN, "MAPLE house"), "");
-    assert.match(blocker(s, { ...PLAN, allowed_here: false }, "Maple House"), /home network/);
+    assert.equal(blocker(s, { ...PLAN, allowed_here: false }, "Maple House"), "not_home");
   });
   it("keeping others requires keeping yourself", () => {
     const s = toggleUser(emptySelection(), "o", true);
-    assert.match(blocker(s, PLAN, "Maple House"), /keep yours too/);
+    assert.equal(blocker(s, PLAN, "Maple House"), "keep_yourself");
     assert.equal(blocker(toggleUser(s, "b", true), PLAN, "Maple House"), "");
   });
   it("ticking backups turns the backup off; a backup with backups erased is blocked", () => {
     const s = toggleBox({ ...emptySelection(), backupFirst: true }, "backups", true);
     assert.equal(s.backupFirst, false);
-    assert.match(blocker({ ...s, backupFirst: true }, PLAN, "Maple House"), /Untick Backups/);
+    assert.equal(blocker({ ...s, backupFirst: true }, PLAN, "Maple House"), "backup_erased");
     assert.equal(requestBody({ ...s, backupFirst: true }, PLAN, "x").backup_first, false);
   });
   it("the accounts row ticks everyone but you", () => {

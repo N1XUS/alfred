@@ -2,10 +2,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ServiceDesc, State } from "../api/types.ts";
+import { readFileSync } from "node:fs";
+import { setCatalog } from "./i18n.ts";
 import { asHubEvent, eventMatches, eventSummary, pushEvent, validEventType, type LoggedEvent } from "./devEvents.ts";
 import { clippedJson, explainPrompt, templateResultType } from "./devExplain.ts";
 import { buildCallBody, coerceFormData, emptyTarget, fieldSchema, formValues, serviceOptions, serviceSchema, splitService, targetDomains } from "./devServices.ts";
 import { attributesLine, filterStates, stateDomains, stateMatches } from "./devStates.ts";
+
+// The English developer catalog, so texts read as in the UI (without it t() returns the keys).
+const en = JSON.parse(readFileSync(new URL("../locales/en/developer.json", import.meta.url), "utf8")) as Record<string, string>;
+setCatalog("en", Object.fromEntries(Object.entries(en).map(([k, v]) => [`developer.${k}`, v])));
 
 const svc = (domain: string, service: string, name = "", fields: ServiceDesc["fields"] = {}): ServiceDesc => ({ domain, service, name, description: "", fields });
 

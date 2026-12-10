@@ -1,3 +1,4 @@
+// i18n: strict
 // Developer tools › States: filtering the state list. Pure: unit-tested by `npm test`.
 import type { State } from "../api/types.ts";
 

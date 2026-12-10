@@ -1,3 +1,4 @@
+// i18n: strict
 // Developer tools building blocks: the JSON / YAML data editor, a code result block and "Explain with Alfred".
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, type Signal } from "@rivetjs/reactivity";
@@ -14,6 +15,7 @@ import { explainPrompt, type ExplainKind } from "../../lib/devExplain.ts";
 import { detectFormat, formatData, parseData, type DataFormat } from "../../lib/devYaml.ts";
 import { navigate } from "../../router.ts";
 import { FIELD } from "../common.tsx";
+import { t } from "../../lib/i18n.ts";
 
 /** Format the data editors convert to when switched (kept while the app runs). */
 export const dataFormat = signal<DataFormat>("yaml");
@@ -36,10 +38,10 @@ export function DataEditor(props: { id: string; label: string; labelHidden?: boo
   const error = computed(() => dataError(props.text()));
   const convert = (to: DataFormat) => {
     dataFormat.set(to);
-    const t = props.text();
-    if (!t.trim() || detectFormat(t) === to) return;
+    const src = props.text();
+    if (!src.trim() || detectFormat(src) === to) return;
     try {
-      props.text.set(formatData(parseData(t), to));
+      props.text.set(formatData(parseData(src), to));
     } catch {
       /* keep the text: the error shows under it */
     }
@@ -50,7 +52,7 @@ export function DataEditor(props: { id: string; label: string; labelHidden?: boo
         <Label for={props.id} class={props.labelHidden ? "sr-only" : "text-sm"}>
           {props.label}
         </Label>
-        <Segment aria-label={`${props.label} format`} size="sm" selectedKey={dataFormat()} onSelectionChange={(k) => convert(k === "json" ? "json" : "yaml")}>
+        <Segment aria-label={t("developer.data.format_label", { label: props.label })} size="sm" selectedKey={dataFormat()} onSelectionChange={(k) => convert(k === "json" ? "json" : "yaml")}>
           <Segment.Item id="yaml">YAML</Segment.Item>
           <Segment.Item id="json">JSON</Segment.Item>
         </Segment>
@@ -58,6 +60,7 @@ export function DataEditor(props: { id: string; label: string; labelHidden?: boo
       <TextArea
         variant={FIELD}
         id={props.id}
+        dir="ltr"
         class={`${props.class ?? "min-h-[8rem]"} w-full font-mono text-xs leading-relaxed`}
         spellCheck={false}
         placeholder={props.placeholder}
@@ -73,13 +76,16 @@ export function DataEditor(props: { id: string; label: string; labelHidden?: boo
 /** Read-only code with a copy button (JSON by default). */
 export function CodeResult(props: { code: string; language?: string; label: string; class?: string }) {
   return (
-    <CodeBlock class={props.class}>
-      <CodeBlock.Header>
-        <CodeBlock.Language language={props.language ?? "json"} />
-        <CodeBlock.CopyButton code={() => props.code} aria-label={`Copy ${props.label}`} />
-      </CodeBlock.Header>
-      <CodeBlock.Code code={() => props.code} language={props.language ?? "json"} wrap aria-label={props.label} class="max-h-[28rem] overflow-auto" />
-    </CodeBlock>
+    // Code reads left to right in every language.
+    <div dir="ltr" class="min-w-0">
+      <CodeBlock class={props.class}>
+        <CodeBlock.Header>
+          <CodeBlock.Language language={props.language ?? "json"} />
+          <CodeBlock.CopyButton code={() => props.code} aria-label={t("developer.data.copy", { label: props.label })} />
+        </CodeBlock.Header>
+        <CodeBlock.Code code={() => props.code} language={props.language ?? "json"} wrap aria-label={props.label} class="max-h-[28rem] overflow-auto" />
+      </CodeBlock>
+    </div>
   );
 }
 
@@ -94,7 +100,7 @@ export function ExplainButton(props: { kind: ExplainKind; subject: () => string;
   return chatAllowed() ? (
     <Button size="sm" variant="ghost" isDisabled={props.isDisabled} onPress={explain}>
       <Icon icon={Sparkles} size={14} />
-      Explain with Alfred
+      {t("developer.explain.button")}
     </Button>
   ) : null;
 }

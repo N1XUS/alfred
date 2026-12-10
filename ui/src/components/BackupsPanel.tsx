@@ -1,3 +1,4 @@
+// i18n: strict
 // Settings → System → Backups: schedule + retention, encryption, off-device copy (folder / WebDAV), the stored
 // archives (download, restore, delete), "Back up now" and uploading an archive from another device to restore it.
 import { Icon } from "@rivetjs/kit/icon";
@@ -15,15 +16,27 @@ import { ArchiveRestore, DatabaseBackup, Download, Lock, Trash2, Upload } from "
 import { api, downloadBackup, errorMessage } from "../api/client.ts";
 import { attempt } from "../api/store.ts";
 import type { BackupConfigPatch, BackupInfo, BackupsOverview } from "../api/types.ts";
-import { bytes, dateTime, relativeTime } from "../lib/format.ts";
+import { bytes, dateTime, formatCalendarDate, relativeTime } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import { FIELD, Panel, Loaded, useLoad } from "./common.tsx";
 import { confirm } from "./confirm.tsx";
 import { NumInput } from "./DateTimeInputs.tsx";
 import { Pick } from "./Pick.tsx";
 import { Tip } from "./Tip.tsx";
 
-const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Weekday name for the hub's index (0 = Monday … 6 = Sunday) in the reader's language. */
+function weekdayName(i: number): string {
+  // 1 January 2024 was a Monday.
+  return formatCalendarDate(new Date(2024, 0, 1 + i), { weekday: "long" });
+}
+
+/** An `HH:MM` wall-clock time in the reader's language ("03:30" → "3:30 AM" in en-US). */
+function clock(hhmm: string): string {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+  return m ? formatCalendarDate(new Date(2024, 0, 1, Number(m[1]), Number(m[2])), { hour: "numeric", minute: "2-digit" }) : hhmm;
+}
 
 export function BackupsPanel() {
   const loader = useLoad(() => api.backups(), { onLoad: (o) => seed(o) });
@@ -84,7 +97,7 @@ export function BackupsPanel() {
     if (password()) body.password = password();
     else if (clearPassword()) body.password = null;
     busy.set("saving");
-    await attempt(async () => seed(await api.saveBackupConfig(body)), "Could not save backup settings", "Backup settings saved");
+    await attempt(async () => seed(await api.saveBackupConfig(body)), t("admin.backups.save_failed"), t("admin.backups.saved"));
     busy.set("");
   };
 
@@ -94,15 +107,15 @@ export function BackupsPanel() {
       const o = await api.createBackup();
       seed(o);
       if (o.status.warnings.length)
-        toast.warning("Backup saved on the hub only", {
+        toast.warning(t("admin.backups.created_hub_only"), {
           description: o.status.warnings.join("; "),
         });
       else
-        toast.success("Backup created", {
+        toast.success(t("admin.backups.created"), {
           description: o.status.last_name ?? undefined,
         });
       return true;
-    }, "Backup failed");
+    }, t("admin.backups.create_failed"));
     if (!ok) void load();
     busy.set("");
   };
@@ -112,20 +125,20 @@ export function BackupsPanel() {
     busy.set("uploading");
     await attempt(async () => {
       seed(await api.uploadBackup(f));
-      toast.success("Backup uploaded", {
-        description: "Restore it from the list.",
+      toast.success(t("admin.backups.uploaded"), {
+        description: t("admin.backups.uploaded_hint"),
       });
-    }, "Could not upload the backup");
+    }, t("admin.backups.upload_failed"));
     busy.set("");
   };
 
   const remove = async (b: BackupInfo) => {
     const yes = await confirm({
-      title: "Delete this backup?",
-      body: `${b.name} is removed from the hub. Copies on a folder or WebDAV stay.`,
+      title: t("admin.backups.delete_q"),
+      body: t("admin.backups.delete_body", { name: b.name }),
     });
     if (!yes) return;
-    await attempt(async () => seed(await api.deleteBackup(b.name)), "Could not delete", "Backup deleted");
+    await attempt(async () => seed(await api.deleteBackup(b.name)), t("admin.backups.delete_failed"), t("admin.backups.deleted"));
   };
 
   const startRestore = (b: BackupInfo) => {
@@ -146,8 +159,8 @@ export function BackupsPanel() {
       restoreBusy.set(false);
       return;
     }
-    toast.info("Restoring…", {
-      description: "The hub restarts with the backup.",
+    toast.info(t("admin.backups.restoring"), {
+      description: t("admin.backups.restoring_hint"),
     });
     // Wait for the hub to go away and come back, then reload into the restored state.
     for (let i = 0; i < 60; i++) {
@@ -164,21 +177,28 @@ export function BackupsPanel() {
     }
     restoreBusy.set(false);
     restoreOpen.set(false);
-    toast.danger("The hub did not come back", {
-      description: "Check the device; the previous database is kept as alfred.redb.pre-restore.",
+    toast.danger(t("admin.backups.no_comeback"), {
+      description: t("admin.backups.no_comeback_hint"),
     });
   };
 
   const scheduleSummary = computed(() => {
     const c = data()?.config;
-    if (!c?.enabled) return "Off";
-    const when = c.every === "weekly" ? `Weekly on ${WEEKDAYS[c.weekday]} at ${c.at}` : `Daily at ${c.at}`;
-    return `${when} · keeps ${c.keep}`;
+    if (!c?.enabled) return t("common.state.off");
+    return c.every === "weekly"
+      ? t("admin.backups.schedule.weekly", { day: weekdayName(c.weekday), time: clock(c.at), n: c.keep })
+      : t("admin.backups.schedule.daily", { time: clock(c.at), n: c.keep });
   });
   const copySummary = computed(() => {
     const c = data()?.config;
     if (!c) return "";
-    return [c.encrypted ? "encrypted" : "not encrypted", c.copy_to && "copied to folder", c.webdav && "uploaded to WebDAV"].filter(Boolean).join(" · ");
+    return [
+      c.encrypted ? t("admin.backups.copy.encrypted") : t("admin.backups.copy.not_encrypted"),
+      c.copy_to && t("admin.backups.copy.folder"),
+      c.webdav && t("admin.backups.copy.webdav"),
+    ]
+      .filter(Boolean)
+      .join(" · ");
   });
 
   const statusChip = () => {
@@ -187,22 +207,22 @@ export function BackupsPanel() {
     if (s.last_error && (!s.last_ok || (s.last_attempt ?? "") > s.last_ok))
       return (
         <Chip size="sm" variant="soft" color="danger">
-          Last backup failed
+          {t("admin.backups.chip.failed")}
         </Chip>
       );
     if (s.warnings.length)
       return (
         <Chip size="sm" variant="soft" color="warning">
-          Not copied off-device
+          {t("admin.backups.chip.not_copied")}
         </Chip>
       );
     return s.last_ok ? (
       <Chip size="sm" variant="soft" color="success">
-        {`Backed up ${relativeTime(s.last_ok)}`}
+        {t("admin.backups.chip.backed_up", { when: relativeTime(s.last_ok) })}
       </Chip>
     ) : (
       <Chip size="sm" variant="soft" color="warning">
-        No backup yet
+        {t("admin.backups.chip.none")}
       </Chip>
     );
   };
@@ -212,8 +232,8 @@ export function BackupsPanel() {
       <div class="flex flex-col gap-4">
         <div class="flex items-start justify-between gap-3">
           <div>
-            <h2 class="font-semibold">Backups</h2>
-            <p class="text-sm text-muted">Database, settings and config files in one archive. Restore brings the hub back to that moment.</p>
+            <h2 class="font-semibold">{t("admin.backups.title")}</h2>
+            <p class="text-sm text-muted">{t("admin.backups.intro")}</p>
           </div>
           {statusChip}
         </div>
@@ -226,65 +246,59 @@ export function BackupsPanel() {
                 return failed || s.warnings.length ? (
                   <Alert status={failed ? "danger" : "warning"}>
                     <Alert.Content>
-                      <Alert.Title>{failed ? "The last backup failed" : "The last backup stayed on the hub"}</Alert.Title>
+                      <Alert.Title>{failed ? t("admin.backups.alert.failed") : t("admin.backups.alert.hub_only")}</Alert.Title>
                       <Alert.Description>
                         {failed ? s.last_error : s.warnings.join("; ")}
-                        {s.retry_at ? ` Retrying ${relativeTime(s.retry_at)}.` : ""}
+                        {s.retry_at ? ` ${t("admin.backups.alert.retrying", { when: relativeTime(s.retry_at) })}` : ""}
                       </Alert.Description>
                     </Alert.Content>
                   </Alert>
                 ) : null;
               }}
               <div class="flex flex-col gap-3">
-                <Switch isSelected={enabled} label="Back up automatically" />
+                <Switch isSelected={enabled} label={t("admin.backups.auto")} />
                 {() =>
                   enabled() && (
                     <div class="grid gap-3 sm:grid-cols-2">
                       <Pick
-                        label="How often"
+                        label={t("admin.backups.how_often")}
                         items={[
-                          { value: "daily", label: "Every day" },
-                          { value: "weekly", label: "Every week" },
+                          { value: "daily", label: t("admin.backups.every_day") },
+                          { value: "weekly", label: t("admin.backups.every_week") },
                         ]}
                         value={every}
                       />
                       {() =>
                         every() === "weekly" && (
                           <Pick
-                            label="Day"
-                            items={WEEKDAYS.map((d, i) => ({
+                            label={t("admin.backups.day")}
+                            items={[0, 1, 2, 3, 4, 5, 6].map((i) => ({
                               value: String(i),
-                              label: d,
+                              label: weekdayName(i),
                             }))}
                             value={weekday}
                           />
                         )
                       }
-                      <TextField
-                        variant={FIELD}
-                        label="Time"
-                        type="time"
-                        value={at}
-                        description="Hub's local time; a backup missed while the hub was off runs when it starts."
-                      />
+                      <TextField variant={FIELD} label={t("admin.backups.time")} type="time" value={at} description={t("admin.backups.time_hint")} />
                     </div>
                   )
                 }
                 <div class="flex flex-col gap-1">
                   <label class="text-sm font-medium" for="backup-keep">
-                    Keep the newest
+                    {t("admin.backups.keep")}
                   </label>
                   <div class="flex items-center gap-2">
                     <NumInput id="backup-keep" class="w-28" value={keep} onChange={(v) => keep.set(v ?? undefined)} min={1} max={100} />
-                    <span class="text-sm text-muted">backups (older ones are deleted, also on copy targets)</span>
+                    <span class="text-sm text-muted">{t("admin.backups.keep_hint")}</span>
                   </div>
                 </div>
               </div>
               <Disclosure class="rounded-xl border border-separator/70 bg-surface px-4">
                 <Disclosure.Heading>
                   <Button slot="trigger" variant="ghost" class="-mx-2 w-[calc(100%+1rem)] justify-between font-normal">
-                    <span class="flex flex-col items-start text-left">
-                      <span class="font-medium">Encryption and off-device copy</span>
+                    <span class="flex flex-col items-start text-start">
+                      <span class="font-medium">{t("admin.backups.offsite")}</span>
                       <span class="text-xs text-muted">{copySummary()}</span>
                     </span>
                     <Disclosure.Indicator />
@@ -295,39 +309,39 @@ export function BackupsPanel() {
                     <div class="flex flex-col gap-2">
                       <TextField
                         variant={FIELD}
-                        label="Encryption password"
+                        label={t("admin.backups.password")}
                         type="password"
                         autoComplete="new-password"
                         value={password}
-                        placeholder={data()!.config.encrypted ? "Set — leave empty to keep it" : "Leave empty for no encryption"}
-                        description="New backups are encrypted with it. Without it they cannot be restored — store it in a password manager."
+                        placeholder={data()!.config.encrypted ? t("admin.backups.password_set") : t("admin.backups.password_none")}
+                        description={t("admin.backups.password_hint")}
                       />
-                      {() => data()!.config.encrypted && !password() && <Switch isSelected={clearPassword} label="Stop encrypting new backups" />}
+                      {() => data()!.config.encrypted && !password() && <Switch isSelected={clearPassword} label={t("admin.backups.stop_encrypting")} />}
                     </div>
                     <TextField
                       variant={FIELD}
-                      label="Copy to folder"
+                      label={t("admin.backups.copy_to")}
                       value={copyTo}
                       placeholder="/mnt/nas/alfred"
-                      description="An absolute folder on the hub, e.g. a mounted NAS share or USB stick."
+                      description={t("admin.backups.copy_to_hint")}
                     />
                     <div class="grid gap-3 sm:grid-cols-3">
                       <TextField
                         variant={FIELD}
                         class="sm:col-span-3"
-                        label="WebDAV folder URL"
+                        label={t("admin.backups.webdav_url")}
                         value={davUrl}
                         placeholder="https://nas.local/remote.php/dav/files/me/alfred/"
                       />
-                      <TextField variant={FIELD} label="Username" value={davUser} autoComplete="off" />
+                      <TextField variant={FIELD} label={t("admin.backups.username")} value={davUser} autoComplete="off" />
                       <TextField
                         variant={FIELD}
                         class="sm:col-span-2"
-                        label="Password"
+                        label={t("admin.backups.webdav_password")}
                         type="password"
                         autoComplete="new-password"
                         value={davPw}
-                        placeholder={data()!.config.webdav?.has_password ? "Set — leave empty to keep it" : ""}
+                        placeholder={data()!.config.webdav?.has_password ? t("admin.backups.password_set") : ""}
                       />
                     </div>
                   </Disclosure.Body>
@@ -335,18 +349,18 @@ export function BackupsPanel() {
               </Disclosure>
               <div class="flex flex-wrap items-center gap-2">
                 <Button variant="primary" isPending={busy() === "saving"} onPress={save}>
-                  Save
+                  {t("common.action.save")}
                 </Button>
                 <span class="text-xs text-muted">
                   {() => {
                     const c = data()!.config;
-                    return c.next ? `${scheduleSummary()} · next ${dateTime(c.next)}` : scheduleSummary();
+                    return c.next ? t("admin.backups.schedule.next", { summary: scheduleSummary(), when: dateTime(c.next) }) : scheduleSummary();
                   }}
                 </span>
               </div>
               <div class="flex flex-col gap-2 border-t border-separator pt-4">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <h3 class="text-sm font-medium">On this hub</h3>
+                  <h3 class="text-sm font-medium">{t("admin.backups.on_hub")}</h3>
                   <div class="flex gap-2">
                     <input
                       ref={file}
@@ -368,17 +382,17 @@ export function BackupsPanel() {
                       }}
                     >
                       <Icon icon={Upload} size={14} />
-                      Upload…
+                      {t("admin.backups.upload")}
                     </Button>
                     <Button size="sm" variant="secondary" isPending={busy() === "backing-up"} onPress={backupNow}>
                       <Icon icon={DatabaseBackup} size={14} />
-                      Back up now
+                      {t("admin.backups.now")}
                     </Button>
                   </div>
                 </div>
                 {() =>
                   !data()!.backups.length ? (
-                    <p class="py-4 text-center text-sm text-muted">No backups yet.</p>
+                    <p class="py-4 text-center text-sm text-muted">{t("admin.backups.empty")}</p>
                   ) : (
                     <ul class="flex flex-col divide-y divide-separator/70">
                       <For each={data()!.backups} by={(b) => b.name}>
@@ -390,35 +404,35 @@ export function BackupsPanel() {
                                 <div class="flex items-center gap-1.5 text-sm">
                                   <span class="truncate">{b.created ? dateTime(b.created) : b.name}</span>
                                   {b.encrypted && (
-                                    <Tip label="Encrypted">
-                                      <span class="text-muted" aria-label="Encrypted">
+                                    <Tip label={t("admin.backups.encrypted")}>
+                                      <span class="text-muted" aria-label={t("admin.backups.encrypted")}>
                                         <Icon icon={Lock} size={12} />
                                       </span>
                                     </Tip>
                                   )}
                                 </div>
                                 <div class="truncate text-xs text-muted">
-                                  {bytes(b.size_bytes)} · {b.name}
+                                  {bytes(b.size_bytes)} · <span dir="ltr">{b.name}</span>
                                 </div>
                               </div>
-                              <Tip label="Download">
+                              <Tip label={t("admin.backups.download")}>
                                 <Button
                                   isIconOnly
                                   size="sm"
                                   variant="ghost"
-                                  aria-label={`Download ${b.name}`}
-                                  onPress={() => attempt(() => downloadBackup(b.name), "Download failed")}
+                                  aria-label={t("admin.backups.download_named", { name: b.name })}
+                                  onPress={() => attempt(() => downloadBackup(b.name), t("admin.backups.download_failed"))}
                                 >
                                   <Icon icon={Download} size={14} />
                                 </Button>
                               </Tip>
-                              <Tip label="Restore">
-                                <Button isIconOnly size="sm" variant="ghost" aria-label={`Restore ${b.name}`} onPress={() => startRestore(b)}>
+                              <Tip label={t("admin.backups.restore")}>
+                                <Button isIconOnly size="sm" variant="ghost" aria-label={t("admin.backups.restore_named", { name: b.name })} onPress={() => startRestore(b)}>
                                   <Icon icon={ArchiveRestore} size={14} />
                                 </Button>
                               </Tip>
-                              <Tip label="Delete">
-                                <Button isIconOnly size="sm" variant="ghost" aria-label={`Delete ${b.name}`} onPress={() => remove(b)}>
+                              <Tip label={t("common.action.delete")}>
+                                <Button isIconOnly size="sm" variant="ghost" aria-label={t("admin.backups.delete_named", { name: b.name })} onPress={() => remove(b)}>
                                   <Icon icon={Trash2} size={14} />
                                 </Button>
                               </Tip>
@@ -436,25 +450,25 @@ export function BackupsPanel() {
       </div>
       <Modal.Content isOpen={restoreOpen} size="sm" isDismissable={!restoreBusy()}>
         <Modal.Header>
-          <Modal.Heading>Restore this backup?</Modal.Heading>
+          <Modal.Heading>{t("admin.backups.restore_q")}</Modal.Heading>
         </Modal.Header>
         <Modal.Body class="flex flex-col gap-3">
           <p class="text-sm">
             {() => {
               const b = restoring();
-              return b
-                ? `The hub restarts and everything goes back to ${b.created ? dateTime(b.created) : b.name}. Changes made since then are lost; the current database is kept as alfred.redb.pre-restore.`
-                : "";
+              return b ? t("admin.backups.restore_body", { when: b.created ? dateTime(b.created) : b.name }) : "";
             }}
           </p>
           {() =>
-            restoring()?.encrypted && <TextField variant={FIELD} label="Encryption password" type="password" value={restorePw} autoComplete="off" isRequired />
+            restoring()?.encrypted && (
+              <TextField variant={FIELD} label={t("admin.backups.password")} type="password" value={restorePw} autoComplete="off" isRequired />
+            )
           }
           {() =>
             restoreError() && (
               <Alert status="danger">
                 <Alert.Content>
-                  <Alert.Title>Could not restore</Alert.Title>
+                  <Alert.Title>{t("admin.backups.restore_failed")}</Alert.Title>
                   <Alert.Description>{restoreError()}</Alert.Description>
                 </Alert.Content>
               </Alert>
@@ -463,10 +477,10 @@ export function BackupsPanel() {
         </Modal.Body>
         <Modal.Footer>
           <Button slot="close" variant="secondary" isDisabled={restoreBusy()}>
-            Cancel
+            {t("common.action.cancel")}
           </Button>
           <Button variant="danger" isPending={restoreBusy()} isDisabled={restoring()?.encrypted && !restorePw()} onPress={doRestore}>
-            Restore and restart
+            {t("admin.backups.restore_submit")}
           </Button>
         </Modal.Footer>
       </Modal.Content>

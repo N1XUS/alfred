@@ -1,3 +1,4 @@
+// i18n: strict
 // Selective factory reset: presets, dependency warnings, request body and checks for Settings › System › Reset
 // (pure: unit-tested by `npm test`). Rules mirror crates/alfred/src/core/reset.rs and docs/reset.md.
 import type { ResetDependency, ResetPlan, ResetRequest } from "../api/types.ts";
@@ -11,11 +12,15 @@ export interface ResetSelection {
 
 export type PresetId = "everything" | "fresh" | "history";
 
-export const PRESETS: { id: PresetId; label: string; description: string }[] = [
-  { id: "fresh", label: "Start fresh, keep my account and AI keys", description: "Erases everything else; you stay signed in. Backups on the hub are kept." },
-  { id: "history", label: "Clear history only", description: "Erases history, the logbook, statistics and automation traces." },
-  { id: "everything", label: "Erase everything", description: "Back to first-time setup. Nothing is kept, not even backups." },
+/** Presets in display order; texts are catalog keys (translated at render). */
+export const PRESETS: { id: PresetId; labelKey: string; descriptionKey: string }[] = [
+  { id: "fresh", labelKey: "admin.reset.preset.fresh", descriptionKey: "admin.reset.preset.fresh_hint" },
+  { id: "history", labelKey: "admin.reset.preset.history", descriptionKey: "admin.reset.preset.history_hint" },
+  { id: "everything", labelKey: "admin.reset.preset.everything", descriptionKey: "admin.reset.preset.everything_hint" },
 ];
+
+/** Why the reset can't start yet (shown as `admin.reset.blocker.<code>`); "" when it can. */
+export type Blocker = "" | "not_home" | "staged" | "nothing" | "keep_yourself" | "backup_erased" | "type_name";
 
 /** Category ids without the per-person accounts box. */
 function boxIds(plan: ResetPlan): string[] {
@@ -95,15 +100,15 @@ export function nameMatches(typed: string, hubName: string): boolean {
 }
 
 /** Why the reset can't start yet ("" when it can). */
-export function blocker(sel: ResetSelection, plan: ResetPlan, typed: string): string {
-  if (!plan.allowed_here) return "Resetting works only from your home network.";
-  if (plan.staged) return "A reset is already waiting for the restart.";
-  if (!erasedIds(sel).length) return "Tick what to erase.";
+export function blocker(sel: ResetSelection, plan: ResetPlan, typed: string): Blocker {
+  if (!plan.allowed_here) return "not_home";
+  if (plan.staged) return "staged";
+  if (!erasedIds(sel).length) return "nothing";
   const mine = me(plan);
   const keepsOthers = plan.users.some((u) => !sel.eraseUsers.includes(u.id));
-  if (mine && sel.eraseUsers.includes(mine) && keepsOthers) return "To keep other people's accounts, keep yours too.";
-  if (sel.backupFirst && sel.erase.includes("backups")) return "A backup made now would be erased with the other backups. Untick Backups or turn off the backup.";
-  if (!nameMatches(typed, plan.hub_name)) return `Type ${plan.hub_name} to confirm.`;
+  if (mine && sel.eraseUsers.includes(mine) && keepsOthers) return "keep_yourself";
+  if (sel.backupFirst && sel.erase.includes("backups")) return "backup_erased";
+  if (!nameMatches(typed, plan.hub_name)) return "type_name";
   return "";
 }
 

@@ -1,3 +1,4 @@
+// i18n: strict
 // Settings › Areas: rooms and other areas (name, icon, floor).
 import { Icon } from "@rivetjs/kit/icon";
 import { Tip } from "../../components/Tip.tsx";
@@ -12,6 +13,7 @@ import { areas, attempt, isAdmin, refreshAreas } from "../../api/store.ts";
 import type { Area } from "../../api/types.ts";
 import { Empty, FIELD, FormDialog } from "../../components/common.tsx";
 import { confirm } from "../../components/confirm.tsx";
+import { t } from "../../lib/i18n.ts";
 import { areaIcon } from "../../lib/icons.ts";
 
 export function AreasSection() {
@@ -46,7 +48,7 @@ export function AreasSection() {
   };
 
   const save = async () => {
-    if (!name().trim()) return toast.danger("An area needs a name");
+    if (!name().trim()) return toast.danger(t("admin.areas.name_required"));
     saving.set(true);
     const body = {
       name: name().trim(),
@@ -56,8 +58,8 @@ export function AreasSection() {
     const a = editing();
     const ok = await attempt(
       () => (a ? api.updateArea(a.id, body) : api.createArea(body)),
-      "Could not save area",
-      a ? "Area updated" : "Area created",
+      t("admin.areas.save_failed"),
+      a ? t("admin.areas.updated") : t("admin.areas.created"),
     );
     saving.set(false);
     if (!ok) return;
@@ -67,14 +69,14 @@ export function AreasSection() {
 
   const remove = async (a: Area) => {
     const yes = await confirm({
-      title: `Delete area “${a.name}”?`,
-      body: "Devices and entities in it become unassigned.",
+      title: t("admin.areas.delete_q", { name: a.name }),
+      body: t("admin.areas.delete_body"),
     });
     if (!yes) return;
     const ok = await attempt(
       () => api.deleteArea(a.id),
-      "Could not delete area",
-      "Area deleted",
+      t("admin.areas.delete_failed"),
+      t("admin.areas.deleted"),
     );
     if (ok) await refreshAreas().catch(() => {});
   };
@@ -83,12 +85,12 @@ export function AreasSection() {
     <div>
       <div class="mb-4 flex items-center justify-between gap-2">
         <p class="text-sm text-muted">
-          Areas group devices on the overview and let you target a whole room.
+          {t("admin.areas.intro")}
         </p>
         {isAdmin() && (
           <Button variant="primary" size="sm" onPress={() => edit(null)}>
             <Icon icon={Plus} size={14} />
-            Add area
+            {t("admin.areas.add")}
           </Button>
         )}
       </div>
@@ -96,8 +98,8 @@ export function AreasSection() {
         !areas().length ? (
           <Empty
             icon={areaIcon("room")}
-            title="No areas"
-            description="Add rooms like Kitchen or Bedroom, then assign devices to them."
+            title={t("admin.areas.empty")}
+            description={t("admin.areas.empty_hint")}
           />
         ) : (
           <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -113,29 +115,29 @@ export function AreasSection() {
                       {a().floor !== null &&
                       a().floor !== undefined &&
                       a().floor !== ""
-                        ? `Floor ${a().floor}`
+                        ? t("admin.areas.floor_n", { floor: String(a().floor) })
                         : a().id}
                     </p>
                   </div>
                   {isAdmin() && (
                     <>
-                      <Tip label="Edit area">
+                      <Tip label={t("admin.areas.edit")}>
                         <Button
                           isIconOnly
                           size="sm"
                           variant="ghost"
-                          aria-label={`Edit ${a().name}`}
+                          aria-label={t("admin.areas.edit_named", { name: a().name })}
                           onPress={() => edit(a())}
                         >
                           <Icon icon={Pencil} size={14} />
                         </Button>
                       </Tip>
-                      <Tip label="Delete area">
+                      <Tip label={t("admin.areas.delete")}>
                         <Button
                           isIconOnly
                           size="sm"
                           variant="ghost"
-                          aria-label={`Delete ${a().name}`}
+                          aria-label={t("admin.areas.delete_named", { name: a().name })}
                           onPress={() => remove(a())}
                         >
                           <Icon icon={Trash2} size={14} />
@@ -149,7 +151,7 @@ export function AreasSection() {
           </div>
         )
       }
-      <FormDialog open={open} title={editing() ? "Edit area" : "New area"} size="sm" pending={saving()} onSave={save}>
+      <FormDialog open={open} title={editing() ? t("admin.areas.edit") : t("admin.areas.new")} size="sm" pending={saving()} onSave={save}>
         <form
           class="flex flex-col gap-4"
           onSubmit={(e) => {
@@ -159,21 +161,22 @@ export function AreasSection() {
         >
           <TextField
             variant={FIELD}
-            label="Name"
+            label={t("admin.areas.name")}
             value={name}
             isRequired
-            placeholder="Kitchen"
+            placeholder={t("admin.areas.name_placeholder")}
           />
           <TextField
             variant={FIELD}
-            label="Icon (optional)"
+            label={t("admin.areas.icon")}
             value={icon}
+            // i18n-ignore
             placeholder="cooking-pot"
-            description="A lucide icon name."
+            description={t("admin.areas.icon_hint")}
           />
           <TextField
             variant={FIELD}
-            label="Floor (optional)"
+            label={t("admin.areas.floor")}
             value={floor}
             placeholder="0"
           />
