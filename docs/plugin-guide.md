@@ -216,6 +216,7 @@ Calls to services nobody owns are emulated: `switch|light|fan|input_boolean.turn
 - `data is None` = step shown; dict = submitted. Return `Flow.form(..., errors={"field": "msg"})` to re-show with errors.
 - Duplicate check: `if flow.configured("host", host): return Flow.abort("already_configured")`.
 - Fake hub: `-e 'flow' -e 'flow-step user {"host": "10.0.0.2"}' -e 'diag'`; `-c '{…}'` becomes the first entry.
+- Fake hub, OAuth2 / reauth: `[oauth2]` plugins get fake tokens (`flow` signs in first); `-e 'revoke entry1' -e 'call demo.refresh' -e 'entries'` shows `reauth_required`; `-e 'reauth entry1'` reconnects (new token, setup again) or, without `[oauth2]`, starts your `reauth` flow (finish with `flow-step reauth {…}`).
 - Entry flows: list the ones you answer in `entry_flows = ["reconfigure"]`; the first step id = the source; finish with `create_entry` (data merged into the entry's options, same entry id). Not listed → hub defaults: Reconnect = form of your `password` fields, Options = form of `option_keys`.
 - Cloud accounts: add `[oauth2]` (authorize/token URLs, scopes) — the hub asks the user for the OAuth app credentials, runs the sign-in, keeps and refreshes tokens; you call `oauth2_token` before each API call (`force_refresh` after a 401). A revoked sign-in → Reconnect runs the sign-in again. Never store tokens in options.
 

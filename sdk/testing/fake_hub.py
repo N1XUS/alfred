@@ -31,6 +31,15 @@ Without ``-e`` it starts a REPL (type ``help``). Commands:
     flow-step <step_id> [json-input]         flow_step for the current flow
     diag [entry_id]                          diagnostics
 
+  OAuth2 (manifest ``[oauth2]``; the fake hub plays the provider) and reauth:
+
+    oauth-token <entry_id> [json-token]      set the entry's token (access_token, expires_at)
+    revoke <entry_id>                        refresh refused: next oauth2_token fails,
+                                             entry -> reauth_required (like invalid_grant)
+    reauth <entry_id>                        Reconnect: [oauth2] -> new token + setup_entry
+                                             again; else the plugin's reauth flow
+                                             (finish it with flow-step)
+
 Calls to services the plugin does not own are emulated: switch/light/fan/
 input_boolean turn_on/turn_off/toggle flip the target's state, notify.* is
 printed, anything else is logged and answered with an empty result.
@@ -120,6 +129,13 @@ class FakeHub:
         self.entries: Dict[str, dict] = {}
         self.flow: Optional[dict] = None
         self.next_entry = 1
+        # OAuth2 (manifest [oauth2]): tokens by entry id / flow id, as the hub
+        # keeps them. Plugins only ever get the access token.
+        self.oauth2 = self.manifest.get("oauth2") if self.multi_entry else None
+        self.tokens: Dict[str, dict] = {}
+        self.flow_tokens: Dict[str, dict] = {}
+        self.next_token = 1
+        self.notifications: List[dict] = []
 
     # ------------------------------------------------------------------ util
 
@@ -334,6 +350,122 @@ class FakeHub:
         self.store_path.write_text(json.dumps(self.store, indent=2))
         return {}
 
+    async def m_oauth2_token(self, p: dict) -> dict:
+        """``oauth2_token {entry_id | flow_id, force_refresh?}`` (v2, ``[oauth2]``)."""
+        if not self.oauth2:
+            raise ValueError("plugin.toml has no [oauth2]")
+        if p.get("flow_id"):
+            t = self.flow_tokens.get(p["flow_id"])
+            if not t:
+                raise ValueError(f"flow {p['flow_id']} has no sign-in (yet)")
+            return {"access_token": t["access_token"], "token_type": "Bearer"}
+        eid = p.get("entry_id")
+        if not eid:
+            raise ValueError("entry_id or flow_id required")
+        if eid not in self.entries:
+            raise ValueError(f"entry {eid} does not belong to this plugin")
+        t = self.tokens.get(eid)
+        if not t:
+            raise ValueError("not connected: use Connect to sign in")
+        if t.get("reauth"):
+            raise ValueError("the sign-in expired or was revoked: use Reconnect")
+        expired = bool(t.get("expires_at")) and t["expires_at"] - 60 <= time.time()
+        if p.get("force_refresh") or expired:
+            if t.get("revoked"):
+                # invalid_grant: the hub marks the entry and asks for Reconnect.
+                t["reauth"] = True
+                self.mark_reauth(eid, "the sign-in was revoked or expired")
+                raise ValueError("the sign-in was revoked or expired: use Reconnect")
+            t.update(self.new_token())
+            self.say("green", "[oauth2]", f"refreshed token of {eid}")
+        return {"access_token": t["access_token"], "token_type": "Bearer", "expires_at": t.get("expires_at", 0)}
+
+    async def m_request_reauth(self, p: dict) -> dict:
+        """``request_reauth {entry_id, message?}`` (v2): the entry waits for Reconnect."""
+        eid = p.get("entry_id")
+        if not eid:
+            raise ValueError("entry_id required")
+        if eid not in self.entries:
+            raise ValueError(f"unknown entry_id {eid}")
+        self.mark_reauth(eid, str(p.get("message") or "credentials rejected")[:300])
+        return {}
+
+    # ------------------------------------------------------------------ oauth2 / reauth
+
+    def new_token(self) -> dict:
+        n = self.next_token
+        self.next_token += 1
+        return {"access_token": f"fake-access-{n}", "expires_at": int(time.time()) + 3600}
+
+    def mark_reauth(self, eid: str, message: str) -> None:
+        e = self.entries[eid]
+        first = e.get("state") != "reauth_required"
+        e["state"], e["error"] = "reauth_required", f"reauth required: {message}"
+        self.say("yellow", "[hub]", f"entry {eid} ({e['title']}) needs Reconnect: {message}")
+        if first:
+            self.notifications.append({"title": f"{e['title']}: sign in again", "entry_id": eid})
+
+    async def setup_entry(self, eid: str) -> bool:
+        e = self.entries[eid]
+        try:
+            await self.request("setup_entry", {"entry_id": eid, "title": e["title"], "options": e["options"]}, timeout=60)
+        except Exception as ex:  # noqa: BLE001
+            msg = str(ex)
+            if "reauth required" in msg.lower():
+                e["state"], e["error"] = "reauth_required", msg
+                self.say("yellow", "[hub]", f"entry {eid} ({e['title']}) needs Reconnect: {msg}")
+            else:
+                e["state"], e["error"] = "failed", msg
+                self.say("red", "[hub]", f"entry {eid} ({e['title']}) failed: {msg}")
+                self.failed = True
+            return False
+        e["state"], e["error"] = "loaded", None
+        self.say("green", "[hub]", f"entry {eid} ({e['title']}) loaded")
+        return True
+
+    async def reauth(self, eid: str) -> None:
+        """Reconnect: OAuth2 entries sign in again (new token, same entry);
+        others run the plugin's ``reauth`` flow."""
+        e = self.entries.get(eid)
+        if e is None:
+            raise ValueError(f"unknown entry_id {eid}")
+        if self.oauth2:
+            self.tokens[eid] = self.new_token()
+            self.say("green", "[oauth2]", f"entry {eid} signed in again")
+            await self.request("unload_entry", {"entry_id": eid})
+            await self.setup_entry(eid)
+            return
+        self.flow = {"flow_id": uuid.uuid4().hex, "entry_id": eid}
+        r = await self.request("flow_start", {"flow_id": self.flow["flow_id"], "source": "reauth", "step_id": "reauth",
+                                              "context": {}, "discovery": {}, "entry": self.public_entry(e),
+                                              "entries": [self.public_entry(x) for x in self.entries.values() if x is not e]})
+        await self.flow_result(r)
+
+    @staticmethod
+    def public_entry(e: dict) -> dict:
+        return {k: e[k] for k in ("entry_id", "title", "options")}
+
+    async def flow_result(self, r: dict) -> None:
+        flow = self.flow
+        self.show_flow(r)
+        if r.get("type") != "create_entry" or not flow:
+            if r.get("type") == "abort" and flow:
+                self.flow_tokens.pop(flow["flow_id"], None)
+            return
+        data = {**(r.get("data") or {}), **(r.get("options") or {})}
+        token = self.flow_tokens.pop(flow["flow_id"], None)
+        if flow.get("entry_id"):
+            # Entry flow: merge into the same entry and reload it.
+            eid = flow["entry_id"]
+            e = self.entries[eid]
+            e["options"] = {k: v for k, v in {**e["options"], **data}.items() if v is not None}
+            if token:
+                self.tokens[eid] = token
+            await self.request("unload_entry", {"entry_id": eid})
+            await self.setup_entry(eid)
+        else:
+            await self.entry_add(data, r.get("title", ""), token)
+
     # ------------------------------------------------------------------ state machine
 
     def write_state(self, eid: str, state: str, attrs: dict, merge: bool = True) -> dict:
@@ -405,17 +537,16 @@ class FakeHub:
         if self.multi_entry and self.config != self.schema_defaults():
             await self.entry_add(self.config, self.manifest.get("name", self.plugin_id))
 
-    async def entry_add(self, options: dict, title: str) -> None:
+    async def entry_add(self, options: dict, title: str, token: Optional[dict] = None) -> str:
         eid = f"entry{self.next_entry}"
         self.next_entry += 1
         options = {**self.schema_defaults(), **options}
-        self.entries[eid] = {"entry_id": eid, "title": title, "options": options}
-        try:
-            await self.request("setup_entry", {"entry_id": eid, "title": title, "options": options}, timeout=60)
-            self.say("green", "[hub]", f"entry {eid} ({title}) loaded")
-        except Exception as e:  # noqa: BLE001
-            self.say("red", "[hub]", f"entry {eid} ({title}) failed: {e}")
-            self.failed = True
+        self.entries[eid] = {"entry_id": eid, "title": title, "options": options, "state": "not_loaded", "error": None}
+        if self.oauth2:
+            # The hub signed in before creating the entry (token from the flow, else a fresh one).
+            self.tokens[eid] = token or self.new_token()
+        await self.setup_entry(eid)
+        return eid
 
     def show_flow(self, r: dict) -> None:
         self.say("blue", "[flow]", json.dumps(r, ensure_ascii=False))
@@ -517,25 +648,43 @@ class FakeHub:
             elif cmd == "entry-remove":
                 await self.request("unload_entry", {"entry_id": args[0]})
                 self.entries.pop(args[0], None)
+                self.tokens.pop(args[0], None)
             elif cmd == "entries":
                 for e in self.entries.values():
-                    print(f"  {e['entry_id']:10} {e['title']:24} {json.dumps(e['options'], ensure_ascii=False)}")
+                    err = f" {C['red']}{e['error']}{C['reset']}" if e.get("error") else ""
+                    print(f"  {e['entry_id']:10} {e['title']:24} {e.get('state', '?'):16} {json.dumps(e['options'], ensure_ascii=False)}{err}")
             elif cmd == "flow":
                 disc = json.loads(args[0]) if args else {}
                 self.flow = {"flow_id": uuid.uuid4().hex}
+                if self.oauth2:
+                    # The hub runs the sign-in (oauth_app / oauth steps) before the plugin's first step.
+                    self.flow_tokens[self.flow["flow_id"]] = self.new_token()
+                    self.say("green", "[oauth2]", "signed in (simulated) for the new flow")
                 r = await self.request("flow_start", {"flow_id": self.flow["flow_id"], "source": "discovery" if disc else "user",
-                                                      "context": {}, "discovery": disc, "entries": list(self.entries.values())})
-                self.show_flow(r)
+                                                      "context": {}, "discovery": disc,
+                                                      "entries": [self.public_entry(e) for e in self.entries.values()]})
+                await self.flow_result(r)
             elif cmd == "flow-step":
                 if not self.flow:
                     raise ValueError("no flow in progress (run 'flow')")
                 fid = self.flow["flow_id"]
                 r = await self.request("flow_step", {"flow_id": fid, "step_id": args[0],
                                                      "input": json.loads(args[1]) if len(args) > 1 else None,
-                                                     "entries": list(self.entries.values())})
-                self.show_flow(r)
-                if r.get("type") == "create_entry":
-                    await self.entry_add({**(r.get("data") or {}), **(r.get("options") or {})}, r.get("title", ""))
+                                                     "entries": [self.public_entry(e) for e in self.entries.values()]})
+                await self.flow_result(r)
+            elif cmd == "oauth-token":
+                if args[0] not in self.entries:
+                    raise ValueError(f"unknown entry_id {args[0]}")
+                self.tokens[args[0]] = {**self.new_token(), **(json.loads(args[1]) if len(args) > 1 else {})}
+            elif cmd == "revoke":
+                t = self.tokens.get(args[0])
+                if t is None:
+                    raise ValueError(f"entry {args[0]} has no token")
+                t["revoked"] = True
+                t["expires_at"] = 1
+                self.say("yellow", "[oauth2]", f"token of {args[0]} revoked: the next refresh is refused")
+            elif cmd == "reauth":
+                await self.reauth(args[0])
             elif cmd == "diag":
                 r = await self.request("diagnostics", {"entry_id": args[0] if args else None})
                 print(json.dumps(r, indent=2, ensure_ascii=False))
