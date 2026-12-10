@@ -105,5 +105,6 @@
   "language.browser": "Browser language",
   "toast.session_expired": "Session expired",
   "toast.sign_in_again": "Please sign in again.",
-  "toast.service_failed": "{service} failed"
+  "toast.service_failed": "{service} failed",
+  "toast.copy_failed": "Copy failed: select the text and copy it manually"
 }

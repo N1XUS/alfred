@@ -1,5 +1,8 @@
-// Plain-language summaries of automation triggers, conditions and actions.
+// i18n: strict
+// Plain-language summaries of automation triggers, conditions and actions (`automations.describe.*`).
+// Call while rendering (computed / JSX): the text follows the active language.
 import type { Action, Condition, Trigger } from "../api/types.ts";
+import { t } from "../lib/i18n.ts";
 
 /** Labels of device steps seen in a device's catalog, by `entity_id|domain|type|subtype` (filled by DeviceStep). */
 export const deviceStepLabels = new Map<string, string>();
@@ -7,52 +10,79 @@ export const deviceStepLabels = new Map<string, string>();
 function deviceText(x: Record<string, unknown>): string {
   const known = deviceStepLabels.get([x.entity_id ?? "", x.domain ?? "", x.type ?? "", x.subtype ?? ""].join("|"));
   if (known) return known;
-  if (!x.type) return x.device_id ? "Pick what the device does" : "Pick a device";
+  if (!x.type) return x.device_id ? t("automations.describe.device.pick_action") : t("automations.describe.device.pick_device");
   const what = String(x.subtype ?? x.type).replace(/_/g, " ");
-  return x.entity_id ? `${String(x.entity_id)}: ${what}` : `Device: ${what}`;
+  return x.entity_id ? t("automations.describe.device.with_entity", { entity: String(x.entity_id), what }) : t("automations.describe.device.generic", { what });
 }
 
-const list = (v: unknown) => (Array.isArray(v) ? v.join(", ") : String(v ?? "?"));
+/** A config value as text (objects as JSON, "?" when missing). */
+const str = (v: unknown) => (v === undefined || v === null ? "?" : typeof v === "object" ? JSON.stringify(v) : String(v));
+/** Entity ids / values as one text. */
+const list = (v: unknown) => (Array.isArray(v) ? v.join(", ") : str(v));
+/** `select` flag for an optional part of a message. */
+const has = (v: unknown) => (v === undefined || v === null || v === "" || v === false ? "no" : "yes");
+/** Length of a step list (0 when not a list). */
+const len = (v: unknown) => (Array.isArray(v) ? v.length : 0);
 
 /** Trigger type: HA 2024.10+ writes `trigger:`, older configs `platform:`. */
 export function triggerPlatform(t: Record<string, unknown>): string {
   return String(t.trigger ?? t.platform ?? "state");
 }
 
-export function describeTrigger(t: Trigger): string {
-  const x = t as Record<string, unknown>;
+export function describeTrigger(trigger: Trigger): string {
+  const x = trigger as Record<string, unknown>;
   const platform = triggerPlatform(x);
   switch (platform) {
     case "device":
       return deviceText(x);
     case "state":
-      return `${list(x.entity_id)}${x.from ? ` from ${x.from}` : ""}${x.to ? ` to ${x.to}` : " changes"}${x.for ? ` for ${x.for}` : ""}`;
+      return t("automations.describe.trigger.state", {
+        entity: list(x.entity_id),
+        from_set: has(x.from),
+        from: str(x.from),
+        to_set: has(x.to),
+        to: str(x.to),
+        for_set: has(x.for),
+        for: str(x.for),
+      });
     case "numeric_state":
-      return `${list(x.entity_id)}${x.above !== undefined ? ` above ${x.above}` : ""}${x.below !== undefined ? ` below ${x.below}` : ""}`;
+      return t("automations.describe.trigger.numeric_state", {
+        entity: list(x.entity_id),
+        above_set: has(x.above),
+        above: str(x.above),
+        below_set: has(x.below),
+        below: str(x.below),
+      });
     case "time":
-      return `At ${x.at ?? "?"}`;
-    case "time_pattern":
-      return `Every ${[x.hours && `h ${x.hours}`, x.minutes && `m ${x.minutes}`, x.seconds && `s ${x.seconds}`].filter(Boolean).join(" ") || "…"}`;
+      return t("automations.describe.trigger.time", { at: str(x.at) });
+    case "time_pattern": {
+      const parts = [
+        x.hours ? t("automations.describe.trigger.pattern_hours", { v: str(x.hours) }) : "",
+        x.minutes ? t("automations.describe.trigger.pattern_minutes", { v: str(x.minutes) }) : "",
+        x.seconds ? t("automations.describe.trigger.pattern_seconds", { v: str(x.seconds) }) : "",
+      ].filter(Boolean);
+      return t("automations.describe.trigger.time_pattern", { pattern: parts.join(" ") || "…" });
+    }
     case "sun":
-      return `${x.event === "sunrise" ? "Sunrise" : "Sunset"}${x.offset ? ` ${x.offset}` : ""}`;
+      return t("automations.describe.trigger.sun", { event: x.event === "sunrise" ? "sunrise" : "sunset", offset_set: has(x.offset), offset: str(x.offset) });
     case "event":
-      return `Event ${x.event_type ?? "?"}`;
+      return t("automations.describe.trigger.event", { type: str(x.event_type) });
     case "webhook":
-      return `Webhook ${x.webhook_id ?? "?"}`;
+      return t("automations.describe.trigger.webhook", { id: str(x.webhook_id) });
     case "start":
     case "homeassistant":
-      return "Hub start";
+      return t("automations.describe.trigger.hub_start");
     case "template":
-      return "Template";
+      return t("automations.describe.template");
     case "mqtt":
-      return `MQTT ${x.topic ?? "?"}`;
+      return t("automations.describe.trigger.mqtt", { topic: str(x.topic) });
     case "zone":
-      return `${list(x.entity_id)} ${x.event === "leave" ? "leaves" : "enters"} ${x.zone ?? "?"}`;
+      return t("automations.describe.trigger.zone", { entity: list(x.entity_id), event: x.event === "leave" ? "leave" : "enter", zone: str(x.zone) });
     case "tag":
-      return `Tag ${list(x.tag_id)} scanned`;
+      return t("automations.describe.trigger.tag", { tag: list(x.tag_id) });
     case "conversation": {
       const c = Array.isArray(x.command) ? x.command : [x.command ?? "?"];
-      return `Sentence “${c[0]}”${c.length > 1 ? ` (+${c.length - 1})` : ""}`;
+      return t("automations.describe.trigger.conversation", { text: str(c[0]), more: c.length - 1 });
     }
     default:
       return platform;
@@ -65,15 +95,28 @@ export function describeCondition(c: Condition): string {
     case "device":
       return deviceText(x);
     case "state":
-      return `${list(x.entity_id)} is ${list(x.state)}`;
+      return t("automations.describe.condition.state", { entity: list(x.entity_id), state: list(x.state) });
     case "numeric_state":
-      return `${list(x.entity_id)}${x.above !== undefined ? ` > ${x.above}` : ""}${x.below !== undefined ? ` < ${x.below}` : ""}`;
+      return t("automations.describe.condition.numeric_state", {
+        entity: list(x.entity_id),
+        above_set: has(x.above),
+        above: str(x.above),
+        below_set: has(x.below),
+        below: str(x.below),
+      });
     case "time":
-      return `Time${x.after ? ` after ${x.after}` : ""}${x.before ? ` before ${x.before}` : ""}${Array.isArray(x.weekday) && x.weekday.length ? ` on ${x.weekday.join(", ")}` : ""}`;
+      return t("automations.describe.condition.time", {
+        after_set: has(x.after),
+        after: str(x.after),
+        before_set: has(x.before),
+        before: str(x.before),
+        days_set: Array.isArray(x.weekday) && x.weekday.length ? "yes" : "no",
+        days: Array.isArray(x.weekday) ? x.weekday.join(", ") : "",
+      });
     case "sun":
-      return `Sun${x.after ? ` after ${x.after}` : ""}${x.before ? ` before ${x.before}` : ""}`;
+      return t("automations.describe.condition.sun", { after_set: has(x.after), after: str(x.after), before_set: has(x.before), before: str(x.before) });
     case "template":
-      return "Template";
+      return t("automations.describe.template");
     default:
       return String(c.condition);
   }
@@ -108,10 +151,16 @@ export function actionType(a: Action): string {
   return "other";
 }
 
-const count = (x: unknown, word: string) => {
-  const n = Array.isArray(x) ? x.length : 0;
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
-};
+function repeatHow(r: Record<string, unknown>): string {
+  if ("count" in r) {
+    return typeof r.count === "number"
+      ? t("automations.describe.action.repeat_count", { n: r.count })
+      : t("automations.describe.action.repeat_count_text", { n: str(r.count) });
+  }
+  if ("while" in r) return t("automations.describe.action.repeat_while");
+  if ("until" in r) return t("automations.describe.action.repeat_until");
+  return t("automations.describe.action.repeat_for_each");
+}
 
 export function describeAction(a: Action): string {
   const x = a as Record<string, unknown>;
@@ -120,44 +169,45 @@ export function describeAction(a: Action): string {
       return deviceText(x);
     case "service": {
       const target = (x.target as Record<string, unknown> | undefined)?.entity_id;
-      return `Call ${x.service}${target ? ` on ${list(target)}` : ""}`;
+      return t("automations.describe.action.call", { service: str(x.service), target_set: has(target), target: list(target) });
     }
     case "delay":
-      return `Wait ${typeof x.delay === "object" ? JSON.stringify(x.delay) : x.delay}`;
+      return t("automations.describe.action.wait", { delay: str(x.delay) });
     case "notify":
-      return `Notify “${x.notify}”`;
+      return t("automations.describe.action.notify", { text: str(x.notify) });
     case "scene":
-      return `Activate ${x.scene}`;
+      return t("automations.describe.action.scene", { scene: str(x.scene) });
     case "event":
-      return `Fire event ${x.event}`;
+      return t("automations.describe.action.fire_event", { event: str(x.event) });
     case "ai":
-      return "Ask the assistant";
+      return t("automations.describe.action.ai");
     case "condition":
-      return `Continue if ${describeCondition(a as Condition)}`;
+      return t("automations.describe.action.condition", { condition: describeCondition(a as Condition) });
     case "if":
-      return `If ${count(x.if, "condition")} → ${count(x.then, "step")}${Array.isArray(x.else) && x.else.length ? `, else ${count(x.else, "step")}` : ""}`;
+      return t("automations.describe.action.if", { conditions: len(x.if), then: len(x.then), else: len(x.else) });
     case "choose":
-      return `Choose between ${count(x.choose, "option")}`;
+      return t("automations.describe.action.choose", { n: len(x.choose) });
     case "repeat": {
       const r = (x.repeat ?? {}) as Record<string, unknown>;
-      const how = "count" in r ? `${r.count} times` : "while" in r ? "while…" : "until" in r ? "until…" : "for each item";
-      return `Repeat ${how} (${count(r.sequence, "step")})`;
+      return t("automations.describe.action.repeat", { how: repeatHow(r), n: len(r.sequence) });
     }
     case "parallel":
-      return `Run ${count(x.parallel, "step")} in parallel`;
+      return t("automations.describe.action.parallel", { n: len(x.parallel) });
     case "sequence":
-      return `Run ${count(x.sequence, "step")} in order`;
+      return t("automations.describe.action.sequence", { n: len(x.sequence) });
     case "wait_template":
-      return "Wait for template";
+      return t("automations.describe.action.wait_template");
     case "wait_for_trigger":
-      return `Wait for ${count(x.wait_for_trigger, "trigger")}${x.timeout ? ` (timeout ${x.timeout})` : ""}`;
-    case "variables":
-      return `Set ${Object.keys((x.variables as object) ?? {}).join(", ") || "variables"}`;
+      return t("automations.describe.action.wait_for_trigger", { n: len(x.wait_for_trigger), timeout_set: has(x.timeout), timeout: str(x.timeout) });
+    case "variables": {
+      const names = Object.keys((x.variables as object) ?? {}).join(", ");
+      return names ? t("automations.describe.action.set_variables", { names }) : t("automations.describe.action.set_variables_none");
+    }
     case "stop":
-      return `Stop${x.stop ? `: ${x.stop}` : ""}`;
+      return t("automations.describe.action.stop", { reason_set: has(x.stop), reason: str(x.stop) });
     case "set_conversation_response":
-      return `Answer “${x.set_conversation_response}”`;
+      return t("automations.describe.action.answer", { text: str(x.set_conversation_response) });
     default:
-      return Object.keys(a)[0] ?? "Action";
+      return Object.keys(a)[0] ?? t("automations.describe.action.generic");
   }
 }

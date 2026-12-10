@@ -81,20 +81,3 @@ function save(blob: Blob, name: string): void {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-
-/** Human text for common abort reasons. */
-export function abortText(reason: string, description?: string): string {
-  if (description) return description;
-  const known: Record<string, string> = {
-    already_configured: "This is already set up.",
-    single_instance_allowed: "Only one of these can be set up.",
-    no_devices_found: "No devices found on the network.",
-    plugin_not_ready: "The plugin is not running. Start it under Plugins and try again.",
-    use_oauth_connect: "Sign in with the account button instead.",
-    create_failed: "The entry could not be created.",
-    update_failed: "The changes could not be saved.",
-    flow_error: "The setup failed. Check the logs for details.",
-    timeout: "The setup timed out.",
-  };
-  return known[reason] ?? reason.replace(/_/g, " ");
-}
