@@ -17,6 +17,8 @@ mod notifications;
 mod oauth2;
 mod repairs;
 mod rest;
+mod security;
+pub use security::{audit_agent_call, needs_step_up, step_up_challenge, ReqCtx};
 #[cfg(test)]
 mod tests;
 mod ui;
@@ -99,6 +101,7 @@ pub fn router(state: AppState) -> axum::Router {
         .merge(backups::routes())
         .merge(blueprints::routes())
         .merge(repairs::routes())
+        .merge(security::routes())
         .merge(bluetooth::routes())
         .merge(camera::routes())
         .merge(discovery::routes())
@@ -429,6 +432,7 @@ impl FromRequestParts<AppState> for Owner {
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         let CurrentUser(u) = CurrentUser::from_request_parts(parts, state).await?;
         if u.role != crate::auth::Role::Owner {
+            audit_refusal(parts, state, &u, "owner only").await;
             return Err(ApiError(StatusCode::FORBIDDEN, "owner only".into()));
         }
         Ok(Owner(u))
@@ -440,10 +444,18 @@ impl FromRequestParts<AppState> for Admin {
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         let CurrentUser(u) = CurrentUser::from_request_parts(parts, state).await?;
         if !u.role.is_admin() {
+            audit_refusal(parts, state, &u, "admin only").await;
             return Err(ApiError(StatusCode::FORBIDDEN, "admin only".into()));
         }
         Ok(Admin(u))
     }
+}
+
+/// Log a refused admin / owner endpoint (at most once a minute per user and path).
+async fn audit_refusal(parts: &mut Parts, state: &AppState, u: &User, reason: &str) {
+    let req = ReqCtx::from_request_parts(parts, state).await.unwrap_or_default();
+    let what = format!("{} {}", parts.method, parts.uri.path());
+    state.auth.audit.record_limited(&format!("{}|denied|{what}", u.id), req.entry(crate::auth::audit::kind::DENIED, crate::auth::audit::Outcome::Denied).user(u).action(&what).reason(reason));
 }
 
 /// Paths a guest-link session may not use: the assistant (chat, voice) unless the link

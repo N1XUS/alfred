@@ -14,7 +14,8 @@
 //! exact path and the user. Response content types are forced to image /
 //! multipart / video: a camera can never make the hub serve HTML.
 
-use super::{not_found, ApiError, ApiResult, AppState, CurrentUser};
+use super::{not_found, ApiError, ApiResult, AppState, CurrentUser, ReqCtx};
+use crate::auth::audit::{kind, Outcome};
 use crate::integrations::camera::{self, sign, Camera, Upstream};
 use axum::body::Body;
 use axum::extract::ws::{Message as AxMsg, WebSocket, WebSocketUpgrade};
@@ -57,29 +58,44 @@ fn unauthorized() -> ApiError {
 }
 
 /// Bearer header, signed path, or (when `cam` is given) the camera's access token.
-fn authorize(s: &AppState, headers: &HeaderMap, uri: &Uri, cam: Option<&Camera>) -> ApiResult<()> {
+/// Returns the user (`None`: the camera's own rotating token, which only someone who
+/// can see the camera's state holds).
+fn authorize(s: &AppState, headers: &HeaderMap, uri: &Uri, cam: Option<&Camera>) -> ApiResult<Option<crate::auth::User>> {
     if let Some(h) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
         let t = h.strip_prefix("Bearer ").or_else(|| h.strip_prefix("bearer ")).ok_or_else(unauthorized)?;
-        return s.auth.validate(t.trim()).map(|_| ()).ok_or_else(unauthorized);
+        return s.auth.validate(t.trim()).map(Some).ok_or_else(unauthorized);
     }
     if let Some(sig) = query_param(uri, "authSig") {
         let user = sign::verify(uri.path(), &sig).ok_or_else(unauthorized)?;
         // Signatures die with the user.
-        return s.auth.user(&user).map(|_| ()).ok_or_else(unauthorized);
+        return s.auth.user(&user).filter(|u| !u.expired()).map(Some).ok_or_else(unauthorized);
     }
     if let (Some(t), Some(c)) = (query_param(uri, "token"), cam) {
         if c.token_valid(&t) {
-            return Ok(());
+            return Ok(None);
         }
     }
     Err(unauthorized())
 }
 
-/// Auth is checked before the 404 so entity ids cannot be probed anonymously.
-fn authorized_camera(s: &AppState, headers: &HeaderMap, uri: &Uri, entity_id: &str) -> ApiResult<Arc<Camera>> {
+/// Auth is checked before the 404 so entity ids cannot be probed anonymously. A
+/// signed-in user also needs to see the camera (cameras are private: members need
+/// a grant). Views are logged (`what`: snapshot / stream / live), at most once per
+/// user and camera every 10 minutes; refusals once a minute.
+fn authorized_camera(s: &AppState, headers: &HeaderMap, uri: &Uri, req: &ReqCtx, entity_id: &str, what: &str) -> ApiResult<Arc<Camera>> {
     let cam = camera::get(&s.hub, entity_id);
-    authorize(s, headers, uri, cam.as_deref())?;
-    cam.ok_or_else(|| not_found("camera"))
+    let user = authorize(s, headers, uri, cam.as_deref())?;
+    let cam = cam.ok_or_else(|| not_found("camera"))?;
+    let entry = |o: Outcome| req.entry(kind::CAMERA, o).surface("camera").target(entity_id).action(what);
+    match &user {
+        Some(u) if !s.principal(u).can_view(entity_id) => {
+            s.auth.audit.record_limited(&format!("{}|cam|{entity_id}", u.id), entry(Outcome::Denied).user(u).reason("no access to this camera"));
+            return Err(not_found("camera"));
+        }
+        Some(u) => s.auth.audit.record_limited_for(&format!("{}|cam|{entity_id}|{what}", u.id), 600, entry(Outcome::Ok).user(u)),
+        None => s.auth.audit.record_limited_for(&format!("-|cam|{entity_id}|{what}"), 600, entry(Outcome::Ok).reason("camera access token")),
+    }
+    Ok(cam)
 }
 
 // ---------------------------------------------------------------- responses
@@ -113,8 +129,8 @@ fn stream_response(up: Upstream, forced_type: Option<&str>) -> Response {
 
 // ---------------------------------------------------------------- handlers
 
-async fn proxy(State(s): State<AppState>, Path(entity_id): Path<String>, headers: HeaderMap, uri: Uri) -> ApiResult<Response> {
-    let cam = authorized_camera(&s, &headers, &uri, &entity_id)?;
+async fn proxy(State(s): State<AppState>, req: ReqCtx, Path(entity_id): Path<String>, headers: HeaderMap, uri: Uri) -> ApiResult<Response> {
+    let cam = authorized_camera(&s, &headers, &uri, &req, &entity_id, "snapshot")?;
     let img = cam.image().await.map_err(unavailable)?;
     Ok((media_headers(image_type(&img.content_type)), img.bytes).into_response())
 }
@@ -132,8 +148,8 @@ async fn image_proxy(State(s): State<AppState>, Path(entity_id): Path<String>, h
     Ok((media_headers(image_type(&ct)), bytes).into_response())
 }
 
-async fn proxy_stream(State(s): State<AppState>, Path(entity_id): Path<String>, headers: HeaderMap, uri: Uri) -> ApiResult<Response> {
-    let cam = authorized_camera(&s, &headers, &uri, &entity_id)?;
+async fn proxy_stream(State(s): State<AppState>, req: ReqCtx, Path(entity_id): Path<String>, headers: HeaderMap, uri: Uri) -> ApiResult<Response> {
+    let cam = authorized_camera(&s, &headers, &uri, &req, &entity_id, "stream")?;
     let fps = query_param(&uri, "fps").and_then(|f| f.parse::<f64>().ok());
     let up = cam.mjpeg(fps).await.map_err(unavailable)?;
     let ct = if up.content_type.to_ascii_lowercase().starts_with("multipart/x-mixed-replace") {
@@ -152,8 +168,8 @@ async fn proxy_stream(State(s): State<AppState>, Path(entity_id): Path<String>, 
     Ok((media_headers(&ct), Body::from_stream(body)).into_response())
 }
 
-async fn webrtc(State(s): State<AppState>, Path(entity_id): Path<String>, headers: HeaderMap, uri: Uri, ws: WebSocketUpgrade) -> ApiResult<Response> {
-    let cam = authorized_camera(&s, &headers, &uri, &entity_id)?;
+async fn webrtc(State(s): State<AppState>, req: ReqCtx, Path(entity_id): Path<String>, headers: HeaderMap, uri: Uri, ws: WebSocketUpgrade) -> ApiResult<Response> {
+    let cam = authorized_camera(&s, &headers, &uri, &req, &entity_id, "live view")?;
     if !cam.is_on() {
         return Err(unavailable(anyhow::anyhow!("camera is off")));
     }

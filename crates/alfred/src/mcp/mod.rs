@@ -576,7 +576,7 @@ async fn post(State(st): State<AppState>, Extension(mcp): Extension<Arc<Mcp>>, r
             rpc_err(&id.unwrap_or(Value::Null), INVALID_PARAMS, &format!("missing _meta[\"{META_VERSION}\"] (protocol {MODERN}) or Mcp-Session-Id (call initialize first)"), Some(json!({ "supported": all_versions() }))),
         );
     };
-    let grant = grant_for(&user, Some(st.principal(&user)), &info, client);
+    let grant = grant_for(&user, Some(st.principal(&user).with_remote(crate::api::via_relay(&headers))), &info, client);
     let cx = Cx { st: st.clone(), mcp: mcp.clone(), grant, era, session, caps, base, log_level: meta.get(META_LOG).and_then(Value::as_str).map(str::to_owned) };
 
     // ---- notifications
@@ -747,6 +747,8 @@ async fn tools_call(cx: &Cx, params: &Value, out: Option<&mpsc::UnboundedSender<
     let o = tb.call(&cx.grant, &name, args, opts).await;
     let o = match o {
         Outcome::Unknown(e) => return Err(RpcError::params(e)),
+        // Requested from away: no elicitation, the user approves in the app (with step-up).
+        Outcome::Confirm(p) if p.app_only => Outcome::Confirm(p),
         Outcome::Confirm(p) => {
             let modern_elicit = cx.era == Era::Modern && cx.caps.get("elicitation").is_some_and(Value::is_object);
             let legacy_elicit = cx.session.as_ref().is_some_and(|s| s.elicitation()) && out.is_some();
@@ -875,7 +877,7 @@ async fn get_stream(State(st): State<AppState>, Extension(mcp): Extension<Arc<Mc
         return (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, "POST")]).into_response();
     };
     let Some(s) = mcp.session(sid) else { return StatusCode::NOT_FOUND.into_response() };
-    let grant = grant_for(&user, Some(st.principal(&user)), &info, s.client.clone());
+    let grant = grant_for(&user, Some(st.principal(&user).with_remote(crate::api::via_relay(&parts.headers))), &info, s.client.clone());
     if s.principal != grant.principal {
         return StatusCode::FORBIDDEN.into_response();
     }

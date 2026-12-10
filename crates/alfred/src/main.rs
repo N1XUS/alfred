@@ -356,6 +356,9 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
         discovery.start();
     }
     let auth = Arc::new(alfred::auth::Auth::new(storage.clone()));
+    // Access-log writer, retention, guest cleanup and the temporary-access timer.
+    auth.start();
+    let audit_auth = auth.clone();
     if auth.take_review_notice() {
         // Upgrade to roles kept members' lock / alarm / cover control (design decision Q2): ask the owner to review.
         let owner = auth.owner().map(|o| vec![o.id]);
@@ -448,7 +451,8 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     hub.snapshot_states();
     // Give the recorder a moment to flush.
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    // History batches skip the disk sync; write them out before exiting.
+    // Buffered access-log entries, then history batches (they skip the disk sync).
+    audit_auth.audit.flush();
     if let Err(e) = hub.storage.sync() {
         tracing::warn!("final database sync failed: {e:#}");
     }

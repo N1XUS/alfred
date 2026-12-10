@@ -275,10 +275,17 @@ async fn call_service(t: &Arc<Toolbox>, grant: &Grant, args: &Value) -> Result<V
         }
     }
     let (target, data) = call_target(args);
+    let logged = t.ext().ok().map(|x| (x.auth.clone(), target.clone()));
     let r = match &grant.who {
-        Some(p) => hub.call_service_as(p, &domain, &service, target, data, grant.ctx().child()).await?,
-        None => hub.call_service(&domain, &service, target, data, grant.ctx().child()).await?,
+        Some(p) => hub.call_service_as(p, &domain, &service, target, data, grant.ctx().child()).await,
+        None => hub.call_service(&domain, &service, target, data, grant.ctx().child()).await,
     };
+    // Sensitive device actions also go to the access log (one log for every surface).
+    if let Some((auth, target)) = logged {
+        let err = r.as_ref().err().map(|e| format!("{e:#}"));
+        crate::api::audit_agent_call(&auth, hub, grant.who.as_ref(), grant.source.name(), &domain, &service, &target, err.as_deref());
+    }
+    let r = r?;
     let states: Vec<Value> = r.changed_states.iter().filter(|s| grant.allows(hub, &s.entity_id)).map(|s| json!({ "entity_id": s.entity_id, "name": s.name(), "state": s.state })).collect();
     let mut response = r.response;
     // A service may suggest its own chat card (`response.ui_hint`); lift it to the tool result.

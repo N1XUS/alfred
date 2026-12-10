@@ -1,12 +1,13 @@
 //! REST endpoints.
 
-use super::{not_found, Admin, ApiError, ApiResult, AppState, ClientIp, CurrentUser, Owner};
+use super::{not_found, Admin, ApiError, ApiResult, AppState, ClientIp, CurrentUser, Owner, ReqCtx};
 use crate::ai::{AiConfig, AiEvent, Caller};
+use crate::auth::audit::{kind, Outcome};
 use crate::auth::perm::Cap;
-use crate::auth::{Login, TokenKind};
+use crate::auth::{Login, Scope, TokenKind};
 use crate::automation::{Automation, Scene, Script};
 use crate::core::{Context, Event, Target, EVENT_WEBHOOK};
-use axum::body::{Body, Bytes};
+use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
@@ -183,15 +184,30 @@ struct LoginReq {
     password: String,
 }
 
-async fn login(State(s): State<AppState>, ClientIp(ip): ClientIp, headers: axum::http::HeaderMap, Json(r): Json<LoginReq>) -> ApiResult<Json<Value>> {
+async fn login(State(s): State<AppState>, req: ReqCtx, Json(r): Json<LoginReq>) -> ApiResult<Json<Value>> {
     let auth = s.auth.clone();
-    let trusted = auth.is_trusted_network(&ip, super::via_relay(&headers));
+    let trusted = auth.is_trusted_network(&req.ip, req.relay);
+    let ip = req.ip.clone();
+    let username = r.username.trim().to_lowercase();
     // Argon2 is CPU heavy (esp. on a Pi): keep it off the async workers.
-    let res = tokio::task::spawn_blocking(move || auth.login(&r.username, &r.password, &ip, trusted)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?.map_err(login_error)?;
-    Ok(Json(match res {
-        Login::Token(token, user) => json!({ "token": token, "user": user }),
-        Login::Mfa(challenge) => json!({ "mfa_required": true, "mfa_token": challenge }),
-    }))
+    let res = tokio::task::spawn_blocking(move || auth.login(&r.username, &r.password, &ip, trusted)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    match res {
+        Ok(Login::Token(token, user)) => {
+            s.auth.audit.record(req.entry(kind::SIGN_IN, Outcome::Ok).user(&user).action(if trusted { "password (home network)" } else { "password" }));
+            Ok(Json(json!({ "token": token, "user": user })))
+        }
+        Ok(Login::Mfa(challenge)) => Ok(Json(json!({ "mfa_required": true, "mfa_token": challenge }))),
+        Err(e) => {
+            // Name the account only when it exists (a password typed into the user field stays out of the log).
+            let known = s.auth.users().into_iter().find(|u| u.username == username);
+            let e2 = req.entry(kind::SIGN_IN, Outcome::Failed).action("password").reason(if e.to_string().contains("too many") { "too many attempts" } else { "wrong username or password" });
+            s.auth.audit.record(match &known {
+                Some(u) => e2.user(u),
+                None => e2.target("unknown account"),
+            });
+            Err(login_error(e))
+        }
+    }
 }
 
 fn login_error(e: anyhow::Error) -> ApiError {
@@ -206,9 +222,24 @@ struct MfaLoginReq {
 }
 
 /// Second login step: authenticator code or recovery code.
-async fn login_mfa(State(s): State<AppState>, ClientIp(ip): ClientIp, Json(r): Json<MfaLoginReq>) -> ApiResult<Json<Value>> {
-    let (token, user) = s.auth.login_mfa(&r.mfa_token, &r.code, &ip).map_err(login_error)?;
-    Ok(Json(json!({ "token": token, "user": user })))
+async fn login_mfa(State(s): State<AppState>, req: ReqCtx, Json(r): Json<MfaLoginReq>) -> ApiResult<Json<Value>> {
+    let pending = s.auth.challenge_user(&r.mfa_token).and_then(|id| s.auth.user(&id));
+    match s.auth.login_mfa(&r.mfa_token, &r.code, &req.ip) {
+        Ok((token, user)) => {
+            s.auth.audit.record(req.entry(kind::SIGN_IN, Outcome::Ok).user(&user).action("password + two-factor"));
+            Ok(Json(json!({ "token": token, "user": user })))
+        }
+        Err(e) => {
+            let m = e.to_string();
+            let reason = if m.contains("too many") { "too many attempts" } else if m.contains("expired") { "sign-in expired" } else { "wrong two-factor code" };
+            let entry = req.entry(kind::SIGN_IN, Outcome::Failed).action("two-factor").reason(reason);
+            s.auth.audit.record(match &pending {
+                Some(u) => entry.user(u),
+                None => entry,
+            });
+            Err(login_error(e))
+        }
+    }
 }
 
 async fn mfa_status(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
@@ -226,8 +257,9 @@ struct MfaCodeReq {
     code: String,
 }
 
-async fn mfa_enable(State(s): State<AppState>, u: CurrentUser, Json(r): Json<MfaCodeReq>) -> ApiResult<Json<Value>> {
+async fn mfa_enable(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Json(r): Json<MfaCodeReq>) -> ApiResult<Json<Value>> {
     let codes = s.auth.mfa_enable(&u.0.id, &r.code)?;
+    s.auth.audit.record(req.entry(kind::MFA_CHANGE, Outcome::Ok).user(&u.0).target(u.0.display_name()).action("two-factor on"));
     Ok(Json(json!({ "recovery_codes": codes })))
 }
 
@@ -236,17 +268,23 @@ async fn mfa_recovery_codes(State(s): State<AppState>, u: CurrentUser, Json(r): 
     Ok(Json(json!({ "recovery_codes": codes })))
 }
 
-async fn mfa_disable(State(s): State<AppState>, u: CurrentUser, Json(r): Json<PasswordReq>) -> ApiResult<Json<Value>> {
+async fn mfa_disable(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Json(r): Json<PasswordReq>) -> ApiResult<Json<Value>> {
     let auth = s.auth.clone();
-    tokio::task::spawn_blocking(move || auth.mfa_disable(&u.0.id, &r.password)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    let id = u.0.id.clone();
+    let res = tokio::task::spawn_blocking(move || auth.mfa_disable(&id, &r.password)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let entry = req.entry(kind::MFA_CHANGE, if res.is_ok() { Outcome::Ok } else { Outcome::Failed }).user(&u.0).target(u.0.display_name()).action("two-factor off");
+    s.auth.audit.record(if res.is_err() { entry.reason("wrong password") } else { entry });
+    res?;
     Ok(Json(json!({})))
 }
 
 /// Admin: turn off a user's two-factor sign-in (lost phone and recovery codes).
 /// Admins of other admins / the owner: owner only.
-async fn reset_user_mfa(State(s): State<AppState>, Admin(a): Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+async fn reset_user_mfa(State(s): State<AppState>, Admin(a): Admin, req: ReqCtx, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     s.auth.check_manage(&a, &id)?;
     s.auth.mfa_reset(&id)?;
+    let name = s.auth.user(&id).map(|u| u.display_name()).unwrap_or_default();
+    s.auth.audit.record(req.entry(kind::MFA_CHANGE, Outcome::Ok).user(&a).target(name).target_id(&id).action("two-factor reset by an admin"));
     Ok(Json(json!({})))
 }
 
@@ -279,10 +317,12 @@ async fn unblock(State(s): State<AppState>, _a: Admin, Path(key): Path<String>) 
     Json(json!({ "cleared": s.auth.unblock(&key) }))
 }
 
-async fn logout(State(s): State<AppState>, req: axum::http::Request<Body>) -> Json<Value> {
-    let (parts, _) = req.into_parts();
-    if let Some(t) = super::bearer(&parts) {
-        s.auth.revoke_raw(&t);
+async fn logout(State(s): State<AppState>, req: ReqCtx) -> Json<Value> {
+    if let Some(t) = &req.token {
+        if let Some(u) = s.auth.token_info(t).and_then(|i| s.auth.user(&i.user_id)) {
+            s.auth.audit.record(req.entry(kind::SIGN_OUT, Outcome::Ok).user(&u));
+        }
+        s.auth.revoke_raw(t);
     }
     Json(json!({}))
 }
@@ -312,11 +352,13 @@ struct PasswordReq {
     password: String,
 }
 
-async fn change_password(State(s): State<AppState>, u: CurrentUser, headers: axum::http::HeaderMap, Json(r): Json<PasswordReq>) -> ApiResult<Json<Value>> {
+async fn change_password(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Json(r): Json<PasswordReq>) -> ApiResult<Json<Value>> {
     // Revokes every other session and long-lived token; the caller stays logged in.
-    let keep = bearer_from_headers(&headers);
+    let keep = req.token.clone();
     let auth = s.auth.clone();
-    tokio::task::spawn_blocking(move || auth.set_password_keep(&u.0.id, &r.password, keep.as_deref())).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    let id = u.0.id.clone();
+    tokio::task::spawn_blocking(move || auth.set_password_keep(&id, &r.password, keep.as_deref())).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    s.auth.audit.record(req.entry(kind::PASSWORD_CHANGE, Outcome::Ok).user(&u.0).target(u.0.display_name()).action("own password; other sessions ended"));
     Ok(Json(json!({})))
 }
 
@@ -327,9 +369,9 @@ fn bearer_from_headers(h: &axum::http::HeaderMap) -> Option<String> {
 
 /// Revoke all of the caller's tokens (sessions and long-lived) except the one used for
 /// this request.
-async fn revoke_all(State(s): State<AppState>, u: CurrentUser, headers: axum::http::HeaderMap) -> ApiResult<Json<Value>> {
-    let keep = bearer_from_headers(&headers);
-    let n = s.auth.revoke_all(&u.0.id, keep.as_deref())?;
+async fn revoke_all(State(s): State<AppState>, u: CurrentUser, req: ReqCtx) -> ApiResult<Json<Value>> {
+    let n = s.auth.revoke_all(&u.0.id, req.token.as_deref())?;
+    s.auth.audit.record(req.entry(kind::TOKEN_REVOKE, Outcome::Ok).user(&u.0).target("every other session and token").action(format!("{n} revoked")));
     Ok(Json(json!({ "revoked": n })))
 }
 
@@ -342,21 +384,25 @@ struct NameReq {
     name: String,
 }
 
-async fn create_token(State(s): State<AppState>, u: CurrentUser, Json(r): Json<NameReq>) -> ApiResult<Json<Value>> {
+async fn create_token(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Json(r): Json<NameReq>) -> ApiResult<Json<Value>> {
     // Restricted users and guests get no tokens (a token would outlive a guest link's revocation).
     if u.0.role <= crate::auth::Role::Restricted {
+        s.auth.audit.record_limited(&format!("{}|token", u.0.id), req.entry(kind::TOKEN_CREATE, Outcome::Denied).user(&u.0).reason("this account cannot create access tokens"));
         return Err(ApiError(StatusCode::FORBIDDEN, "this account cannot create access tokens".into()));
     }
     let name = if r.name.trim().is_empty() { "Token".to_owned() } else { r.name };
     let token = s.auth.issue(&u.0.id, &name, TokenKind::LongLived)?;
     let id = s.auth.tokens(&u.0.id).into_iter().find(|t| t.name == name && t.kind == TokenKind::LongLived).map(|t| t.id);
+    s.auth.audit.record(req.entry(kind::TOKEN_CREATE, Outcome::Ok).user(&u.0).target(&name).action("long-lived token"));
     Ok(Json(json!({ "id": id, "name": name, "token": token })))
 }
 
-async fn delete_token(State(s): State<AppState>, u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+async fn delete_token(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let name = s.auth.tokens(&u.0.id).into_iter().find(|t| t.id == id).map(|t| t.name);
     if !s.auth.revoke(&u.0.id, &id)? {
         return Err(not_found("token"));
     }
+    s.auth.audit.record(req.entry(kind::TOKEN_REVOKE, Outcome::Ok).user(&u.0).target(name.unwrap_or_default()).target_id(&id));
     Ok(Json(json!({})))
 }
 
@@ -366,26 +412,132 @@ async fn list_users(State(s): State<AppState>, _a: Admin) -> Json<Value> {
 
 /// Create a user: `role` (member / restricted / guest; admin: owner only) or the
 /// legacy `is_admin` flag.
-async fn create_user(State(s): State<AppState>, Admin(a): Admin, Json(r): Json<crate::auth::NewUser>) -> ApiResult<Json<Value>> {
+async fn create_user(State(s): State<AppState>, Admin(a): Admin, req: ReqCtx, Json(r): Json<crate::auth::NewUser>) -> ApiResult<Json<Value>> {
     let auth = s.auth.clone();
-    let u = tokio::task::spawn_blocking(move || auth.create_user_as(&a, &r)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    let actor = a.clone();
+    let res = tokio::task::spawn_blocking(move || auth.create_user_as(&actor, &r)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let u = match res {
+        Ok(u) => u,
+        Err(e) => {
+            if e.downcast_ref::<crate::auth::Forbidden>().is_some() {
+                s.auth.audit.record(req.entry(kind::USER_CREATE, Outcome::Denied).user(&a).reason(e.to_string()));
+            }
+            return Err(e.into());
+        }
+    };
+    s.auth.audit.record(req.entry(kind::USER_CREATE, Outcome::Ok).user(&a).target(u.display_name()).target_id(&u.id).action(user_summary(&u)));
     Ok(Json(json!(u)))
 }
 
-async fn update_user(State(s): State<AppState>, Admin(a): Admin, Path(id): Path<String>, Json(r): Json<crate::auth::UserEdit>) -> ApiResult<Json<Value>> {
+/// `role member, scope: 2 rooms, 1 device, unlock: lock` — for the access log.
+fn user_summary(u: &crate::auth::User) -> String {
+    let mut parts = vec![format!("role {}", u.role.as_str())];
+    let sc = &u.scope;
+    if sc.all {
+        parts.push("everything".into());
+    } else {
+        parts.push(format!("{} room(s), {} device rule(s)", sc.areas.len() + sc.floors.len(), sc.entities.len()));
+    }
+    if !sc.sensitive.is_empty() {
+        parts.push(format!("unlock/open: {}", sc.sensitive.join(", ")));
+    }
+    if u.local_only {
+        parts.push("home only".into());
+    }
+    if let Some(e) = u.expires_at {
+        parts.push(format!("ends {}", e.format("%Y-%m-%d %H:%M UTC")));
+    }
+    parts.join("; ")
+}
+
+/// What an edit changed (never the password itself).
+fn user_diff(before: &crate::auth::User, after: &crate::auth::User, password: bool) -> String {
+    let mut parts = vec![];
+    if before.role != after.role {
+        parts.push(format!("role {} → {}", before.role.as_str(), after.role.as_str()));
+    }
+    let (b, a) = (Scope { temporary: vec![], ..before.scope.clone() }, Scope { temporary: vec![], ..after.scope.clone() });
+    if b != a {
+        let mut s = vec![];
+        if b.all != a.all {
+            s.push(if a.all { "everything".to_owned() } else { "no longer everything".to_owned() });
+        }
+        if b.areas != a.areas || b.floors != a.floors {
+            s.push(format!("rooms {} → {}", b.areas.len() + b.floors.len(), a.areas.len() + a.floors.len()));
+        }
+        if b.entities != a.entities {
+            s.push(format!("devices {} → {}", b.entities.len(), a.entities.len()));
+        }
+        if b.deny != a.deny {
+            s.push(format!("never {} → {}", b.deny.len(), a.deny.len()));
+        }
+        if b.view_only != a.view_only {
+            s.push(format!("see-only {} → {}", b.view_only.len(), a.view_only.len()));
+        }
+        if b.sensitive != a.sensitive {
+            s.push(format!("unlock/open [{}] → [{}]", b.sensitive.join(", "), a.sensitive.join(", ")));
+        }
+        parts.push(format!("scope: {}", s.join(", ")));
+    }
+    if before.local_only != after.local_only {
+        parts.push(if after.local_only { "home only".into() } else { "may use remote access".into() });
+    }
+    if before.expires_at != after.expires_at {
+        parts.push(format!("end {}", after.expires_at.map_or("none".into(), |e| e.format("%Y-%m-%d %H:%M UTC").to_string())));
+    }
+    if before.name != after.name {
+        parts.push("name".into());
+    }
+    if password {
+        parts.push("password reset (sessions ended)".into());
+    }
+    if parts.is_empty() {
+        "no change".into()
+    } else {
+        parts.join("; ")
+    }
+}
+
+async fn update_user(State(s): State<AppState>, Admin(a): Admin, req: ReqCtx, Path(id): Path<String>, Json(r): Json<crate::auth::UserEdit>) -> ApiResult<Json<Value>> {
+    let before = s.auth.user(&id);
+    let password = r.password.is_some();
     let auth = s.auth.clone();
-    let u = tokio::task::spawn_blocking(move || auth.update_user_as(&a, &id, &r)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    let actor = a.clone();
+    let res = tokio::task::spawn_blocking(move || auth.update_user_as(&actor, &id, &r)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let u = match res {
+        Ok(u) => u,
+        Err(e) => {
+            if let (Some(_), Some(b)) = (e.downcast_ref::<crate::auth::Forbidden>(), &before) {
+                s.auth.audit.record(req.entry(kind::USER_UPDATE, Outcome::Denied).user(&a).target(b.display_name()).target_id(&b.id).reason(e.to_string()));
+            }
+            return Err(e.into());
+        }
+    };
+    if let Some(b) = before {
+        s.auth.audit.record(req.entry(kind::USER_UPDATE, Outcome::Ok).user(&a).target(u.display_name()).target_id(&u.id).action(user_diff(&b, &u, password)));
+    }
     Ok(Json(json!(u)))
 }
 
-async fn delete_user(State(s): State<AppState>, Admin(a): Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    s.auth.delete_user_as(&a, &id)?;
+async fn delete_user(State(s): State<AppState>, Admin(a): Admin, req: ReqCtx, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let target = s.auth.user(&id);
+    if let Err(e) = s.auth.delete_user_as(&a, &id) {
+        if let (Some(_), Some(t)) = (e.downcast_ref::<crate::auth::Forbidden>(), &target) {
+            s.auth.audit.record(req.entry(kind::USER_DELETE, Outcome::Denied).user(&a).target(t.display_name()).target_id(&t.id).reason(e.to_string()));
+        }
+        return Err(e.into());
+    }
+    if let Some(t) = target {
+        s.auth.audit.record(req.entry(kind::USER_DELETE, Outcome::Ok).user(&a).target(t.display_name()).target_id(&t.id).action(format!("role {}", t.role.as_str())));
+    }
     Ok(Json(json!({})))
 }
 
 /// Owner: hand ownership to an admin (the caller becomes an admin).
-async fn transfer_ownership(State(s): State<AppState>, Owner(o): Owner, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    Ok(Json(json!(s.auth.transfer_ownership(&o, &id)?)))
+async fn transfer_ownership(State(s): State<AppState>, Owner(o): Owner, req: ReqCtx, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let to = s.auth.transfer_ownership(&o, &id)?;
+    s.auth.audit.record(req.entry(kind::OWNERSHIP, Outcome::Ok).user(&o).target(to.display_name()).target_id(&to.id).action("new owner; previous owner is now an admin"));
+    Ok(Json(json!(to)))
 }
 
 // ------------------------------------------------------------------ core
@@ -448,13 +600,21 @@ async fn services(State(s): State<AppState>, _u: CurrentUser) -> Json<Value> {
     Json(json!(s.hub.describe_services()))
 }
 
-async fn call_service(State(s): State<AppState>, u: CurrentUser, Path((domain, service)): Path<(String, String)>, body: Option<Json<Map<String, Value>>>) -> ApiResult<Json<Value>> {
+/// Service call: the permission gate (refusals logged), step-up for sensitive actions
+/// from away (401 `step_up_required`), then the call; sensitive device actions are logged.
+async fn call_service(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Path((domain, service)): Path<(String, String)>, body: Option<Json<Map<String, Value>>>) -> Result<Json<Value>, Response> {
     let mut data = body.map(|b| b.0).unwrap_or_default();
-    let target: Target = match data.remove("target") {
-        Some(t) => serde_json::from_value(t)?,
+    let mut target: Target = match data.remove("target") {
+        Some(t) => serde_json::from_value(t).map_err(|e| ApiError::from(e).into_response())?,
         None => Target::default(),
     };
-    let r = s.hub.call_service_as(&s.principal(&u.0), &domain, &service, target, data, ctx(&u)).await?;
+    crate::core::hub::take_target(&mut target, &mut data);
+    let who = s.principal(&u.0).with_remote(req.relay);
+    let audited = super::security::gate_call(&s, &who, &u.0, &req, "rest", &domain, &service, &target, &data).map_err(IntoResponse::into_response)?;
+    let r = s.hub.call_service(&domain, &service, target, data, ctx(&u)).await;
+    let err = r.as_ref().err().map(|e| format!("{e:#}"));
+    super::security::audit_call(&s, &u.0, &req, "rest", &domain, &service, &audited, err.as_deref());
+    let r = r.map_err(|e| ApiError::from(e).into_response())?;
     Ok(Json(json!(r)))
 }
 
@@ -472,18 +632,18 @@ struct RangeQ {
     end: Option<DateTime<Utc>>,
 }
 
-/// Restricted users and guests see at most the last 24 h.
-fn clamp_start(u: &crate::auth::User, start: DateTime<Utc>) -> DateTime<Utc> {
-    if u.role <= crate::auth::Role::Restricted {
-        start.max(Utc::now() - chrono::Duration::hours(24))
-    } else {
-        start
+/// History / logbook / statistics look-back per role (Settings › Security; restricted
+/// users and guests 24 h by default, members unlimited unless set, admins never limited).
+fn clamp_start(s: &AppState, u: &crate::auth::User, start: DateTime<Utc>) -> DateTime<Utc> {
+    match s.auth.history_window(u.role) {
+        Some(w) => start.max(Utc::now() - w),
+        None => start,
     }
 }
 
 async fn history(State(s): State<AppState>, u: CurrentUser, Query(q): Query<RangeQ>) -> ApiResult<Json<Value>> {
     let end = q.end.unwrap_or_else(Utc::now);
-    let start = clamp_start(&u.0, q.start.unwrap_or(end - chrono::Duration::hours(24)));
+    let start = clamp_start(&s, &u.0, q.start.unwrap_or(end - chrono::Duration::hours(24)));
     let p = s.principal(&u.0);
     // Entities the caller can't see are left out (as if they had no history).
     let ids: Vec<String> = q.entity_id.unwrap_or_default().split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).take(50).collect();
@@ -508,7 +668,7 @@ async fn history(State(s): State<AppState>, u: CurrentUser, Query(q): Query<Rang
 /// entity are admin-only) and who acted only when it was themselves.
 async fn logbook(State(s): State<AppState>, u: CurrentUser, Query(q): Query<RangeQ>) -> ApiResult<Json<Value>> {
     let end = q.end.unwrap_or_else(Utc::now);
-    let start = clamp_start(&u.0, q.start.unwrap_or(end - chrono::Duration::hours(24)));
+    let start = clamp_start(&s, &u.0, q.start.unwrap_or(end - chrono::Duration::hours(24)));
     let p = s.principal(&u.0);
     let entity = q.entity_id.as_deref().filter(|e| !e.is_empty());
     if p.is_admin() {
@@ -1057,16 +1217,18 @@ struct ConvReq {
     attachments: Vec<crate::ai::provider::Attachment>,
 }
 
-fn caller(s: &AppState, u: &CurrentUser) -> Caller {
-    Caller::user(s.principal(&u.0))
+/// The assistant acts as the user; from away (relay) its sensitive actions wait for an
+/// approval with step-up.
+fn caller(s: &AppState, u: &CurrentUser, req: &ReqCtx) -> Caller {
+    Caller::user(s.principal(&u.0).with_remote(req.relay))
 }
 
-async fn ai_converse(State(s): State<AppState>, u: CurrentUser, Json(r): Json<ConvReq>) -> ApiResult<Json<Value>> {
-    Ok(Json(json!(s.ai.converse_with(&r.text, &r.attachments, r.conversation_id, caller(&s, &u), None).await?)))
+async fn ai_converse(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Json(r): Json<ConvReq>) -> ApiResult<Json<Value>> {
+    Ok(Json(json!(s.ai.converse_with(&r.text, &r.attachments, r.conversation_id, caller(&s, &u, &req), None).await?)))
 }
 
-async fn ai_stream(State(s): State<AppState>, u: CurrentUser, Json(r): Json<ConvReq>) -> impl IntoResponse {
-    let who = caller(&s, &u);
+async fn ai_stream(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Json(r): Json<ConvReq>) -> impl IntoResponse {
+    let who = caller(&s, &u, &req);
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<AiEvent>();
     let ai = s.ai.clone();
     let tx2 = tx.clone();
@@ -1379,6 +1541,7 @@ async fn statistics(State(s): State<AppState>, u: CurrentUser, Query(q): Query<S
         return Ok(Json(json!({})));
     }
     let (start, end, period) = stats_window(&q, 7)?;
+    let start = clamp_start(&s, &u.0, start);
     let hub = s.hub.clone();
     let out = tokio::task::spawn_blocking(move || crate::core::statistics::query(&hub, &ids, start, end, period))
         .await

@@ -76,6 +76,55 @@ pub struct Scope {
     /// Visible but not controllable.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub view_only: Vec<String>,
+    /// Extra access that ends on its own ("let Bob unlock the front door until
+    /// Sunday 18:00"). Expired grants are ignored when compiling and removed by the
+    /// hub's expiry timer. Managed with `/api/users/{id}/grants`; scope edits keep them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub temporary: Vec<TempGrant>,
+}
+
+/// What a temporary grant adds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TempKind {
+    /// A room (area id): see and control what is in it.
+    Area,
+    /// An entity id or `domain.*`: see and control it.
+    Entity,
+    /// Sensitive actions (unlock, disarm, open the garage) on an entity (or, for
+    /// members, a whole domain); implies seeing and controlling it.
+    Sensitive,
+}
+
+/// One temporary grant on a user's scope.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TempGrant {
+    pub id: String,
+    pub kind: TempKind,
+    /// Area id, entity id, `domain.*` or (sensitive, members) a bare domain.
+    pub value: String,
+    pub expires_at: chrono::DateTime<chrono::Utc>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+impl TempGrant {
+    pub fn active_at(&self, now: chrono::DateTime<chrono::Utc>) -> bool {
+        self.expires_at > now
+    }
+}
+
+/// May `role` hold a temporary sensitive grant on `value`? Members: entity, `domain.*`
+/// or bare domain; restricted users / guests: one exact entity only.
+pub fn temp_sensitive_ok(role: Role, value: &str) -> bool {
+    if role >= Role::Member {
+        return true;
+    }
+    split_entity_id(value).is_some_and(|(_, obj)| obj != "*")
 }
 
 impl Scope {
@@ -94,7 +143,16 @@ impl Scope {
             v.sort();
             v.dedup();
         }
+        // Restricted users / guests: temporary sensitive grants only for exact entities.
+        if role <= Role::Restricted {
+            self.temporary.retain(|g| g.kind != TempKind::Sensitive || temp_sensitive_ok(role, &g.value));
+        }
         self
+    }
+
+    /// Temporary grants still running at `now`.
+    pub fn active_temporary(&self, now: chrono::DateTime<chrono::Utc>) -> impl Iterator<Item = &TempGrant> {
+        self.temporary.iter().filter(move |g| g.active_at(now))
     }
 }
 
@@ -153,6 +211,25 @@ pub fn sensitive(entity_id: &str, service: &str, state: Option<&State>) -> bool 
         "cover" => opening(service) && state.and_then(|s| s.attributes.get("device_class")).and_then(Value::as_str).is_some_and(|c| ENTRY_COVER_CLASSES.contains(&c)),
         _ => false,
     }
+}
+
+/// Actions that need a fresh second factor from away (step-up): unlocking, disarming,
+/// opening a way into the house (garage / gate / door covers) and opening a valve.
+/// Any lock service but `lock` and any alarm service but arming counts (safer for
+/// generic services such as `toggle`).
+pub fn step_up_action(entity_id: &str, service: &str, state: Option<&State>) -> bool {
+    match domain_of(entity_id) {
+        "lock" => service != "lock",
+        "alarm_control_panel" => !service.starts_with("alarm_arm"),
+        "cover" | "valve" => sensitive(entity_id, service, state),
+        _ => false,
+    }
+}
+
+/// Device actions recorded in the access log: locks, alarm panels, entry covers and
+/// valves when opening, sirens and cameras ([`sensitive`] minus presence).
+pub fn audited_action(entity_id: &str, service: &str, state: Option<&State>) -> bool {
+    !matches!(domain_of(entity_id), "person" | "device_tracker") && sensitive(entity_id, service, state)
 }
 
 /// Services that reach outside the home's entity model (network requests, raw MQTT,
@@ -288,6 +365,8 @@ pub struct Permissions {
     deny: Patterns,
     view_only: Patterns,
     sensitive: Patterns,
+    /// Earliest end of an active temporary grant: rebuilt after it.
+    valid_until: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 impl Permissions {
@@ -298,7 +377,25 @@ impl Permissions {
             return Permissions { role, scope: scope.clone(), generation, all: true, ..Default::default() };
         }
         let original = scope.clone();
-        let scope = original.clone().normalized(role);
+        let mut scope = original.clone().normalized(role);
+        // Active temporary grants widen the scope until they end.
+        let now = chrono::Utc::now();
+        let mut temp_sensitive = vec![];
+        let mut valid_until: Option<chrono::DateTime<chrono::Utc>> = None;
+        for g in scope.active_temporary(now).cloned().collect::<Vec<_>>() {
+            valid_until = Some(valid_until.map_or(g.expires_at, |v| v.min(g.expires_at)));
+            match g.kind {
+                TempKind::Area => scope.areas.push(g.value),
+                TempKind::Entity => scope.entities.push(g.value),
+                TempKind::Sensitive if temp_sensitive_ok(role, &g.value) => {
+                    // Seeing and controlling it come with the grant (a bare domain or
+                    // `domain.*` for members: every entity of the domain).
+                    scope.entities.push(if g.value.contains('.') { g.value.clone() } else { format!("{}.*", g.value) });
+                    temp_sensitive.push(g.value);
+                }
+                TempKind::Sensitive => {}
+            }
+        }
         let mut area_entities = HashSet::new();
         if let Some(hub) = hub.filter(|_| !scope.areas.is_empty() || !scope.floors.is_empty()) {
             let mut areas: HashSet<String> = scope.areas.iter().cloned().collect();
@@ -325,14 +422,20 @@ impl Permissions {
             area_entities,
             deny: Patterns::new(&scope.deny, false),
             view_only: Patterns::new(&scope.view_only, false),
-            sensitive: if role == Role::Member { Patterns::new(&scope.sensitive, true) } else { Patterns::default() },
+            sensitive: {
+                let mut list = if role == Role::Member { scope.sensitive.clone() } else { vec![] };
+                list.extend(temp_sensitive);
+                Patterns::new(&list, true)
+            },
             scope: original,
+            valid_until,
         }
     }
 
-    /// Still valid for this role / scope / registry generation.
+    /// Still valid for this role / scope / registry generation, and no temporary
+    /// grant has ended since it was compiled.
     pub fn fresh(&self, role: Role, scope: &Scope, generation: u64) -> bool {
-        self.role == role && self.generation == generation && (role.is_admin() || &self.scope == scope)
+        self.role == role && self.generation == generation && (role.is_admin() || &self.scope == scope) && self.valid_until.is_none_or(|v| chrono::Utc::now() < v)
     }
 
     fn admin(&self) -> bool {
@@ -391,22 +494,31 @@ pub struct Principal {
     pub name: String,
     pub role: Role,
     perms: Arc<Permissions>,
+    /// The request came through the remote-access relay (from away): sensitive
+    /// actions need a fresh second factor (step-up).
+    pub remote: bool,
 }
 
 impl Principal {
     /// Full rights (automations, scripts' steps, hub internals).
     pub fn system(name: &str) -> Self {
-        Principal { user_id: None, name: format!("system:{name}"), role: Role::Owner, perms: Arc::new(Permissions::compile(Role::Owner, &Scope::default(), None)) }
+        Principal { user_id: None, name: format!("system:{name}"), role: Role::Owner, perms: Arc::new(Permissions::compile(Role::Owner, &Scope::default(), None)), remote: false }
     }
 
     pub fn new(user_id: Option<String>, name: String, role: Role, perms: Arc<Permissions>) -> Self {
-        Principal { user_id, name, role, perms }
+        Principal { user_id, name, role, perms, remote: false }
+    }
+
+    /// Mark the principal as acting from away (relay).
+    pub fn with_remote(mut self, remote: bool) -> Self {
+        self.remote = remote;
+        self
     }
 
     /// A voice satellite: `restricted`, scoped to its own area (design Q4, provisional).
     pub fn satellite(hub: &Hub, device: &str, area: Option<String>) -> Self {
         let scope = Scope { areas: area.into_iter().collect(), ..Default::default() };
-        Principal { user_id: None, name: format!("system:satellite:{device}"), role: Role::Restricted, perms: Arc::new(Permissions::compile(Role::Restricted, &scope, Some(hub))) }
+        Principal { user_id: None, name: format!("system:satellite:{device}"), role: Role::Restricted, perms: Arc::new(Permissions::compile(Role::Restricted, &scope, Some(hub))), remote: false }
     }
 
     pub fn is_admin(&self) -> bool {
@@ -500,6 +612,16 @@ impl Principal {
         }
         Err(Deny(msg))
     }
+}
+
+/// The entities of a call that need step-up from away ([`step_up_action`]).
+pub fn step_up_targets(hub: &Hub, domain: &str, service: &str, target: &Target) -> Vec<String> {
+    call_targets(hub, domain, service, target).into_iter().filter(|e| step_up_action(e, service, hub.states.get(e).as_ref())).collect()
+}
+
+/// The entities of a call recorded in the access log ([`audited_action`]).
+pub fn audited_targets(hub: &Hub, domain: &str, service: &str, target: &Target) -> Vec<String> {
+    call_targets(hub, domain, service, target).into_iter().filter(|e| audited_action(e, service, hub.states.get(e).as_ref())).collect()
 }
 
 // ------------------------------------------------------------------ view as

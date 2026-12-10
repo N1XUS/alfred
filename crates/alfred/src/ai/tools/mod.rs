@@ -556,8 +556,16 @@ impl Toolbox {
             Err(e) => return Outcome::Failed(Status::Denied, format!("{e:#}")),
         };
         if let Some(summary) = sensitive {
-            if !grant.allow_sensitive && !opts.confirmed {
-                let p = self.confirmations.create(grant.clone(), &name, args, summary);
+            // Unlock / disarm / open an entry: from away it waits for an in-app approval
+            // with step-up, even for tokens that may act without confirmation.
+            let step_up = name == "call_service" && {
+                let (target, _) = state::call_target(&args);
+                !crate::auth::perm::step_up_targets(&self.hub, args.get("domain").and_then(Value::as_str).unwrap_or_default(), args.get("service").and_then(Value::as_str).unwrap_or_default(), &target).is_empty()
+            };
+            let enabled = self.ext().ok().is_none_or(|x| x.auth.security().step_up);
+            let app_only = step_up && enabled && grant.who.as_ref().is_some_and(|p| p.remote);
+            if (!grant.allow_sensitive && !opts.confirmed) || app_only {
+                let p = self.confirmations.create(grant.clone(), &name, args, summary, step_up, app_only);
                 return Outcome::Confirm(p);
             }
         }

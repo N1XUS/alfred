@@ -3,10 +3,12 @@
 
 use super::{base_url, resource_url};
 use crate::ai::tools::{Grant, Level, Outcome, Source};
-use crate::api::{Admin, ApiError, ApiResult, AppState, CurrentUser};
+use crate::api::{needs_step_up, step_up_challenge, Admin, ApiError, ApiResult, AppState, CurrentUser, ReqCtx};
+use crate::auth::audit::{kind, Outcome as AuditOutcome};
 use crate::auth::{TokenGrant, TokenInfo, TokenKind};
 use axum::extract::{Path, Query, Request, State};
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
 use chrono::Utc;
 use serde::Deserialize;
@@ -87,7 +89,17 @@ struct NewToken {
     expires_days: Option<i64>,
 }
 
-async fn create_token(State(st): State<AppState>, CurrentUser(u): CurrentUser, Json(b): Json<NewToken>) -> ApiResult<Json<Value>> {
+async fn create_token(State(st): State<AppState>, CurrentUser(u): CurrentUser, req: ReqCtx, Json(b): Json<NewToken>) -> ApiResult<Json<Value>> {
+    let r = create_token_inner(&st, &u, b);
+    match &r {
+        Ok(v) => st.auth.audit.record(req.entry(kind::TOKEN_CREATE, AuditOutcome::Ok).user(&u).surface("mcp").target(v["name"].as_str().unwrap_or_default()).target_id(v["id"].as_str().unwrap_or_default()).action(format!("assistant / MCP access, {}", v["scope"].as_str().unwrap_or_default()))),
+        Err(e) if e.0 == StatusCode::FORBIDDEN => st.auth.audit.record_limited(&format!("{}|mcptoken", u.id), req.entry(kind::TOKEN_CREATE, AuditOutcome::Denied).user(&u).surface("mcp").reason(&e.1)),
+        Err(_) => {}
+    }
+    r.map(Json)
+}
+
+fn create_token_inner(st: &AppState, u: &crate::auth::User, b: NewToken) -> ApiResult<Value> {
     let scope = Level::parse(&b.scope).ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "scope must be read, control or admin".into()))?;
     if u.role <= crate::auth::Role::Restricted {
         return Err(ApiError(StatusCode::FORBIDDEN, "this account cannot create access tokens".into()));
@@ -107,14 +119,15 @@ async fn create_token(State(st): State<AppState>, CurrentUser(u): CurrentUser, J
     let exp = b.expires_days.filter(|d| *d > 0).map(|d| Utc::now() + chrono::Duration::days(d.min(3650)));
     let grant = TokenGrant { scope: scope.as_str().into(), allow_sensitive: b.allow_sensitive, entities, areas, ..Default::default() };
     let (token, info) = st.auth.issue_with(&u.id, &name, TokenKind::LongLived, Some(grant), exp)?;
-    Ok(Json(json!({ "id": info.id, "name": info.name, "scope": scope.as_str(), "token": token })))
+    Ok(json!({ "id": info.id, "name": info.name, "scope": scope.as_str(), "token": token }))
 }
 
-async fn delete_token(State(st): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+async fn delete_token(State(st): State<AppState>, CurrentUser(u): CurrentUser, req: ReqCtx, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let ok = if u.role.is_admin() { st.auth.revoke_id(&id)? } else { st.auth.revoke(&u.id, &id)? };
     if !ok {
         return Err(crate::api::not_found("token"));
     }
+    st.auth.audit.record(req.entry(kind::TOKEN_REVOKE, AuditOutcome::Ok).user(&u).surface("mcp").target_id(&id).action("assistant / MCP access revoked"));
     Ok(Json(json!({})))
 }
 
@@ -127,18 +140,30 @@ async fn confirmations(State(st): State<AppState>, CurrentUser(u): CurrentUser) 
     Json(json!(st.ai.toolbox.confirmations.list(&st.principal(&u))))
 }
 
-async fn approve(State(st): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    let out = st.ai.toolbox.approve(&id, &st.principal(&u)).await.map_err(|e| ApiError(StatusCode::NOT_FOUND, format!("{e:#}")))?;
+/// Approve a held action. Unlock / disarm / open an entry approved from away needs a
+/// fresh step-up first (401 `step_up_required`, the item stays pending).
+async fn approve(State(st): State<AppState>, CurrentUser(u): CurrentUser, req: ReqCtx, Path(id): Path<String>) -> Result<Json<Value>, Response> {
+    let who = st.principal(&u).with_remote(req.relay);
+    let summary = st.ai.toolbox.confirmations.summary_of(&id).unwrap_or_default();
+    if st.ai.toolbox.confirmations.needs_step_up(&id, &who) == Some(true) && needs_step_up(&st, req.relay, req.token.as_deref()) {
+        st.auth.audit.record_limited(&format!("{}|stepup|approve", u.id), req.entry(kind::STEP_UP, AuditOutcome::Denied).user(&u).surface("assistant").target(&summary).reason("step-up required from away"));
+        return Err(step_up_challenge(&st, &u, summary).into_response());
+    }
+    let out = st.ai.toolbox.approve(&id, &who).await.map_err(|e| ApiError(StatusCode::NOT_FOUND, format!("{e:#}")).into_response())?;
+    let ok = matches!(out, Outcome::Done(_));
+    st.auth.audit.record(req.entry(kind::APPROVAL, if ok { AuditOutcome::Ok } else { AuditOutcome::Failed }).user(&u).surface("assistant").target(&summary).action("approved"));
     Ok(Json(match out {
         Outcome::Done(v) => json!({ "ok": true, "result": v }),
         o => json!({ "ok": false, "error": o.into_result().err().unwrap_or_default() }),
     }))
 }
 
-async fn deny(State(st): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+async fn deny(State(st): State<AppState>, CurrentUser(u): CurrentUser, req: ReqCtx, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let summary = st.ai.toolbox.confirmations.summary_of(&id).unwrap_or_default();
     if !st.ai.toolbox.confirmations.deny(&id, &st.principal(&u)) {
         return Err(crate::api::not_found("confirmation"));
     }
+    st.auth.audit.record(req.entry(kind::APPROVAL, AuditOutcome::Denied).user(&u).surface("assistant").target(&summary).action("declined"));
     Ok(Json(json!({})))
 }
 

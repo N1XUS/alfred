@@ -237,6 +237,86 @@ impl Storage {
         Ok(out)
     }
 
+    /// Write many kv entries in one transaction without a disk sync of its own
+    /// (like [`Self::set_lazy`]): for append-only logs written in batches.
+    pub fn set_many_lazy<T: Serialize>(&self, items: &[(String, T)]) -> Result<()> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        let w = self.db.begin_write()?;
+        {
+            let mut t = w.open_table(KV)?;
+            for (k, v) in items {
+                t.insert(k.as_str(), serde_json::to_vec(v)?.as_slice())?;
+            }
+        }
+        commit(w, &self.writes, self.writes.bulk())?;
+        self.count_area(&items[0].0);
+        Ok(())
+    }
+
+    /// Delete many keys in one transaction (lazy durability, see [`Self::set_many_lazy`]).
+    pub fn delete_many_lazy(&self, keys: &[String]) -> Result<usize> {
+        if keys.is_empty() {
+            return Ok(0);
+        }
+        let w = self.db.begin_write()?;
+        let mut n = 0;
+        {
+            let mut t = w.open_table(KV)?;
+            for k in keys {
+                if t.remove(k.as_str())?.is_some() {
+                    n += 1;
+                }
+            }
+        }
+        commit(w, &self.writes, self.writes.bulk())?;
+        self.count_area(&keys[0]);
+        Ok(n)
+    }
+
+    /// Keys starting with `prefix` (sorted), without decoding the values.
+    pub fn keys(&self, prefix: &str) -> Result<Vec<String>> {
+        let r = self.db.begin_read()?;
+        let t = r.open_table(KV)?;
+        let mut out = Vec::new();
+        for item in t.range(prefix..)? {
+            let (k, _) = item?;
+            let k = k.value();
+            if !k.starts_with(prefix) {
+                break;
+            }
+            out.push(k.to_owned());
+        }
+        Ok(out)
+    }
+
+    /// Walk the entries under `prefix` newest key first, starting below `before`
+    /// (exclusive) when given; `f` returns false to stop.
+    pub fn scan_rev<T: DeserializeOwned>(&self, prefix: &str, before: Option<&str>, mut f: impl FnMut(&str, T) -> bool) -> Result<()> {
+        let r = self.db.begin_read()?;
+        let t = r.open_table(KV)?;
+        // Every key under the prefix sorts below prefix + U+FFFF.
+        let end = format!("{prefix}\u{ffff}");
+        let upper = match before {
+            Some(b) if b.starts_with(prefix) => b.to_owned(),
+            _ => end,
+        };
+        for item in t.range(prefix..upper.as_str())?.rev() {
+            let (k, v) = item?;
+            let k = k.value();
+            match serde_json::from_slice(v.value()) {
+                Ok(v) => {
+                    if !f(k, v) {
+                        break;
+                    }
+                }
+                Err(e) => tracing::warn!("skipping undecodable kv {k}: {e}"),
+            }
+        }
+        Ok(())
+    }
+
     fn count_area(&self, key: &str) {
         let area = key.split('/').next().unwrap_or(key);
         *self.writes.areas.lock().entry(area.to_owned()).or_default() += 1;

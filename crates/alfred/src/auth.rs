@@ -11,11 +11,15 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
+pub mod audit;
 pub mod guest;
 pub mod perm;
+pub mod security;
 pub mod totp;
+pub use audit::{AccessEntry, AccessLog};
 pub use guest::{GuestLink, LinkSession, NewGuestLink};
-pub use perm::{Principal, Role, Scope};
+pub use perm::{Principal, Role, Scope, TempGrant, TempKind};
+pub use security::SecuritySettings;
 pub use totp::Totp;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -305,6 +309,16 @@ pub struct Auth {
     /// The schema-2 migration turned existing members into scoped members: the
     /// owner should review what they can unlock (taken once by the hub at boot).
     review_notice: std::sync::atomic::AtomicBool,
+    /// Access audit log (sign-ins, tokens, guest links, users, sensitive actions, refusals).
+    pub audit: AccessLog,
+    /// Hub security settings (step-up, retention, history windows, guest cleanup).
+    security: parking_lot::RwLock<SecuritySettings>,
+    /// Fresh second factors (step-up) per sha256(session token) → when verified.
+    step_ups: Mutex<HashMap<String, DateTime<Utc>>>,
+    /// Bumped on every user change: long-lived connections reload their user.
+    epoch: std::sync::atomic::AtomicU64,
+    /// Wakes the temporary-grant expiry timer when grants change.
+    grants_changed: tokio::sync::Notify,
 }
 
 const K_SCHEMA: &str = "auth/schema";
@@ -376,7 +390,6 @@ fn argon() -> Argon2<'static> {
 impl Auth {
     pub fn new(storage: Storage) -> Self {
         let a = Self {
-            storage,
             failures: Mutex::new(HashMap::new()),
             last_touch: Mutex::new(HashMap::new()),
             create_lock: Mutex::new(()),
@@ -385,11 +398,27 @@ impl Auth {
             pending_totp: Mutex::new(HashMap::new()),
             perms: Default::default(),
             review_notice: Default::default(),
+            audit: AccessLog::new(storage.clone()),
+            security: Default::default(),
+            step_ups: Mutex::new(HashMap::new()),
+            epoch: Default::default(),
+            grants_changed: tokio::sync::Notify::new(),
+            storage,
         };
         if let Err(e) = a.migrate() {
             tracing::error!("migrating users to roles: {e:#}");
         }
+        a.load_security();
         a
+    }
+
+    /// Changes with every user edit (role, scope, temporary grants, deletion).
+    pub fn epoch(&self) -> u64 {
+        self.epoch.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn bump(&self) {
+        self.epoch.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Schema 1 → 2: `is_admin` → role (admin / member), the oldest admin (the
@@ -517,7 +546,9 @@ impl Auth {
 
     /// Persist a user (keeps the password hash).
     pub fn save_user(&self, u: &User) -> Result<()> {
-        self.storage.set(&format!("{K_USER}{}", u.id), &Stored::from(u))
+        self.storage.set(&format!("{K_USER}{}", u.id), &Stored::from(u))?;
+        self.bump();
+        Ok(())
     }
 
     pub fn needs_onboarding(&self) -> bool {
@@ -668,13 +699,15 @@ impl Auth {
             // Keep the scope's meaning: a member turned restricted loses `all`.
             u.scope = u.scope.clone().normalized(role);
             if role >= Role::Member && edit.scope.is_none() && u.role <= Role::Restricted {
-                u.scope = Scope::for_role(role);
+                u.scope = Scope { temporary: std::mem::take(&mut u.scope.temporary), ..Scope::for_role(role) };
             }
             u.role = role;
             u.is_admin = role.is_admin();
         }
         if let Some(scope) = &edit.scope {
-            u.scope = scope.clone().normalized(u.role);
+            // Temporary grants have their own endpoints; a scope edit keeps them.
+            let temporary = std::mem::take(&mut u.scope.temporary);
+            u.scope = Scope { temporary, ..scope.clone() }.normalized(u.role);
         }
         if let Some(l) = edit.local_only {
             u.local_only = l;
@@ -718,6 +751,7 @@ impl Auth {
             bail!("cannot delete the last admin");
         }
         self.storage.delete(&format!("{K_USER}{id}"))?;
+        self.bump();
         self.perms.write().remove(id);
         self.drop_links_of(id);
         for (k, t) in self.tokens_raw() {

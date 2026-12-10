@@ -179,6 +179,12 @@ impl Auth {
         out
     }
 
+    /// The link a code belongs to (for the access log), without redeeming it.
+    pub fn guest_link_by_code(&self, code: &str) -> Option<GuestLink> {
+        let h = hash_token(code.trim());
+        self.links_raw().into_iter().map(Self::load).find(|l| ct_eq(l.code_hash.as_bytes(), h.as_bytes()))
+    }
+
     /// Open sessions of a link.
     pub fn link_sessions(&self, link_id: &str) -> usize {
         self.tokens_raw().iter().filter(|(_, t)| t.link.as_ref().is_some_and(|l| l.link_id == link_id)).count()

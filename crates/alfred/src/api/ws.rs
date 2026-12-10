@@ -19,16 +19,17 @@ pub const MAX_SUBSCRIPTIONS: usize = 256;
 pub const MAX_CONCURRENT_CALLS: usize = 32;
 
 pub async fn handler(AxState(s): AxState<AppState>, ws: WebSocketUpgrade, req: axum::extract::Request) -> Response {
-    let (parts, _): (Parts, _) = req.into_parts();
+    let (mut parts, _): (Parts, _) = req.into_parts();
     let relay = super::via_relay(&parts.headers);
     let pre = super::bearer(&parts).and_then(|t| s.auth.validate_request(&t, relay).ok().map(|(u, i)| (t, u, i)));
-    ws.max_message_size(4 * 1024 * 1024).on_upgrade(move |sock| session(s, sock, pre, relay))
+    let ip = <super::ClientIp as axum::extract::FromRequestParts<AppState>>::from_request_parts(&mut parts, &s).await.map(|c| c.0).unwrap_or_default();
+    ws.max_message_size(4 * 1024 * 1024).on_upgrade(move |sock| session(s, sock, pre, relay, ip))
 }
 
 /// How often a connection re-checks its token (revoked sessions / guest links end).
 const REVALIDATE_SECS: u64 = 30;
 
-async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth::User, crate::auth::TokenInfo)>, relay: bool) {
+async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth::User, crate::auth::TokenInfo)>, relay: bool, ip: String) {
     let (mut sink, mut stream) = sock.split();
     let (tx, mut rx) = mpsc::channel::<String>(1024);
     let writer = tokio::spawn(async move {
@@ -46,7 +47,7 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
     };
 
     // ---- auth phase
-    let (token, user, info) = match pre {
+    let (token, mut user, info) = match pre {
         Some(p) => {
             send(json!({ "type": "auth_ok", "version": s.hub.version })).await;
             p
@@ -86,7 +87,17 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
     let mut recheck = tokio::time::interval(std::time::Duration::from_secs(REVALIDATE_SECS));
     recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     recheck.tick().await;
+    let req = super::ReqCtx { relay, ip, token: Some(token.clone()) };
+    let mut epoch = s.auth.epoch();
     loop {
+        // A user edit (role, scope, temporary grant) applies to the next command.
+        if s.auth.epoch() != epoch {
+            epoch = s.auth.epoch();
+            match s.auth.user(&user.id) {
+                Some(u) => user = u,
+                None => break,
+            }
+        }
         let msg = tokio::select! {
             m = stream.next() => m,
             _ = recheck.tick() => {
@@ -209,24 +220,34 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
                     send(err("unauthorized", "not available with this guest link".into())).await;
                     continue;
                 }
-                let who = s.principal(&user);
+                let who = s.principal(&user).with_remote(relay);
                 let (mut target, mut data) = (target, data);
                 crate::core::hub::take_target(&mut target, &mut data);
-                if let Err(e) = super::check_call(&who, &s.hub, &domain, &service, &target, &data) {
-                    send(err("unauthorized", e.1)).await;
-                    continue;
-                }
+                let audited = match super::security::gate_call(&s, &who, &user, &req, "ws", &domain, &service, &target, &data) {
+                    Ok(a) => a,
+                    Err(g) => {
+                        let code = if matches!(g, super::security::Gate::StepUp { .. }) { "step_up_required" } else { "unauthorized" };
+                        let mut e = err(code, g.message());
+                        if let Some(c) = g.challenge() {
+                            e["error"]["step_up"] = c;
+                        }
+                        send(e).await;
+                        continue;
+                    }
+                };
                 let Ok(permit) = calls.clone().try_acquire_owned() else {
                     send(err("too_many_calls", format!("at most {MAX_CONCURRENT_CALLS} service calls in flight per connection"))).await;
                     continue;
                 };
-                let hub = s.hub.clone();
+                let app = s.clone();
                 let tx2 = tx.clone();
-                let uid = user.id.clone();
+                let (u2, req2) = (user.clone(), req.clone());
                 // Don't block the read loop on slow services.
                 tokio::spawn(async move {
                     let _permit = permit;
-                    let r = hub.call_service(&domain, &service, target, data, Context::user(uid)).await;
+                    let r = app.hub.call_service(&domain, &service, target, data, Context::user(u2.id.clone())).await;
+                    let failed = r.as_ref().err().map(|e| format!("{e:#}"));
+                    super::security::audit_call(&app, &u2, &req2, "ws", &domain, &service, &audited, failed.as_deref());
                     let m = match r {
                         Ok(r) => json!({ "id": id, "type": "result", "success": true, "result": { "changed_states": r.changed_states, "response": r.response } }),
                         Err(e) => json!({ "id": id, "type": "result", "success": false, "error": { "code": "service_error", "message": format!("{e:#}") } }),
@@ -256,7 +277,7 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
                 send(ok(json!(st))).await
             }
             t if crate::voice::ws::is_command(t) && !chat => send(err("unauthorized", "not available with this guest link".into())).await,
-            t if crate::voice::ws::is_command(t) => voice.command(&s.hub, &s.ai, &s.principal(&user), id, &cmd, &tx).await,
+            t if crate::voice::ws::is_command(t) => voice.command(&s.hub, &s.ai, &s.principal(&user).with_remote(relay), id, &cmd, &tx).await,
             other => send(err("unknown_command", format!("unknown command '{other}'"))).await,
         }
     }
@@ -322,23 +343,32 @@ pub fn visible_event(ev: &crate::core::Event, who: &Principal) -> Option<Value> 
     Some(json!(ev))
 }
 
-/// A subscription's principal, recompiled when the registry changes (one atomic
-/// load per event; the user record is the one the connection signed in with).
+/// A subscription's principal, recompiled when the registry or a user changes (two
+/// atomic loads per event): role / scope edits and temporary grants apply to open
+/// subscriptions; a grant ending is caught by the hub's expiry timer, which edits the user.
 struct Viewer {
     app: AppState,
     user: crate::auth::User,
     generation: u64,
+    epoch: u64,
     p: Principal,
 }
 
 impl Viewer {
     fn new(app: &AppState, user: &crate::auth::User) -> Self {
-        Viewer { app: app.clone(), user: user.clone(), generation: app.hub.registry.generation(), p: app.principal(user) }
+        Viewer { app: app.clone(), user: user.clone(), generation: app.hub.registry.generation(), epoch: app.auth.epoch(), p: app.principal(user) }
     }
     fn get(&mut self) -> &Principal {
         let g = self.app.hub.registry.generation();
-        if g != self.generation {
+        let e = self.app.auth.epoch();
+        if g != self.generation || e != self.epoch {
             self.generation = g;
+            if e != self.epoch {
+                self.epoch = e;
+                if let Some(u) = self.app.auth.user(&self.user.id) {
+                    self.user = u;
+                }
+            }
             self.p = self.app.principal(&self.user);
         }
         &self.p
