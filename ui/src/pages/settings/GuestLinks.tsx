@@ -1,3 +1,4 @@
+// i18n: strict
 // Settings › Users › Guest links: time-limited access for visitors (babysitter, holiday rental, a wall tablet). A link
 // signs its holder in as a guest with the rooms chosen here, until it ends or is revoked; optional PIN, kiosk mode
 // (dashboard only), chat, and whether it works away from home (through remote access). The code is shown once.
@@ -20,6 +21,7 @@ import { Pick } from "../../components/Pick.tsx";
 import { Tip } from "../../components/Tip.tsx";
 import { copy } from "../../lib/clipboard.ts";
 import { dateTime, relativeTime } from "../../lib/format.ts";
+import { t } from "../../lib/i18n.ts";
 import { EXPIRY_PRESETS, expiryAfter, grantsNothing, normalizeScope } from "../../lib/scope.ts";
 import { ScopeFields, ScopeSummaryLine } from "./ScopeSheet.tsx";
 
@@ -58,13 +60,13 @@ export function GuestLinksSection(props: { onChanged?: () => void }) {
 
   const create = async () => {
     const p = pin().trim();
-    if (p && !/^\d{4,8}$/.test(p)) return toast.danger("The PIN is 4 to 8 digits");
-    if (grantsNothing("guest", scope())) return toast.danger("Choose at least one room or device", { description: "A guest with nothing chosen sees nothing." });
+    if (p && !/^\d{4,8}$/.test(p)) return toast.danger(t("admin.links.pin_invalid"));
+    if (grantsNothing("guest", scope())) return toast.danger(t("admin.links.need_scope"), { description: t("admin.links.need_scope_hint") });
     const hours = EXPIRY_PRESETS.find((x) => x.value === duration())?.hours ?? 24;
     const r = await attempt(
       () =>
         api.createGuestLink({
-          name: name().trim() || "Guest",
+          name: name().trim() || t("admin.links.default_name"),
           expires_at: expiryAfter(hours, Date.now()),
           pin: p || undefined,
           kiosk: kiosk(),
@@ -73,7 +75,7 @@ export function GuestLinksSection(props: { onChanged?: () => void }) {
           single_use: !reusable(),
           scope: normalizeScope("guest", scope()),
         }),
-      "Could not create the guest link",
+      t("admin.links.create_failed"),
       undefined,
       saving,
     );
@@ -88,31 +90,31 @@ export function GuestLinksSection(props: { onChanged?: () => void }) {
 
   const revoke = async (l: GuestLink) => {
     const yes = await confirm({
-      title: `Revoke "${l.name}"?`,
-      body: l.sessions ? `The link stops working and ${l.sessions === 1 ? "the screen using it is" : `${l.sessions} screens using it are`} signed out.` : "The link stops working.",
-      confirmLabel: "Revoke",
+      title: t("admin.links.revoke_q", { name: l.name }),
+      body: l.sessions ? t("admin.links.revoke_body_sessions", { n: l.sessions }) : t("admin.links.revoke_body"),
+      confirmLabel: t("admin.links.revoke"),
     });
     if (!yes) return;
-    const ok = await attempt(() => api.revokeGuestLink(l.id), "Could not revoke the link", "Guest link revoked");
+    const ok = await attempt(() => api.revokeGuestLink(l.id), t("admin.links.revoke_failed"), t("admin.links.revoked"));
     if (ok) list.update((x) => (x ?? []).filter((y) => y.id !== l.id));
   };
 
   return (
     <Panel>
       <SectionTitle
-        title="Guest links"
+        title={t("admin.links.title")}
         icon={Link2}
         count={list()?.length}
         actions={
           <Button size="sm" variant="secondary" onPress={() => open.set(true)}>
             <Icon icon={Plus} size={14} />
-            New guest link
+            {t("admin.links.new")}
           </Button>
         }
       />
       <Loaded
         of={loader}
-        empty={() => <Empty icon={Link2} title="No guest links" description="A link lets a visitor use chosen rooms for a while, without an account." />}
+        empty={() => <Empty icon={Link2} title={t("admin.links.empty")} description={t("admin.links.empty_hint")} />}
       >
         {(links) => (
           <ul class="divide-y divide-separator overflow-hidden rounded-2xl border border-separator">
@@ -122,18 +124,19 @@ export function GuestLinksSection(props: { onChanged?: () => void }) {
                   <div class="min-w-0 flex-1">
                     <p class="truncate font-medium">{l().name}</p>
                     <p class="truncate text-xs text-muted">
-                      {l().expired ? `Ended ${relativeTime(l().expires_at)}` : `Until ${dateTime(l().expires_at)}`}
-                      {` · used ${l().uses}×`}
-                      {l().sessions ? ` · ${l().sessions} signed in` : ""}
+                      {l().expired ? t("admin.links.ended_ago", { when: relativeTime(l().expires_at) }) : t("admin.links.until", { when: dateTime(l().expires_at) })}
+                      {" · "}
+                      {t("admin.links.used", { n: l().uses })}
+                      {l().sessions ? ` · ${t("admin.links.signed_in", { n: l().sessions })}` : ""}
                     </p>
                   </div>
-                  {l().expired && <Chip size="sm" variant="soft" color="danger">Ended</Chip>}
-                  {l().has_pin && <Chip size="sm" variant="soft">PIN</Chip>}
-                  {l().kiosk && <Chip size="sm" variant="soft" color="accent">Kiosk</Chip>}
-                  {l().remote ? <Chip size="sm" variant="soft" color="warning">Works away</Chip> : <Chip size="sm" variant="soft">Home only</Chip>}
-                  {!l().single_use && <Chip size="sm" variant="soft">Reusable</Chip>}
-                  <Tip label="Revoke">
-                    <Button isIconOnly size="sm" variant="ghost" aria-label={`Revoke ${l().name}`} onPress={() => void revoke(l())}>
+                  {l().expired && <Chip size="sm" variant="soft" color="danger">{t("admin.links.ended")}</Chip>}
+                  {l().has_pin && <Chip size="sm" variant="soft">{t("admin.links.pin_chip")}</Chip>}
+                  {l().kiosk && <Chip size="sm" variant="soft" color="accent">{t("admin.links.kiosk_chip")}</Chip>}
+                  {l().remote ? <Chip size="sm" variant="soft" color="warning">{t("admin.links.remote_chip")}</Chip> : <Chip size="sm" variant="soft">{t("admin.links.home_chip")}</Chip>}
+                  {!l().single_use && <Chip size="sm" variant="soft">{t("admin.links.reusable_chip")}</Chip>}
+                  <Tip label={t("admin.links.revoke")}>
+                    <Button isIconOnly size="sm" variant="ghost" aria-label={t("admin.links.revoke_named", { name: l().name })} onPress={() => void revoke(l())}>
                       <Icon icon={Trash2} size={14} />
                     </Button>
                   </Tip>
@@ -144,7 +147,7 @@ export function GuestLinksSection(props: { onChanged?: () => void }) {
         )}
       </Loaded>
 
-      <FormDialog open={open} title="New guest link" size="md" scroll="inside" saveLabel="Create link" pending={saving()} onSave={() => void create()}>
+      <FormDialog open={open} title={t("admin.links.new")} size="md" scroll="inside" saveLabel={t("admin.links.create")} pending={saving()} onSave={() => void create()}>
         <form
           class="flex flex-col gap-5"
           onSubmit={(e) => {
@@ -152,37 +155,37 @@ export function GuestLinksSection(props: { onChanged?: () => void }) {
             void create();
           }}
         >
-          <TextField variant={FIELD} label="Who is it for" value={name} placeholder="Babysitter" autoComplete="off" />
-          <Pick label="Works for" items={EXPIRY_PRESETS.map((p) => ({ value: p.value, label: p.label }))} value={duration} description="The link and everyone signed in with it stop then." />
+          <TextField variant={FIELD} label={t("admin.links.who")} value={name} placeholder={t("admin.links.who_placeholder")} autoComplete="off" />
+          <Pick label={t("admin.links.works_for")} items={EXPIRY_PRESETS.map((p) => ({ value: p.value, label: p.label }))} value={duration} description={t("admin.links.works_for_hint")} />
           <ScopeSummaryLine role={() => "guest"} scope={() => scope()} />
           <ScopeFields role={() => "guest"} draft={scope} compact />
           <TextField
             variant={FIELD}
-            label="PIN (optional)"
+            label={t("admin.links.pin")}
             value={pin}
             inputMode="numeric"
             autoComplete="off"
             maxLength={8}
-            description="4 to 8 digits, asked when the link is opened. Tell it separately from the link."
+            description={t("admin.links.pin_hint")}
           />
           <div class="flex flex-col gap-3">
-            <Switch isSelected={kiosk} label="Kiosk: the dashboard only (for a wall tablet)" />
-            <Switch isSelected={chat} label="May talk to Alfred (chat and voice)" />
-            <Switch isSelected={reusable} label="Can be opened on more than one device" />
-            <Switch isSelected={remote} label="Works away from home (through remote access)" />
+            <Switch isSelected={kiosk} label={t("admin.links.kiosk")} />
+            <Switch isSelected={chat} label={t("admin.links.chat")} />
+            <Switch isSelected={reusable} label={t("admin.links.reusable")} />
+            <Switch isSelected={remote} label={t("admin.links.remote")} />
           </div>
           <button type="submit" class="hidden" />
         </form>
       </FormDialog>
 
-      <FormDialog open={shown} title={`Guest link for ${created()?.name ?? ""}`} size="sm" saveLabel="Copy link" saveIcon={Copy} cancelVariant="tertiary" onSave={() => void copy(untrack(created)?.url ?? "", "Link copied")}>
+      <FormDialog open={shown} title={t("admin.links.created_title", { name: created()?.name ?? "" })} size="sm" saveLabel={t("admin.links.copy")} saveIcon={Copy} cancelVariant="tertiary" onSave={() => void copy(untrack(created)?.url ?? "", t("admin.links.copied"))}>
         {() => {
           const c = created();
           if (!c) return null;
           return (
             <div class="flex flex-col items-center gap-4">
-              <QRCode value={c.url} size={200} aria-label="Guest link QR code" />
-              <SecretReveal value={c.url} note={`Shown once: copy it or scan it now. ${c.pin ? "Share the PIN separately." : "Anyone with this link can open it."}`} />
+              <QRCode value={c.url} size={200} aria-label={t("admin.links.qr")} />
+              <SecretReveal value={c.url} note={c.pin ? t("admin.links.shown_once_pin") : t("admin.links.shown_once")} />
             </div>
           );
         }}

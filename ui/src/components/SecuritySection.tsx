@@ -19,7 +19,7 @@ import { FIELD, Panel, Loaded, useLoad, FormDialog } from "./common.tsx";
 import { OtpField } from "./OtpField.tsx";
 import { Pick } from "./Pick.tsx";
 import { dateTime, relativeTime } from "../lib/format.ts";
-import { accessSentence, KIND_LABEL, outcomeColor } from "../lib/access.ts";
+import { accessSentence, kindLabel, outcomeColor } from "../lib/access.ts";
 import { copy } from "../lib/clipboard.ts";
 import { t } from "../lib/i18n.ts";
 
@@ -190,7 +190,7 @@ function AccessLogPanel() {
     void untrack(() => load());
   });
   const userItems = () => [{ value: "", label: t("admin.security.log.everyone") }, ...(people.data() ?? []).map((u) => ({ value: u.id, label: u.name || u.username }))];
-  const kindItems = () => [{ value: "", label: t("admin.security.log.everything") }, ...kinds().map((k) => ({ value: k, label: KIND_LABEL[k] ?? k.replace(/_/g, " ") }))];
+  const kindItems = () => [{ value: "", label: t("admin.security.log.everything") }, ...kinds().map((k) => ({ value: k, label: kindLabel(k) }))];
   return (
     <Panel>
       <div class="mb-3 flex items-start justify-between gap-3">

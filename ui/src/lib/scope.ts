@@ -1,9 +1,12 @@
+// i18n: strict
 // What a user's scope lets them see and do, evaluated in the browser for the scope editor's live summary. Pure (no app
 // state; unit-tested in scope.test.ts). Mirrors the hub's check in crates/alfred/src/auth/perm.rs: deny wins over every
 // allow; `all` / entity patterns (exact id or `domain.*`) / areas (id or name) / floors grant view; cameras and presence
 // need an explicit entity match or a sensitive grant; view_only removes control; sensitive actions (unlock, disarm, open a
 // garage door…) need a grant, which only members can hold. The hub stays the authority: "view as" asks it.
 import type { Role, Scope } from "../api/types.ts";
+import { durationPreset } from "./access.ts";
+import { t } from "./i18n.ts";
 
 /** An entity as the editor knows it (registry + live state). */
 export interface ScopeEntity {
@@ -25,17 +28,25 @@ const SENSITIVE_DOMAINS = ["camera", "person", "device_tracker", "lock", "alarm_
 const VIEW_SENSITIVE_DOMAINS = ["camera", "person", "device_tracker"];
 const ENTRY_COVER_CLASSES = ["garage", "door", "gate"];
 
-/** Sensitive grants a member can hold, in plain words (the hub's migration list). */
+/** Sensitive grants a member can hold, in plain words (the hub's migration list); `label` / `hint` read while rendering. */
 export const SENSITIVE_GRANTS: readonly { domain: string; label: string; hint: string }[] = [
-  { domain: "lock", label: "Unlock doors", hint: "Smart locks" },
-  { domain: "alarm_control_panel", label: "Arm and disarm the alarm", hint: "Alarm panels" },
-  { domain: "cover", label: "Open garage doors and gates", hint: "Covers that guard a way in" },
-  { domain: "valve", label: "Open valves", hint: "Water main and other valves" },
-  { domain: "siren", label: "Sound sirens", hint: "Sirens and chimes" },
-  { domain: "camera", label: "See cameras", hint: "Live views and snapshots" },
-  { domain: "person", label: "See who is home", hint: "People and their presence" },
-  { domain: "device_tracker", label: "See where phones are", hint: "Phones and trackers" },
-];
+  "lock",
+  "alarm_control_panel",
+  "cover",
+  "valve",
+  "siren",
+  "camera",
+  "person",
+  "device_tracker",
+].map((domain) => ({
+  domain,
+  get label() {
+    return t(`admin.scope.sensitive.${domain}`);
+  },
+  get hint() {
+    return t(`admin.scope.sensitive.${domain}_hint`);
+  },
+}));
 
 export function domainOf(id: string): string {
   const i = id.indexOf(".");
@@ -145,17 +156,13 @@ export function summarizeScope(role: Role, scope: Scope, entities: readonly Scop
   return { total: entities.length, visible, controllable, rooms: rooms.size, sensitive: sensitive.sort() };
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-/** "Can see 23 devices in 2 rooms, control 20; can unlock / open: none". `name` labels sensitive entities. */
+/** "Can see 23 devices in 2 rooms, can use 20; can unlock / open: none". `name` labels sensitive entities. */
 export function summaryText(s: ScopeSummary, name: (id: string) => string = (id) => id): string {
-  if (!s.visible) return "Sees nothing yet: pick rooms or devices";
-  const where = s.rooms ? ` in ${plural(s.rooms, "room", "rooms")}` : "";
-  const ctl = s.controllable === s.visible ? "can use all of them" : s.controllable ? `can use ${s.controllable}` : "can use none (view only)";
-  const shown = s.sensitive.slice(0, 3).map(name);
-  const more = s.sensitive.length > 3 ? ` +${s.sensitive.length - 3}` : "";
-  const sens = shown.length ? shown.join(", ") + more : "none";
-  return `Can see ${plural(s.visible, "device", "devices")}${where}, ${ctl}; can unlock / open: ${sens}`;
+  if (!s.visible) return t("admin.scope.summary.nothing");
+  const ctl = s.controllable === s.visible ? "all" : s.controllable ? "some" : "none";
+  const shown = s.sensitive.slice(0, 3).map(name).join(", ");
+  const sens = !shown ? t("admin.scope.summary.none") : s.sensitive.length > 3 ? t("admin.scope.summary.more", { list: shown, n: s.sensitive.length - 3 }) : shown;
+  return t("admin.scope.summary.text", { visible: s.visible, rooms: s.rooms, ctl, controllable: s.controllable, sensitive: sens });
 }
 
 /** `domain.*` patterns for the domains among `ids` (picker suggestions). */
@@ -164,14 +171,7 @@ export function domainPatterns(ids: readonly string[]): string[] {
 }
 
 /** End-date choices for guests and guest links (the hub caps links at 30 days). */
-export const EXPIRY_PRESETS: readonly { value: string; label: string; hours: number }[] = [
-  { value: "4", label: "4 hours", hours: 4 },
-  { value: "24", label: "1 day", hours: 24 },
-  { value: "72", label: "3 days", hours: 72 },
-  { value: "168", label: "1 week", hours: 168 },
-  { value: "336", label: "2 weeks", hours: 336 },
-  { value: "720", label: "30 days", hours: 720 },
-];
+export const EXPIRY_PRESETS: readonly { value: string; label: string; hours: number }[] = [4, 24, 72, 168, 336, 720].map(durationPreset);
 
 /** ISO time `hours` after `now` (ms). */
 export function expiryAfter(hours: number, now: number): string {

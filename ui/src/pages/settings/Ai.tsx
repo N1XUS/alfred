@@ -1,3 +1,4 @@
+// i18n: strict
 // Settings › AI: assistant provider, model, key and permissions.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
@@ -13,13 +14,15 @@ import { attempt, isAdmin } from "../../api/store.ts";
 import type { AiModel, AiProvider } from "../../api/types.ts";
 import { Panel, FIELD, Loaded, useLoad } from "../../components/common.tsx";
 import { Pick } from "../../components/Pick.tsx";
+import { t, tOr } from "../../lib/i18n.ts";
 import { AdminOnly } from "./AdminOnly.tsx";
 
+/** Providers; `label` reads the catalog while rendering. */
 const PROVIDERS: { value: AiProvider; label: string; model: string }[] = [
-  { value: "none", label: "Disabled", model: "" },
-  { value: "anthropic", label: "Anthropic", model: "claude-opus-5-5" },
-  { value: "openai", label: "OpenAI-compatible", model: "gpt-4o-mini" },
-  { value: "ollama", label: "Ollama (local)", model: "llama3.1" },
+  { value: "none", model: "", get label() { return t("admin.ai.provider_none"); } },
+  { value: "anthropic", model: "claude-opus-5-5", get label() { return "Anthropic"; } }, // i18n-ignore
+  { value: "openai", model: "gpt-4o-mini", get label() { return t("admin.ai.provider_openai"); } },
+  { value: "ollama", model: "llama3.1", get label() { return t("admin.ai.provider_ollama"); } },
 ];
 
 export function AiSection() {
@@ -106,8 +109,8 @@ export function AiSection() {
     };
     const c = await attempt(
       () => api.saveAiConfig(body),
-      "Could not save AI settings",
-      "AI settings saved",
+      t("admin.ai.save_failed"),
+      t("admin.ai.saved"),
     );
     saving.set(false);
     if (c) {
@@ -125,7 +128,7 @@ export function AiSection() {
             <Panel class="max-w-2xl">
               <div class="flex flex-col gap-4">
                 <Pick
-                  label="Provider"
+                  label={t("admin.ai.provider")}
                   items={PROVIDERS.map((p) => ({
                     value: p.value,
                     label: p.label,
@@ -145,7 +148,7 @@ export function AiSection() {
                   <>
                     <ComboBox
                       variant={FIELD}
-                      label="Model"
+                      label={t("admin.ai.model")}
                       placeholder={
                         PROVIDERS.find((p) => p.value === provider())?.model
                       }
@@ -159,14 +162,14 @@ export function AiSection() {
                       }}
                       description={
                         modelsLoading()
-                          ? "Loading available models…"
+                          ? t("admin.ai.models_loading")
                           : modelsError()
                             ? /key not set/i.test(modelsError())
-                              ? "Add your API key and save to pick a model from the list."
-                              : `Couldn't list models: ${modelsError()}`
+                              ? t("admin.ai.models_need_key")
+                              : t("admin.ai.models_failed", { error: modelsError() })
                             : models()?.length === 0
-                              ? "The provider returned no models; type an id."
-                              : "Pick from the list or type any model id."
+                              ? t("admin.ai.models_none")
+                              : t("admin.ai.models_hint")
                       }
                     >
                       {(m: AiModel) => (
@@ -187,16 +190,13 @@ export function AiSection() {
                     {() =>
                       provider() === "anthropic" && efforts().length > 0 ? (
                         <Pick
-                          label="Effort"
-                          description="Higher effort thinks longer: smarter, slower and pricier. Model default suits most homes."
+                          label={t("admin.ai.effort")}
+                          description={t("admin.ai.effort_hint")}
                           items={[
-                            { value: "", label: "Model default" },
+                            { value: "", label: t("admin.ai.effort_default") },
                             ...efforts().map((e) => ({
                               value: e,
-                              label:
-                                e === "xhigh"
-                                  ? "Extra high"
-                                  : e[0].toUpperCase() + e.slice(1),
+                              label: tOr(`admin.ai.effort_level.${e}`, e[0].toUpperCase() + e.slice(1)),
                             })),
                           ]}
                           value={effort}
@@ -206,58 +206,55 @@ export function AiSection() {
                     {provider() !== "anthropic" && isAdmin() && (
                       <TextField
                         variant={FIELD}
-                        label="Base URL"
+                        label={t("admin.ai.base_url")}
                         value={baseUrl}
                         placeholder={
+                          // i18n-ignore
                           provider() === "ollama"
                             ? "http://localhost:11434"
                             : "https://api.openai.com/v1"
                         }
-                        description="Leave empty for the provider's default."
+                        description={t("admin.ai.base_url_hint")}
                       />
                     )}
                     {provider() !== "ollama" && (
                       <TextField
                         variant={FIELD}
-                        label="API key"
+                        label={t("admin.ai.api_key")}
                         type="password"
                         value={apiKey}
                         autoComplete="off"
                         placeholder={
                           cfg()?.api_key_set
-                            ? "•••••••• (saved, leave empty to keep)"
-                            : "Paste your key"
+                            ? t("admin.ai.api_key_saved_placeholder")
+                            : t("admin.ai.api_key_placeholder")
                         }
                         description={
                           cfg()?.api_key_set
-                            ? "A key is stored on the hub. It is never sent back to the browser."
-                            : "Stored on the hub only."
+                            ? t("admin.ai.api_key_saved_hint")
+                            : t("admin.ai.api_key_hint")
                         }
                       />
                     )}
                     <Switch
                       isSelected={allowControl}
-                      label="Allow the assistant to control devices"
+                      label={t("admin.ai.allow_control")}
                     />
                     {allowControl() && (
                       <div class="flex flex-col gap-2 rounded-xl border border-separator p-3">
                         <Switch
                           isSelected={allowSensitive}
-                          label="Allow sensitive actions"
+                          label={t("admin.ai.allow_sensitive")}
                         />
                         <p class="text-xs text-muted">
-                          Off by default. Turning it on lets the assistant
-                          unlock doors, disarm alarms, open covers, send
-                          notifications and call web requests.
+                          {t("admin.ai.allow_sensitive_hint")}
                         </p>
                         {allowSensitive() && (
                           <Alert status="warning">
                             <Alert.Indicator />
                             <Alert.Content>
                               <Alert.Description>
-                                Anyone who can talk to the assistant can then
-                                unlock doors, disarm alarms, open covers, send
-                                notifications and call web requests.
+                                {t("admin.ai.allow_sensitive_warning")}
                               </Alert.Description>
                             </Alert.Content>
                           </Alert>
@@ -266,14 +263,12 @@ export function AiSection() {
                     )}
                     {isAdmin() && (
                       <div class="flex flex-col gap-1">
-                        <span class="text-sm font-medium">
-                          Extra instructions
-                        </span>
+                        <span class="text-sm font-medium">{t("admin.ai.extra")}</span>
                         <TextArea
                           variant={FIELD}
-                          aria-label="Extra instructions"
+                          aria-label={t("admin.ai.extra")}
                           class="min-h-[6rem] w-full"
-                          placeholder="e.g. Call the living room 'lounge'. Never unlock the front door."
+                          placeholder={t("admin.ai.extra_placeholder")}
                           value={() => extra()}
                           onInput={(e) => extra.set(e.currentTarget.value)}
                         />
@@ -289,7 +284,7 @@ export function AiSection() {
                     onPress={save}
                   >
                     <Icon icon={Save} size={16} />
-                    Save
+                    {t("common.action.save")}
                   </Button>
                 </div>
               </div>

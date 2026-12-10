@@ -2,7 +2,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { AccessEntry, TempGrant } from "../api/types.ts";
-import { accessSentence, activeGrants, grantText, outcomeColor, presetsFor, remainingText } from "./access.ts";
+import { readFileSync } from "node:fs";
+import { accessSentence, activeGrants, durationLabel, grantText, kindLabel, outcomeColor, presetsFor, remainingText } from "./access.ts";
+import { setCatalog } from "./i18n.ts";
+
+// The English admin catalog, so texts read as in the UI (without it t() returns the keys).
+const en = JSON.parse(readFileSync(new URL("../locales/en/admin.json", import.meta.url), "utf8")) as Record<string, string>;
+setCatalog("en", Object.fromEntries(Object.entries(en).map(([k, v]) => [`admin.${k}`, v])));
 
 const E = (p: Partial<AccessEntry>): AccessEntry => ({ id: "01", at: "2026-12-10T10:00:00Z", kind: "sign_in", outcome: "ok", ...p });
 const names = (id: string) => ({ "lock.front": "Front door", "cover.garage": "Garage door", "camera.hall": "Hall camera" })[id] ?? id;
@@ -75,6 +81,13 @@ describe("temporary access", () => {
     assert.equal(grantText(g("sensitive", "alarm_control_panel")), "Use alarm control panel devices");
     assert.ok(presetsFor("sensitive", true).every((p) => p.hours <= 24));
     assert.ok(presetsFor("sensitive", false).some((p) => p.hours > 24));
+    assert.deepEqual([1, 4, 24, 72, 168, 336, 720].map(durationLabel), ["1 hour", "4 hours", "1 day", "3 days", "1 week", "2 weeks", "30 days"]);
+    assert.equal(presetsFor("sensitive", true).at(-1)?.label, "1 day");
+  });
+
+  it("kindLabel falls back to the kind's words", () => {
+    assert.equal(kindLabel("sign_in"), "Sign-ins");
+    assert.equal(kindLabel("brand_new_kind"), "brand new kind");
   });
 });
 
