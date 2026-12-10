@@ -32,7 +32,7 @@ describe("accessSentence", () => {
     assert.equal(accessSentence(E({ kind: "approval", user: "Ann", target: "Unlock Front door" })), "Ann approved “Unlock Front door”");
     assert.equal(accessSentence(E({ kind: "approval", outcome: "denied", user: "Ann", target: "Unlock Front door" })), "Ann declined “Unlock Front door”");
     assert.equal(accessSentence(E({ kind: "camera_view", user: "Ann", target: "camera.hall", action: "live view" }), names), "Ann watched Hall camera (live view)");
-    assert.equal(accessSentence(E({ kind: "grant_expired", source: "system", target: "Plumber", action: "unlock/open lock.front until 2026-12-10T18:00Z" })), "Plumber's temporary access ran out: unlock/open lock.front until 2026-12-10T18:00Z");
+    assert.equal(accessSentence(E({ kind: "grant_expired", source: "system", target: "Plumber", action: "unlock/open lock.front until 2026-12-10T18:00Z" })), "Plumber's temporary access ran out: unlock / open lock.front until 2026-12-10T18:00Z");
     assert.equal(accessSentence(E({ kind: "guest_cleanup", source: "system", target: "Babysitter", action: "ended 2026-12-01" })), "Removed expired guest Babysitter (ended 2026-12-01)");
     assert.equal(accessSentence(E({ kind: "guest_link_redeem", outcome: "failed", target: "Plumber", reason: "wrong PIN" })), "Guest link “Plumber” refused: wrong PIN");
     assert.equal(accessSentence(E({ kind: "token_revoke", user: "Ann", target: "Laptop" })), "Ann revoked “Laptop”");
@@ -73,5 +73,16 @@ describe("temporary access", () => {
     assert.equal(grantText(g("sensitive", "alarm_control_panel")), "Use alarm control panel devices");
     assert.ok(presetsFor("sensitive", true).every((p) => p.hours <= 24));
     assert.ok(presetsFor("sensitive", false).some((p) => p.hours > 24));
+  });
+});
+
+describe("grant detail text", () => {
+  it("words entity ids and times", () => {
+    const s = accessSentence(
+      E({ kind: "grant_remove", user: "Owner", target: "Bob", action: "unlock/open lock.front until 2026-12-10T19:02:00Z" }),
+      names,
+      () => "10 Dec, 19:02",
+    );
+    assert.equal(s, "Owner ended Bob's temporary access: unlock / open Front door until 10 Dec, 19:02");
   });
 });

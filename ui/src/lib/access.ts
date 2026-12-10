@@ -79,7 +79,15 @@ function verbOf(action: string | undefined, present = false): string | null {
  * One readable sentence for an access-log entry. `name` maps entity ids to friendly names (defaults to the id).
  * Never includes secrets: the hub does not log them, and this only words fields it sent.
  */
-export function accessSentence(e: AccessEntry, name: (id: string) => string = (id) => id): string {
+/** Hub-written detail text ("unlock/open lock.front_door until 2026-12-10T19:02:00Z"): entity ids → names, RFC 3339 times → `when`. */
+export function tidyDetail(text: string, name: (id: string) => string, when: (iso: string) => string): string {
+  return text
+    .replace(/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})/g, (iso) => when(iso))
+    .replace(/\b[a-z_]+\.[a-z0-9_]+\b/g, (id) => name(id))
+    .replace(/\bunlock\/open\b/g, "unlock / open");
+}
+
+export function accessSentence(e: AccessEntry, name: (id: string) => string = (id) => id, when: (iso: string) => string = (iso) => iso): string {
   const who = e.user || (e.source === "system" ? "Alfred" : "Someone");
   const target = e.target ? (e.target.includes(".") && !e.target.includes(" ") ? name(e.target) : e.target) : "";
   const quoted = target ? `“${target}”` : "";
@@ -123,11 +131,11 @@ export function accessSentence(e: AccessEntry, name: (id: string) => string = (i
     case "ownership_transfer":
       return `${who} made ${target} the owner`;
     case "grant_add":
-      return `${who} gave ${target} temporary access: ${e.action ?? ""}`.trim();
+      return `${who} gave ${target} temporary access: ${tidyDetail(e.action ?? "", name, when)}`.trim();
     case "grant_remove":
-      return `${who} ended ${target}'s temporary access: ${e.action ?? ""}`.trim();
+      return `${who} ended ${target}'s temporary access: ${tidyDetail(e.action ?? "", name, when)}`.trim();
     case "grant_expired":
-      return `${target}'s temporary access ran out: ${e.action ?? ""}`.trim();
+      return `${target}'s temporary access ran out: ${tidyDetail(e.action ?? "", name, when)}`.trim();
     case "service_call": {
       const via = e.surface && e.surface !== "rest" && e.surface !== "ws" ? ` via ${SURFACE[e.surface] ?? e.surface}` : "";
       if (denied) {
