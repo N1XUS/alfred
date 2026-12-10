@@ -369,6 +369,7 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
             source: "hub".into(),
             link: Some("#/settings/users".into()),
             audience: owner.map_or(alfred::core::notifications::Audience::Admins, alfred::core::notifications::Audience::Users),
+            i18n: None,
         });
     }
     if let Some(code) = auth.onboarding_setup_code() {

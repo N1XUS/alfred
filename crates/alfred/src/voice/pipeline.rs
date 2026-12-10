@@ -138,7 +138,7 @@ async fn stages(voice: &Arc<Voice>, req: &mut RunRequest, em: &Emitter, out: &mu
         let offline = closed || p.conversation_engine == super::AGENT_INTENTS;
         let engine = if offline { super::AGENT_INTENTS } else { p.conversation_engine.as_str() };
         em.emit("intent-start", json!({ "engine": engine, "language": p.language, "intent_input": text, "conversation_id": out.conversation_id }));
-        let r = voice.converse(&text, out.conversation_id.clone(), req.caller.clone(), offline).await.map_err(|e| fail("intent-failed", format!("{e:#}")))?;
+        let r = voice.converse(&text, out.conversation_id.clone(), req.caller.clone().with_language(Some(req.pipeline.language.clone())), offline).await.map_err(|e| fail("intent-failed", format!("{e:#}")))?;
         em.emit(
             "intent-end",
             json!({ "intent_output": {

@@ -31,6 +31,10 @@ pub struct CoreConfig {
     pub currency: Option<String>,
     #[serde(default)]
     pub language: Option<String>,
+    /// UI languages people may pick (locale codes); empty = `en` + `language`. `en` is always on.
+    /// See [`Self::enabled_languages`].
+    #[serde(default)]
+    pub languages: Vec<String>,
 }
 
 fn metric() -> String {
@@ -48,11 +52,20 @@ impl Default for CoreConfig {
             unit_system: metric(),
             currency: None,
             language: None,
+            languages: Vec::new(),
         }
     }
 }
 
 impl CoreConfig {
+    /// Enabled UI languages (shipped codes, `en` first, plus the hub language).
+    pub fn enabled_languages(&self) -> Vec<&'static str> {
+        crate::i18n::enabled(&self.languages, self.language.as_deref())
+    }
+    /// The language someone sees: [`crate::i18n::resolve`] among the enabled languages.
+    pub fn resolve_language(&self, user: Option<&str>, accept_language: Option<&str>) -> &'static str {
+        crate::i18n::resolve(user, self.language.as_deref(), accept_language, &self.enabled_languages())
+    }
     pub fn tz(&self) -> chrono_tz::Tz {
         self.time_zone.parse().unwrap_or(chrono_tz::UTC)
     }
@@ -535,6 +548,12 @@ impl Hub {
     /// Persistent notification shown in the UI inbox and the logbook.
     pub fn notify(&self, title: &str, message: &str) {
         self.notify_with(super::notifications::NewNotification { title: title.into(), message: message.into(), source: "hub".into(), ..Default::default() });
+    }
+
+    /// [`Self::notify`] with texts from the hub catalog (English fields + message keys for the UI).
+    pub fn notify_msg(&self, title: crate::i18n::Msg, message: crate::i18n::Msg) {
+        let i18n = Some(crate::i18n::fields(&[("title", &title), ("message", &message)]));
+        self.notify_with(super::notifications::NewNotification { title: title.en(), message: message.en(), source: "hub".into(), i18n, ..Default::default() });
     }
 
     /// [`Self::notify`] with an id (replaces an earlier one), source and link.

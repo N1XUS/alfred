@@ -160,17 +160,25 @@ pub struct Caller {
     pub who: Option<crate::auth::Principal>,
     /// No control tools at all (e.g. `ai.ask` run by automations).
     pub read_only: bool,
+    /// Language to reply in (BCP 47): the user's setting, or a voice pipeline's language.
+    /// `None`: the hub's `config.language`, else English.
+    pub language: Option<String>,
 }
 
 impl Caller {
     /// A signed-in user (or a satellite principal) talking to the assistant.
     pub fn user(who: crate::auth::Principal) -> Self {
-        Self { user_id: who.user_id.clone(), who: Some(who), read_only: false }
+        Self { user_id: who.user_id.clone(), who: Some(who), read_only: false, language: None }
     }
     /// Unattended run (automations, scripts): reads only. `who` narrows what it
     /// reads when a user started it (`ai.ask` from the app).
     pub fn read_only(user_id: Option<String>) -> Self {
-        Self { user_id, who: None, read_only: true }
+        Self { user_id, who: None, read_only: true, language: None }
+    }
+    /// Reply in this language (empty / `None`: the hub default).
+    pub fn with_language(mut self, language: Option<String>) -> Self {
+        self.language = language.filter(|l| !l.trim().is_empty());
+        self
     }
     pub fn is_admin(&self) -> bool {
         self.who.as_ref().is_some_and(|p| p.is_admin())
@@ -237,6 +245,17 @@ pub struct Assistant {
     cfg: RwLock<AiConfig>,
     /// Shared tool registry (also served over MCP).
     pub toolbox: Arc<tools::Toolbox>,
+}
+
+/// The reply-language line of the system prompt: the caller's language (user setting or voice
+/// pipeline), else the hub's `config.language`, else English (docs/i18n.md).
+fn reply_language(caller: Option<&str>, hub: Option<&str>) -> String {
+    let tag = caller.filter(|l| !l.trim().is_empty()).map(str::to_owned).unwrap_or_else(|| crate::i18n::resolve(None, hub, None, &[crate::i18n::DEFAULT]).to_owned());
+    let name = match crate::i18n::normalize(&tag) {
+        Some(code) => crate::i18n::english_name(code),
+        None => format!("the language with code '{}'", tag.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(16).collect::<String>()),
+    };
+    format!("- Reply in {name} (the user's language setting), including chips and confirmations you phrase; if the user writes in another language, reply in theirs. Keep entity ids, service names and JSON in English.\n")
 }
 
 impl Assistant {
@@ -640,6 +659,7 @@ impl Assistant {
             s.push_str(&c.system_prompt_extra);
             s.push('\n');
         }
+        s.push_str(&reply_language(caller.language.as_deref(), self.hub.core_config().language.as_deref()));
         s.push_str(&format!("\nCurrent local time: {}\n", self.hub.now_local().format("%A %Y-%m-%d %H:%M")));
         s
     }
@@ -1120,6 +1140,22 @@ mod tests {
         assert!(!d.contains("\nSYSTEM"), "control chars stripped");
         assert!(!d.contains(&"x".repeat(100)), "truncated");
         assert!(!a.system_prompt(&user()).contains("light.evil"), "entity data not in system prompt");
+    }
+
+    /// Reply language: the user's setting (or a voice pipeline's), else the hub's, else English.
+    #[test]
+    fn prompt_names_the_reply_language() {
+        let (a, _d) = assistant();
+        assert!(a.system_prompt(&user()).contains("Reply in English"));
+        let mut cfg = a.hub.core_config();
+        cfg.language = Some("pl".into());
+        a.hub.set_core_config(cfg).unwrap();
+        assert!(a.system_prompt(&user()).contains("Reply in Polish"));
+        assert!(a.system_prompt(&user().with_language(Some("uk".into()))).contains("Reply in Ukrainian"));
+        assert!(a.system_prompt(&user().with_language(Some("".into()))).contains("Reply in Polish"));
+        // Voice pipelines keep their own language, even one the UI does not ship.
+        assert!(a.system_prompt(&user().with_language(Some("de".into()))).contains("the language with code 'de'"));
+        assert!(a.system_prompt(&Caller::read_only(None)).contains("Reply in Polish"));
     }
 
     #[test]

@@ -606,7 +606,7 @@ fn link_done(ctx: &FlowCtx, host: String, username: Option<String>) -> FlowResul
 fn link_form() -> FlowResult {
     FlowResult::form("link", json!({ "type": "object", "properties": {} }))
         .last_step()
-        .with_description("Press the round link button on top of the Hue bridge, then press Add within 30 seconds.")
+        .with_msg(crate::i18n::Msg::new("flows.hue.link"))
 }
 
 #[async_trait]
@@ -669,12 +669,12 @@ impl Integration for Hue {
             "reauth" => {
                 let host = ctx.entry_str("host").ok_or_else(|| anyhow!("the entry has no bridge address"))?;
                 ctx.context.insert("host".into(), json!(host));
-                Ok(link_form().with_description(format!("The bridge at {host} no longer accepts Alfred's key. Press its round link button, then press Add within 30 seconds.")))
+                Ok(link_form().with_msg(crate::i18n::Msg::new("flows.hue.key_rejected").p("host", host.clone())))
             }
             "reconfigure" => {
                 let Some(input) = input else {
                     let cur = ctx.entry.as_ref().map(|e| e.options.clone()).unwrap_or_default();
-                    return Ok(FlowResult::form("reconfigure", schema_with_defaults(&host_schema, &cur)).last_step().with_description("New address of the Hue bridge (its lights, rooms and automations stay as they are)."));
+                    return Ok(FlowResult::form("reconfigure", schema_with_defaults(&host_schema, &cur)).last_step().with_msg(crate::i18n::Msg::new("flows.hue.reconfigure")));
                 };
                 let host = input.get("host").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_owned();
                 let form = |msg: String| FlowResult::form("reconfigure", schema_with_defaults(&host_schema, &input)).last_step().with_error("host", msg);
@@ -690,21 +690,21 @@ impl Integration for Hue {
                     // A different (replacement) bridge: pair with it.
                     Ok(false) => {
                         ctx.context.insert("host".into(), json!(host));
-                        Ok(link_form().with_description(format!("The bridge at {host} does not know Alfred yet. Press its round link button, then press Add within 30 seconds.")))
+                        Ok(link_form().with_msg(crate::i18n::Msg::new("flows.hue.unknown_app").p("host", host.clone())))
                     }
                     Err(e) => Ok(form(format!("{e:#}"))),
                 }
             }
             "user" => {
                 let Some(input) = input else {
-                    return Ok(FlowResult::form("user", schema_with_defaults(&host_schema, &ctx.discovery)).with_description("Address of the Hue bridge on your network. Next you press its link button."));
+                    return Ok(FlowResult::form("user", schema_with_defaults(&host_schema, &ctx.discovery)).with_msg(crate::i18n::Msg::new("flows.hue.user")));
                 };
                 let host = input.get("host").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_owned();
                 if host.is_empty() || host.contains('/') || host.contains(' ') {
                     return Ok(FlowResult::form("user", schema_with_defaults(&host_schema, &input)).with_error("host", "Enter the bridge's IP address or host name"));
                 }
                 if ctx.configured("host", &host) {
-                    return Ok(FlowResult::abort("already_configured").with_description(format!("The bridge at {host} is already set up.")));
+                    return Ok(FlowResult::abort("already_configured").with_msg(crate::i18n::Msg::new("flows.hue.already_configured").p("host", host.clone())));
                 }
                 ctx.context.insert("host".into(), json!(host));
                 Ok(link_form())

@@ -1002,7 +1002,7 @@ async fn ownership_transfer_and_role_picker_endpoints() {
 async fn members_only_dismiss_their_own_view_of_notifications() {
     let t = setup();
     use crate::core::notifications::{Audience, NewNotification};
-    let mk = |id: &str, audience| NewNotification { id: Some(id.into()), title: "t".into(), message: "m".into(), source: "test".into(), link: None, audience };
+    let mk = |id: &str, audience| NewNotification { id: Some(id.into()), title: "t".into(), message: "m".into(), source: "test".into(), link: None, audience, i18n: None };
     t.state.hub.notify_with(mk("shared", Audience::All));
     t.state.hub.notify_with(mk("admins", Audience::Admins));
     let (_, r) = call(&t, "GET", "/api/notifications", Some(&t.user), None, None).await;
@@ -1021,3 +1021,5 @@ async fn members_only_dismiss_their_own_view_of_notifications() {
 /// User-roles phase 2: guest links, view as, scope edits, notification audience.
 mod guests;
 mod security;
+/// Languages and hub message keys.
+mod i18n;

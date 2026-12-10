@@ -58,6 +58,9 @@ pub enum FlowResult {
         /// Text shown above the form (`{placeholder}`s filled from `placeholders`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         description: Option<String>,
+        /// Message keys (`{"description": key, "params": {…}}`, namespace `hub`) of `description`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        i18n: Option<Value>,
         #[serde(default, skip_serializing_if = "Map::is_empty")]
         placeholders: Map<String, Value>,
         /// The submit button finishes the flow ("Create" instead of "Next").
@@ -70,6 +73,9 @@ pub enum FlowResult {
         options: Vec<MenuOption>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         description: Option<String>,
+        /// Message keys (`{"description": key, "params": {…}}`, namespace `hub`) of `description`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        i18n: Option<Value>,
     },
     /// Working (pairing, waiting for a button press…). The hub re-runs the
     /// step with no input every [`PROGRESS_POLL`] until it returns something else.
@@ -79,6 +85,9 @@ pub enum FlowResult {
         progress_action: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         description: Option<String>,
+        /// Message keys (`{"description": key, "params": {…}}`, namespace `hub`) of `description`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        i18n: Option<Value>,
     },
     /// Visit `url` (OAuth consent, vendor page); submitting the step
     /// (`{}` or callback data) continues the flow.
@@ -87,6 +96,9 @@ pub enum FlowResult {
         url: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         description: Option<String>,
+        /// Message keys (`{"description": key, "params": {…}}`, namespace `hub`) of `description`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        i18n: Option<Value>,
     },
     /// Done: create a config entry. Alfred keeps one options map per entry, so
     /// `data` and `options` are merged (`options` wins).
@@ -102,6 +114,9 @@ pub enum FlowResult {
         reason: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         description: Option<String>,
+        /// Message keys (`{"description": key, "params": {…}}`, namespace `hub`) of `description`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        i18n: Option<Value>,
     },
 }
 
@@ -137,10 +152,10 @@ fn valid_id(s: &str) -> bool {
 
 impl FlowResult {
     pub fn form(step_id: &str, schema: Value) -> Self {
-        Self::Form { step_id: step_id.into(), schema, errors: Map::new(), description: None, placeholders: Map::new(), last_step: None }
+        Self::Form { step_id: step_id.into(), schema, errors: Map::new(), description: None, placeholders: Map::new(), last_step: None, i18n: None }
     }
     pub fn abort(reason: &str) -> Self {
-        Self::Abort { reason: reason.into(), description: None }
+        Self::Abort { reason: reason.into(), description: None, i18n: None }
     }
     pub fn create(title: impl Into<String>, data: Map<String, Value>) -> Self {
         Self::CreateEntry { title: title.into(), data, options: Map::new() }
@@ -163,6 +178,17 @@ impl FlowResult {
         match &mut self {
             Self::Form { description, .. } | Self::Menu { description, .. } | Self::Progress { description, .. } | Self::External { description, .. } | Self::Abort { description, .. } => {
                 *description = Some(text.into());
+            }
+            Self::CreateEntry { .. } => {}
+        }
+        self
+    }
+    /// [`Self::with_description`] from the hub catalog: the English text plus its message key.
+    pub fn with_msg(mut self, msg: crate::i18n::Msg) -> Self {
+        self = self.with_description(msg.en());
+        match &mut self {
+            Self::Form { i18n, .. } | Self::Menu { i18n, .. } | Self::Progress { i18n, .. } | Self::External { i18n, .. } | Self::Abort { i18n, .. } => {
+                *i18n = Some(crate::i18n::fields(&[("description", &msg)]));
             }
             Self::CreateEntry { .. } => {}
         }
@@ -711,8 +737,8 @@ impl FlowManager {
             // Options start from the current values (secrets redacted); reauth from empty fields.
             let mut cur: Map<String, Value> = if reauth { Map::new() } else { entry.options.iter().filter(|(k, _)| keys.contains(k)).map(|(k, v)| (k.clone(), v.clone())).collect() };
             crate::api::redact_options(&mut cur, Some(&schema));
-            let text = if reauth { format!("{} rejected the stored credentials. Enter the current ones.", entry.title) } else { format!("Settings of {} you can change without reconnecting.", entry.title) };
-            return Ok(FlowResult::form(&flow.source, schema_with_defaults(&sub, &cur)).last_step().with_description(text));
+            let text = crate::i18n::Msg::new(if reauth { "flows.reauth.description" } else { "flows.options.description" }).p("title", entry.title.clone());
+            return Ok(FlowResult::form(&flow.source, schema_with_defaults(&sub, &cur)).last_step().with_msg(text));
         };
         let mut check = input.clone();
         if !reauth {
@@ -733,17 +759,15 @@ impl FlowManager {
         let name = self.handler_name(&flow.handler);
         let redirect = flow.redirect_uri.clone().unwrap_or_default();
         let app_form = || {
-            let mut text = format!("{name} signs in with your own OAuth client (app) at the provider, so nothing passes through a third party. Create one, add this redirect URI to it: {redirect} — then paste its client ID and secret.");
-            if !spec.console_url.is_empty() {
-                text.push_str(&format!(" Developer console: {}", spec.console_url));
-            }
+            let console = if spec.console_url.is_empty() { "none".to_owned() } else { spec.console_url.clone() };
+            let text = crate::i18n::Msg::new("flows.oauth_app.description").p("name", name.clone()).p("redirect", redirect.clone()).p("console", console);
             FlowResult::form(
                 OAUTH_APP_STEP,
                 json!({ "type": "object", "required": ["client_id"], "properties": {
                     "client_id": { "type": "string", "title": "Client ID" },
                     "client_secret": { "type": "string", "title": "Client secret", "format": "password" } } }),
             )
-            .with_description(text)
+            .with_msg(text)
         };
         if step_id == OAUTH_APP_STEP {
             let Some(input) = input.as_ref() else { return Ok(app_form()) };
@@ -763,12 +787,8 @@ impl FlowManager {
         }
         let (url, _) = oauth2::authorize_flow(&hub, &flow.domain, &spec, &flow.id, &redirect)?;
         let host = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_default();
-        let text = if step_id == OAUTH_STEP && input.is_some() {
-            format!("Not signed in yet. Sign in at {host} and allow access; this continues by itself.")
-        } else {
-            format!("Sign in at {host} and allow {name} access. This dialog continues by itself once you are back.")
-        };
-        Ok(FlowResult::External { step_id: OAUTH_STEP.into(), url, description: Some(text) })
+        let text = if step_id == OAUTH_STEP && input.is_some() { crate::i18n::Msg::new("flows.oauth.retry") } else { crate::i18n::Msg::new("flows.oauth.description") }.p("host", host).p("name", name.clone());
+        Ok(FlowResult::External { step_id: OAUTH_STEP.into(), url, description: None, i18n: None }.with_msg(text))
     }
 
     /// After the sign-in: reauth re-links the entry; a new entry continues
@@ -892,7 +912,7 @@ impl FlowManager {
                 let mut guard = f.lock().await;
                 let FlowResult::Progress { step_id, .. } = guard.result.clone() else { return };
                 let r = if guard.started_progress.is_some_and(|t| t.elapsed() > PROGRESS_MAX) {
-                    FlowResult::abort("timeout").with_description("The step did not finish in time.")
+                    FlowResult::abort("timeout").with_msg(crate::i18n::Msg::new("flows.timeout.description"))
                 } else {
                     m.run_step(&mut guard, &step_id, None, false).await
                 };

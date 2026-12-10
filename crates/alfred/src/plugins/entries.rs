@@ -179,7 +179,7 @@ impl PluginManager {
             first
         };
         if first {
-            self.hub.notify(&format!("{}: sign in again", e.title), "The login was rejected. Open Settings → Integrations and choose Reconnect on it.");
+            self.hub.notify_msg(crate::i18n::Msg::new("notify.reauth.title").p("title", e.title.clone()), crate::i18n::Msg::new("notify.reauth.message"));
         }
         Ok(json!({}))
     }
@@ -316,7 +316,7 @@ impl PluginManager {
                 Err(err) => {
                     let msg = format!("{err:#}");
                     if needs_user(&msg) && !s.error.as_deref().is_some_and(needs_user) {
-                        self.hub.notify(&format!("{}: sign in again", e.title), "The login was rejected. Open Settings → Integrations and choose Reconnect on it.");
+                        self.hub.notify_msg(crate::i18n::Msg::new("notify.reauth.title").p("title", e.title.clone()), crate::i18n::Msg::new("notify.reauth.message"));
                     }
                     s.state = "failed";
                     s.attempts += 1;

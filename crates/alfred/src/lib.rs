@@ -12,6 +12,7 @@ pub mod discovery;
 pub mod energy;
 pub mod flows;
 pub mod house;
+pub mod i18n;
 pub mod integrations;
 pub mod keepalive;
 pub mod intents;

@@ -141,6 +141,7 @@ fn register_persistent_notification_services(hub: &Arc<Hub>) {
                 source: "service".into(),
                 link: call.get_str("link").map(str::to_owned),
                 audience: Default::default(),
+                i18n: None,
             });
             Ok(json!({ "notification_id": n.notification_id }))
         }),
