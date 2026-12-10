@@ -1,0 +1,46 @@
+// ⌘K search index: a client-side list over what the app already holds (entity states, areas, house rooms,
+// automations / scripts / scenes as entities, pages, settings sections, a few commands). Ranked by lib/search.ts.
+// No backend call (v2: `/api/search` for bodies / logbook).
+import { house } from "../api/house.ts";
+import { areaById, areas, domainOf, entityAreaId, entityName } from "../api/store.ts";
+import { allStates } from "../api/ws.ts";
+import { ADVANCED_GROUPS } from "./nav.ts";
+import type { SearchDoc } from "./search.ts";
+import { SECTIONS } from "../pages/settings/sections.ts";
+
+export function searchDocs(): SearchDoc[] {
+  const byArea = areaById();
+  const out: SearchDoc[] = [
+    { id: "cmd:new-chat", group: "Commands", label: "New chat", detail: "Start a conversation with Alfred", terms: ["new chat", "ask", "assistant"], action: { kind: "command", command: "new-chat" } },
+  ];
+  for (const st of allStates()) {
+    const id = st.entity_id;
+    const domain = domainOf(id);
+    const name = entityName(id);
+    if (domain === "automation") {
+      const aid = st.attributes.id;
+      out.push({ id: `e:${id}`, group: "Automations", label: name, detail: st.state === "off" ? "Automation · off" : "Automation", terms: [name, id], action: typeof aid === "string" ? { kind: "route", path: `/automations/edit/${encodeURIComponent(aid)}` } : { kind: "entity", entityId: id } });
+    } else if (domain === "script" || domain === "scene") {
+      out.push({ id: `e:${id}`, group: "Scripts & scenes", label: name, detail: domain === "script" ? "Script" : "Scene", terms: [name, id], action: { kind: "entity", entityId: id } });
+    } else if (domain !== "persistent_notification") {
+      const aid = entityAreaId(id);
+      const area = aid ? byArea.get(aid)?.name : undefined;
+      out.push({ id: `e:${id}`, group: "Entities", label: name, detail: [id, area].filter(Boolean).join(" · "), terms: [name, id, area ?? ""], action: { kind: "entity", entityId: id } });
+    }
+  }
+  const rooms = house()?.derived?.rooms ?? [];
+  for (const r of rooms) out.push({ id: `room:${r.id}`, group: "Rooms", label: r.name, detail: "Room", terms: [r.name], action: { kind: "route", path: `/?room=${encodeURIComponent(r.id)}` } });
+  // Areas without a room in the house plan: their entities.
+  const roomAreas = new Set(rooms.map((r) => r.area_id).filter(Boolean));
+  for (const a of areas()) {
+    if (roomAreas.has(a.id)) continue;
+    out.push({ id: `area:${a.id}`, group: "Rooms", label: a.name, detail: "Area", terms: [a.name], action: { kind: "route", path: `/entities?area=${encodeURIComponent(a.name)}` } });
+  }
+  out.push({ id: "page:home", group: "Pages", label: "Home", terms: ["home", "house"], action: { kind: "route", path: "/" } });
+  out.push({ id: "page:assistant", group: "Pages", label: "Chats", detail: "Conversations with Alfred", terms: ["chats", "conversations", "assistant", "history"], action: { kind: "route", path: "/assistant" } });
+  for (const g of ADVANCED_GROUPS)
+    for (const p of g.items) out.push({ id: `page:${p.id}`, group: "Pages", label: p.label, detail: `Advanced · ${g.label}`, terms: [p.label, p.id], action: { kind: "route", path: p.href.replace(/^#/, "") } });
+  out.push({ id: "page:settings", group: "Pages", label: "Settings", terms: ["settings", "preferences"], action: { kind: "route", path: "/settings" } });
+  for (const s of SECTIONS) out.push({ id: `settings:${s.id}`, group: "Settings", label: s.label, detail: s.hint, terms: [s.label, s.hint], action: { kind: "route", path: `/settings/${s.id}` } });
+  return out;
+}

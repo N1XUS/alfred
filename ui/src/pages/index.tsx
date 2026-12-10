@@ -158,17 +158,17 @@ function meta(segments: string[]): PageMeta {
       return page("Media", adv("Views"));
     case "logbook":
     case "history":
-      return page("Logbook & History", adv("Views"));
+      return page("Logbook & history", adv("Views"));
     case "automations": {
       if (b !== "edit" && b !== "new") return page("Automations", adv("Automation"));
       return page("Automation editor", [...adv("Automation"), { label: "Automations", href: "#/automations" }]);
     }
     case "scripts":
-      return page("Scripts & Scenes", adv("Automation"));
+      return page("Scripts & scenes", adv("Automation"));
     case "blueprints":
       return page("Blueprints", adv("Automation"));
     case "assistant":
-      return page("Assistant", adv("Automation"), false);
+      return page("Chats", [], false);
     case "entities":
       return page("Entities", adv("Devices"));
     case "integrations":

@@ -366,11 +366,17 @@ html {
 .home-top {
   position: absolute;
   top: calc(0.5rem + env(safe-area-inset-top, 0px));
-  inset-inline: 3.25rem 0.75rem;
+  /* clear the menu button (start) and the top bar's search + inbox buttons (end) */
+  inset-inline: 3.25rem 6rem;
   display: flex;
   justify-content: center;
   pointer-events: none;
   z-index: 25;
+}
+@media (min-width: 768px) {
+  .home-top {
+    inset-inline: 6rem;
+  }
 }
 .home-top > * {
   pointer-events: auto;
@@ -1136,4 +1142,19 @@ html {
 .home-interview__rooms {
   display: flex;
   flex-direction: column;
+}
+
+/* ⌘K palette opened from the keyboard (lib/search.ts searchInstant): no enter animation. */
+.search-instant[data-entering="true"],
+.search-instant [data-entering="true"] {
+  animation: none !important;
+}
+
+/* Inbox bottom sheet (phones): short, ease-out open / close; drag physics stay the cdk's. Reduced motion: the kit
+   drops the transitions and the gesture jumps. */
+.inbox-sheet {
+  --overlay-duration: 240ms;
+  --overlay-fade-duration: 200ms;
+  --overlay-exit-duration: 180ms;
+  --overlay-ease: cubic-bezier(0.2, 0, 0, 1);
 }

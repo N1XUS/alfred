@@ -11,7 +11,7 @@ import { Label } from "@rivetjs/ui/label";
 import { Sidebar, useSidebar } from "@rivetjs/ui/sidebar";
 import { Status } from "@rivetjs/ui/status";
 import { Button } from "@rivetjs/ui/button";
-import { Bell, Check, ChevronRight, ChevronsUpDown, House, LogOut, Monitor, Moon, Search, Settings, SquarePen, Sun, Wrench } from "lucide";
+import { Bell, Check, ChevronRight, ChevronsUpDown, House, LogOut, MessagesSquare, Monitor, Moon, Search, Settings, SquarePen, Sun, Wrench } from "lucide";
 import { heating } from "../api/heating.ts";
 import { house, loadHouse } from "../api/house.ts";
 import { config, displayName, isAdmin, logout, user } from "../api/store.ts";
@@ -19,10 +19,10 @@ import { connection } from "../api/ws.ts";
 import { activeId, conversations, loadConversations, newChat } from "../lib/chat.ts";
 import { chunkLoaded } from "../lib/chunks.ts";
 import type { IconData } from "../lib/icons.ts";
-import { inboxCount, inboxOpen, refreshNotifications } from "../lib/inbox.ts";
+import { inboxCount, inboxMounted, openInbox, refreshNotifications } from "../lib/inbox.ts";
 import { ADVANCED, ADVANCED_GROUPS } from "../lib/nav.ts";
 import { refreshRepairs } from "../lib/repairs.ts";
-import { searchOpen } from "../lib/search.ts";
+import { searchInstant, searchOpen } from "../lib/search.ts";
 import { setTheme, theme, type ThemeChoice } from "../lib/theme.ts";
 import { href, navigate, route, section } from "../router.ts";
 import { Pages, pageMeta } from "../pages/index.tsx";
@@ -74,11 +74,19 @@ function initials(name: string): string {
     .join("");
 }
 
+/** "New chat": a fresh conversation where the user is chatting (the Chats page), else on the home screen. */
 function startNewChat(): void {
   newChat();
-  if (section() !== "" || route().query.has("chat")) navigate("/");
-  // focus after the home route (and its composer) is in the DOM
-  requestAnimationFrame(() => document.getElementById("home-composer-input")?.focus());
+  const onChats = section() === "assistant";
+  if (onChats) navigate("/assistant", { replace: true });
+  else if (section() !== "" || route().query.has("chat")) navigate("/");
+  // focus after the route (and its composer) is in the DOM
+  requestAnimationFrame(() => document.getElementById(onChats ? "assistant-input" : "home-composer-input")?.focus());
+}
+
+/** A recent conversation opens where the user is chatting: in the Chats page there, in the home sheet elsewhere. */
+function chatHref(id: string): string {
+  return href(section() === "assistant" ? `/assistant/${encodeURIComponent(id)}` : `/?chat=${encodeURIComponent(id)}`);
 }
 
 function Recents() {
@@ -93,8 +101,8 @@ function Recents() {
             {(c) => (
               <Sidebar.MenuItem>
                 <Sidebar.MenuButton
-                  href={href(`/?chat=${encodeURIComponent(c().id)}`)}
-                  isCurrent={() => section() === "" && activeId() === c().id}
+                  href={chatHref(c().id)}
+                  isCurrent={() => (section() === "" || section() === "assistant") && activeId() === c().id}
                   onPress={() => sb.setOpenMobile(false)}
                 >
                   <span class="truncate">{c().title || "Untitled"}</span>
@@ -102,6 +110,18 @@ function Recents() {
               </Sidebar.MenuItem>
             )}
           </For>
+          <Sidebar.MenuItem>
+            <Sidebar.MenuButton
+              id="shell-all-chats"
+              href="#/assistant"
+              isCurrent={() => section() === "assistant" && !activeId()}
+              onPress={() => sb.setOpenMobile(false)}
+              class="text-muted"
+            >
+              <Icon icon={MessagesSquare} size={14} />
+              <span>All chats</span>
+            </Sidebar.MenuButton>
+          </Sidebar.MenuItem>
         </Sidebar.Menu>
       </Sidebar.Group>
     </Show>
@@ -375,7 +395,10 @@ function TopBarActions() {
   return (
     <div class="flex shrink-0 items-center gap-1">
       <Tip label="Search (Ctrl K / ⌘K)" placement="bottom">
-        <Button id="shell-search" isIconOnly size="sm" variant="ghost" aria-label="Search" aria-keyshortcuts="Meta+K Control+K" onPress={() => searchOpen.set(true)}>
+        <Button id="shell-search" isIconOnly size="sm" variant="ghost" aria-label="Search" aria-keyshortcuts="Meta+K Control+K" onPress={() => {
+            searchInstant.set(false);
+            searchOpen.set(true);
+          }}>
           <Icon icon={Search} size={16} />
         </Button>
       </Tip>
@@ -387,7 +410,7 @@ function TopBarActions() {
           variant="ghost"
           class="relative"
           aria-label={inboxCount() ? `Inbox, ${inboxCount()} need attention` : "Inbox"}
-          onPress={() => inboxOpen.set(true)}
+          onPress={() => openInbox("shell-inbox")}
         >
           <Icon icon={Bell} size={16} />
           {inboxCount() > 0 && <span class="shell-badge" aria-hidden="true">{inboxCount() > 99 ? "99+" : inboxCount()}</span>}
@@ -409,6 +432,7 @@ export function Shell() {
   clientEvent(document, "keydown", (e: KeyboardEvent) => {
     if (e.key.toLowerCase() !== "k" || e.altKey || e.shiftKey || !(e.metaKey || e.ctrlKey)) return;
     e.preventDefault();
+    if (!searchOpen()) searchInstant.set(true);
     searchOpen.set(!searchOpen());
   });
   return (
@@ -437,7 +461,7 @@ export function Shell() {
       <ConfirmHost />
       <DiscoveryLive />
       <McpConfirmations placement="auto" />
-      {() => (inboxOpen() ? <InboxSheet /> : null)}
+      {() => (inboxMounted() ? <InboxSheet /> : null)}
       {() => (searchOpen() ? <SearchPalette /> : null)}
     </AppLayout>
   );

@@ -1,13 +1,14 @@
-// Inbox: one right sheet for everything that wants attention, by urgency, each row with at most one action (approvals
+// Inbox: one panel for everything that wants attention (right panel on desktop, bottom sheet under 768px), by urgency, each row with at most one action (approvals
 // keep Approve / Deny). Sections: Needs you (agent approvals), Problems (repairs), Alfred did (brief, undo), Messages
 // (persistent notifications), Ideas (learned automations), New devices (discovery). Reuses each source's lib / API;
 // the bell count (lib/inbox.ts) is needs-you + problems + unread messages.
 import { Icon } from "@rivetjs/kit/icon";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
-import { signal } from "@rivetjs/reactivity";
+import { signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Drawer } from "@rivetjs/ui/drawer";
+import { Sheet } from "@rivetjs/ui/sheet";
 import { toast } from "@rivetjs/ui/toast";
 import {
   BellRing,
@@ -36,13 +37,16 @@ import { relativeTime, timeOnly } from "../lib/format.ts";
 import type { IconData } from "../lib/icons.ts";
 import { acceptIdea, ideas, refreshIdeas, type Idea } from "../lib/ideas.ts";
 import {
+  COMPACT_QUERY,
   dismissNotification,
+  inboxCompact,
   inboxOpen,
   markAllNotificationsRead,
   markNotificationRead,
   notifications,
   problems,
   refreshNotifications,
+  restoreInboxFocus,
   unreadMessages,
   type HubNotification,
 } from "../lib/inbox.ts";
@@ -109,7 +113,7 @@ function ApprovalRow(props: { c: McpConfirmation }) {
           </Button>
           <Button size="sm" variant="primary" isPending={isSettling(c.id)} onPress={() => void decideConfirmation(c, true)}>
             <Icon icon={Check} size={14} />
-            Allow
+            Approve
           </Button>
         </>
       }
@@ -245,104 +249,169 @@ function IdeaRow(props: { idea: Idea }) {
   );
 }
 
-export function InboxSheet() {
+/** Every section of the inbox (shared by the desktop panel and the phone bottom sheet). */
+function InboxBody() {
   const did = () => (brief()?.items ?? []).filter((i) => i.new || (i.can_undo && !i.undone)).slice(0, 5);
   const devices = () => (discovered() ?? []).filter((d) => !d.ignored).slice(0, 5);
   const messages = () => notifications() ?? [];
   const empty = () =>
-    !approvals().length && !problems().length && !did().length && !messages().length && !ideas().length && !devices().length;
+    !approvals().length && !problems().length && !did().length && !messages().length && !(isAdmin() && ideas().length) && !devices().length;
+  return (
+    <>
+      <Show when={approvals().length > 0}>
+        <Section title="Needs you" count={approvals().length}>
+          <For each={approvals()} by={(c) => c.id}>
+            {(c) => <ApprovalRow c={c()} />}
+          </For>
+        </Section>
+      </Show>
+      <Show when={problems().length > 0}>
+        <Section title="Problems" count={problems().length}>
+          <For each={problems()} by={(i) => i.id}>
+            {(i) => <ProblemRow issue={i()} />}
+          </For>
+        </Section>
+      </Show>
+      <Show when={did().length > 0}>
+        <Section title="Alfred did">
+          <For each={did()} by={(i) => i.id}>
+            {(i) => <DidRow item={i()} />}
+          </For>
+        </Section>
+      </Show>
+      <Show when={messages().length > 0}>
+        <Section title="Messages" count={unreadMessages().length}>
+          <For each={messages()} by={(n) => n.notification_id}>
+            {(n) => <MessageRow n={n()} />}
+          </For>
+        </Section>
+      </Show>
+      <Show when={isAdmin() && ideas().length > 0}>
+        <Section title="Ideas">
+          <For each={ideas()} by={(i) => i.id}>
+            {(i) => <IdeaRow idea={i()} />}
+          </For>
+        </Section>
+      </Show>
+      <Show when={devices().length > 0}>
+        <Section title="New devices" count={devices().length}>
+          <For each={devices()} by={(d) => d.id}>
+            {(d) => (
+              <Row
+                icon={RadioTower}
+                title={d().name}
+                detail={[d().integration, d().host].filter(Boolean).join(" · ")}
+                action={
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onPress={() => {
+                      close();
+                      navigate("/integrations");
+                    }}
+                  >
+                    Add
+                  </Button>
+                }
+              />
+            )}
+          </For>
+        </Section>
+      </Show>
+      <Show when={empty()}>
+        <div class="flex flex-col items-center gap-2 py-16 text-center">
+          <Icon icon={CircleCheck} size={28} class="text-success" />
+          <p class="font-medium text-foreground">All clear</p>
+          <p class="text-sm text-muted">Nothing needs you right now. Approvals, problems and messages show up here.</p>
+        </div>
+      </Show>
+    </>
+  );
+}
 
-  clientEffect(() => {
-    void refreshNotifications();
-    void refreshBrief();
-    if (isAdmin()) {
-      void refreshRepairs();
-      void refreshIdeas();
-      void refreshDiscovered();
-    }
-  });
+function MarkAllRead() {
+  return (
+    <Show when={unreadMessages().length > 0}>
+      <Button size="sm" variant="ghost" onPress={() => void attempt(markAllNotificationsRead, "Could not mark messages as read")}>
+        Mark all read
+      </Button>
+    </Show>
+  );
+}
 
+/** Desktop: a right-hand panel. */
+function InboxPanel() {
   return (
     <Drawer.Content isOpen={inboxOpen} placement="right" class="w-full sm:max-w-md">
       <Drawer.Header>
         <div class="flex w-full items-center gap-2 pe-8">
           <Drawer.Heading class="flex-1">Inbox</Drawer.Heading>
-          <Show when={unreadMessages().length > 0}>
-            <Button size="sm" variant="ghost" onPress={() => void attempt(markAllNotificationsRead, "Could not mark as read")}>
-              Mark all read
-            </Button>
-          </Show>
+          <MarkAllRead />
         </div>
       </Drawer.Header>
       <Drawer.Body class="flex flex-col gap-6 pb-8">
-        <Show when={approvals().length > 0}>
-          <Section title="Needs you" count={approvals().length}>
-            <For each={approvals()} by={(c) => c.id}>
-              {(c) => <ApprovalRow c={c()} />}
-            </For>
-          </Section>
-        </Show>
-        <Show when={problems().length > 0}>
-          <Section title="Problems" count={problems().length}>
-            <For each={problems()} by={(i) => i.id}>
-              {(i) => <ProblemRow issue={i()} />}
-            </For>
-          </Section>
-        </Show>
-        <Show when={did().length > 0}>
-          <Section title="Alfred did">
-            <For each={did()} by={(i) => i.id}>
-              {(i) => <DidRow item={i()} />}
-            </For>
-          </Section>
-        </Show>
-        <Show when={messages().length > 0}>
-          <Section title="Messages" count={unreadMessages().length}>
-            <For each={messages()} by={(n) => n.notification_id}>
-              {(n) => <MessageRow n={n()} />}
-            </For>
-          </Section>
-        </Show>
-        <Show when={isAdmin() && ideas().length > 0}>
-          <Section title="Ideas">
-            <For each={ideas()} by={(i) => i.id}>
-              {(i) => <IdeaRow idea={i()} />}
-            </For>
-          </Section>
-        </Show>
-        <Show when={devices().length > 0}>
-          <Section title="New devices" count={devices().length}>
-            <For each={devices()} by={(d) => d.id}>
-              {(d) => (
-                <Row
-                  icon={RadioTower}
-                  title={d().name}
-                  detail={[d().integration, d().host].filter(Boolean).join(" · ")}
-                  action={
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onPress={() => {
-                        close();
-                        navigate("/integrations");
-                      }}
-                    >
-                      Add
-                    </Button>
-                  }
-                />
-              )}
-            </For>
-          </Section>
-        </Show>
-        <Show when={empty()}>
-          <div class="flex flex-col items-center gap-2 py-16 text-center">
-            <Icon icon={CircleCheck} size={28} class="text-success" />
-            <p class="font-medium">All clear</p>
-            <p class="text-sm text-muted">Nothing needs you right now.</p>
-          </div>
-        </Show>
+        <InboxBody />
       </Drawer.Body>
     </Drawer.Content>
   );
+}
+
+/** Phones (< 768px): a bottom sheet. Drag or flick it down to dismiss (the cdk projects the release velocity against
+ *  the close threshold), Escape / backdrop press close it, focus stays inside while open; reduced motion = no slide. */
+function InboxBottomSheet() {
+  return (
+    <Sheet isOpen={inboxOpen} placement="bottom" closeThreshold={0.3}>
+      <Sheet.Backdrop class="inbox-sheet">
+        <Sheet.Content class="inbox-sheet">
+          <Sheet.Dialog aria-label="Inbox" class="inbox-sheet pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+            <Sheet.Handle preventCycle />
+            <Sheet.Header>
+              <div class="flex w-full items-center gap-2 pe-10">
+                <Sheet.Heading class="flex-1">Inbox</Sheet.Heading>
+                <MarkAllRead />
+              </div>
+            </Sheet.Header>
+            <Sheet.Body class="flex flex-col gap-6 pb-2 text-foreground">
+              <InboxBody />
+            </Sheet.Body>
+            <Sheet.CloseTrigger aria-label="Close inbox" />
+          </Sheet.Dialog>
+        </Sheet.Content>
+      </Sheet.Backdrop>
+    </Sheet>
+  );
+}
+
+/** Mounted on the first open and kept (so closing can animate): panel on desktop, bottom sheet on phones. */
+export function InboxSheet() {
+  // Fresh data on every open.
+  clientEffect(() => {
+    if (!inboxOpen()) return;
+    untrack(() => {
+      void refreshNotifications();
+      void refreshBrief();
+      if (isAdmin()) {
+        void refreshRepairs();
+        void refreshIdeas();
+        void refreshDiscovered();
+      }
+    });
+  });
+  // Follow the width while closed (rotation / resize); an open inbox keeps its form.
+  clientEffect(() => {
+    const mq = window.matchMedia(COMPACT_QUERY);
+    const sync = () => {
+      if (!untrack(inboxOpen)) inboxCompact.set(mq.matches);
+    };
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  });
+  // Focus back to the control that opened the inbox when the overlay left it on <body> (Safari does not focus a
+  // pressed button, so the modal has nothing to restore to).
+  clientEffect(() => {
+    if (inboxOpen()) return;
+    const t = setTimeout(() => restoreInboxFocus(), 320);
+    return () => clearTimeout(t);
+  });
+  return <>{() => (inboxCompact() ? <InboxBottomSheet /> : <InboxPanel />)}</>;
 }

@@ -22,7 +22,7 @@ import { interview, interviewClosed, interviewFloor, loadInterview, restartInter
 import { DeviceCard, DeviceRow, GlassCard, RoomCard } from "../components/home/Cards.tsx";
 import { Composer } from "../components/home/Composer.tsx";
 import { alertCount, alerts, lightsOn, openings, summaryParts } from "../components/home/metrics.ts";
-import { inboxOpen, unreadMessages } from "../lib/inbox.ts";
+import { openInbox, unreadMessages } from "../lib/inbox.ts";
 import { roomLiveMap, type RoomLive } from "../components/house/live.ts";
 import type { ViewMode } from "../components/house/geom.ts";
 import { webglTier } from "../components/house/tier.ts";
@@ -453,7 +453,7 @@ function CardFor(props: { c: NonNullable<CardState>; card: CardSignal; live: () 
       action={() => (
         <div class="flex flex-wrap gap-2">
           {unreadMessages().length > 0 && (
-            <Button size="sm" variant="secondary" class="rounded-full" onPress={() => inboxOpen.set(true)}>
+            <Button size="sm" variant="secondary" class="rounded-full" onPress={() => openInbox()}>
               {unreadMessages().length === 1 ? "1 message" : `${unreadMessages().length} messages`}
             </Button>
           )}

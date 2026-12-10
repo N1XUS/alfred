@@ -1,15 +1,11 @@
 // Claude-style composer: a rounded prompt at the bottom centre of the home screen, a few suggestions while idle.
-// Answers stream into the shared chat store (lib/chat.ts) and show in the answer sheet over the house.
-import { signal } from "@rivetjs/reactivity";
+// The prompt is the shared ChatComposer: answers stream into the one chat store (lib/chat.ts) and show in the answer
+// sheet over the house.
 import { Button } from "@rivetjs/ui/button";
-import { ChatAttachmentInput } from "@rivetjs/ui/chat-attachment";
-import { PromptInput } from "@rivetjs/ui/prompt-input";
-import { ATTACH_ACCEPT, createAttachments } from "../../lib/attachments.ts";
-import { ask, busy, chatStatus, messages, sheetOpen, stop } from "../../lib/chat.ts";
-import { PendingAttachments } from "../ChatAttachments.tsx";
+import { ask, draft, messages, sheetOpen } from "../../lib/chat.ts";
+import { ChatComposer } from "../ChatComposer.tsx";
 
-/** The composer's text, shared so other parts of the home (first-run tiles) can start a sentence for the user. */
-export const draft = signal("");
+export { draft };
 
 /** Put `text` in the composer and focus it (cursor at the end), without sending. */
 export function startDraft(text: string): void {
@@ -22,13 +18,6 @@ export function startDraft(text: string): void {
 }
 
 export function Composer(props: { suggestions: () => string[]; hideSuggestions?: boolean }) {
-  const prompt = draft;
-  const att = createAttachments();
-  const submit = (v: string) => {
-    if ((!v.trim() && !att.items().length) || att.preparing() || busy()) return;
-    prompt.set("");
-    void ask(v, att.take());
-  };
   return (
     <div class="flex w-full flex-col items-center gap-2.5">
       {!sheetOpen() && !messages().length && !props.hideSuggestions && (
@@ -40,28 +29,7 @@ export function Composer(props: { suggestions: () => string[]; hideSuggestions?:
           ))}
         </div>
       )}
-      <ChatAttachmentInput accept={ATTACH_ACCEPT} isDisabled={busy()} onFilesSelected={(f: File[]) => void att.add(f)}>
-        <PromptInput class="home-composer w-full" value={prompt} status={() => chatStatus()} onSubmit={(v: string) => submit(v)} onStop={() => stop()}>
-          <ChatAttachmentInput.Dropzone
-            render={(dz) => (
-              <PromptInput.Shell {...dz} onPaste={att.onPaste}>
-                <PendingAttachments att={att} />
-                <PromptInput.Content>
-                  <PromptInput.TextArea id="home-composer-input" aria-label="Ask Alfred" placeholder="Ask Alfred anything about your home…" />
-                </PromptInput.Content>
-                <PromptInput.Toolbar>
-                  <PromptInput.ToolbarStart>
-                    <ChatAttachmentInput.Trigger aria-label="Attach photos or files" />
-                  </PromptInput.ToolbarStart>
-                  <PromptInput.ToolbarEnd>
-                    <PromptInput.Send />
-                  </PromptInput.ToolbarEnd>
-                </PromptInput.Toolbar>
-              </PromptInput.Shell>
-            )}
-          />
-        </PromptInput>
-      </ChatAttachmentInput>
+      <ChatComposer inputId="home-composer-input" class="home-composer w-full" placeholder="Ask Alfred anything about your home…" />
     </div>
   );
 }

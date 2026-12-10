@@ -1,6 +1,7 @@
-// Shared assistant chat state for the shell: recent conversations (sidebar) and the active conversation shown in the
-// home composer sheet. Streams answers from POST ai/conversation/stream (SSE over fetch). The full Assistant page keeps
-// its own state; both talk to the same backend conversations.
+// The one assistant chat state of the app: recent conversations (sidebar, Chats page) and the active conversation.
+// Every chat surface reads and writes it: the home composer + answer sheet, the Chats page (`#/assistant/<id>`), the
+// search palette's "Ask Alfred" and "Change with Alfred" chips. Switching surfaces keeps the conversation, its approval
+// chips and the draft. Streams answers from POST ai/conversation/stream (SSE over fetch).
 import { computed, signal } from "@rivetjs/reactivity";
 import { api, errorMessage, rawRequest } from "../api/client.ts";
 import type { ConversationSummary, ToolCall } from "../api/types.ts";
@@ -28,14 +29,39 @@ export const activeId = signal<string | null>(null);
 export const messages = signal<ChatMsg[]>([]);
 export const chatStatus = signal<ChatStatus>("ready");
 export const loadingConversation = signal(false);
+/** The composer's unsent text (home and Chats page share it; first-run tiles start sentences in it). */
+export const draft = signal("");
 /** The answer sheet over the house is open. */
 export const sheetOpen = signal(false);
 export const busy = computed(() => chatStatus() === "submitted" || chatStatus() === "streaming");
+/** AI provider "none": the hub answers with its offline intent engine. null = unknown. */
+export const offline = signal<boolean | null>(null);
+/** The active conversation's title ("New conversation" before the first reply names it). */
+export const chatTitle = computed(() => {
+  const id = activeId();
+  return id ? conversations()?.find((c) => c.id === id)?.title || "Conversation" : "New conversation";
+});
 
 let counter = 0;
 const mid = () => `c${++counter}`;
 let abort: AbortController | null = null;
 let listLoading: Promise<void> | null = null;
+/** Bumped whenever the shown conversation changes: late replies / loads of the previous one are dropped. */
+let session = 0;
+let modeLoading = false;
+
+/** Learn once whether the hub has an AI provider (offline intent engine otherwise). */
+export function loadAiMode(): void {
+  if (modeLoading || offline() !== null) return;
+  modeLoading = true;
+  api
+    .aiConfig()
+    .then((c) => void offline.set(c.provider === "none"))
+    .catch(() => {})
+    .finally(() => {
+      modeLoading = false;
+    });
+}
 
 export function loadConversations(): Promise<void> {
   if (listLoading) return listLoading;
@@ -54,6 +80,7 @@ export function loadConversations(): Promise<void> {
 
 /** Start a fresh conversation (sheet stays closed until the first question). */
 export function newChat(): void {
+  session++;
   abort?.abort();
   activeId.set(null);
   messages.set([]);
@@ -67,14 +94,16 @@ export async function openConversation(id: string): Promise<void> {
     sheetOpen.set(true);
     return;
   }
+  const my = ++session;
   abort?.abort();
   activeId.set(id);
   messages.set([]);
+  chatStatus.set("ready");
   sheetOpen.set(true);
   loadingConversation.set(true);
   try {
     const c = await api.conversation(id);
-    if (activeId() !== id) return;
+    if (my !== session) return;
     messages.set(
       c.messages.map((m) => ({
         id: mid(),
@@ -87,6 +116,7 @@ export async function openConversation(id: string): Promise<void> {
       })),
     );
   } catch (err) {
+    if (my !== session) return;
     messages.set([
       {
         id: mid(),
@@ -97,7 +127,7 @@ export async function openConversation(id: string): Promise<void> {
       },
     ]);
   } finally {
-    loadingConversation.set(false);
+    if (my === session) loadingConversation.set(false);
   }
 }
 
@@ -107,13 +137,13 @@ export function stop(): void {
   abort?.abort();
 }
 
-/** Ask the assistant; the answer streams into `messages` and the sheet opens. */
 /** Files sent with a message: request payload (base64) and what the transcript shows. */
 interface OutgoingFiles {
   payload: { name: string; media_type: string; data: string }[];
   info: AttachmentInfo[];
 }
 
+/** Ask the assistant; the answer streams into `messages` and the home answer sheet opens. */
 export async function ask(raw: string, files?: OutgoingFiles): Promise<void> {
   const text = raw.trim();
   if ((!text && !files?.payload.length) || busy()) return;
@@ -124,6 +154,7 @@ export async function ask(raw: string, files?: OutgoingFiles): Promise<void> {
     { id: mid(), role: "assistant", text: "", tools: [], streaming: true },
   ]);
   chatStatus.set("submitted");
+  const my = session;
   const ctrl = new AbortController();
   abort = ctrl;
   try {
@@ -136,8 +167,10 @@ export async function ask(raw: string, files?: OutgoingFiles): Promise<void> {
       },
       signal: ctrl.signal,
     });
+    if (my !== session) return;
     chatStatus.set("streaming");
     await readSse(res, (event, data) => {
+      if (my !== session) return;
       let p: any;
       try {
         p = JSON.parse(data);
@@ -154,13 +187,17 @@ export async function ask(raw: string, files?: OutgoingFiles): Promise<void> {
           local: p.local === true || undefined,
           hints: Array.isArray(p.hints) ? p.hints : m.hints,
         }));
+        if (p.local === true && offline() !== true) offline.set(true);
         if (p.conversation_id) activeId.set(p.conversation_id);
       }
     });
+    if (my !== session) return;
     patchLast((m) => ({ ...m, streaming: false }));
     chatStatus.set("ready");
     void loadConversations();
   } catch (err) {
+    // Switched to another conversation meanwhile: its messages are not this reply's.
+    if (my !== session) return;
     const aborted = (err as Error).name === "AbortError";
     patchLast((m) => ({
       ...m,
@@ -171,6 +208,18 @@ export async function ask(raw: string, files?: OutgoingFiles): Promise<void> {
     chatStatus.set(aborted ? "ready" : "error");
   }
   if (abort === ctrl) abort = null;
+}
+
+/** Hub voice (mic → pipeline): the transcript becomes the user message, the answer streams in after it. */
+export function voiceTranscript(text: string): void {
+  messages.update((l) => [...l, { id: mid(), role: "user", text, tools: [] }, { id: mid(), role: "assistant", text: "", tools: [], streaming: true }]);
+}
+
+/** Hub voice finished: fill in the answer, adopt the conversation it started. */
+export function voiceReply(r: { text: string; conversationId?: string; local?: boolean; error?: string }): void {
+  patchLast((m) => ({ ...m, streaming: false, text: m.text || r.text, error: r.error, local: r.local || undefined }));
+  if (r.conversationId && r.conversationId !== activeId()) activeId.set(r.conversationId);
+  void loadConversations();
 }
 
 /** Minimal SSE parser over a fetch body stream. */

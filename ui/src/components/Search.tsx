@@ -1,18 +1,23 @@
-// ⌘K search palette (lib/search.ts ranks the hits): entities, rooms, automations, scripts / scenes, pages, settings
-// sections and commands; the last row (the first when nothing matches) asks Alfred the query in the home chat.
-// Opened by Ctrl K / ⌘K or the top-bar search button (Shell); Esc clears the field, then closes.
+// ⌘K search palette: entities, rooms, automations, scripts / scenes, pages, settings sections and commands
+// (index: lib/searchIndex.ts, ranking + use history: lib/search.ts). Recently / often picked rows rank higher; an empty
+// query lists recent picks first. The last row (the first when nothing matches) asks Alfred the query in the chat
+// the user is in (Chats page, else the home sheet). Opened by Ctrl K / ⌘K or the top-bar search button (Shell), with
+// no open animation; Esc clears the field, then closes.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
+import { clientEffect } from "@rivetjs/runtime/dom";
 import { Command } from "@rivetjs/ui/command";
-import { DoorOpen, FileText, MessageSquarePlus, ScrollText, Search, Settings, Sparkles, Workflow } from "lucide";
+import { DoorOpen, FileText, History, MessageSquarePlus, ScrollText, Search, Settings, Sparkles, Workflow } from "lucide";
 import { entity } from "../api/ws.ts";
 import { ask, newChat } from "../lib/chat.ts";
 import { entityIcon, type IconData } from "../lib/icons.ts";
-import { search, searchOpen, type SearchGroup, type SearchHit } from "../lib/search.ts";
+import { loadHistory, rank, rememberUse, searchInstant, searchOpen, type SearchGroup, type SearchHit, type UseEntry } from "../lib/search.ts";
+import { searchDocs } from "../lib/searchIndex.ts";
 import { navigate, route, section } from "../router.ts";
 import { openEntity } from "./entityDialog.ts";
 
 const GROUP_ICON: Record<SearchGroup, IconData> = {
+  Recent: History,
   Commands: MessageSquarePlus,
   Entities: Sparkles,
   Rooms: DoorOpen,
@@ -31,54 +36,73 @@ interface Section {
 const ASK_ID = "ask";
 
 function iconFor(h: SearchHit): IconData {
+  if (h.id === ASK_ID || h.action.kind === "ask") return Sparkles;
   if (h.action.kind === "entity") return entityIcon(h.action.entityId, entity(h.action.entityId)());
   return GROUP_ICON[h.group];
 }
 
-function goHome(): void {
+/** Where a question goes: the Chats page when the user is on it, else the home screen (answer sheet). */
+function chatSurface(): "assistant" | "home" {
+  if (section() === "assistant") return "assistant";
   if (section() !== "" || route().query.has("chat")) navigate("/");
+  return "home";
 }
 
 export function SearchPalette() {
   const query = signal("");
-  const groups = computed(() => search(query()));
+  const history = signal<UseEntry[]>([]);
+  /** Ranking clock: set when the palette opens (decay needs no live tick). */
+  const now = signal(0);
+  clientEffect(() => {
+    history.set(loadHistory());
+    now.set(Date.now());
+  });
+  const groups = computed(() => rank(query(), searchDocs(), history(), now()));
   const sections = computed<Section[]>(() => {
     const q = query().trim();
     const found: Section[] = groups().map((g) => ({ id: `g:${g.group}`, heading: g.group, hits: g.hits }));
     if (!q) return found;
     const askRow: Section = {
       id: "g:ask",
-      heading: "Assistant",
-      hits: [{ id: ASK_ID, group: "Commands", label: `Ask Alfred: "${q}"`, action: { kind: "command", command: "new-chat" }, score: 0 }],
+      heading: "Alfred",
+      hits: [{ id: ASK_ID, group: "Commands", label: `Ask Alfred: "${q}"`, action: { kind: "ask", query: q }, score: 0 }],
     };
     return found.length ? [...found, askRow] : [askRow];
   });
   const byId = computed(() => new Map(sections().flatMap((s) => s.hits.map((h) => [h.id, h] as const))));
 
+  const askAlfred = (q: string) => {
+    newChat();
+    const where = chatSurface();
+    if (where === "assistant") navigate("/assistant", { replace: true });
+    void ask(q);
+  };
+
   const run = (key: string | number) => {
     const id = String(key);
-    const q = query().trim();
     searchOpen.set(false);
-    if (id === ASK_ID) {
-      newChat();
-      goHome();
-      void ask(q);
-      return;
-    }
     const hit = byId().get(id);
     if (!hit) return;
     const a = hit.action;
+    if (a.kind === "ask") {
+      const label = `Ask Alfred: "${a.query}"`;
+      rememberUse({ id: `ask:${a.query.toLowerCase()}`, group: "Commands", label, action: a });
+      askAlfred(a.query);
+      return;
+    }
+    rememberUse(hit);
     if (a.kind === "route") navigate(a.path);
     else if (a.kind === "entity") openEntity(a.entityId);
     else {
       newChat();
-      goHome();
-      requestAnimationFrame(() => document.getElementById("home-composer-input")?.focus());
+      const where = chatSurface();
+      if (where === "assistant") navigate("/assistant", { replace: true });
+      requestAnimationFrame(() => document.getElementById(where === "assistant" ? "assistant-input" : "home-composer-input")?.focus());
     }
   };
 
   return (
-    <Command.Backdrop isOpen={searchOpen} variant="blur">
+    <Command.Backdrop isOpen={searchOpen} variant="blur" class={searchInstant() ? "search-instant" : undefined}>
       <Command.Container size="lg">
         <Command.Dialog aria-label="Search" onInputChange={(v: string) => query.set(v)} filter={() => true}>
           <Command.InputGroup aria-label="Search Alfred">
@@ -93,7 +117,7 @@ export function SearchPalette() {
               // Command.Group renders its children after the heading (no items renderer): static rows per section.
               <Command.Group id={s.id} heading={s.heading}>
                 {s.hits.map((h) => (
-                  <Command.Item id={h.id} textValue={h.label} icon={h.id === ASK_ID ? Sparkles : iconFor(h)} description={h.detail}>
+                  <Command.Item id={h.id} textValue={h.label} icon={iconFor(h)} description={h.detail}>
                     {h.label}
                   </Command.Item>
                 ))}

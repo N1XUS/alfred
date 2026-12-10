@@ -188,7 +188,7 @@ export function ScriptsScenes(props: { tab: Kind }) {
   return (
     <div>
       <PageHeader
-        title="Scripts & Scenes"
+        title="Scripts & scenes"
         subtitle="Reusable action sequences and saved device states."
         actions={
           <Button variant="primary" onPress={() => openEditor(tab() === "scenes" ? "scenes" : "scripts", null)}>
