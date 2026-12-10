@@ -38,10 +38,10 @@ const CONDITIONS: Record<string, [IconData, string]> = {
   "windy-variant": [Wind, "#14b8a6"],
   night: [CloudMoon, "#818cf8"],
 };
-export const conditionIcon = (c: string | undefined): [IconData, string] => CONDITIONS[c ?? ""] ?? [CloudSun, "var(--color-muted)"];
+const conditionIcon = (c: string | undefined): [IconData, string] => CONDITIONS[c ?? ""] ?? [CloudSun, "var(--color-muted)"];
 /** Illustrations in `public/weather/` (`<condition>-day|night.jpg`; sunny is day-only, clear-night night-only). */
 const ART = new Set(["partlycloudy", "cloudy", "fog", "rainy", "pouring", "snowy", "snowy-rainy", "lightning", "lightning-rainy", "hail", "windy", "exceptional"]);
-export function conditionArt(c: string | undefined, night: boolean): string {
+function conditionArt(c: string | undefined, night: boolean): string {
   const base = c === "windy-variant" ? "windy" : (c ?? "");
   if (base === "sunny" || base === "clear-night") return night || base === "clear-night" ? "/weather/clear-night.jpg" : "/weather/sunny-day.jpg";
   return `/weather/${ART.has(base) ? base : "partlycloudy"}-${night ? "night" : "day"}.jpg`;

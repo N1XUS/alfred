@@ -30,7 +30,7 @@ const SCALES: Record<string, Omit<GaugeScale, "invert"> & { invert?: boolean }> 
 };
 
 /** Defaults per device class, overridden by the widget options. */
-export function gaugeScale(st: State | undefined, options: Dict): GaugeScale {
+function gaugeScale(st: State | undefined, options: Dict): GaugeScale {
   const base = SCALES[deviceClass(st)] ?? {
     min: 0,
     max: Math.max(100, Math.ceil((num(st?.state) ?? 50) * 2)),

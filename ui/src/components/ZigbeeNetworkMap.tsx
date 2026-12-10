@@ -52,7 +52,7 @@ function nodeClass(type: string): string {
 }
 
 /** Pure radial layout of a raw Z2M network map. */
-export function layoutMap(map: Z2mNetworkMap): Layout {
+function layoutMap(map: Z2mNetworkMap): Layout {
   const byId = new Map(map.nodes.map((n) => [n.ieeeAddr, n]));
   // Strongest link per unordered pair.
   const pairs = new Map<string, { a: string; b: string; lqi: number }>();

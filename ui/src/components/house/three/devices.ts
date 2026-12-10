@@ -93,7 +93,7 @@ export interface LiveSnap {
   detail?: boolean;
 }
 
-export interface DeviceObj {
+interface DeviceObj {
   entityId: string;
   floorId: string;
   group: Group; // floor-local
@@ -105,7 +105,7 @@ export interface DeviceObj {
   /** Vacuum cleaning: body circles the dock. */
   roaming: boolean;
 }
-export interface EquipObj {
+interface EquipObj {
   id: string;
   floorId: string;
   kind: EquipmentKind;
@@ -115,7 +115,7 @@ export interface EquipObj {
   height: number; // body top (floor-local, for the badge)
   spin: boolean;
 }
-export interface EmitterObj {
+interface EmitterObj {
   id: string;
   floorId: string;
   kind: string;
@@ -200,10 +200,6 @@ const SHARED = {
   ]),
   impeller: mergeGeometries([new BoxGeometry(0.006, 0.1, 0.018), new BoxGeometry(0.006, 0.018, 0.1)]).translate(-0.165, 0, 0),
 };
-
-export function disposeShared(): void {
-  // geometries are module singletons shared across mounts; nothing to do (kept for symmetry)
-}
 
 /** Nearest wall piece to a plan point: distance, foot point, unit direction and the unit normal pointing to `probe`. */
 function nearestWall(walls: Wall[], p: Pt, probe: Pt | null): { w: Wall; d: number; q: Pt; dir: Pt; inward: Pt } | null {
@@ -634,7 +630,7 @@ function shapeDevice(o: DeviceObj, g: Glyph, mats: Mats, room: Vector3 | null): 
   }
 }
 
-export interface ApplyCtx {
+interface ApplyCtx {
   mats: Mats;
   roomCenter: (floorId: string, at: Vector3) => Vector3 | null;
 }

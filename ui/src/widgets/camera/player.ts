@@ -5,7 +5,7 @@
 // The player owns the children of `container` (a <video> or <img>); `stop()` tears down PC / WS / MediaSource.
 import { hubUrl, hubWsUrl, signPath, type PlayerMode, type StreamType } from "../../api/camera.ts";
 
-export type PlayerPhase = "connecting" | "playing" | "retrying" | "stopped";
+type PlayerPhase = "connecting" | "playing" | "retrying" | "stopped";
 
 export interface PlayerStatus {
   mode: PlayerMode | null;
@@ -15,7 +15,7 @@ export interface PlayerStatus {
   retryIn?: number;
 }
 
-export interface PlayerOptions {
+interface PlayerOptions {
   entityId: string;
   container: HTMLElement;
   types: StreamType[];

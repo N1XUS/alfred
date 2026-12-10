@@ -42,7 +42,7 @@ export function McpPage() {
   );
 }
 
-export function McpSection() {
+function McpSection() {
   const info = signal<McpInfo | null>(null);
   const error = signal("");
   const load = async () => {
@@ -238,7 +238,6 @@ function TokensPanel() {
       title: `Revoke “${t.name}”?`,
       body: t.kind === "oauth_access" ? `${t.client ?? "This app"} loses access to Alfred.` : "Anything using this token stops working.",
       confirmLabel: "Revoke",
-      danger: true,
     });
     if (!yes) return;
     const ok = await attempt(() => mcpApi.deleteToken(t.id), "Could not revoke token", "Token revoked");

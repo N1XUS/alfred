@@ -4,7 +4,7 @@ import { request } from "./client.ts";
 
 // ---------------------------------------------------------------- Z-Wave
 
-export type ZwaveNodeStatus = "unknown" | "asleep" | "awake" | "dead" | "alive";
+type ZwaveNodeStatus = "unknown" | "asleep" | "awake" | "dead" | "alive";
 
 export interface ZwaveNode {
   node_id: number;
@@ -114,7 +114,7 @@ export const zwaveApi = {
 
 // ---------------------------------------------------------------- Matter
 
-export interface MatterThreadInfo {
+interface MatterThreadInfo {
   role: string | null;
   network_name: string | null;
   channel: number | null;

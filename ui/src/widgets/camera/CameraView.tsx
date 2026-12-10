@@ -138,7 +138,7 @@ function PtzButton(props: { label: string; icon: IconData; move: PtzMove; onStar
 type PtzMove = { pan?: "LEFT" | "RIGHT"; tilt?: "UP" | "DOWN"; zoom?: "ZOOM_IN" | "ZOOM_OUT" };
 
 /** Arrow pad + zoom (press and hold = ContinuousMove, release = Stop) and a preset picker. Overlays the video. */
-export function PtzControls(props: { entityId: string; compact?: boolean }) {
+function PtzControls(props: { entityId: string; compact?: boolean }) {
   const st = entity(props.entityId);
   const presets = computed(() => ptzPresets(st()));
   const preset = signal("");

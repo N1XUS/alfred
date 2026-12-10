@@ -148,7 +148,7 @@ export function isOpen(entityId: string | null): boolean {
   return s === "on" || s === "open" || s === "unlocked" || s === "opening";
 }
 
-export type DeviceKind = "light-on" | "light" | "motion-on" | "motion" | "temp" | "other";
+type DeviceKind = "light-on" | "light" | "motion-on" | "motion" | "temp" | "other";
 export function deviceKind(entityId: string): DeviceKind {
   const st = entity(entityId)();
   const d = domainOf(entityId);

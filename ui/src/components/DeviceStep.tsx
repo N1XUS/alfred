@@ -19,7 +19,7 @@ let devicesRequested = false;
 const catalogs = new Map<string, Promise<DeviceAutomations>>();
 
 /** Key that identifies which option a saved step is. */
-export function deviceStepKey(v: Dict): string {
+function deviceStepKey(v: Dict): string {
   return [v.entity_id ?? "", v.domain ?? "", v.type ?? "", v.subtype ?? ""].join("|");
 }
 

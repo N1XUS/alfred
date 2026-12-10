@@ -29,7 +29,7 @@ export function rgbToHs([r, g, b]: RGB): HS {
   return [Math.round(h), max ? Math.round((d / max) * 100) : 0];
 }
 
-export function hexToRgb(hex: string): RGB | null {
+function hexToRgb(hex: string): RGB | null {
   const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(hex.trim());
   if (!m) return null;
   const x = m[1].length === 3 ? m[1].replace(/./g, (c) => c + c) : m[1];
@@ -68,7 +68,7 @@ export function lightCss(st: State | undefined): string {
   return hs ? rgbCss(hsToRgb(hs)) : "#ffcf7a";
 }
 
-export const DEFAULT_FAVORITES = ["#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#00c7be", "#007aff", "#5856d6", "#af52de", "#ff2d55", "#ffffff"];
+const DEFAULT_FAVORITES = ["#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#00c7be", "#007aff", "#5856d6", "#af52de", "#ff2d55", "#ffffff"];
 
 export function favoritesFrom(v: unknown): RGB[] {
   const list = Array.isArray(v) ? v.map(String) : typeof v === "string" && v.trim() ? v.split(/[\s,;]+/) : DEFAULT_FAVORITES;

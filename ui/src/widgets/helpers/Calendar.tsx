@@ -7,7 +7,7 @@ import { entity } from "../../api/ws.ts";
 import { EntityTitle, WidgetFrame } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
 
-export interface CalendarEvent {
+interface CalendarEvent {
   uid: string;
   summary: string;
   start: string;

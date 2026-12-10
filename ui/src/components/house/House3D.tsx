@@ -20,7 +20,6 @@ import {
   ThermometerSun,
   Cctv,
   DoorOpen,
-  Droplet,
   Droplets,
   Flame,
   Gauge,
@@ -56,7 +55,7 @@ import { HouseGL, type DevLive, type EquipLive, type LiveSnap } from "./three/sc
 import { Tip } from "../Tip.tsx";
 import { SuggestInput } from "../SuggestInput.tsx";
 
-export interface House3DProps {
+interface House3DProps {
   data: HouseResponse;
   floorId: string | null; // null = whole house
   /** Same props as the SVG HouseScene; "plan" is drawn by HouseScene, so House3D ignores it. */
@@ -460,14 +459,14 @@ interface Badge {
 
 type Thing = { kind: "em" | "eq"; id: string };
 
-export const EMITTER_KIND_LABEL: Record<EmitterKind, string> = {
+const EMITTER_KIND_LABEL: Record<EmitterKind, string> = {
   radiator: "radiator",
   ac: "air conditioner",
   underfloor: "floor heating",
   mat: "heating mat",
   wall_heating: "wall heating",
 };
-export const EQUIPMENT_KIND_LABEL: Record<EquipmentKind, string> = {
+const EQUIPMENT_KIND_LABEL: Record<EquipmentKind, string> = {
   hot_water_tank: "hot-water tank",
   water_pump: "circulation pump",
   solar_panels: "solar panels",

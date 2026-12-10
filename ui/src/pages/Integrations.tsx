@@ -232,7 +232,6 @@ function IntegrationsView() {
       title: `Remove “${entry.title}”?`,
       body: "Its entities and devices are removed too.",
       confirmLabel: "Remove",
-      danger: true,
     });
     if (!yes) return;
     const ok = await attempt(() => api.deleteEntry(entry.entry_id), "Could not remove", "Integration removed");
@@ -713,7 +712,6 @@ function PluginCard(props: { plugin: Plugin; onChanged: (p: Plugin) => void; onR
       title: `Uninstall ${props.plugin.name}?`,
       body: "The plugin is stopped and removed with its entities.",
       confirmLabel: "Uninstall",
-      danger: true,
     });
     if (!yes) return;
     const ok = await attempt(() => api.deletePlugin(props.plugin.id), "Could not uninstall", "Plugin uninstalled");

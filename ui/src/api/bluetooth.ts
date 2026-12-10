@@ -2,9 +2,9 @@
 // The Bluetooth page polls GET /api/bluetooth every few seconds while it is visible.
 import { request } from "./client.ts";
 
-export type BtScannerKind = "local" | "esphome_proxy";
+type BtScannerKind = "local" | "esphome_proxy";
 export type BtScannerState = "scanning" | "starting" | "idle" | "failed" | "disconnected" | "unsupported";
-export type BtScanMode = "passive" | "active";
+type BtScanMode = "passive" | "active";
 
 export interface BtScanner {
   /** "hci0" or "esphome:<mac>" */
@@ -27,7 +27,7 @@ export interface BtScanner {
   address: string | null;
 }
 
-export interface BtDeviceSource {
+interface BtDeviceSource {
   source: string;
   name: string;
   rssi: number;
@@ -61,7 +61,7 @@ export interface BtDevice {
   discovery_id: string | null;
 }
 
-export interface BtAdvertisement {
+interface BtAdvertisement {
   time: string;
   source: string;
   rssi: number;
@@ -90,7 +90,7 @@ export const bluetoothApi = {
 // ---------- display helpers ----------
 
 /** Bluetooth SIG company identifiers commonly seen in homes (decimal id → name). */
-export const COMPANY_NAMES: Record<number, string> = {
+const COMPANY_NAMES: Record<number, string> = {
   0x0006: "Microsoft",
   0x004c: "Apple",
   0x0075: "Samsung",
@@ -104,7 +104,7 @@ export const COMPANY_NAMES: Record<number, string> = {
 };
 
 /** Well-known 16-bit service UUIDs (lowercase, 4 hex digits). */
-export const SERVICE_NAMES: Record<string, string> = {
+const SERVICE_NAMES: Record<string, string> = {
   "180f": "Battery",
   "180a": "Device Information",
   "181a": "Environmental Sensing (ATC / pvvx)",
@@ -121,7 +121,7 @@ export const SERVICE_NAMES: Record<string, string> = {
 const BASE_UUID_TAIL = "-0000-1000-8000-00805f9b34fb";
 
 /** "0000fcd2-0000-1000-8000-00805f9b34fb" → "fcd2"; other UUIDs unchanged (lowercase). */
-export function shortUuid(uuid: string): string {
+function shortUuid(uuid: string): string {
   const u = uuid.toLowerCase();
   return u.length === 36 && u.startsWith("0000") && u.endsWith(BASE_UUID_TAIL) ? u.slice(4, 8) : u;
 }

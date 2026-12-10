@@ -27,7 +27,7 @@ const MODE_ICONS: Record<string, IconData> = {
   schedule: CalendarClock,
 };
 
-export const modeLabel = (m: string) => (m === "heat_cool" ? "Heat/Cool" : m === "fan_only" ? "Fan" : cap(m.replace(/_/g, " ")));
+const modeLabel = (m: string) => (m === "heat_cool" ? "Heat/Cool" : m === "fan_only" ? "Fan" : cap(m.replace(/_/g, " ")));
 
 function ChoiceRow(props: {
   label: string;

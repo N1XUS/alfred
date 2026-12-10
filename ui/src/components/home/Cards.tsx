@@ -42,7 +42,7 @@ export function GlassCard(props: { title: Content; subtitle?: Content; onClose: 
 }
 
 /** Big number + unit, the one metric of a card. */
-export function BigValue(props: { value: Content; unit?: Content; aside?: Content }) {
+function BigValue(props: { value: Content; unit?: Content; aside?: Content }) {
   return (
     <div class="flex items-end justify-between gap-3 py-2">
       <p class="font-display text-4xl font-light leading-none tracking-tight tabular-nums text-foreground">

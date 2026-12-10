@@ -7,7 +7,7 @@ import { api, errorMessage } from "../api/client.ts";
 import type { HistoryPoint } from "../api/types.ts";
 import { cap, formatNumber, isNumeric, timeOnly } from "../lib/format.ts";
 
-export interface HistoryChartProps {
+interface HistoryChartProps {
   entityId: string;
   hours: number;
   height?: number;

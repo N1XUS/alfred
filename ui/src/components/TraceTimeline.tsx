@@ -14,13 +14,13 @@ const short = (v: unknown) => {
 };
 
 /** `sequence/1/then/0` → `2 › then › 1` (1-based action numbers). */
-export function stepLabel(path: string): string {
+function stepLabel(path: string): string {
   const parts = path.split("/").filter((p, i) => !(i === 0 && (p === "sequence" || p === "actions" || p === "action")));
   return parts.map((p) => (/^\d+$/.test(p) ? String(Number(p) + 1) : p.replace(/_/g, " "))).join(" › ") || path;
 }
 
 /** What a step did, in a few words (from the engine's step result). */
-export function stepSummary(s: TraceStep): string {
+function stepSummary(s: TraceStep): string {
   if (s.error) return s.error;
   const r = s.result as Dict | null | undefined;
   if (!r || typeof r !== "object") return r === undefined || r === null ? "" : short(r);

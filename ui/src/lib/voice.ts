@@ -11,13 +11,13 @@ export interface PipelineEvent {
   timestamp?: string;
 }
 
-export interface SttOutput {
+interface SttOutput {
   text: string;
   engine: string;
   confidence: number | null;
 }
 
-export interface TtsOutput {
+interface TtsOutput {
   url: string;
   path?: string;
   media_id?: string;
@@ -34,7 +34,7 @@ export interface VoiceRunResult {
   error?: { code: string; message: string };
 }
 
-export interface VoiceRunOptions {
+interface VoiceRunOptions {
   pipeline?: string | null;
   conversationId?: string | null;
   startStage?: Stage;
@@ -139,7 +139,7 @@ function socketUrl(): string {
 }
 
 /** Relative audio URL for a TTS result (`path` is relative; `url` is absolute from the hub root). */
-export function ttsAudioUrl(out: { path?: string; url: string }): string {
+function ttsAudioUrl(out: { path?: string; url: string }): string {
   const rel = out.path ?? out.url.replace(/^\/+/, "");
   return new URL(rel, document.baseURI).toString();
 }

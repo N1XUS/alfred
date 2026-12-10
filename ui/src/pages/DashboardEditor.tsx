@@ -4,8 +4,6 @@ import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { For } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
-import { Input } from "@rivetjs/ui/input";
-import { Label } from "@rivetjs/ui/label";
 import { Modal } from "@rivetjs/ui/modal";
 import { Pick } from "../components/Pick.tsx";
 import { SuggestInput } from "../components/SuggestInput.tsx";
@@ -25,7 +23,7 @@ import { Tip } from "../components/Tip.tsx";
 
 type View = Dashboard["views"][number];
 
-export const CARD_TYPES: {
+const CARD_TYPES: {
   value: DashboardCardType;
   label: string;
   hint: string;
@@ -62,7 +60,7 @@ const PERIODS: { value: StatPeriod; label: string }[] = [
   { value: "month", label: "Monthly (last year)" },
 ];
 
-export function cardTypeLabel(t: string): string {
+function cardTypeLabel(t: string): string {
   return CARD_TYPES.find((c) => c.value === t)?.label ?? t;
 }
 
@@ -488,7 +486,6 @@ function CardModal(props: { open: ReturnType<typeof signal<boolean>>; card: Dash
 /** Ordered entity list with an autocomplete input (datalist of entity ids). */
 function EntityPicker(props: { value: () => string[]; onChange: (ids: string[]) => void; numericOnly?: boolean }) {
   const text = signal("");
-  const listId = `dash-entities-${props.numericOnly ? "num" : "all"}`;
   const options = computed(() =>
     entityIds().filter((id) => !props.value().includes(id) && (!props.numericOnly || Number.isFinite(Number(entity(id)()?.state)) || id.startsWith("sensor."))),
   );

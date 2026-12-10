@@ -2,7 +2,7 @@
 import { request } from "./client.ts";
 import type { ConfigEntry } from "./types.ts";
 
-export interface HomeKitAccessory {
+interface HomeKitAccessory {
   aid: number;
   entity_id: string;
   name: string;

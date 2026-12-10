@@ -1,6 +1,5 @@
 // Types mirroring docs/api.md (Alfred HTTP / WebSocket API v1). Keep in sync with the contract.
 
-export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Dict = Record<string, unknown>;
 
 // ---------- Auth ----------
@@ -87,13 +86,13 @@ export interface Health {
 
 // ---------- Core model ----------
 
-export interface Context {
+interface Context {
   id: string;
   user_id: string | null;
   parent_id: string | null;
 }
 
-export interface EntityAttributes {
+interface EntityAttributes {
   friendly_name?: string;
   icon?: string;
   unit_of_measurement?: string;
@@ -135,14 +134,6 @@ export interface State {
   last_changed: string;
   last_updated: string;
   context?: Context;
-}
-
-export interface AlfredEvent {
-  event_type: string;
-  data: Dict;
-  origin: "local" | "remote";
-  time_fired: string;
-  context: Context;
 }
 
 export interface EntityEntry {
@@ -229,7 +220,7 @@ export interface DeviceRelated {
   logbook: { when: string; entity_id: string | null; name: string; message: string; user_id: string | null }[];
 }
 
-export interface ServiceField {
+interface ServiceField {
   description?: string;
   example?: unknown;
   required?: boolean;
@@ -472,7 +463,7 @@ export interface Integration {
   oauth2?: { console_url: string; credentials: boolean; device?: boolean } | null;
 }
 
-export type PluginStatus = "running" | "stopped" | "crashed" | "disabled";
+type PluginStatus = "running" | "stopped" | "crashed" | "disabled";
 
 export interface Plugin {
   id: string;
@@ -531,7 +522,7 @@ export interface ConversationSummary {
   updated_at: string;
 }
 
-export interface ConversationMessage {
+interface ConversationMessage {
   role: "user" | "assistant";
   text: string;
   tool_calls?: ToolCall[];
@@ -598,14 +589,14 @@ export interface SafeMode {
   crash?: string;
 }
 
-export interface KeepaliveStatus {
+interface KeepaliveStatus {
   safe_mode: SafeMode | null;
   /** systemd watchdog is restarting the hub if it stops responding. */
   watchdog: boolean;
   stalled: boolean;
 }
 
-export interface DiskWrites {
+interface DiskWrites {
   since_s: number;
   commits: number;
   synced: number;
@@ -688,7 +679,7 @@ export type EnergyConfig = Record<EnergyKey | "devices", string[]> & {
   currency?: string | null;
 };
 
-export interface EnergyPoint {
+interface EnergyPoint {
   start: string;
   value: number;
 }
@@ -736,7 +727,7 @@ export interface PluginRegistryResponse {
 
 export type BlueprintDomain = "automation" | "script";
 
-export interface UseBlueprint {
+interface UseBlueprint {
   path: string;
   input: Dict;
 }
@@ -754,7 +745,7 @@ export interface BlueprintInput {
   required: boolean;
 }
 
-export interface BlueprintSection {
+interface BlueprintSection {
   key: string;
   name: string;
   icon?: string;
@@ -838,7 +829,7 @@ export interface TlsStatus {
   urls?: string[];
 }
 
-export interface BackupConfig {
+interface BackupConfig {
   enabled: boolean;
   every: "daily" | "weekly";
   /** Local "HH:MM". */
@@ -852,7 +843,7 @@ export interface BackupConfig {
   next?: string | null;
 }
 
-export interface BackupStatus {
+interface BackupStatus {
   last_attempt?: string | null;
   last_ok?: string | null;
   last_name?: string | null;

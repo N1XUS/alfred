@@ -17,7 +17,7 @@ export interface BrowseMedia {
   not_shown: number;
 }
 
-export interface BrowseQuery {
+interface BrowseQuery {
   entity_id?: string;
   media_content_id?: string;
   media_content_type?: string;

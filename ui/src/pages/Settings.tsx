@@ -557,8 +557,6 @@ function AreasSection() {
     const yes = await confirm({
       title: `Delete area “${a.name}”?`,
       body: "Devices and entities in it become unassigned.",
-      confirmLabel: "Delete",
-      danger: true,
     });
     if (!yes) return;
     const ok = await attempt(
@@ -792,7 +790,6 @@ function UsersSection() {
       title: `Turn off two-factor for ${u.name || u.username}?`,
       body: "For a lost phone with no recovery codes left. They can sign in with only their password until they turn it on again.",
       confirmLabel: "Turn off",
-      danger: true,
     });
     if (!yes) return;
     const ok = await attempt(
@@ -810,8 +807,6 @@ function UsersSection() {
     const yes = await confirm({
       title: `Delete ${u.name || u.username}?`,
       body: "Their sessions and tokens stop working.",
-      confirmLabel: "Delete",
-      danger: true,
     });
     if (!yes) return;
     const ok = await attempt(
@@ -1051,7 +1046,6 @@ function TokensSection() {
       title: "Sign out other sessions?",
       body: "Every other browser and phone is signed out and every long-lived token stops working. This device stays signed in.",
       confirmLabel: "Sign out others",
-      danger: true,
     });
     if (!yes) return;
     const ok = await attempt(
@@ -1071,7 +1065,6 @@ function TokensSection() {
           ? "That device is signed out."
           : "Anything using this token stops working.",
       confirmLabel: "Revoke",
-      danger: true,
     });
     if (!yes) return;
     const ok = await attempt(
@@ -1957,7 +1950,6 @@ function SystemSection() {
       title: "Restart the hub?",
       body: "Automations pause and the app reconnects in a few seconds.",
       confirmLabel: "Restart",
-      danger: true,
     });
     if (!yes) return;
     restarting.set(true);

@@ -32,7 +32,6 @@ import {
   Terminal,
   Tv,
   Webhook,
-  Wifi,
   Workflow,
 } from "lucide";
 import type { IconData } from "./icons.ts";

@@ -2,7 +2,7 @@
 // (hub `heating.get_tariff` / admin-only `heating.set_tariff`).
 import { api } from "./client.ts";
 
-export interface TariffWindow {
+interface TariffWindow {
   /** "HH:MM" local */
   from: string;
   to: string;

@@ -5,7 +5,7 @@ import { api, errorMessage, onUnauthorized, setToken, token } from "./client.ts"
 import { applyStates, entity, onAuthFailed, start as startSocket, stop as stopSocket } from "./ws.ts";
 import type { Area, Config, Device, Dict, EntityEntry, State, User } from "./types.ts";
 
-export type BootStatus = "loading" | "onboarding" | "login" | "ready" | "offline";
+type BootStatus = "loading" | "onboarding" | "login" | "ready" | "offline";
 
 export const boot = signal<BootStatus>("loading");
 export const bootError = signal<string>("");
@@ -48,7 +48,7 @@ export function domainOf(entityId: string): string {
   return i < 0 ? entityId : entityId.slice(0, i);
 }
 
-export function objectIdOf(entityId: string): string {
+function objectIdOf(entityId: string): string {
   const i = entityId.indexOf(".");
   return i < 0 ? entityId : entityId.slice(i + 1);
 }
@@ -121,7 +121,7 @@ export async function attempt<T>(
 
 // ---------- registries ----------
 
-export async function loadRegistries(): Promise<void> {
+async function loadRegistries(): Promise<void> {
   const [cfg, ar, dv, en] = await Promise.allSettled([api.config(), api.areas(), api.devices(), api.entities()]);
   if (cfg.status === "fulfilled") config.set(cfg.value);
   if (ar.status === "fulfilled") areas.set(ar.value);
@@ -131,10 +131,6 @@ export async function loadRegistries(): Promise<void> {
 
 export async function refreshAreas(): Promise<void> {
   areas.set(await api.areas());
-}
-
-export async function refreshRegistry(): Promise<void> {
-  registry.set(await api.entities());
 }
 
 export function upsertRegistry(entry: EntityEntry): void {

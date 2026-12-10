@@ -11,7 +11,7 @@ import { Tip } from "../Tip.tsx";
 import { money, timeOnly } from "../../lib/format.ts";
 
 /** One-line "why" for a zone: its first status line, else a plan decision about it, else the next change. */
-export function zoneWhy(z: ZoneStatus): string {
+function zoneWhy(z: ZoneStatus): string {
   if (z.status_lines.length) return z.status_lines[0];
   const d = heating()?.plan?.decisions.find((x) => x.subject === z.id || x.subject === z.name);
   if (d) return d.text;

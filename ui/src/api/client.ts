@@ -89,7 +89,7 @@ export function setToken(value: string | null): void {
 }
 
 /** Raised for every non-2xx response; `message` is the hub's error text when it sent one. */
-export class ApiError extends Error {
+class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
@@ -106,7 +106,7 @@ export function onUnauthorized(fn: () => void): void {
   unauthorizedHandler = fn;
 }
 
-export interface RequestOptions {
+interface RequestOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   /** false for the unauthenticated endpoints (onboarding, login, health). */
@@ -115,7 +115,7 @@ export interface RequestOptions {
   query?: Record<string, string | undefined>;
 }
 
-export function apiUrl(path: string, query?: Record<string, string | undefined>): string {
+function apiUrl(path: string, query?: Record<string, string | undefined>): string {
   let url = "api/" + path.replace(/^\/+/, "");
   if (query) {
     const params = new URLSearchParams();
@@ -126,7 +126,7 @@ export function apiUrl(path: string, query?: Record<string, string | undefined>)
   return url;
 }
 
-export function authHeaders(): Record<string, string> {
+function authHeaders(): Record<string, string> {
   const t = token();
   return t ? { Authorization: `Bearer ${t}` } : {};
 }

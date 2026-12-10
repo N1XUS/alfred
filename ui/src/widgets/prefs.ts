@@ -11,7 +11,7 @@ import { attempt, registry, registryById, upsertRegistry } from "../api/store.ts
 import type { Dashboard, Dict } from "../api/types.ts";
 import type { WidgetChoice, WidgetSize } from "./types.ts";
 
-export const PREFS_DOC_ID = "_entity_widgets";
+const PREFS_DOC_ID = "_entity_widgets";
 
 /** Internal documents stored next to dashboards (never shown as dashboards). */
 export const isInternalDashboard = (d: { id: string }) => d.id.startsWith("_");

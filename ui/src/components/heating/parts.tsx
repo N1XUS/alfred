@@ -16,7 +16,7 @@ export const COOL = TONE.cool;
 
 // ---------- live zone view ----------
 
-export interface ZoneView {
+interface ZoneView {
   felt: number | null;
   target: number;
   action: string;
@@ -98,7 +98,7 @@ export function stateText(s: ZoneState): string {
 
 // ---------- emitters ----------
 
-export const EMITTER_ICON: Record<EmitterKind, IconData> = {
+const EMITTER_ICON: Record<EmitterKind, IconData> = {
   trv: Heater,
   radiator: Heater,
   underfloor: Waves,
@@ -110,7 +110,7 @@ export const EMITTER_ICON: Record<EmitterKind, IconData> = {
   wall_heating: BrickWall,
 };
 
-export const EMITTER_LABEL: Record<EmitterKind, string> = {
+const EMITTER_LABEL: Record<EmitterKind, string> = {
   trv: "Radiator valve",
   radiator: "Radiator",
   underfloor: "Underfloor",

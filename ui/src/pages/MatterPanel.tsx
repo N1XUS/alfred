@@ -25,7 +25,7 @@ import { navigate } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
 
 /** Accept "MT:…" QR payloads and 11/21-digit manual codes (dashes / spaces ignored). */
-export function validPairingCode(raw: string): boolean {
+function validPairingCode(raw: string): boolean {
   const s = raw.trim();
   if (s.toUpperCase().startsWith("MT:")) return s.length > 10;
   const d = s.replace(/[\s-]/g, "");

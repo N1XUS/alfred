@@ -3,14 +3,14 @@
 import { signal } from "@rivetjs/reactivity";
 import { request } from "./client.ts";
 
-export type InterviewKind = "choice" | "multi" | "devices" | "ideas" | "done";
+type InterviewKind = "choice" | "multi" | "devices" | "ideas" | "done";
 
-export interface InterviewChoice {
+interface InterviewChoice {
   id: string;
   label: string;
   selected: boolean;
 }
-export interface InterviewItem {
+interface InterviewItem {
   id: string;
   label: string;
   /** devices: the room it goes to */
@@ -19,7 +19,7 @@ export interface InterviewItem {
   why?: string;
   selected: boolean;
 }
-export interface InterviewSummary {
+interface InterviewSummary {
   floors: number;
   rooms: number;
   heating: string;
@@ -55,7 +55,7 @@ export interface InterviewView {
   /** describeHome reply: what was taken from the text */
   understood?: InterviewUnderstood;
 }
-export interface InterviewUnderstood {
+interface InterviewUnderstood {
   /** read by the configured AI provider, or on the hub itself */
   by: "ai" | "local";
   floors?: number;

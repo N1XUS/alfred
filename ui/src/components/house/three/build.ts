@@ -37,7 +37,7 @@ export interface Bucket {
   mesh: Mesh;
   normal: Vector3; // outward, world xz
 }
-export interface WindowObj {
+interface WindowObj {
   id: string;
   entityId: string | null;
   roomId: string | null;
@@ -47,7 +47,7 @@ export interface WindowObj {
   normal: Vector3;
   width: number;
 }
-export interface DoorObj {
+interface DoorObj {
   id: string;
   entityId: string | null;
   leaf: Group | null; // swinging leaf (exterior doors with an entity)

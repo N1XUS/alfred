@@ -138,8 +138,6 @@ function AutomationRow(props: { automation: Automation; onChanged: (a: Automatio
     const yes = await confirm({
       title: `Delete “${props.automation.alias}”?`,
       body: "The automation and its traces are removed. This cannot be undone.",
-      confirmLabel: "Delete",
-      danger: true,
     });
     if (!yes) return;
     const ok = await attempt(() => api.deleteAutomation(id()), "Could not delete automation", "Automation deleted");

@@ -64,7 +64,7 @@ const CLASS_ICON: Record<string, IconData> = {
   url: Link,
   video: Video,
 };
-export const mediaClassIcon = (cls: string | null | undefined): IconData => CLASS_ICON[String(cls ?? "")] ?? Folder;
+const mediaClassIcon = (cls: string | null | undefined): IconData => CLASS_ICON[String(cls ?? "")] ?? Folder;
 
 /** Children classes shown as a list by default (long, text-first entries). */
 const LIST_CLASSES = new Set(["track", "episode", "channel", "podcast", "url"]);

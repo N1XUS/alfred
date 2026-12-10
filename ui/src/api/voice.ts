@@ -23,12 +23,12 @@ export interface Pipeline {
 }
 export type PipelineInput = Omit<Pipeline, "id">;
 
-export interface ProviderModel {
+interface ProviderModel {
   name: string;
   languages: string[];
   phrase?: string | null;
 }
-export interface ProviderVoice {
+interface ProviderVoice {
   name: string;
   languages: string[];
   speakers: string[];
@@ -53,7 +53,7 @@ export interface Providers {
   wake: Provider[];
 }
 
-export interface TtsResult {
+interface TtsResult {
   url: string;
   /** Relative (`api/tts_proxy/<token>.wav`): works under a path prefix. */
   path: string;
@@ -88,7 +88,7 @@ export interface Recommendation {
   presets: VoicePreset[];
 }
 
-export interface BenchClipResult {
+interface BenchClipResult {
   name: string;
   label: string;
   transcript: string;
@@ -118,7 +118,7 @@ export interface BenchReport {
   chain?: { latency_ms_p50: number; latency_ms_p95: number; wer: number; intent_match_rate: number; false_command_rate?: number | null };
   note: string;
 }
-export interface BenchClip {
+interface BenchClip {
   name: string;
   text: string;
   wav_b64: string;

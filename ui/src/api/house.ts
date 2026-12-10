@@ -13,7 +13,7 @@ export type Pt = [number, number];
 export type Compass = "N" | "E" | "S" | "W";
 export type EmitterKind = "radiator" | "underfloor" | "mat" | "ac" | "wall_heating";
 export type EquipmentKind = "hot_water_tank" | "water_pump" | "solar_panels" | "battery";
-export type SensorRole = "near_heat_source" | "room_air" | "occupant_zone" | "floor_surface";
+type SensorRole = "near_heat_source" | "room_air" | "occupant_zone" | "floor_surface";
 
 export interface Room {
   id: string;
@@ -101,7 +101,7 @@ export interface Placement {
   y: number;
   height_m: number;
 }
-export interface HeatSource {
+interface HeatSource {
   name: string;
   kind: string; // boiler | heat_pump | electric
   floor_id: string;
@@ -121,7 +121,7 @@ export interface HousePlan {
 
 // ---------- derived (computed by the hub) ----------
 
-export type PerCompass = Record<Compass, number>;
+type PerCompass = Record<Compass, number>;
 export interface Wall {
   a: Pt;
   b: Pt;
@@ -138,7 +138,7 @@ export interface DFloor {
   area_m2: number;
   walls: Wall[];
 }
-export interface RoomPriors {
+interface RoomPriors {
   ua_w_k: number;
   loss_per_h: number;
   heat_capacity_kj_k: number;
@@ -205,7 +205,7 @@ export interface DEquipment {
   depth_m: number;
   height_m: number;
 }
-export interface DPlacement {
+interface DPlacement {
   entity_id: string;
   floor_id: string;
   room_id: string | null;
@@ -215,7 +215,7 @@ export interface DPlacement {
   height_m: number;
   sensor_role: SensorRole;
 }
-export interface Edge {
+interface Edge {
   a: string;
   b: string;
   kind: "wall" | "door" | "floor" | "stairs";
@@ -233,7 +233,7 @@ export interface DerivedHouse {
   adjacency: Edge[];
   totals: { area_m2: number; volume_m3: number; window_m2: number; ua_w_k: number };
 }
-export interface Issue {
+interface Issue {
   level: "error" | "warning";
   message: string;
   floor_id?: string | null;

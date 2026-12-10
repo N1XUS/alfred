@@ -37,7 +37,7 @@ export const attr = (st: State | undefined): Attrs => st?.attributes ?? {};
 const COLOR_MODES = ["hs", "xy", "rgb", "rgbw", "rgbww"];
 
 /** `supported_color_modes`, else derived from Alfred's string features / present attributes. */
-export function colorModes(st: State | undefined): string[] {
+function colorModes(st: State | undefined): string[] {
   const a = attr(st);
   const modes = list(a.supported_color_modes);
   if (modes.length) return modes;
@@ -127,10 +127,6 @@ export function climateAction(st: State | undefined): "heating" | "cooling" | "d
   if (st?.state === "cool" && cur > t) return "cooling";
   return "idle";
 }
-export function climateHasSchedule(st: State | undefined): boolean {
-  const s = attr(st).schedule;
-  return !!s && typeof s === "object";
-}
 
 // ---------- cover (CoverEntityFeature) ----------
 
@@ -151,7 +147,7 @@ export const coverCanStop = (st: State | undefined) => !hasFeatureInfo(st) || fe
 
 // ---------- fan (FanEntityFeature) ----------
 
-export const FAN = { SET_SPEED: 1, OSCILLATE: 2, DIRECTION: 4, PRESET_MODE: 8 };
+const FAN = { SET_SPEED: 1, OSCILLATE: 2, DIRECTION: 4, PRESET_MODE: 8 };
 export const fanHasSpeed = (st: State | undefined) => num(attr(st).percentage) !== undefined || feature(st, "set_speed", FAN.SET_SPEED);
 export const fanHasOscillate = (st: State | undefined) => typeof attr(st).oscillating === "boolean" || feature(st, "oscillate", FAN.OSCILLATE);
 export const fanHasDirection = (st: State | undefined) => typeof attr(st).direction === "string" || feature(st, "direction", FAN.DIRECTION);

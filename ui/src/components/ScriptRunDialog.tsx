@@ -9,7 +9,7 @@ import { cleanValues, SchemaForm, schemaDefaults, validateSchema } from "./Schem
 type Field = { name?: string; description?: string; required?: boolean; default?: unknown; example?: unknown; selector?: Dict };
 
 /** HA script `fields` → JSON Schema for SchemaForm. Unknown selectors become text inputs. */
-export function fieldsSchema(fields: Dict | undefined): JSONSchema {
+function fieldsSchema(fields: Dict | undefined): JSONSchema {
   const properties: Record<string, JSONSchema> = {};
   const required: string[] = [];
   for (const [key, raw] of Object.entries(fields ?? {})) {

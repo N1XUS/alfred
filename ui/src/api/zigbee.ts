@@ -5,9 +5,9 @@ import { signal } from "@rivetjs/reactivity";
 import { request } from "./client.ts";
 import type { Dict, ServiceCallResult } from "./types.ts";
 
-export type Z2mBridgeState = "online" | "offline" | "unknown";
-export type Z2mDeviceType = "Coordinator" | "Router" | "EndDevice";
-export type Z2mInterviewState = "PENDING" | "IN_PROGRESS" | "SUCCESSFUL" | "FAILED";
+type Z2mBridgeState = "online" | "offline" | "unknown";
+type Z2mDeviceType = "Coordinator" | "Router" | "EndDevice";
+type Z2mInterviewState = "PENDING" | "IN_PROGRESS" | "SUCCESSFUL" | "FAILED";
 
 export interface Z2mBridge {
   base_topic: string;
@@ -24,7 +24,7 @@ export interface Z2mBridge {
   frontend_url: string | null;
 }
 
-export interface Z2mUpdate {
+interface Z2mUpdate {
   state: "idle" | "available" | "updating" | string;
   installed_version: number | null;
   latest_version: number | null;
@@ -60,7 +60,7 @@ export interface Z2mDevice {
   triggers: { type: string; subtype: string }[];
 }
 
-export interface Z2mEventData {
+interface Z2mEventData {
   friendly_name?: string;
   ieee_address?: string;
   status?: "started" | "successful" | "failed" | string;
@@ -69,15 +69,15 @@ export interface Z2mEventData {
   [k: string]: unknown;
 }
 
-export type Z2mEventType = "device_joined" | "device_interview" | "device_announce" | "device_leave";
+type Z2mEventType = "device_joined" | "device_interview" | "device_announce" | "device_leave";
 
-export interface Z2mEvent {
+interface Z2mEvent {
   time: string;
   type: Z2mEventType | string;
   data: Z2mEventData;
 }
 
-export interface Z2mStatus {
+interface Z2mStatus {
   configured: boolean;
   mqtt_connected?: boolean;
   bridge: Z2mBridge | null;
@@ -91,12 +91,12 @@ export interface Z2mLiveEvent {
   data: Z2mEventData;
 }
 
-export interface Z2mMapEndpoint {
+interface Z2mMapEndpoint {
   ieeeAddr: string;
   networkAddress?: number;
 }
 
-export interface Z2mMapNode {
+interface Z2mMapNode {
   ieeeAddr: string;
   friendlyName: string;
   type: Z2mDeviceType | string;
@@ -105,7 +105,7 @@ export interface Z2mMapNode {
   [k: string]: unknown;
 }
 
-export interface Z2mMapLink {
+interface Z2mMapLink {
   source: Z2mMapEndpoint;
   target: Z2mMapEndpoint;
   /** Z2M 1.x also sends these. */

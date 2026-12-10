@@ -7,8 +7,8 @@ import type { State } from "../../api/types.ts";
 import type { RoomLive } from "../house/live.ts";
 import { timeOnly } from "../../lib/format.ts";
 
-export type StatusTone = "heat" | "cool" | "warn" | "calm" | "muted";
-export interface RoomStatus {
+type StatusTone = "heat" | "cool" | "warn" | "calm" | "muted";
+interface RoomStatus {
   text: string;
   tone: StatusTone;
 }
@@ -25,7 +25,7 @@ export function since(iso: string | null | undefined, now: number): string | nul
 }
 
 /** When the plan expects the zone to reach its target (first forecast step at / above target), else null. */
-export function reachesAt(h: HeatingStatus | null, zoneId: string, target: number, now: number): string | null {
+function reachesAt(h: HeatingStatus | null, zoneId: string, target: number, now: number): string | null {
   const plan = h?.plan;
   const z = plan?.zones.find((x) => x.id === zoneId);
   if (!plan || !z) return null;
@@ -64,10 +64,10 @@ export function roomStatus(live: RoomLive | undefined, h: HeatingStatus | null, 
 
 // ---------- devices of a room ----------
 
-export type DeviceGroup = "Lights" | "Climate" | "Doors & windows" | "Media" | "Sensors" | "Other";
+type DeviceGroup = "Lights" | "Climate" | "Doors & windows" | "Media" | "Sensors" | "Other";
 const ORDER: DeviceGroup[] = ["Lights", "Climate", "Doors & windows", "Media", "Sensors", "Other"];
 
-export function deviceGroup(id: string, st: State | undefined): DeviceGroup {
+function deviceGroup(id: string, st: State | undefined): DeviceGroup {
   const d = domainOf(id);
   const dc = String(st?.attributes.device_class ?? "");
   if (d === "light") return "Lights";

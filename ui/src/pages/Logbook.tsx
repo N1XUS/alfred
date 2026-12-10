@@ -13,7 +13,7 @@ import { api, errorMessage } from "../api/client.ts";
 import { domainOf, entityName } from "../api/store.ts";
 import type { LogbookEntry, StatPeriod } from "../api/types.ts";
 import { entity, entityIds } from "../api/ws.ts";
-import { Empty, LoadError, Loading, PageHeader, Panel, FIELD } from "../components/common.tsx";
+import { Empty, LoadError, Loading, PageHeader, Panel } from "../components/common.tsx";
 import { openEntity } from "../components/entityDialog.ts";
 import { HistoryChart } from "../components/HistoryChart.tsx";
 import { StatisticsChart, statisticsMeta } from "../components/StatisticsChart.tsx";

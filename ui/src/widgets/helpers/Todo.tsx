@@ -13,7 +13,7 @@ import { EntityTitle, WidgetFrame } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
 import { Tip } from "../../components/Tip.tsx";
 
-export interface TodoItem {
+interface TodoItem {
   uid: string;
   summary: string;
   status: "needs_action" | "completed";

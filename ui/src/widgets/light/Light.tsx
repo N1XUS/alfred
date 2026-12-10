@@ -22,13 +22,13 @@ function turnOn(st: State | undefined, data: Record<string, unknown>) {
   if (st) void callService("light", "turn_on", { entity_id: st.entity_id, ...data });
 }
 
-export function sendColor(st: State | undefined, hs: HS) {
+function sendColor(st: State | undefined, hs: HS) {
   if (lightColorField(st) === "hs_color") turnOn(st, { hs_color: hs });
   else turnOn(st, { rgb_color: hsToRgb(hs) });
 }
 
 /** Kelvin slider over a warm → cool gradient, limited to the light's min/max. */
-export function KelvinSlider(props: { entityId: string }) {
+function KelvinSlider(props: { entityId: string }) {
   const st = entity(props.entityId);
   const range = computed(() => kelvinRange(st()));
   const remote = computed(() => Math.round(num(st()?.attributes.color_temp_kelvin) ?? (range()[0] + range()[1]) / 2));
@@ -63,7 +63,7 @@ export function KelvinSlider(props: { entityId: string }) {
   );
 }
 
-export function EffectPicker(props: { entityId: string; compact?: boolean }) {
+function EffectPicker(props: { entityId: string; compact?: boolean }) {
   const st = entity(props.entityId);
   const effects = computed(() => lightEffects(st()));
   const current = computed(() => String(st()?.attributes.effect ?? ""));
@@ -86,7 +86,7 @@ export function EffectPicker(props: { entityId: string; compact?: boolean }) {
   );
 }
 
-export function FavoriteSwatches(props: { entityId: string; favorites: RGB[]; size?: "sm" | "md" }) {
+function FavoriteSwatches(props: { entityId: string; favorites: RGB[]; size?: "sm" | "md" }) {
   const st = entity(props.entityId);
   const hs = computed(() => (st()?.state === "on" ? lightHs(st()) : undefined));
   const isCurrent = (c: RGB) => {

@@ -13,7 +13,7 @@ import type { Tariff } from "../../api/tariff.ts";
 import { FIELD } from "../common.tsx";
 import { TimeInput } from "../DateTimeInputs.tsx";
 
-export interface WindowDraft {
+interface WindowDraft {
   id: number;
   from: string;
   to: string;
@@ -21,7 +21,7 @@ export interface WindowDraft {
 }
 
 /** Editable state of the section; `build` turns it into a tariff (or an error to show). */
-export interface TariffDraft {
+interface TariffDraft {
   mode: Signal<string | null>;
   price: Signal<string>;
   windows: Signal<WindowDraft[]>;

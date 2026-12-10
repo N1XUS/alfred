@@ -3,7 +3,7 @@
 import { signal } from "@rivetjs/reactivity";
 import { toast } from "@rivetjs/ui/toast";
 
-export interface PendingAttachment {
+interface PendingAttachment {
   id: string;
   name: string;
   media_type: string;
@@ -25,7 +25,7 @@ export interface AttachmentInfo {
 
 /** `accept` filter for the file picker / drop target. */
 export const ATTACH_ACCEPT = "image/*,application/pdf,text/*,.txt,.md,.csv,.tsv,.json,.yaml,.yml,.toml,.xml,.log,.ini,.conf,.cfg";
-export const MAX_FILES = 5;
+const MAX_FILES = 5;
 
 const IMAGE_OK = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const MAX_EDGE = 1568; // the long edge the vision models work at; bigger only costs upload time

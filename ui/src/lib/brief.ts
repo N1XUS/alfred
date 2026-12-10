@@ -3,7 +3,7 @@
 import { signal } from "@rivetjs/reactivity";
 import { request } from "../api/client.ts";
 
-export interface BriefChange {
+interface BriefChange {
   entity_id: string;
   name: string;
   from: string;
@@ -50,7 +50,7 @@ export interface SavedAmount {
   unit: string;
   money: boolean;
 }
-export interface SmartMove {
+interface SmartMove {
   domain: string;
   subject: string;
   from: string;
@@ -63,7 +63,7 @@ export interface SmartMove {
   /** "Garage 01:00–04:00, ≈1.80 € saved" */
   summary: string;
 }
-export interface Brief {
+interface Brief {
   headline: string;
   total: number;
   /** of total, done on someone's request (chat or MCP) */

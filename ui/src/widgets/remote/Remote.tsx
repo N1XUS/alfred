@@ -11,8 +11,6 @@ import { Modal } from "@rivetjs/ui/modal";
 import { Pick } from "../../components/Pick.tsx";
 import { Spinner } from "@rivetjs/ui/spinner";
 import { TextField } from "@rivetjs/ui/textfield";
-import { Input } from "@rivetjs/ui/input";
-import { Label } from "@rivetjs/ui/label";
 import { toast } from "@rivetjs/ui/toast";
 import {
   ChevronDown,
@@ -92,7 +90,7 @@ const CMD_ICONS: [RegExp, IconData][] = [
   [/radio|tuner/, Radio],
 ];
 
-export function commandIcon(cmd: string): IconData | undefined {
+function commandIcon(cmd: string): IconData | undefined {
   const c = cmd.toLowerCase();
   return CMD_ICONS.find(([re]) => re.test(c))?.[1];
 }
@@ -114,7 +112,7 @@ async function remoteCall(service: string, data: Record<string, unknown>): Promi
 const isTvLayout = (st: { attributes: Record<string, unknown> } | undefined) => st?.attributes.layout === "tv";
 
 /** TV remote (`layout: "tv"`): sends generic command names via `remote.send_command`. */
-export function TvRemote(props: { entityId: string; compact?: boolean }) {
+function TvRemote(props: { entityId: string; compact?: boolean }) {
   const st = entity(props.entityId);
   const numbers = signal(false);
   const flash = signal("");
@@ -250,7 +248,7 @@ export function TvRemote(props: { entityId: string; compact?: boolean }) {
 }
 
 /** Command grid; `editing` swaps presses for deletes. */
-export function CommandGrid(props: { entityId: string; device?: string; columns?: number; editing?: boolean; compact?: boolean }) {
+function CommandGrid(props: { entityId: string; device?: string; columns?: number; editing?: boolean; compact?: boolean }) {
   const st = entity(props.entityId);
   const groups = computed(() => remoteCommands(st()).filter((g) => !props.device || g.device === props.device));
   const flash = signal("");
@@ -309,7 +307,7 @@ export function CommandGrid(props: { entityId: string; device?: string; columns?
 }
 
 /** "Learn new command" dialog: names the device + command, then waits for the blaster to capture the code. */
-export function LearnDialog(props: { entityId: string; open: ReturnType<typeof signal<boolean>>; device?: string }) {
+function LearnDialog(props: { entityId: string; open: ReturnType<typeof signal<boolean>>; device?: string }) {
   const st = entity(props.entityId);
   const devices = computed(() =>
     remoteCommands(st())

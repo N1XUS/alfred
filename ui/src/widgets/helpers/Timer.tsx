@@ -33,7 +33,7 @@ function useRemaining(st: () => State | undefined) {
   });
 }
 
-export function TimerControls(props: { entityId: string; showFinish?: boolean; size?: "sm" | "md" }) {
+function TimerControls(props: { entityId: string; showFinish?: boolean; size?: "sm" | "md" }) {
   const st = entity(props.entityId);
   const run = (service: string) => void callService("timer", service, { entity_id: props.entityId });
   const active = () => st()?.state === "active";
@@ -68,7 +68,7 @@ export function TimerControls(props: { entityId: string; showFinish?: boolean; s
 }
 
 /** Big remaining time with a progress bar. */
-export function TimerDisplay(props: { entityId: string; large?: boolean }) {
+function TimerDisplay(props: { entityId: string; large?: boolean }) {
   const st = entity(props.entityId);
   const remaining = useRemaining(st);
   const total = computed(() => durationSeconds(st()?.attributes.duration) || 1);

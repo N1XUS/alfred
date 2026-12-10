@@ -4,7 +4,6 @@ import type { Dict, JSONSchema, State } from "../api/types.ts";
 
 /** Grid footprint: small = 1×1 cell, medium = 2 columns, large = 2 columns × 2 rows. */
 export type WidgetSize = "small" | "medium" | "large";
-export const WIDGET_SIZES: WidgetSize[] = ["small", "medium", "large"];
 export const SIZE_LABEL: Record<WidgetSize, string> = {
   small: "Small",
   medium: "Wide",
@@ -21,7 +20,7 @@ export interface WidgetProps {
 }
 
 /** Custom option editors that a JSON schema cannot express. */
-export type CustomOptionEditor = "thresholds";
+type CustomOptionEditor = "thresholds";
 
 export interface WidgetDef {
   /** Stable id stored in preferences and dashboard cards, e.g. `climate.dial`. */

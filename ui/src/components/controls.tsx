@@ -9,13 +9,12 @@ import { Switch } from "@rivetjs/ui/switch";
 import { ArrowDown, ArrowUp, Lock, LockOpen, Minus, Pause, Play, Plus, SkipBack, SkipForward, Square, Volume2, Zap } from "lucide";
 import { callService, domainOf, isUnavailable } from "../api/store.ts";
 import type { State } from "../api/types.ts";
-import { cap, formatNumber } from "../lib/format.ts";
-import { climateTarget, kelvinRange, lightHasBrightness } from "../widgets/caps.ts";
+import { formatNumber } from "../lib/format.ts";
+import { climateTarget, lightHasBrightness } from "../widgets/caps.ts";
 import { FIELD } from "./common.tsx";
 import { Tip } from "./Tip.tsx";
 
 export const TOGGLE_DOMAINS = new Set(["light", "switch", "fan", "input_boolean", "automation", "siren", "humidifier"]);
-export const RUN_DOMAINS = new Set(["scene", "script", "button", "input_button"]);
 
 type StateGetter = () => State | undefined;
 
@@ -38,13 +37,6 @@ export function run(st: State | undefined): void {
   const domain = domainOf(st.entity_id);
   const service = domain === "button" || domain === "input_button" ? "press" : "turn_on";
   void callService(domain, service, { entity_id: st.entity_id });
-}
-
-export function supports(st: State | undefined, feature: string): boolean {
-  if (!st) return false;
-  const f = st.attributes.supported_features;
-  if (Array.isArray(f)) return f.includes(feature);
-  return false;
 }
 
 export function hasBrightness(st: State | undefined): boolean {
@@ -142,72 +134,6 @@ export function BrightnessSlider(props: { state: StateGetter; showOutput?: boole
           });
       }}
     />
-  );
-}
-
-export function ColorTempSlider(props: { state: StateGetter }) {
-  const min = () => kelvinRange(props.state())[0];
-  const max = () => kelvinRange(props.state())[1];
-  const value = computed(() => {
-    const a = props.state()?.attributes;
-    const k = Number(a?.color_temp_kelvin ?? (a?.color_temp ? 1e6 / Number(a.color_temp) : 4000));
-    return Math.round(k);
-  });
-  return (
-    <EntitySlider
-      label="Color temperature"
-      value={value}
-      min={min()}
-      max={max()}
-      step={50}
-      showOutput
-      format={(n) => `${n} K`}
-      disabled={() => props.state()?.state !== "on"}
-      onCommit={(v) => {
-        const st = props.state();
-        if (st)
-          void callService("light", "turn_on", {
-            entity_id: st.entity_id,
-            color_temp_kelvin: v,
-          });
-      }}
-    />
-  );
-}
-
-const SWATCHES: [number, number, number][] = [
-  [255, 255, 255],
-  [255, 196, 120],
-  [255, 99, 71],
-  [255, 165, 0],
-  [255, 230, 80],
-  [120, 220, 120],
-  [64, 200, 224],
-  [80, 120, 255],
-  [170, 90, 255],
-  [255, 105, 180],
-];
-
-export function ColorSwatches(props: { state: StateGetter }) {
-  return (
-    <div class="flex flex-wrap gap-2" role="group" aria-label="Color">
-      {SWATCHES.map((rgb) => (
-        <button
-          type="button"
-          class="size-8 rounded-full border border-separator shadow-xs outline-none transition hover:scale-110 focus-visible:ring-2 focus-visible:ring-focus"
-          style={{ "background-color": `rgb(${rgb.join(",")})` }}
-          aria-label={`Set color rgb(${rgb.join(", ")})`}
-          onClick={() => {
-            const st = props.state();
-            if (st)
-              void callService("light", "turn_on", {
-                entity_id: st.entity_id,
-                rgb_color: rgb,
-              });
-          }}
-        />
-      ))}
-    </div>
   );
 }
 
@@ -333,32 +259,6 @@ export function ClimateStepper(props: { state: StateGetter; size?: "sm" | "md" }
   );
 }
 
-export function ClimateModeSelect(props: { state: StateGetter }) {
-  const modes = computed(() => {
-    const st = props.state();
-    const list = st?.attributes.hvac_modes ?? ["off", "heat", "cool", "auto"];
-    return list.map((m) => ({ value: m, label: cap(m.replace(/_/g, " ")) }));
-  });
-  return (
-    <Pick
-      variant={FIELD}
-      class="w-full"
-      label="Mode"
-      items={modes()}
-      value={props.state()?.state ?? "off"}
-      isDisabled={isUnavailable(props.state())}
-      onChange={(v: string) => {
-        const st = props.state();
-        if (st && v !== st.state)
-          void callService("climate", "set_hvac_mode", {
-            entity_id: st.entity_id,
-            hvac_mode: v,
-          });
-      }}
-    />
-  );
-}
-
 export function LockButton(props: { state: StateGetter; size?: "sm" | "md" }) {
   const locked = () => props.state()?.state === "locked";
   return (
@@ -449,7 +349,7 @@ export function VolumeSlider(props: { state: StateGetter }) {
 }
 
 /** "home" → "Home", "eco_mode" → "Eco mode"; labels that already carry capitals stay as they are. */
-export function optionLabel(o: string): string {
+function optionLabel(o: string): string {
   if (/[A-Z]/.test(o)) return o;
   const t = o.replace(/[_-]+/g, " ").trim();
   return t.charAt(0).toUpperCase() + t.slice(1);

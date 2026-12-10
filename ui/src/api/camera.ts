@@ -25,18 +25,6 @@ export async function signPath(path: string, expires?: number): Promise<string> 
   return r.path;
 }
 
-const signCache = new Map<string, { url: Promise<string>; until: number }>();
-
-/** Signed, relative URL for an image / clip path; cached until shortly before the signature expires. */
-export function signedUrl(path: string, expires = 3600): Promise<string> {
-  const hit = signCache.get(path);
-  if (hit && hit.until > Date.now()) return hit.url;
-  const url = signPath(path, expires).then(hubUrl);
-  signCache.set(path, { url, until: Date.now() + (expires - 60) * 1000 });
-  url.catch(() => signCache.delete(path));
-  return url;
-}
-
 // ---------- attributes ----------
 
 export type StreamType = "web_rtc" | "mse" | "mjpeg";
@@ -73,7 +61,7 @@ export function pictureUrl(st: State | undefined, bust: number): string | undefi
   return `${hubUrl(p)}${p.includes("?") ? "&" : "?"}_=${bust}`;
 }
 
-export interface PtzPreset {
+interface PtzPreset {
   token: string;
   name: string;
 }
@@ -92,7 +80,7 @@ export function ptzPresets(st: State | undefined): PtzPreset[] {
 // ---------- snapshots ----------
 
 /** Current snapshot as a blob (Bearer auth). */
-export async function fetchSnapshot(entityId: string): Promise<Blob> {
+async function fetchSnapshot(entityId: string): Promise<Blob> {
   const res = await rawRequest(`camera_proxy/${enc(entityId)}`, { method: "GET" });
   return res.blob();
 }

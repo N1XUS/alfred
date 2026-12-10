@@ -40,7 +40,7 @@ export function BindkeyNotice(props: { properties?: Record<string, string> | nul
   );
 }
 
-export interface DiscoveryFlowState {
+interface DiscoveryFlowState {
   open: Signal<boolean>;
   integration: Signal<Integration | null>;
   entryId: Signal<string | null>;

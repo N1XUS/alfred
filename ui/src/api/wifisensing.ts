@@ -1,7 +1,7 @@
 // Wi-Fi sensing (CSI presence nodes): read through the `wifi_sensing.list_nodes` service response.
 import { api } from "./client.ts";
 
-export type NodeStatus = "quiet" | "motion" | "offline" | "calibrating" | "disabled";
+type NodeStatus = "quiet" | "motion" | "offline" | "calibrating" | "disabled";
 
 export interface CsiNode {
   id: string;

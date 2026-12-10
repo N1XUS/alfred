@@ -33,12 +33,6 @@ export const alerts = computed(() => [
   ...notificationIds(),
 ]);
 
-/** Heating power now (kW), null when the heating integration is not configured. */
-export const heatingKw = computed(() => {
-  const h = heating();
-  return h?.configured ? h.power_w / 1000 : null;
-});
-
 export const today = computed(() => {
   const h = heating();
   return h?.configured ? h.today : null;
@@ -48,9 +42,9 @@ export const today = computed(() => {
 export const now = signal(Date.now());
 
 /** Heating zones running right now (from the shared heating status). */
-export const heatingZones = computed(() => (heating()?.zones ?? []).filter((z) => z.hvac_action === "heating"));
+const heatingZones = computed(() => (heating()?.zones ?? []).filter((z) => z.hvac_action === "heating"));
 
-export type SummaryPart = { key: string; text: string; tone?: "danger" | "warn" | "heat" };
+type SummaryPart = { key: string; text: string; tone?: "danger" | "warn" | "heat" };
 
 /**
  * The home in one calm line, most important first (narrow screens truncate the tail): alerts, open doors / windows,

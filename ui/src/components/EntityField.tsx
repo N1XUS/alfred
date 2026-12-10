@@ -10,7 +10,7 @@ import { SuggestInput } from "./SuggestInput.tsx";
 import { Tip } from "./Tip.tsx";
 
 /** `["a.b", …]` from a list or a comma separated string. */
-export function entityList(v: unknown): string[] {
+function entityList(v: unknown): string[] {
   if (Array.isArray(v)) return v.map(String).filter(Boolean);
   if (typeof v === "string")
     return v

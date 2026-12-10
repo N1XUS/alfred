@@ -2,7 +2,7 @@
 // Angles: 0° = top, clockwise. Arcs sweep `SWEEP` degrees starting at `START` (bottom-left to bottom-right).
 
 export const START = 225;
-export const SWEEP = 270;
+const SWEEP = 270;
 
 export const TONE = {
   heat: "#f97316",
@@ -17,7 +17,7 @@ export const TONE = {
   accent: "var(--color-accent)",
 };
 
-export interface ArcSegment {
+interface ArcSegment {
   /** Fractions of the sweep, 0..1. */
   from: number;
   to: number;
@@ -25,7 +25,7 @@ export interface ArcSegment {
 }
 
 /** conic-gradient for segments over a track; the part outside the sweep is transparent. */
-export function arcGradient(segments: ArcSegment[], track = TONE.track): string {
+function arcGradient(segments: ArcSegment[], track = TONE.track): string {
   const segs = segments
     .map((s) => ({
       from: Math.max(0, Math.min(1, Math.min(s.from, s.to))),
@@ -48,7 +48,7 @@ export function arcGradient(segments: ArcSegment[], track = TONE.track): string 
 }
 
 /** Ring mask: keeps `thickness` (px or %) at the outer edge. */
-export function ringMask(thickness: string): string {
+function ringMask(thickness: string): string {
   return `radial-gradient(farthest-side, transparent calc(100% - ${thickness} - 0.5px), #000 calc(100% - ${thickness}))`;
 }
 

@@ -8,7 +8,7 @@ import { Segment } from "@rivetjs/ui/segment";
 import { Skeleton } from "@rivetjs/ui/skeleton";
 import { Pencil, Shapes, SlidersHorizontal, Workflow } from "lucide";
 import { api } from "../api/client.ts";
-import { areaById, areas, attempt, config, displayName, domainOf, entityAreaId, entityName, registryById, user } from "../api/store.ts";
+import { areaById, areas, attempt, config, displayName, domainOf, entityAreaId, entityName, registryById } from "../api/store.ts";
 import type { Dashboard, DashboardCard } from "../api/types.ts";
 import { entity, entityIds, entitiesLoaded } from "../api/ws.ts";
 import { Empty, lazyOptions, Loading } from "../components/common.tsx";
@@ -242,7 +242,7 @@ function HeroStat(props: { label: string; value: string; unit: string }) {
 }
 
 /** Entity grid; widgets span 1 or 2 columns (and 2 rows when large), packed densely. */
-export const GRID_CLASS = "grid grid-flow-row-dense grid-cols-2 gap-3 @xl:gap-4 @xl:grid-cols-3 @3xl:grid-cols-4 @6xl:grid-cols-5";
+const GRID_CLASS = "grid grid-flow-row-dense grid-cols-2 gap-3 @xl:gap-4 @xl:grid-cols-3 @3xl:grid-cols-4 @6xl:grid-cols-5";
 
 function TileGrid(props: { ids: string[] }) {
   return (

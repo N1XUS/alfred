@@ -18,14 +18,14 @@ export const SIZE_SPAN: Record<WidgetSize, string> = {
   large: "col-span-2 row-span-2",
 };
 
-export const SIZE_MIN_H: Record<WidgetSize, string> = {
+const SIZE_MIN_H: Record<WidgetSize, string> = {
   small: "min-h-[8.5rem]",
   medium: "min-h-[8.5rem]",
   large: "min-h-[18rem]",
 };
 
 /** Accent of an active entity's icon bubble, per domain. */
-export function bubbleTone(st: State | undefined): string {
+function bubbleTone(st: State | undefined): string {
   if (isUnavailable(st) || !isActive(st)) return "bg-default text-muted";
   const domain = domainOf(st!.entity_id);
   if (domain === "light") return "bg-warning-soft text-warning-soft-foreground";

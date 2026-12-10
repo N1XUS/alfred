@@ -20,7 +20,7 @@ export interface ChatMsg {
   attachments?: AttachmentInfo[];
 }
 
-export type ChatStatus = "ready" | "submitted" | "streaming" | "error";
+type ChatStatus = "ready" | "submitted" | "streaming" | "error";
 
 /** Recent conversations, newest first (null = not loaded yet). */
 export const conversations = signal<ConversationSummary[] | null>(null);
@@ -109,7 +109,7 @@ export function stop(): void {
 
 /** Ask the assistant; the answer streams into `messages` and the sheet opens. */
 /** Files sent with a message: request payload (base64) and what the transcript shows. */
-export interface OutgoingFiles {
+interface OutgoingFiles {
   payload: { name: string; media_type: string; data: string }[];
   info: AttachmentInfo[];
 }

@@ -21,7 +21,7 @@ import { attempt } from "../api/store.ts";
 const OFFLINE_POLL_MS = 15000;
 const EVENTS = ["mcp_confirmation_created", "mcp_confirmation_resolved"] as const;
 
-export type ApprovalPlacement = "auto" | "top" | "bottom-right" | "bottom";
+type ApprovalPlacement = "auto" | "top" | "bottom-right" | "bottom";
 
 const PLACEMENT: Record<ApprovalPlacement, string> = {
   // Mobile: above the composer; desktop: bottom-right corner.
@@ -51,7 +51,7 @@ const NONE: McpConfirmation = { id: "", created_at: "", expires_at: "", source: 
 const more = computed(() => Math.max(0, visible().length - 1));
 
 /** Re-fetch the pending list (also called by chat chips after they approve / deny). */
-export async function refreshConfirmations(): Promise<void> {
+async function refreshConfirmations(): Promise<void> {
   try {
     pending.set(await mcpApi.confirmations());
   } catch {
@@ -60,7 +60,7 @@ export async function refreshConfirmations(): Promise<void> {
 }
 
 /** True while `id` is being approved / denied from anywhere in the app. */
-export function isSettling(id: string): boolean {
+function isSettling(id: string): boolean {
   return settling().includes(id);
 }
 

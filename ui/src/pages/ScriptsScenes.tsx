@@ -82,7 +82,6 @@ function confirmDiscard(): Promise<boolean> {
     title: "Discard unsaved changes?",
     body: `This ${editorKind() === "scripts" ? "script" : "scene"} has changes that are not saved yet.`,
     confirmLabel: "Discard",
-    danger: true,
   });
 }
 
@@ -190,8 +189,6 @@ export function ScriptsScenes(props: { tab: Kind }) {
     const yes = await confirm({
       title: `Delete “${label}”?`,
       body: "This cannot be undone.",
-      confirmLabel: "Delete",
-      danger: true,
     });
     if (!yes) return;
     const ok = await attempt(() => (kind === "scripts" ? api.deleteScript(item.id) : api.deleteScene(item.id)), "Could not delete", "Deleted");

@@ -78,8 +78,6 @@ export function Blueprints(_props: Record<string, never> = {}) {
     const yes = await confirm({
       title: `Delete “${b.name}”?`,
       body: b.builtin ? "The imported copy is removed and the built-in version is used again." : "The blueprint file is removed. This cannot be undone.",
-      confirmLabel: "Delete",
-      danger: true,
     });
     if (!yes) return;
     const ok = await attempt(() => api.deleteBlueprint(b.domain, b.path), "Could not delete blueprint", "Blueprint deleted");

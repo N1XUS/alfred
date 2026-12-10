@@ -41,7 +41,7 @@ export interface SavingsReport {
   ai: { at: string | null };
 }
 
-export interface WasteSummary {
+interface WasteSummary {
   kwh: number;
   money: number;
   unit: string;

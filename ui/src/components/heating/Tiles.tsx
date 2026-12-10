@@ -128,7 +128,7 @@ function dhwNext(d: DhwStatus): string {
   return d.ready_by ? `Ready for ${timeOnly(d.ready_by)}` : d.reason;
 }
 
-export function HotWaterTile(props: { cylinder: DhwStatus; compact?: boolean }) {
+function HotWaterTile(props: { cylinder: DhwStatus; compact?: boolean }) {
   const d = computed(() => props.cylinder);
   const busy = signal(false);
   const now = async () => {

@@ -31,16 +31,6 @@ export const depth = (p: Proj, x: number, y: number) => x * p.s + y * p.c;
 
 export const pts = (list: Pt[]) => list.map((q) => `${q[0].toFixed(3)},${q[1].toFixed(3)}`).join(" ");
 
-export function polyArea(p: Pt[]): number {
-  let s = 0;
-  for (let i = 0; i < p.length; i++) {
-    const a = p[i];
-    const b = p[(i + 1) % p.length];
-    s += a[0] * b[1] - b[0] * a[1];
-  }
-  return s / 2;
-}
-
 export function inside(pt: Pt, p: Pt[]): boolean {
   let c = false;
   for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
@@ -72,7 +62,7 @@ export function inwardNormal(angleDeg: number, at: Pt, toward: Pt | null): Pt {
 
 // ---------- walls with openings ----------
 
-export interface WallPiece {
+interface WallPiece {
   a: Pt;
   b: Pt;
   z0: number; // relative to floor
@@ -113,7 +103,7 @@ export function wallPieces(walls: Wall[], doors: DOpening[], windows: DOpening[]
   return out;
 }
 
-export interface Face {
+interface Face {
   points: string;
   shade: "top" | "lit" | "dim" | "glass";
   depth: number;

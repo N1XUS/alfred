@@ -35,7 +35,7 @@ const PERIOD_OF: Record<RangeKind, EnergyPeriod> = {
   year: "month",
 };
 
-export const SOURCE_LABELS: Record<EnergyKey | "devices", string> = {
+const SOURCE_LABELS: Record<EnergyKey | "devices", string> = {
   grid_import: "Grid consumption",
   grid_export: "Returned to grid",
   solar: "Solar production",
@@ -47,7 +47,7 @@ export const SOURCE_LABELS: Record<EnergyKey | "devices", string> = {
 };
 
 /** [start, end) of the range `offset` steps away from the current one (local time). */
-export function rangeBounds(kind: RangeKind, offset: number): { start: Date; end: Date } {
+function rangeBounds(kind: RangeKind, offset: number): { start: Date; end: Date } {
   const s = new Date();
   s.setHours(0, 0, 0, 0);
   if (kind === "day") s.setDate(s.getDate() + offset);

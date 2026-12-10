@@ -93,7 +93,7 @@ import type { State } from "../api/types.ts";
 export type IconData = typeof House;
 
 /** Names accepted in `attributes.icon`, registry `icon` and area `icon` ("mdi:" / "lucide:" prefixes ignored). */
-export const NAMED_ICONS: Record<string, IconData> = {
+const NAMED_ICONS: Record<string, IconData> = {
   activity: Activity,
   "air-vent": AirVent,
   armchair: Armchair,

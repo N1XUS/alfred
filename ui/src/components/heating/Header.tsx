@@ -20,7 +20,7 @@ function sourceLine(s: SourceStatus): string {
   return bits.join(" · ");
 }
 
-export function NotConfigured(props: { class?: string }) {
+function NotConfigured(props: { class?: string }) {
   return (
     <div class={["flex items-center gap-3 rounded-2xl border border-dashed border-separator bg-surface/60 p-4 text-sm text-muted backdrop-blur", props.class]}>
       <Icon icon={Sparkles} size={18} class="shrink-0 text-accent" />

@@ -4,7 +4,6 @@
 import { NumInput, TimeInput } from "./DateTimeInputs.tsx";
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack, type Signal } from "@rivetjs/reactivity";
-import { For } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { Input } from "@rivetjs/ui/input";
@@ -25,7 +24,7 @@ import { parseDuration } from "../lib/format.ts";
 type Opts = Dict;
 
 /** Selector type and its options (`{ entity: {...} }` → ["entity", {...}]). */
-export function selectorType(s: Selector): [string, Opts] {
+function selectorType(s: Selector): [string, Opts] {
   if (!s || typeof s !== "object") return ["", {}];
   const [k] = Object.keys(s);
   if (!k) return ["", {}];
@@ -73,8 +72,6 @@ function matchingEntities(o: Opts): string[] {
     return filters.some((f) => (!f.domains.length || f.domains.includes(domain)) && (!f.classes.length || !cls || f.classes.includes(cls)));
   });
 }
-
-let uid = 0;
 
 export function BlueprintForm(props: { blueprint: Blueprint; values: Signal<Dict>; errors?: () => Record<string, string>; idPrefix: string }) {
   const bp = untrack(() => props.blueprint);

@@ -38,7 +38,7 @@ const WALL_T = 0.14;
 const SLAB_T = 0.32;
 let uid = 0;
 
-export interface SceneProps {
+interface SceneProps {
   data: HouseResponse;
   floorId: string;
   mode: ViewMode;

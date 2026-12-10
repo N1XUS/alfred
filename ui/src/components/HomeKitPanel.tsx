@@ -68,7 +68,6 @@ export function HomeKitPanel(props: { entryId: string; onEntriesChanged: () => v
       title: "Reset HomeKit pairing?",
       body: "Every paired Apple device loses access. The bridge gets a new identity and setup code; add it again in the Home app.",
       confirmLabel: "Reset pairing",
-      danger: true,
     });
     if (!yes) return;
     const s = await attempt(() => homekitApi.reset(props.entryId), "Could not reset pairing", "Pairing reset", busy);

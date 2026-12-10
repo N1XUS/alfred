@@ -8,7 +8,7 @@ import { Description } from "@rivetjs/ui/description";
 import { Select } from "@rivetjs/ui/select";
 import { FIELD_CLASS } from "./common.tsx";
 
-export type PickItem = { value: string; label: string; isDisabled?: boolean };
+type PickItem = { value: string; label: string; isDisabled?: boolean };
 
 /** Select keys cannot be empty: "" maps to this key and back. */
 const EMPTY = "__empty__";

@@ -24,7 +24,7 @@ const MODES: [string, string, number, IconData][] = [
   ["custom_bypass", "Custom", 16, ShieldEllipsis],
 ];
 
-export function alarmLabel(state: string | undefined, next?: unknown): string {
+function alarmLabel(state: string | undefined, next?: unknown): string {
   if (!state) return "–";
   if (state === "arming" && typeof next === "string") return `Arming ${next.replace("armed_", "").replace(/_/g, " ")}`;
   return cap(state.replace(/_/g, " "));

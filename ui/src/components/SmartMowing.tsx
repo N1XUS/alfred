@@ -25,7 +25,7 @@ const DAYS = [
 const hm = (iso: string | null) => (iso ? iso.slice(11, 16) : "");
 
 /** Today's plan in one sentence. */
-export function planText(v: SmartMowerView): string {
+function planText(v: SmartMowerView): string {
   const m = v.mower;
   const t = v.today;
   if (!m.enabled) return "Off: the mower runs on its own schedule.";

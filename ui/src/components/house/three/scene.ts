@@ -66,7 +66,7 @@ interface Tween {
   step: (k: number) => void;
 }
 
-export interface SceneStats {
+interface SceneStats {
   renders: number;
   ms: number; // last frame CPU time
   calls: number;

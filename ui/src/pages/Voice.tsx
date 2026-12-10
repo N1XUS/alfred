@@ -417,8 +417,6 @@ function PipelineCard(props: { pipeline: Pipeline; providers: Providers | null; 
     const ok = await confirm({
       title: `Delete “${props.pipeline.name}”?`,
       body: "Devices and the Assistant that use it fall back to the preferred pipeline.",
-      confirmLabel: "Delete",
-      danger: true,
     });
     if (!ok) return;
     await attempt(async () => {

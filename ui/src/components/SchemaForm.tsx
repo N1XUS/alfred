@@ -64,7 +64,7 @@ export function validateSchema(schema: JSONSchema | null, values: Dict): Record<
 }
 
 /** Placeholder the hub sends instead of a secret option value (secrets are write-only). Omit it on save: the hub keeps the stored secret. */
-export const REDACTED = "********";
+const REDACTED = "********";
 
 /** Drop empty strings (optional fields are omitted) and redacted placeholders (the hub keeps the stored secret). */
 export function cleanValues(values: Dict): Dict {

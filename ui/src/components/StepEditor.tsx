@@ -80,13 +80,13 @@ const KINDS: Record<StepKind, Item[]> = {
   action: ACTION_KINDS,
 };
 
-export function stepType(kind: StepKind, v: Dict): string {
+function stepType(kind: StepKind, v: Dict): string {
   if (kind === "trigger") return triggerPlatform(v);
   if (kind === "condition") return String(v.condition ?? "state");
   return actionType(v);
 }
 
-export function stepDefaults(kind: StepKind, type: string, prev: Dict = {}): Dict {
+function stepDefaults(kind: StepKind, type: string, prev: Dict = {}): Dict {
   const d = baseDefaults(kind, type, prev);
   // Keep the trigger key style of the step being changed (HA 2024.10+ `trigger:` vs older `platform:`).
   if (kind === "trigger" && "trigger" in prev && "platform" in d) {

@@ -4,7 +4,7 @@ import { batch, signal, type Signal } from "@rivetjs/reactivity";
 import { token } from "./client.ts";
 import type { EntitiesEvent, EntityDiff, State, WsResult } from "./types.ts";
 
-export type ConnectionStatus = "idle" | "connecting" | "connected" | "reconnecting" | "auth_failed";
+type ConnectionStatus = "idle" | "connecting" | "connected" | "reconnecting" | "auth_failed";
 
 export const connection = signal<ConnectionStatus>("idle");
 /** true once the first full entity snapshot arrived. */
@@ -56,7 +56,7 @@ function applyDiff(prev: State | undefined, diff: EntityDiff): State | undefined
 }
 
 /** Apply a `subscribe_entities` event (initial `a`, changes `c`, removals `r`). */
-export function applyEntitiesEvent(ev: EntitiesEvent, isSnapshot: boolean): void {
+function applyEntitiesEvent(ev: EntitiesEvent, isSnapshot: boolean): void {
   batch(() => {
     if (ev.a) {
       if (isSnapshot) {
@@ -266,7 +266,7 @@ export function stop(): void {
 }
 
 /** Reconnect right away (e.g. the tab became visible again or the network came back). */
-export function reconnectNow(): void {
+function reconnectNow(): void {
   if (stopped || ws) return;
   if (reconnectTimer) clearTimeout(reconnectTimer);
   attempt = 0;

@@ -15,7 +15,6 @@ import {
   fanHasSpeed,
   fanPresets,
   isNumericState,
-  lightHasBrightness,
   lightHasColor,
   lightHasColorTemp,
   list,
@@ -82,7 +81,7 @@ const obj = (properties: Record<string, JSONSchema>): JSONSchema => ({
   properties,
 });
 
-export const WIDGETS: WidgetDef[] = [
+const WIDGETS: WidgetDef[] = [
   // ---------- climate ----------
   tile("climate.compact", ["climate"], "Current temperature and a target stepper."),
   {
@@ -572,7 +571,7 @@ function isDefault(w: WidgetDef, st: State | undefined): boolean {
   return typeof w.isDefault === "function" ? w.isDefault(st) : !!w.isDefault;
 }
 
-export function defaultWidget(entityId: string, st: State | undefined): WidgetDef {
+function defaultWidget(entityId: string, st: State | undefined): WidgetDef {
   return widgetsFor(entityId, st).find((w) => isDefault(w, st)) ?? BY_ID.get("tile")!;
 }
 

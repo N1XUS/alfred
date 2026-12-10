@@ -12,7 +12,7 @@ import type { State } from "../../api/types.ts";
 import { entity } from "../../api/ws.ts";
 import { climateLimits, climateTarget } from "../caps.ts";
 import { TONE } from "../arc.tsx";
-import { FIELD, FIELD_CLASS } from "../../components/common.tsx";
+import { FIELD_CLASS } from "../../components/common.tsx";
 import { Tip } from "../../components/Tip.tsx";
 
 export const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
@@ -49,7 +49,7 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const minutes = (t: string) => (TIME.test(t) ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) : t === "24:00" ? 1440 : NaN);
 const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
-export function readSchedule(st: State | undefined): Record<Day, Block[]> {
+function readSchedule(st: State | undefined): Record<Day, Block[]> {
   const raw = st?.attributes.schedule as Record<string, unknown> | undefined;
   const out = {} as Record<Day, Block[]>;
   for (const d of DAYS) {
@@ -73,7 +73,7 @@ function toDraft(s: Record<Day, Block[]>): Draft {
 }
 
 /** Problems of one day: bad times, empty / reversed blocks, overlaps. */
-export function dayErrors(blocks: Block[]): string[] {
+function dayErrors(blocks: Block[]): string[] {
   const errs: string[] = [];
   const sorted = [...blocks].sort((a, b) => minutes(a.from) - minutes(b.from));
   sorted.forEach((b, i) => {

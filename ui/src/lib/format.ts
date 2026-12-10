@@ -205,8 +205,3 @@ export function isActive(st: State | undefined): boolean {
       return s === "on" || s === "open" || s === "home" || s === "playing";
   }
 }
-
-/** ISO string of `hours` ago. */
-export function hoursAgo(hours: number): string {
-  return new Date(Date.now() - hours * 3600_000).toISOString();
-}

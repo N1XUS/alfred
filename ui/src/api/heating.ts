@@ -13,13 +13,13 @@ export type EmitterKind =
   "trv" | "radiator" | "underfloor" | "electric_screed" | "electric_mat" | "ir_panel" | "convector" | "air_conditioner" | "wall_heating";
 export type TariffLevel = "cheap" | "normal" | "expensive";
 
-export interface Band {
+interface Band {
   min: number;
   ideal: number;
   max: number;
 }
 
-export interface EmitterStatus {
+interface EmitterStatus {
   id: string;
   name: string;
   kind: EmitterKind;
@@ -102,7 +102,7 @@ export interface DhwStatus {
   today_kwh: number;
 }
 
-export interface BufferStatus {
+interface BufferStatus {
   name: string;
   area_id: string | null;
   entity_id: string;
@@ -119,7 +119,7 @@ export interface BufferStatus {
   valve: number | null;
 }
 
-export interface Decision {
+interface Decision {
   from: string;
   to: string;
   subject: string;
@@ -128,7 +128,7 @@ export interface Decision {
   saved: number;
 }
 
-export interface HeatingPlan {
+interface HeatingPlan {
   times: string[];
   price: number[];
   /** Total planned heating power per step. */
@@ -159,7 +159,7 @@ export interface HeatingStatus {
 }
 
 /** GET /api/heating/live: compact per-room render data (polled by the 3D house view). */
-export interface HeatingLive {
+interface HeatingLive {
   zones: {
     id: string;
     name: string;
@@ -211,7 +211,7 @@ export const heatingError = signal("");
 
 let inflight: Promise<void> | null = null;
 /** (Re)load GET /api/heating into `heating`. Concurrent calls share one request. */
-export function loadHeating(): Promise<void> {
+function loadHeating(): Promise<void> {
   if (inflight) return inflight;
   const p = heatingApi
     .status()

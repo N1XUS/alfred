@@ -3,7 +3,7 @@ import { request } from "./client.ts";
 import type { Dict } from "./types.ts";
 
 export type McpScope = "read" | "control" | "admin";
-export const MCP_SCOPES: McpScope[] = ["read", "control", "admin"];
+const MCP_SCOPES: McpScope[] = ["read", "control", "admin"];
 
 export interface McpInfo {
   endpoint_lan: string;
@@ -29,7 +29,7 @@ export interface McpToken {
   client: string | null;
 }
 
-export interface McpTokenCreate {
+interface McpTokenCreate {
   name: string;
   scope: McpScope;
   allow_sensitive?: boolean;
@@ -38,7 +38,7 @@ export interface McpTokenCreate {
   expires_days?: number;
 }
 
-export interface McpCreatedToken {
+interface McpCreatedToken {
   id: string;
   name: string;
   scope: McpScope;
@@ -75,7 +75,7 @@ export interface McpConfirmation {
   args: Dict;
 }
 
-export interface McpApproveResult {
+interface McpApproveResult {
   ok: boolean;
   result?: unknown;
   error?: string;

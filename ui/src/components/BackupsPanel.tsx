@@ -134,8 +134,6 @@ export function BackupsPanel() {
     const yes = await confirm({
       title: "Delete this backup?",
       body: `${b.name} is removed from the hub. Copies on a folder or WebDAV stay.`,
-      confirmLabel: "Delete",
-      danger: true,
     });
     if (!yes) return;
     await attempt(async () => seed(await api.deleteBackup(b.name)), "Could not delete", "Backup deleted");

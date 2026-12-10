@@ -14,9 +14,9 @@ import { connection, subscribeEvents } from "../api/ws.ts";
 import { PERMIT_JOIN_MAX, refreshZigbee, zigbeeApi, type Z2mLiveEvent } from "../api/zigbee.ts";
 import { mmss } from "../lib/format.ts";
 
-export type JoinStatus = "joined" | "interviewing" | "successful" | "failed";
+type JoinStatus = "joined" | "interviewing" | "successful" | "failed";
 
-export interface JoinedDevice {
+interface JoinedDevice {
   ieee: string;
   name: string;
   status: JoinStatus;
@@ -27,7 +27,7 @@ export interface JoinedDevice {
 }
 
 /** Fold one `zigbee2mqtt_event` into the joined list (pure). */
-export function applyJoinEvent(list: JoinedDevice[], ev: Z2mLiveEvent): JoinedDevice[] {
+function applyJoinEvent(list: JoinedDevice[], ev: Z2mLiveEvent): JoinedDevice[] {
   const d = ev.data ?? {};
   const ieee = d.ieee_address ?? d.friendly_name;
   if (!ieee) return list;

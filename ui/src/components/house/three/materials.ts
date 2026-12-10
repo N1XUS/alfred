@@ -76,7 +76,6 @@ export interface Mats {
 
 export const HEAT = new Color("#ff9a4d");
 export const COOL = new Color("#5fd7ff");
-export const NEON = new Color("#7fb0ff");
 
 export function createMats(): Mats {
   const std = (o: ConstructorParameters<typeof MeshStandardMaterial>[0]) => new MeshStandardMaterial({ roughness: 0.85, metalness: 0, ...o });

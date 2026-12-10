@@ -201,7 +201,6 @@ export function AutomationEditor(props: { id: string | null }) {
       title: "Discard unsaved changes?",
       body: "This automation has changes that are not saved yet.",
       confirmLabel: "Discard",
-      danger: true,
     });
   clientEffect(() => {
     const off = guardLeave(() => !isDirty() || confirmDiscard());
@@ -389,8 +388,6 @@ export function AutomationEditor(props: { id: string | null }) {
     const yes = await confirm({
       title: `Delete “${alias()}”?`,
       body: "This cannot be undone.",
-      confirmLabel: "Delete",
-      danger: true,
     });
     if (!yes) return;
     const ok = await attempt(() => api.deleteAutomation(props.id!), "Could not delete automation", "Automation deleted");

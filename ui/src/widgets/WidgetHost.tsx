@@ -8,7 +8,7 @@ import { entityChoice, ensurePrefs } from "./prefs.ts";
 import { resolveOptions, resolveSize, resolveWidget } from "./registry.ts";
 import type { WidgetSize } from "./types.ts";
 
-export interface EntityWidgetProps {
+interface EntityWidgetProps {
   entityId: string;
   /** Dashboard card override; when absent the entity default (or domain default) is used. */
   widget?: string;

@@ -35,7 +35,7 @@ function hourly(list: Slot[]): Slot[] {
   return [...by.entries()].map(([k, e]) => ({ start: list.find((s) => s.start.startsWith(k))!.start, value: e.sum / e.n }));
 }
 
-export function PriceBars(props: { entityId: string; tomorrow?: boolean }) {
+function PriceBars(props: { entityId: string; tomorrow?: boolean }) {
   const st = entity(props.entityId);
   const unit = () => String(st()?.attributes.unit_of_measurement ?? "");
   const today = computed(() => hourly(slots(st()?.attributes.raw_today)));
