@@ -3,6 +3,8 @@
 
 use crate::core::Attributes;
 use crate::integrations::demo::fmt_num;
+use crate::integrations::light::color::hsv_to_rgb;
+use crate::integrations::light::LightCmd;
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Map, Value};
 
@@ -436,40 +438,6 @@ pub fn format_color(fmt: ColorFormat, hue: f64, sat: f64, val: f64) -> String {
     }
 }
 
-pub fn hsv_to_rgb(h: f64, s: f64, v: f64) -> [u8; 3] {
-    let c = v * s;
-    let hp = h.rem_euclid(360.0) / 60.0;
-    let x = c * (1.0 - (hp % 2.0 - 1.0).abs());
-    let (r, g, b) = match hp as u32 {
-        0 => (c, x, 0.0),
-        1 => (x, c, 0.0),
-        2 => (0.0, c, x),
-        3 => (0.0, x, c),
-        4 => (x, 0.0, c),
-        _ => (c, 0.0, x),
-    };
-    let m = v - c;
-    [((r + m) * 255.0).round() as u8, ((g + m) * 255.0).round() as u8, ((b + m) * 255.0).round() as u8]
-}
-
-pub fn rgb_to_hs(rgb: [f64; 3]) -> (f64, f64) {
-    let [r, g, b] = rgb.map(|c| c.clamp(0.0, 255.0) / 255.0);
-    let max = r.max(g).max(b);
-    let min = r.min(g).min(b);
-    let d = max - min;
-    let h = if d == 0.0 {
-        0.0
-    } else if max == r {
-        60.0 * ((g - b) / d).rem_euclid(6.0)
-    } else if max == g {
-        60.0 * ((b - r) / d + 2.0)
-    } else {
-        60.0 * ((r - g) / d + 4.0)
-    };
-    let s = if max == 0.0 { 0.0 } else { d / max };
-    (h, s)
-}
-
 // ------------------------------------------------------------------ state
 
 /// Attributes known without any data (units, device classes), so offline
@@ -765,23 +733,20 @@ fn climate_mode(c: &ClimateCfg, mode: &str, out: &mut Dps) -> Result<()> {
 }
 
 fn light_on(l: &LightCfg, data: &Map<String, Value>, dps: &Dps, out: &mut Dps) -> Result<()> {
-    let bri = dnum(data, "brightness").or_else(|| dnum(data, "brightness_pct").map(|p| p * 2.55)).map(|b| b.clamp(0.0, 255.0));
-    if bri.map(|b| b < 0.5) == Some(true) {
+    let cur_bri = match (l.mode.as_ref().and_then(|d| dps.get(d)).and_then(Value::as_str), l.color.as_ref().and_then(|d| dps.get(d)).and_then(Value::as_str).and_then(|c| parse_color(l.color_format, c))) {
+        (Some("colour"), Some((_, _, v))) => Some((v * 255.0).round().clamp(1.0, 255.0) as u8),
+        _ => l.brightness.as_ref().and_then(|d| num(dps.get(d))).map(|b| to_255(b, l.brightness_min, l.brightness_max) as u8),
+    };
+    let c = LightCmd::parse("turn_on", data, cur_bri)?;
+    if !c.on {
         return command(&Spec { key: String::new(), name: None, kind: Kind::Light(l.clone()) }, "turn_off", data, dps).map(|m| out.extend(m));
     }
+    let bri = c.level.map(|v| v * 255.0);
     if let Some(d) = &l.switch {
         out.insert(d.clone(), json!(true));
     }
-    let hs = data
-        .get("hs_color")
-        .and_then(Value::as_array)
-        .filter(|a| a.len() == 2)
-        .map(|a| (num(a.first()).unwrap_or(0.0), num(a.get(1)).unwrap_or(0.0) / 100.0))
-        .or_else(|| {
-            let rgb = data.get("rgb_color").and_then(Value::as_array).filter(|a| a.len() == 3)?;
-            Some(rgb_to_hs([num(rgb.first())?, num(rgb.get(1))?, num(rgb.get(2))?]))
-        });
-    let kelvin = dnum(data, "color_temp_kelvin").or_else(|| dnum(data, "kelvin")).or_else(|| dnum(data, "color_temp").filter(|m| *m > 0.0).map(|m| 1e6 / m));
+    let hs = c.hs.map(|(h, s)| (h, s / 100.0));
+    let kelvin = c.kelvin.map(f64::from);
     let cur_color = l.color.as_ref().and_then(|d| dps.get(d)).and_then(Value::as_str).and_then(|c| parse_color(l.color_format, c));
     let cur_mode = l.mode.as_ref().and_then(|d| dps.get(d)).and_then(Value::as_str).unwrap_or("white");
     let set_mode = |out: &mut Dps, m: &str| {
@@ -789,7 +754,7 @@ fn light_on(l: &LightCfg, data: &Map<String, Value>, dps: &Dps, out: &mut Dps) -
             out.insert(d.clone(), json!(m));
         }
     };
-    if let Some(e) = data.get("effect").and_then(Value::as_str) {
+    if let Some(e) = c.effect.as_deref() {
         if !l.effects.iter().any(|x| x == e) {
             bail!("unsupported effect {e}");
         }

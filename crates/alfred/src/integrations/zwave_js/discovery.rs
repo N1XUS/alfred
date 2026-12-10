@@ -4,7 +4,8 @@
 
 use super::model::*;
 use crate::core::Attributes;
-use crate::integrations::mqtt::discovery::{hs_to_rgb, rgb_to_hs, xy_to_rgb};
+use crate::integrations::light::color::rgb_to_hs;
+use crate::integrations::light::LightCmd;
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Map, Value};
 
@@ -599,19 +600,12 @@ pub fn command(node: &Node, spec: &Spec, service: &str, data: &Map<String, Value
         (Kind::Light { rgb, white }, "turn_on") => {
             let mut v = vec![];
             let color_id = || node.get(CC_COLOR_SWITCH, ep, "targetColor").map(|t| t.id.clone()).unwrap_or_else(|| ValueId::new(CC_COLOR_SWITCH, ep, "targetColor", Value::Null));
-            let rgb_req = if let Some(c) = data.get("rgb_color").and_then(Value::as_array) {
-                let c: Vec<i64> = c.iter().filter_map(Value::as_i64).collect();
-                (c.len() == 3).then(|| [c[0], c[1], c[2]])
-            } else if let Some(c) = data.get("hs_color").and_then(Value::as_array) {
-                let c: Vec<f64> = c.iter().filter_map(Value::as_f64).collect();
-                (c.len() == 2).then(|| hs_to_rgb(c[0], c[1]))
-            } else if let Some(c) = data.get("xy_color").and_then(Value::as_array) {
-                let c: Vec<f64> = c.iter().filter_map(Value::as_f64).collect();
-                (c.len() == 2).then(|| xy_to_rgb(c[0], c[1]))
-            } else {
-                None
-            };
-            if let Some([r, g, b]) = rgb_req {
+            let cur = z.num().filter(|l| *l > 0.0).map(|l| (l.min(99.0) * 255.0 / 99.0).round() as u8);
+            let c = LightCmd::parse(service, data, cur)?;
+            if !c.on {
+                return Ok(vec![SetValue { id: target_of(node, z, "targetValue"), value: json!(0), options: transition(data) }]);
+            }
+            if let Some([r, g, b]) = c.rgb {
                 if !*rgb {
                     bail!("{} does not support color", spec.name);
                 }
@@ -621,11 +615,11 @@ pub fn command(node: &Node, spec: &Spec, service: &str, data: &Map<String, Value
                     c["coldWhite"] = json!(0);
                 }
                 v.push(SetValue { id: color_id(), value: c, options: transition(data) });
-            } else if let Some(k) = num(data, "color_temp_kelvin").or_else(|| num(data, "kelvin")).or_else(|| num(data, "color_temp").map(|m| 1e6 / m.max(1.0))) {
+            } else if let Some(k) = c.kelvin {
                 if !*white {
                     bail!("{} does not support color temperature", spec.name);
                 }
-                let ratio = ((k - 2700.0) / 3800.0).clamp(0.0, 1.0);
+                let ratio = ((f64::from(k) - 2700.0) / 3800.0).clamp(0.0, 1.0);
                 let cw = (ratio * 255.0).round() as i64;
                 let mut c = json!({ "warmWhite": 255 - cw, "coldWhite": cw });
                 if *rgb {
@@ -635,10 +629,8 @@ pub fn command(node: &Node, spec: &Spec, service: &str, data: &Map<String, Value
                 }
                 v.push(SetValue { id: color_id(), value: c, options: transition(data) });
             }
-            let bri = num(data, "brightness").map(|b| b / 255.0 * 99.0).or_else(|| num(data, "brightness_pct").map(|p| p * 0.99));
-            let level = match bri {
-                Some(l) if l <= 0.0 => 0,
-                Some(l) => (l.round() as i64).clamp(1, 99),
+            let level = match c.level {
+                Some(l) => ((l * 99.0).round() as i64).clamp(1, 99),
                 None => 255, // restore the previous level
             };
             v.push(SetValue { id: target_of(node, z, "targetValue"), value: json!(level), options: transition(data) });

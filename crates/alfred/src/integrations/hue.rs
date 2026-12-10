@@ -16,7 +16,8 @@
 //! FLASH, EFFECT), `effect_list`, `effect`, plus `gradient_points_capable` and
 //! `dynamics_speed` from v2. Service `hue.set_gradient` sets gradient colours.
 
-use super::mqtt::discovery::{rgb_to_xy, xy_to_rgb};
+use super::light::color::{kelvin_to_mired, mired_to_kelvin, rgb_to_xy, xy_to_rgb};
+use super::light::LightCmd;
 use super::{Integration, SetupCtx};
 use crate::core::features::light as lf;
 use crate::core::registry::Device;
@@ -125,8 +126,8 @@ pub fn light_state(light: &Value, v2: Option<&V2Light>) -> (String, Attributes) 
     if let Some(ct) = light["capabilities"]["control"]["ct"].as_object() {
         if let (Some(min), Some(max)) = (ct.get("min").and_then(Value::as_f64), ct.get("max").and_then(Value::as_f64)) {
             if min > 0.0 && max > 0.0 {
-                a.insert("min_color_temp_kelvin".into(), json!((1e6 / max).round() as i64));
-                a.insert("max_color_temp_kelvin".into(), json!((1e6 / min).round() as i64));
+                a.insert("min_color_temp_kelvin".into(), json!(mired_to_kelvin(max).round() as i64));
+                a.insert("max_color_temp_kelvin".into(), json!(mired_to_kelvin(min).round() as i64));
             }
         }
     }
@@ -174,7 +175,7 @@ pub fn light_state(light: &Value, v2: Option<&V2Light>) -> (String, Attributes) 
     match st["colormode"].as_str() {
         Some("ct") => {
             if let Some(ct) = st["ct"].as_f64().filter(|c| *c > 0.0) {
-                a.insert("color_temp_kelvin".into(), json!((1e6 / ct).round() as i64));
+                a.insert("color_temp_kelvin".into(), json!(mired_to_kelvin(ct).round() as i64));
             }
             a.insert("color_mode".into(), json!("color_temp"));
         }
@@ -202,7 +203,8 @@ pub fn light_state(light: &Value, v2: Option<&V2Light>) -> (String, Attributes) 
 }
 
 /// Body for `PUT /lights/<id>/state` (effects are light specific, see [`effect_plan`]).
-pub fn command_body(service: &str, data: &Map<String, Value>) -> Result<Value> {
+/// `current` is the light's brightness (0-255) for `brightness_step*`.
+pub fn command_body(service: &str, data: &Map<String, Value>, current: Option<u8>) -> Result<Value> {
     let num = |k: &str| data.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()));
     let mut b = Map::new();
     match service {
@@ -210,20 +212,19 @@ pub fn command_body(service: &str, data: &Map<String, Value>) -> Result<Value> {
             b.insert("on".into(), json!(false));
         }
         "turn_on" => {
-            let bri = num("brightness").map(|v| v.clamp(0.0, 255.0)).or_else(|| num("brightness_pct").map(|p| p.clamp(0.0, 100.0) * 2.55));
-            if bri == Some(0.0) {
+            let c = LightCmd::parse(service, data, current)?;
+            if !c.on {
                 b.insert("on".into(), json!(false));
             } else {
                 b.insert("on".into(), json!(true));
-                if let Some(v) = bri {
-                    b.insert("bri".into(), json!((v * 254.0 / 255.0).round().clamp(1.0, 254.0) as i64));
+                if let Some(l) = c.level {
+                    b.insert("bri".into(), json!((l * 254.0).round().clamp(1.0, 254.0) as i64));
                 }
-                if let Some(k) = num("color_temp_kelvin").filter(|k| *k > 0.0) {
-                    b.insert("ct".into(), json!((1e6 / k).round().clamp(153.0, 500.0) as i64));
+                if let Some(k) = c.kelvin {
+                    b.insert("ct".into(), json!(kelvin_to_mired(f64::from(k)).round().clamp(153.0, 500.0) as i64));
                 }
-                if let Some(rgb) = data.get("rgb_color").and_then(Value::as_array).filter(|a| a.len() == 3) {
-                    let c: Vec<i64> = rgb.iter().map(|v| v.as_f64().unwrap_or(0.0).round().clamp(0.0, 255.0) as i64).collect();
-                    let (x, y) = rgb_to_xy([c[0], c[1], c[2]]);
+                if let Some(rgb) = c.rgb {
+                    let (x, y) = c.xy.unwrap_or_else(|| rgb_to_xy(rgb.map(i64::from)));
                     b.insert("xy".into(), json!([x, y]));
                 }
             }
@@ -295,7 +296,7 @@ fn optimistic(mut a: Attributes, body: &Value, effect: Option<&str>) -> (&'stati
         a.insert("brightness".into(), json!((b * 255.0 / 254.0).round() as i64));
     }
     if let Some(ct) = body["ct"].as_f64().filter(|c| *c > 0.0) {
-        a.insert("color_temp_kelvin".into(), json!((1e6 / ct).round() as i64));
+        a.insert("color_temp_kelvin".into(), json!(mired_to_kelvin(ct).round() as i64));
         a.insert("color_mode".into(), json!("color_temp"));
         a.remove("xy_color");
         a.remove("rgb_color");
@@ -444,7 +445,6 @@ struct HueOwner(Arc<Bridge>);
 
 impl HueOwner {
     async fn light_service(&self, hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
-        let base = command_body(&call.service, &call.data)?;
         let effect = match call.data.get("effect") {
             None | Some(Value::Null) => None,
             Some(Value::String(s)) if call.service == "turn_on" => Some(s.as_str()),
@@ -455,7 +455,9 @@ impl HueOwner {
             let Some(lid) = self.0.lights.lock().get(id).cloned() else { continue };
             let attrs = hub.states.get(id).map(|s| s.attributes).unwrap_or_default();
             let v2l = self.0.v2_light(&lid);
-            let mut body = base.clone();
+            let on = hub.states.get(id).is_some_and(|s| s.state == "on");
+            let cur = attrs.get("brightness").and_then(Value::as_f64).filter(|_| on).map(|b| b.round().clamp(0.0, 255.0) as u8);
+            let mut body = command_body(&call.service, &call.data, cur)?;
             let mut v2_body = None;
             if let Some(e) = effect {
                 let list: Vec<String> = attrs.get("effect_list").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
@@ -787,16 +789,27 @@ mod tests {
     #[test]
     fn builds_commands() {
         let d = obj(json!({"brightness_pct": 100, "color_temp_kelvin": 2700, "transition": 1.5}));
-        assert_eq!(command_body("turn_on", &d).unwrap(), json!({"on": true, "bri": 254, "ct": 370, "transitiontime": 15}));
+        assert_eq!(command_body("turn_on", &d, None).unwrap(), json!({"on": true, "bri": 254, "ct": 370, "transitiontime": 15}));
         let d = obj(json!({"rgb_color": [255, 0, 0]}));
-        let b = command_body("turn_on", &d).unwrap();
+        let b = command_body("turn_on", &d, None).unwrap();
         assert!(b["xy"][0].as_f64().unwrap() > 0.6);
-        assert_eq!(command_body("turn_off", &Map::new()).unwrap(), json!({"on": false}));
-        assert_eq!(command_body("turn_on", &obj(json!({"flash": "short"}))).unwrap(), json!({"on": true, "alert": "select"}));
-        assert_eq!(command_body("turn_off", &obj(json!({"flash": "long"}))).unwrap(), json!({"on": false, "alert": "lselect"}));
-        assert!(command_body("turn_on", &obj(json!({"flash": "medium"}))).is_err());
-        assert!(command_body("toggle_party", &Map::new()).is_err());
+        assert_eq!(command_body("turn_off", &Map::new(), None).unwrap(), json!({"on": false}));
+        assert_eq!(command_body("turn_on", &obj(json!({"flash": "short"})), None).unwrap(), json!({"on": true, "alert": "select"}));
+        assert_eq!(command_body("turn_off", &obj(json!({"flash": "long"})), None).unwrap(), json!({"on": false, "alert": "lselect"}));
+        assert!(command_body("turn_on", &obj(json!({"flash": "medium"})), None).is_err());
+        assert!(command_body("toggle_party", &Map::new(), None).is_err());
         assert_eq!(api_error(&json!([{"error": {"type": 1, "description": "unauthorized user"}}])).as_deref(), Some("unauthorized user"));
+    }
+
+    #[test]
+    fn builds_commands_from_shared_light_cmd() {
+        // Gained via LightCmd: kelvin / mireds, hs, xy and brightness steps.
+        assert_eq!(command_body("turn_on", &obj(json!({"kelvin": 4000})), None).unwrap()["ct"], 250);
+        assert_eq!(command_body("turn_on", &obj(json!({"color_temp": 250})), None).unwrap()["ct"], 250);
+        assert_eq!(command_body("turn_on", &obj(json!({"xy_color": [0.5, 0.4]})), None).unwrap()["xy"], json!([0.5, 0.4]));
+        assert!(command_body("turn_on", &obj(json!({"hs_color": [0, 100]})), None).unwrap()["xy"][0].as_f64().unwrap() > 0.6);
+        assert_eq!(command_body("turn_on", &obj(json!({"brightness_step": -28})), Some(128)).unwrap()["bri"], 100);
+        assert_eq!(command_body("turn_on", &obj(json!({"brightness_step_pct": -100})), Some(128)).unwrap(), json!({"on": false}));
     }
 
     #[test]

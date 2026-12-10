@@ -203,6 +203,21 @@ fn light_brightness_scaling_and_hsv() {
 }
 
 #[test]
+fn light_command_shared_parser() {
+    // Gained via LightCmd: kelvin / color_temp mireds, xy colour, brightness steps.
+    let l = &specs(json!({"type": "light"}))[0];
+    let cur = d(json!({"20": true, "21": "white", "22": 505}));
+    assert_eq!(command(l, "turn_on", &d(json!({"kelvin": 6500})), &cur).unwrap(), d(json!({"20": true, "21": "white", "23": 1000})));
+    assert_eq!(command(l, "turn_on", &d(json!({"color_temp": 250})), &cur).unwrap(), d(json!({"20": true, "21": "white", "23": 342})));
+    assert_eq!(command(l, "turn_on", &d(json!({"brightness_step": 127})), &cur).unwrap(), d(json!({"20": true, "22": 1000})));
+    assert_eq!(command(l, "turn_on", &d(json!({"brightness_step_pct": -100})), &cur).unwrap(), d(json!({"20": false})));
+    let colour = d(json!({"20": true, "21": "colour", "24": "007803e801f4"}));
+    assert_eq!(command(l, "turn_on", &d(json!({"brightness_step": -64})), &colour).unwrap(), d(json!({"20": true, "24": "007803e800fb"})));
+    let xy = command(l, "turn_on", &d(json!({"xy_color": [0.17, 0.7]})), &cur).unwrap();
+    assert_eq!(xy["21"], "colour");
+}
+
+#[test]
 fn plug_cover_climate_fan_sensors() {
     let p = specs(json!({"type": "plug"}));
     assert_eq!(p.iter().map(|s| s.domain()).collect::<Vec<_>>(), vec!["switch", "sensor", "sensor", "sensor"]);

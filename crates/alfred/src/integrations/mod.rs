@@ -76,6 +76,7 @@ pub mod zwave_js;
 // Wi-Fi lights / plugs (local protocols).
 pub mod govee_light_local;
 pub mod lifx;
+pub mod light; // shared light.turn_on parsing + colour maths
 pub mod nanoleaf;
 pub mod tplink;
 pub mod wifi_common;

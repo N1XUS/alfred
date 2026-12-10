@@ -269,6 +269,11 @@ fn maps_color_bulb_and_cover() {
     assert_eq!(ct[1].value, json!(255), "no brightness → restore previous level");
     assert_eq!(disc::command(b, &l, "turn_on", &data(json!({"brightness_pct": 100}))).unwrap()[0].value, json!(99));
     assert_eq!(disc::command(b, &l, "turn_off", &Map::new()).unwrap()[0].value, json!(0));
+    // Gained via LightCmd: brightness steps (current 255 - 51 → 204 → level 79), float rgb.
+    assert_eq!(disc::command(b, &l, "turn_on", &data(json!({"brightness_step": -51}))).unwrap()[0].value, json!(79));
+    assert_eq!(disc::command(b, &l, "turn_on", &data(json!({"brightness_step_pct": -100}))).unwrap()[0].value, json!(0));
+    let rgb = disc::command(b, &l, "turn_on", &data(json!({"rgb_color": [255.0, 0.0, 0.0]}))).unwrap();
+    assert_eq!(rgb[0].value["red"], json!(255));
 
     let s = &n.nodes[&16];
     let c = find(s, "cover", "Roller Shutter");

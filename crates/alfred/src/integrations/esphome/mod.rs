@@ -9,6 +9,8 @@ pub mod frame;
 pub mod proto;
 pub mod voice;
 
+use super::light::color::{kelvin_to_mired, mired_to_kelvin};
+use super::light::LightCmd;
 use super::{Integration, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{features, slugify, Attributes, Context, EntityOwner, Hub, ServiceCall, State, STATE_UNAVAILABLE, STATE_UNKNOWN};
@@ -248,8 +250,8 @@ impl Info {
                 a.insert("supported_color_modes".into(), json!(names));
                 a.insert("supported_features".into(), json!(self.supported_features()));
                 if modes.iter().any(|m| m & (cap::COLOR_TEMPERATURE | cap::COLD_WARM_WHITE) != 0) && l.min_mireds > 0.0 && l.max_mireds > 0.0 {
-                    a.insert("min_color_temp_kelvin".into(), json!((1e6 / f64::from(l.max_mireds)).round() as i64));
-                    a.insert("max_color_temp_kelvin".into(), json!((1e6 / f64::from(l.min_mireds)).round() as i64));
+                    a.insert("min_color_temp_kelvin".into(), json!(mired_to_kelvin(f64::from(l.max_mireds)).round() as i64));
+                    a.insert("max_color_temp_kelvin".into(), json!(mired_to_kelvin(f64::from(l.min_mireds)).round() as i64));
                 }
                 if !l.effects.is_empty() {
                     a.insert("effect_list".into(), json!(l.effects));
@@ -441,7 +443,7 @@ pub fn render_state(info: &Info, msg: &StateMsg, friendly: &str) -> Option<(Stri
                     a.insert("rgb_color".into(), json!([c(m.red), c(m.green), c(m.blue)]));
                 }
                 if mode & (cap::COLOR_TEMPERATURE | cap::COLD_WARM_WHITE) != 0 && m.color_temperature > 0.0 {
-                    a.insert("color_temp_kelvin".into(), json!((1e6 / f64::from(m.color_temperature)).round() as i64));
+                    a.insert("color_temp_kelvin".into(), json!(mired_to_kelvin(f64::from(m.color_temperature)).round() as i64));
                 }
                 if !m.effect.is_empty() && m.effect != "None" {
                     a.insert("effect".into(), json!(m.effect));
@@ -537,32 +539,31 @@ pub fn build_command(info: &Info, service: &str, data: &Map<String, Value>, curr
             (id::LIGHT_COMMAND, enc(&c))
         }
         (Info::Light(_), "turn_on") => {
-            let mut c = LightCommandRequest { key, has_state: true, state: true, ..Default::default() };
-            let bri = num("brightness").map(|b| b.clamp(0.0, 255.0) / 255.0).or_else(|| num("brightness_pct").map(|p| p.clamp(0.0, 100.0) / 100.0));
-            if let Some(b) = bri {
-                if b <= 0.0 {
-                    c.state = false;
-                } else {
+            let cur = current.filter(|s| s.state == "on").and_then(|s| s.attributes.get("brightness")?.as_f64()).map(|b| b.round().clamp(0.0, 255.0) as u8);
+            let l = LightCmd::parse(service, data, cur)?;
+            let mut c = LightCommandRequest { key, has_state: true, state: l.on, ..Default::default() };
+            if l.on {
+                if let Some(b) = l.level {
                     c.has_brightness = true;
                     c.brightness = b as f32;
                 }
+                if let Some([r, g, b]) = l.rgb {
+                    let ch = |v: u8| (f64::from(v) / 255.0) as f32;
+                    c.has_rgb = true;
+                    (c.red, c.green, c.blue) = (ch(r), ch(g), ch(b));
+                }
+                if let Some(k) = l.kelvin {
+                    c.has_color_temperature = true;
+                    c.color_temperature = kelvin_to_mired(f64::from(k)) as f32;
+                }
+                if let Some(e) = l.effect {
+                    c.has_effect = true;
+                    c.effect = e;
+                }
             }
-            if let Some(rgb) = data.get("rgb_color").and_then(Value::as_array).filter(|a| a.len() == 3) {
-                let ch = |i: usize| (rgb[i].as_f64().unwrap_or(0.0).clamp(0.0, 255.0) / 255.0) as f32;
-                c.has_rgb = true;
-                (c.red, c.green, c.blue) = (ch(0), ch(1), ch(2));
-            }
-            if let Some(k) = num("color_temp_kelvin").filter(|k| *k > 0.0) {
-                c.has_color_temperature = true;
-                c.color_temperature = (1e6 / k) as f32;
-            }
-            if let Some(t) = num("transition") {
+            if let Some(t) = l.transition {
                 c.has_transition_length = true;
-                c.transition_length = (t.max(0.0) * 1000.0).round() as u32;
-            }
-            if let Some(e) = data.get("effect").and_then(Value::as_str) {
-                c.has_effect = true;
-                c.effect = e.to_owned();
+                c.transition_length = (t * 1000.0).round() as u32;
             }
             (id::LIGHT_COMMAND, enc(&c))
         }

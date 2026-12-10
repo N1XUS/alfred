@@ -3,6 +3,8 @@
 //! service → command payload building. Pure logic (templates need a hub).
 
 use crate::core::{features, Attributes, Hub};
+use crate::integrations::light::color::{self, hs_to_rgb, kelvin_to_mired, rgb_to_hs, rgb_to_xy, xy_to_rgb};
+use crate::integrations::light::LightCmd;
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
@@ -648,8 +650,8 @@ impl Disc {
                     a.insert("max_color_temp_kelvin".into(), json!(self.f("max_kelvin").unwrap_or(6535.0).round() as i64));
                 } else if modes.iter().any(|m| m == "color_temp") {
                     let (minm, maxm) = (self.f("min_mireds").unwrap_or(153.0).max(1.0), self.f("max_mireds").unwrap_or(500.0).max(1.0));
-                    a.insert("min_color_temp_kelvin".into(), json!((1e6 / maxm).round() as i64));
-                    a.insert("max_color_temp_kelvin".into(), json!((1e6 / minm).round() as i64));
+                    a.insert("min_color_temp_kelvin".into(), json!(color::mired_to_kelvin(maxm).round() as i64));
+                    a.insert("max_color_temp_kelvin".into(), json!(color::mired_to_kelvin(minm).round() as i64));
                 }
                 if let [only] = modes.as_slice() {
                     // Single-mode lights have a fixed color mode (HA does the same).
@@ -1038,7 +1040,7 @@ impl Disc {
         if self.color_temp_kelvin() || v > 1000.0 {
             v
         } else if v > 0.0 {
-            1e6 / v
+            color::mired_to_kelvin(v)
         } else {
             0.0
         }
@@ -1697,23 +1699,24 @@ impl Disc {
                 new.state = Some("off".into());
             }
             ("light", "turn_on") if self.json_schema() => {
+                let c = LightCmd::parse(service, data, light_current(rt))?;
                 let mut o = Map::new();
                 o.insert("state".into(), json!("ON"));
                 let modes = self.color_modes();
-                if let Some(b) = light_brightness(data) {
+                if let Some(b) = if c.on { c.brightness.map(f64::from) } else { Some(0.0) } {
                     o.insert("brightness".into(), json!((b / 255.0 * self.brightness_scale()).round() as i64));
                     new.attrs.insert("brightness".into(), json!(b.round() as i64));
                 }
-                let kelvin = num("color_temp_kelvin").or_else(|| num("kelvin")).or_else(|| num("color_temp").filter(|m| *m > 0.0).map(|m| 1e6 / m));
-                if let Some(k) = kelvin.filter(|k| *k > 0.0) {
-                    let v = if self.color_temp_kelvin() { k.round() } else { (1e6 / k).round() };
+                if let Some(k) = c.kelvin.map(f64::from) {
+                    let v = if self.color_temp_kelvin() { k.round() } else { kelvin_to_mired(k).round() };
                     o.insert("color_temp".into(), json!(v as i64));
                     new.attrs.insert("color_temp_kelvin".into(), json!(k.round() as i64));
                     new.attrs.insert("color_mode".into(), json!("color_temp"));
                 }
                 let has = |m: &str| modes.iter().any(|x| x == m);
-                if let Some((kind, a, b)) = pair_arg(data, "xy_color").map(|(a, b)| ("xy", a, b)).or_else(|| pair_arg(data, "hs_color").map(|(a, b)| ("hs", a, b))) {
-                    let rgb = if kind == "xy" { xy_to_rgb(a, b) } else { hs_to_rgb(a, b) };
+                let rgb = c.rgb.map(|x| x.map(i64::from));
+                if let (Some(kind @ ("xy" | "hs")), Some(rgb)) = (c.color_input, rgb) {
+                    let (a, b) = if kind == "xy" { c.xy.unwrap_or_default() } else { c.hs.unwrap_or_default() };
                     let color = if kind == "xy" && has("xy") {
                         json!({"x": a, "y": b})
                     } else if kind == "hs" && has("hs") {
@@ -1731,7 +1734,7 @@ impl Disc {
                     new.attrs.insert(format!("{kind}_color"), json!([a, b]));
                     new.attrs.insert("rgb_color".into(), json!(rgb));
                     new.attrs.insert("color_mode".into(), json!(kind));
-                } else if let Some(rgb) = rgb_arg(data) {
+                } else if let Some(rgb) = rgb {
                     let color = if modes.iter().any(|m| m == "rgb" || m == "rgbw" || m == "rgbww") {
                         json!({"r": rgb[0], "g": rgb[1], "b": rgb[2]})
                     } else if modes.iter().any(|m| m == "xy") {
@@ -1748,22 +1751,23 @@ impl Disc {
                 if let Some(t) = num("transition") {
                     o.insert("transition".into(), json!(t));
                 }
-                if let Some(e) = data.get("effect").and_then(Value::as_str) {
+                if let Some(e) = &c.effect {
                     o.insert("effect".into(), json!(e));
                     new.attrs.insert("effect".into(), json!(e));
                 }
                 self.json_flash(data, &mut o);
                 out.push((need(&cmd_topic)?, Value::Object(o).to_string()));
-                new.state = Some(if light_brightness(data) == Some(0.0) { "off" } else { "on" }.into());
+                new.state = Some(if c.on { "on" } else { "off" }.into());
             }
             ("light", "turn_off") => {
                 out.push((need(&cmd_topic)?, self.s_or("payload_off", "OFF")));
                 new.state = Some("off".into());
             }
             ("light", "turn_on") => {
+                let c = LightCmd::parse(service, data, light_current(rt))?;
                 let mut extra: Vec<(String, String)> = vec![];
                 let mut sent_brightness = false;
-                if let Some(b) = light_brightness(data) {
+                if let Some(b) = if c.on { c.brightness.map(f64::from) } else { Some(0.0) } {
                     if let Some(t) = self.s("brightness_command_topic") {
                         let v = (b / 255.0 * self.brightness_scale()).round() as i64;
                         extra.push((t, self.cmd_template(hub, "brightness_command_template", json!(v))?));
@@ -1771,13 +1775,13 @@ impl Disc {
                     }
                     new.attrs.insert("brightness".into(), json!(b.round() as i64));
                 }
-                if let (Some(k), Some(t)) = (num("color_temp_kelvin").filter(|k| *k > 0.0), self.s("color_temp_command_topic")) {
-                    let v = if self.color_temp_kelvin() { k.round() } else { (1e6 / k).round() } as i64;
+                if let (Some(k), Some(t)) = (c.kelvin.map(f64::from), self.s("color_temp_command_topic")) {
+                    let v = if self.color_temp_kelvin() { k.round() } else { kelvin_to_mired(k).round() } as i64;
                     extra.push((t, self.cmd_template(hub, "color_temp_command_template", json!(v))?));
                     new.attrs.insert("color_temp_kelvin".into(), json!(k.round() as i64));
                     new.attrs.insert("color_mode".into(), json!("color_temp"));
                 }
-                if let Some(rgb) = rgb_arg(data) {
+                if let Some(rgb) = c.rgb.map(|x| x.map(i64::from)) {
                     if let Some(t) = self.s("rgb_command_topic") {
                         let p = match self.s("rgb_command_template") {
                             Some(tpl) => {
@@ -1791,16 +1795,22 @@ impl Disc {
                         };
                         extra.push((t, p));
                     } else if let Some(t) = self.s("xy_command_topic") {
-                        let (x, y) = rgb_to_xy(rgb);
+                        let (x, y) = c.xy.unwrap_or_else(|| rgb_to_xy(rgb));
                         extra.push((t, format!("{x},{y}")));
                     } else if let Some(t) = self.s("hs_command_topic") {
-                        let (h, s) = rgb_to_hs(rgb);
+                        let (h, s) = c.hs.unwrap_or_else(|| rgb_to_hs(rgb));
                         extra.push((t, format!("{h},{s}")));
                     }
+                    let kind = c.color_input.unwrap_or("rgb");
+                    match (kind, c.xy, c.hs) {
+                        ("xy", Some((x, y)), _) => new.attrs.insert("xy_color".into(), json!([x, y])),
+                        ("hs", _, Some((h, s))) => new.attrs.insert("hs_color".into(), json!([h, s])),
+                        _ => None,
+                    };
                     new.attrs.insert("rgb_color".into(), json!(rgb));
-                    new.attrs.insert("color_mode".into(), json!("rgb"));
+                    new.attrs.insert("color_mode".into(), json!(kind));
                 }
-                if let (Some(e), Some(t)) = (data.get("effect").and_then(Value::as_str), self.s("effect_command_topic")) {
+                if let (Some(e), Some(t)) = (c.effect.as_deref(), self.s("effect_command_topic")) {
                     extra.push((t, self.cmd_template(hub, "effect_command_template", json!(e))?));
                     new.attrs.insert("effect".into(), json!(e));
                 }
@@ -2308,110 +2318,9 @@ pub fn render_value(hub: &Arc<Hub>, template: &str, payload: &str) -> Result<Str
     crate::template::render(hub, template, &vars)
 }
 
-fn light_brightness(data: &Map<String, Value>) -> Option<f64> {
-    let num = |k: &str| data.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()));
-    num("brightness").map(|b| b.clamp(0.0, 255.0)).or_else(|| num("brightness_pct").map(|p| (p.clamp(0.0, 100.0) * 255.0 / 100.0).round()))
-}
-
-/// `[a, b]` numeric pair argument (`xy_color`, `hs_color`).
-fn pair_arg(data: &Map<String, Value>, k: &str) -> Option<(f64, f64)> {
-    match data.get(k)?.as_array()?.as_slice() {
-        [a, b] => Some((a.as_f64()?, b.as_f64()?)),
-        _ => None,
-    }
-}
-
-fn rgb_arg(data: &Map<String, Value>) -> Option<[i64; 3]> {
-    let a = data.get("rgb_color")?.as_array()?;
-    if a.len() != 3 {
-        return None;
-    }
-    let mut out = [0i64; 3];
-    for (i, v) in a.iter().enumerate() {
-        out[i] = v.as_f64()?.round().clamp(0.0, 255.0) as i64;
-    }
-    Some(out)
-}
-
-/// CIE xy (full brightness) → sRGB.
-pub fn xy_to_rgb(x: f64, y: f64) -> [i64; 3] {
-    if y <= 0.0 {
-        return [255, 255, 255];
-    }
-    let z = 1.0 - x - y;
-    let (yy, xx, zz) = (1.0, x / y, z / y);
-    let mut r = xx * 1.656492 - yy * 0.354851 - zz * 0.255038;
-    let mut g = -xx * 0.707196 + yy * 1.655397 + zz * 0.036152;
-    let mut b = xx * 0.051713 - yy * 0.121364 + zz * 1.011530;
-    let gamma = |c: f64| if c <= 0.0031308 { 12.92 * c } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
-    r = gamma(r).max(0.0);
-    g = gamma(g).max(0.0);
-    b = gamma(b).max(0.0);
-    let m = r.max(g).max(b);
-    if m > 1.0 {
-        r /= m;
-        g /= m;
-        b /= m;
-    }
-    [r, g, b].map(|c| (c * 255.0).round().clamp(0.0, 255.0) as i64)
-}
-
-/// sRGB → CIE xy.
-pub fn rgb_to_xy(rgb: [i64; 3]) -> (f64, f64) {
-    let lin = |c: i64| {
-        let c = c as f64 / 255.0;
-        if c > 0.04045 {
-            ((c + 0.055) / 1.055).powf(2.4)
-        } else {
-            c / 12.92
-        }
-    };
-    let (r, g, b) = (lin(rgb[0]), lin(rgb[1]), lin(rgb[2]));
-    let x = r * 0.664511 + g * 0.154324 + b * 0.162028;
-    let y = r * 0.283881 + g * 0.668433 + b * 0.047685;
-    let z = r * 0.000088 + g * 0.072310 + b * 0.986039;
-    let s = x + y + z;
-    if s == 0.0 {
-        return (0.3227, 0.329);
-    }
-    let r4 = |v: f64| (v * 10000.0).round() / 10000.0;
-    (r4(x / s), r4(y / s))
-}
-
-/// Hue (0-360) / saturation (0-100) → RGB at full value.
-pub fn hs_to_rgb(h: f64, s: f64) -> [i64; 3] {
-    let s = (s / 100.0).clamp(0.0, 1.0);
-    let h = h.rem_euclid(360.0) / 60.0;
-    let c = s;
-    let x = c * (1.0 - (h % 2.0 - 1.0).abs());
-    let (r, g, b) = match h as i64 {
-        0 => (c, x, 0.0),
-        1 => (x, c, 0.0),
-        2 => (0.0, c, x),
-        3 => (0.0, x, c),
-        4 => (x, 0.0, c),
-        _ => (c, 0.0, x),
-    };
-    let m = 1.0 - c;
-    [r, g, b].map(|v| ((v + m) * 255.0).round().clamp(0.0, 255.0) as i64)
-}
-
-pub fn rgb_to_hs(rgb: [i64; 3]) -> (f64, f64) {
-    let [r, g, b] = rgb.map(|c| c as f64 / 255.0);
-    let max = r.max(g).max(b);
-    let min = r.min(g).min(b);
-    let d = max - min;
-    let h = if d == 0.0 {
-        0.0
-    } else if max == r {
-        60.0 * ((g - b) / d).rem_euclid(6.0)
-    } else if max == g {
-        60.0 * ((b - r) / d + 2.0)
-    } else {
-        60.0 * ((r - g) / d + 4.0)
-    };
-    let s = if max == 0.0 { 0.0 } else { d / max * 100.0 };
-    ((h * 10.0).round() / 10.0, (s * 10.0).round() / 10.0)
+/// Current brightness (0-255) of a light that is on, for `brightness_step*`.
+fn light_current(rt: &Rt) -> Option<u8> {
+    rt.attrs.get("brightness").and_then(Value::as_f64).filter(|_| rt.state.as_deref() == Some("on")).map(|b| b.round().clamp(0.0, 255.0) as u8)
 }
 
 #[cfg(test)]
@@ -2581,6 +2490,27 @@ mod tests {
         let (msgs, opt) = s.build_commands(&h, "turn_on", &Map::new(), &Rt::default()).unwrap();
         assert_eq!(msgs, vec![("s/set".to_owned(), "ON".to_owned())]);
         assert_eq!(opt.unwrap().state.as_deref(), Some("on"));
+    }
+
+    #[tokio::test]
+    async fn light_commands_shared_parser() {
+        // Gained via LightCmd: brightness steps, kelvin / color_temp mireds and
+        // hs / xy colours on the default schema.
+        let (h, _d) = hub();
+        let d = Disc::new("light", None, "l", &obj(json!({"cmd_t": "l/set", "bri_cmd_t": "l/bri/set", "bri_scl": 100, "clr_temp_cmd_t": "l/ct/set", "hs_cmd_t": "l/hs/set"}))).unwrap();
+        let mut rt = Rt { state: Some("on".into()), ..Default::default() };
+        rt.attrs.insert("brightness".into(), json!(128));
+        let (msgs, _) = d.build_commands(&h, "turn_on", &data(json!({"brightness_step_pct": 10})), &rt).unwrap();
+        assert_eq!(msgs[0], ("l/bri/set".to_owned(), "60".to_owned()));
+        let (msgs, _) = d.build_commands(&h, "turn_on", &data(json!({"kelvin": 4000})), &rt).unwrap();
+        assert_eq!(msgs[0], ("l/ct/set".to_owned(), "250".to_owned()));
+        let (msgs, opt) = d.build_commands(&h, "turn_on", &data(json!({"hs_color": [120, 50]})), &rt).unwrap();
+        assert_eq!(msgs[0], ("l/hs/set".to_owned(), "120,50".to_owned()));
+        let opt = opt.unwrap();
+        assert_eq!((opt.attrs["color_mode"].clone(), opt.attrs["hs_color"].clone()), (json!("hs"), json!([120.0, 50.0])));
+        let j = Disc::new("light", None, "j", &obj(json!({"schema": "json", "cmd_t": "j/set", "sup_clrm": ["color_temp"]}))).unwrap();
+        let p: Value = serde_json::from_str(&j.build_commands(&h, "turn_on", &data(json!({"color_temp": 250})), &Rt::default()).unwrap().0[0].1).unwrap();
+        assert_eq!(p["color_temp"], 250);
     }
 
     #[tokio::test]
