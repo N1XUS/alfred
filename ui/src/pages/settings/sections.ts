@@ -1,6 +1,8 @@
+// i18n: strict
 // Settings sections (Settings page tabs and the search palette read the same list).
 import { FileInput, Globe, House, KeyRound, MapPinned, Mic, Server, ShieldCheck, Sparkles, Users } from "lucide";
 import type { IconData } from "../../lib/icons.ts";
+import { t } from "../../lib/i18n.ts";
 
 export type SectionId =
   | "general"
@@ -19,70 +21,118 @@ export const GROUPS: {
   items: { id: SectionId; label: string; hint: string; icon: IconData; admin?: boolean }[];
 }[] = [
   {
-    label: "Home",
+    get label() {
+      return t("settings.group.home");
+    },
     items: [
       {
         id: "general",
-        label: "General",
-        hint: "Name, location, units, theme",
+        get label() {
+          return t("settings.section.general");
+        },
+        get hint() {
+          return t("settings.section.general_hint");
+        },
         icon: House,
         admin: true,
       },
       {
         id: "areas",
-        label: "Areas",
-        hint: "Rooms and floors",
+        get label() {
+          return t("settings.section.areas");
+        },
+        get hint() {
+          return t("settings.section.areas_hint");
+        },
         icon: MapPinned,
         admin: true,
       },
     ],
   },
   {
-    label: "People",
+    get label() {
+      return t("settings.group.people");
+    },
     items: [
-      { id: "users", label: "Users", hint: "Who can sign in, roles", icon: Users, admin: true },
+      { id: "users", get label() {
+          return t("settings.section.users");
+        }, get hint() {
+          return t("settings.section.users_hint");
+        }, icon: Users, admin: true },
       {
         id: "tokens",
-        label: "Account & tokens",
-        hint: "Password, access tokens",
+        get label() {
+          return t("settings.section.tokens");
+        },
+        get hint() {
+          return t("settings.section.tokens_hint");
+        },
         icon: KeyRound,
       },
       {
         id: "security",
-        label: "Security",
-        hint: "Two-factor, failed sign-ins",
+        get label() {
+          return t("settings.section.security");
+        },
+        get hint() {
+          return t("settings.section.security_hint");
+        },
         icon: ShieldCheck,
       },
     ],
   },
   {
-    label: "Assistant",
+    get label() {
+      return t("settings.group.assistant");
+    },
     items: [
-      { id: "ai", label: "AI", hint: "Provider and model", icon: Sparkles, admin: true },
-      { id: "voice", label: "Voice", hint: "Speech in and out", icon: Mic, admin: true },
+      { id: "ai", get label() {
+          return t("settings.section.ai");
+        }, get hint() {
+          return t("settings.section.ai_hint");
+        }, icon: Sparkles, admin: true },
+      { id: "voice", get label() {
+          return t("settings.section.voice");
+        }, get hint() {
+          return t("settings.section.voice_hint");
+        }, icon: Mic, admin: true },
     ],
   },
   {
-    label: "System",
+    get label() {
+      return t("settings.group.system");
+    },
     items: [
       {
         id: "remote",
-        label: "Remote access",
-        hint: "Phones, HTTPS",
+        get label() {
+          return t("settings.section.remote");
+        },
+        get hint() {
+          return t("settings.section.remote_hint");
+        },
         icon: Globe,
         admin: true,
       },
       {
         id: "import",
-        label: "Import",
-        hint: "From Home Assistant",
+        get label() {
+          return t("settings.section.import");
+        },
+        get hint() {
+          return t("settings.section.import_hint");
+        },
         icon: FileInput,
         admin: true,
       },
       {
         id: "system",
-        label: "System",
-        hint: "Updates, backups, restart",
+        get label() {
+          return t("settings.section.system");
+        },
+        get hint() {
+          return t("settings.section.system_hint");
+        },
         icon: Server,
         admin: true,
       },
@@ -93,5 +143,9 @@ export const SECTIONS = GROUPS.flatMap((g) => g.items);
 
 /** Sections a user sees: members, restricted users and guests get their own account only. */
 export function sectionGroups(admin: boolean): typeof GROUPS {
-  return GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => admin || !i.admin) })).filter((g) => g.items.length > 0);
+  // Keep the getters (a spread would read the labels once, in the language of that moment).
+  return GROUPS.map((g) => {
+    const items = g.items.filter((i) => admin || !i.admin);
+    return Object.defineProperty({ items } as (typeof GROUPS)[number], "label", { get: () => g.label, enumerable: true });
+  }).filter((g) => g.items.length > 0);
 }

@@ -1,5 +1,7 @@
+// i18n: strict
 // Automation ideas Alfred learned from the household (learning.get_suggestions), shared by the home glance.
 import { signal } from "@rivetjs/reactivity";
+import { t } from "./i18n.ts";
 import { api } from "../api/client.ts";
 
 export interface Idea {
@@ -27,7 +29,7 @@ export async function refreshIdeas(): Promise<void> {
 export async function acceptIdea(id: string): Promise<string> {
   const r = await api.callService("learning", "accept_suggestion", { id });
   ideas.update((v) => v.filter((i) => i.id !== id));
-  return String((r.response as { alias?: string } | null)?.alias ?? "Automation");
+  return String((r.response as { alias?: string } | null)?.alias ?? t("home.ideas.automation"));
 }
 
 /** "Not now" snoozes for a week; otherwise dismissed for good (and similar ideas suppressed). */

@@ -639,7 +639,7 @@ impl IntegrationManager {
                 let msg = format!("{e:#}");
                 let was_waiting = self.errors.lock().get(&entry.entry_id).is_some_and(|m| needs_user(m));
                 if needs_user(&msg) && !was_waiting {
-                    self.hub.notify(&format!("{}: sign in again", entry.title), "The login was rejected. Open Settings → Integrations and choose Reconnect on it.");
+                    self.hub.notify_msg(crate::i18n::Msg::new("notify.reauth.title").p("title", entry.title.clone()), crate::i18n::Msg::new("notify.reauth.message"));
                 }
                 let mut r = self.retries.lock();
                 if needs_user(&msg) {

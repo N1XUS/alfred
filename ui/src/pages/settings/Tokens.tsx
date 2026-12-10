@@ -1,3 +1,4 @@
+// i18n: strict
 // Settings › Account & tokens: sessions and long-lived access tokens.
 import { Icon } from "@rivetjs/kit/icon";
 import { Tip } from "../../components/Tip.tsx";
@@ -15,6 +16,8 @@ import { Panel, FIELD, Loaded, useLoad, SecretReveal } from "../../components/co
 import { confirm } from "../../components/confirm.tsx";
 import { dateTime, relativeTime } from "../../lib/format.ts";
 import { copy } from "../../lib/clipboard.ts";
+import { t } from "../../lib/i18n.ts";
+import { MyLanguage } from "../../components/LanguageSettings.tsx";
 
 export function TokensSection() {
   const loader = useLoad(() => api.tokens());
@@ -27,10 +30,10 @@ export function TokensSection() {
   const create = async () => {
     const n = newName().trim();
     if (!n) return;
-    const t = await attempt(() => api.createToken(n), "Could not create token", undefined, creating);
-    if (!t) return;
+    const tok = await attempt(() => api.createToken(n), t("settings.tokens.create_failed"), undefined, creating);
+    if (!tok) return;
     newName.set("");
-    created.set({ name: t.name, token: t.token });
+    created.set({ name: tok.name, token: tok.token });
     createdOpen.set(true);
     void load();
   };
@@ -38,68 +41,59 @@ export function TokensSection() {
   const revokingAll = signal(false);
   const revokeAll = async () => {
     const yes = await confirm({
-      title: "Sign out other sessions?",
-      body: "Every other browser and phone is signed out and every long-lived token stops working. This device stays signed in.",
-      confirmLabel: "Sign out others",
+      title: t("settings.tokens.sign_out_others_q"),
+      body: t("settings.tokens.sign_out_others_body"),
+      confirmLabel: t("settings.tokens.sign_out_others_confirm"),
     });
     if (!yes) return;
     const ok = await attempt(
       () => api.revokeAllTokens(),
-      "Could not sign out other sessions",
-      "Other sessions signed out",
+      t("settings.tokens.sign_out_others_failed"),
+      t("settings.tokens.sign_out_others_done"),
       revokingAll,
     );
     if (ok) void load();
   };
 
-  const revoke = async (t: TokenInfo) => {
+  const revoke = async (tok: TokenInfo) => {
     const yes = await confirm({
-      title: `Revoke “${t.name}”?`,
-      body:
-        t.kind === "session"
-          ? "That device is signed out."
-          : "Anything using this token stops working.",
-      confirmLabel: "Revoke",
+      title: t("settings.tokens.revoke_q", { name: tok.name }),
+      body: tok.kind === "session" ? t("settings.tokens.revoke_session_body") : t("settings.tokens.revoke_token_body"),
+      confirmLabel: t("settings.tokens.revoke"),
     });
     if (!yes) return;
     const ok = await attempt(
-      () => api.deleteToken(t.id),
-      "Could not revoke token",
-      "Token revoked",
+      () => api.deleteToken(tok.id),
+      t("settings.tokens.revoke_failed"),
+      t("settings.tokens.revoked"),
     );
-    if (ok) list.update((l) => (l ?? []).filter((x) => x.id !== t.id));
+    if (ok) list.update((l) => (l ?? []).filter((x) => x.id !== tok.id));
   };
 
-  const copyToken = () => copy(created()?.token ?? "", "Copied", "Copy failed: select the token and copy it manually");
+  const copyToken = () => copy(created()?.token ?? "", t("common.action.copied"), t("settings.tokens.copy_failed"));
 
   return (
     <div class="flex flex-col gap-5">
+      <MyLanguage />
       <Panel>
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="min-w-[14rem] flex-1">
-            <h2 class="mb-1 font-semibold">Sessions</h2>
-            <p class="text-sm text-muted">
-              Signed in somewhere you no longer use? Sign out everywhere else.
-              Changing a password also signs out other devices and revokes
-              long-lived tokens.
-            </p>
+            <h2 class="mb-1 font-semibold">{t("settings.tokens.sessions")}</h2>
+            <p class="text-sm text-muted">{t("settings.tokens.sessions_hint")}</p>
           </div>
           <Button
             variant="danger-soft"
             isPending={revokingAll()}
             onPress={revokeAll}
           >
-            <Icon icon={LogOut} size={16} />
-            Sign out other sessions
+            <Icon icon={LogOut} size={16} class="rtl:-scale-x-100" />
+            {t("settings.tokens.sign_out_others")}
           </Button>
         </div>
       </Panel>
       <Panel>
-        <h2 class="mb-1 font-semibold">Long-lived access tokens</h2>
-        <p class="mb-3 text-sm text-muted">
-          For scripts and other apps. A token is shown once, right after you
-          create it.
-        </p>
+        <h2 class="mb-1 font-semibold">{t("settings.tokens.long_lived")}</h2>
+        <p class="mb-3 text-sm text-muted">{t("settings.tokens.long_lived_hint")}</p>
         <form
           class="flex flex-col gap-2 sm:flex-row sm:items-end"
           onSubmit={(e) => {
@@ -110,9 +104,9 @@ export function TokensSection() {
           <div class="flex-1">
             <TextField
               variant={FIELD}
-              label="Token name"
+              label={t("settings.tokens.name")}
               value={newName}
-              placeholder="e.g. Grafana"
+              placeholder={t("settings.tokens.name_placeholder")}
               autoComplete="off"
             />
           </div>
@@ -123,40 +117,39 @@ export function TokensSection() {
             isDisabled={!newName().trim()}
           >
             <Icon icon={KeyRound} size={16} />
-            Create token
+            {t("settings.tokens.create")}
           </Button>
         </form>
       </Panel>
-      <Loaded of={loader} empty={() => <p class="text-sm text-muted">No tokens.</p>}>
+      <Loaded of={loader} empty={() => <p class="text-sm text-muted">{t("settings.tokens.none")}</p>}>
         {(tokens) => (
           <ul class="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface shadow-xs">
-            <For each={tokens()} by={(t) => t.id}>
-              {(t) => (
+            <For each={tokens()} by={(tok) => tok.id}>
+              {(tok) => (
                 <li class="flex items-center gap-3 px-4 py-3">
                   <Icon
-                    icon={t().kind === "session" ? Smartphone : KeyRound}
+                    icon={tok().kind === "session" ? Smartphone : KeyRound}
                     size={18}
                     class="shrink-0 text-muted"
                   />
                   <div class="min-w-0 flex-1">
-                    <p class="truncate text-sm font-medium">{t().name}</p>
+                    <p class="truncate text-sm font-medium">{tok().name}</p>
                     <p class="truncate text-xs text-muted">
-                      Created {dateTime(t().created_at)} ·{" "}
-                      {t().last_used_at
-                        ? `used ${relativeTime(t().last_used_at)}`
-                        : "never used"}
+                      {tok().last_used_at
+                        ? t("settings.tokens.created_used", { created: dateTime(tok().created_at), used: relativeTime(tok().last_used_at) })
+                        : t("settings.tokens.created_never_used", { created: dateTime(tok().created_at) })}
                     </p>
                   </div>
                   <Chip size="sm" variant="soft">
-                    {t().kind === "session" ? "Session" : "Long-lived"}
+                    {tok().kind === "session" ? t("settings.tokens.kind_session") : t("settings.tokens.kind_long_lived")}
                   </Chip>
-                  <Tip label="Revoke token">
+                  <Tip label={t("settings.tokens.revoke_token")}>
                     <Button
                       isIconOnly
                       size="sm"
                       variant="ghost"
-                      aria-label={`Revoke ${t().name}`}
-                      onPress={() => revoke(t())}
+                      aria-label={t("settings.tokens.revoke_named", { name: tok().name })}
+                      onPress={() => revoke(tok())}
                     >
                       <Icon icon={Trash2} size={14} />
                     </Button>
@@ -169,15 +162,15 @@ export function TokensSection() {
       </Loaded>
       <Modal.Content isOpen={createdOpen} size="md" isDismissable={false}>
         <Modal.Header>
-          <Modal.Heading>Token “{created()?.name ?? ""}” created</Modal.Heading>
+          <Modal.Heading>{t("settings.tokens.created_title", { name: created()?.name ?? "" })}</Modal.Heading>
         </Modal.Header>
         <Modal.Body>
-          <SecretReveal value={created()?.token ?? ""} note="Copy it now. You will not be able to see it again." />
+          <SecretReveal value={created()?.token ?? ""} note={t("settings.tokens.copy_now")} />
         </Modal.Body>
         <Modal.Footer>
           <Button variant="secondary" onPress={copyToken}>
             <Icon icon={Copy} size={16} />
-            Copy
+            {t("common.action.copy")}
           </Button>
           <Button
             variant="primary"
@@ -186,7 +179,7 @@ export function TokensSection() {
               created.set(null);
             }}
           >
-            Done
+            {t("common.action.done")}
           </Button>
         </Modal.Footer>
       </Modal.Content>

@@ -67,6 +67,7 @@ async fn create(State(s): State<AppState>, u: CurrentUser, Json(b): Json<Create>
         source: "api".into(),
         link: b.link,
         audience: b.audience,
+        i18n: None,
     });
     Ok(Json(json!(n)))
 }

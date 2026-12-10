@@ -600,7 +600,7 @@ impl Learning {
                 continue;
             }
             n.insert(a.key.clone(), now);
-            self.hub.notify(&format!("Alfred noticed: {}", a.title), &a.explanation);
+            self.hub.notify_msg(crate::i18n::Msg::new("notify.noticed.title").p("title", a.title.clone()), crate::i18n::Msg::new("notify.noticed.message").p("explanation", a.explanation.clone()));
         }
     }
 

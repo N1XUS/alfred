@@ -1,9 +1,11 @@
+// i18n: strict
 import { computed, signal, untrack, type Signal } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
 import { ComboBox } from "@rivetjs/ui/combo-box";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
 import { zoneOffsetLabel as offsetLabel } from "../lib/format.ts";
 import { FIELD } from "./common.tsx";
+import { t } from "../lib/i18n.ts";
 
 type Zone = { id: string; name: string };
 
@@ -59,9 +61,9 @@ export function TimeZonePicker(props: { value: Signal<string>; label?: string; d
   return (
     <ComboBox
       variant={FIELD}
-      label={props.label ?? "Time zone"}
+      label={props.label ?? t("settings.general.time_zone")}
       description={props.description}
-      placeholder="Search city or UTC offset"
+      placeholder={t("settings.general.time_zone_search")}
       selectedKey={selected}
       inputValue={input}
       items={shown()}

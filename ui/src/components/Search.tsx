@@ -1,3 +1,4 @@
+// i18n: strict
 // ⌘K search palette: entities, rooms, automations, scripts / scenes, pages, settings sections and commands
 // (index: lib/searchIndex.ts, ranking + use history: lib/search.ts). Recently / often picked rows rank higher; an empty
 // query lists recent picks first. The last row (the first when nothing matches) asks Alfred the query in the chat
@@ -15,6 +16,19 @@ import { loadHistory, rank, rememberUse, searchInstant, searchOpen, type SearchG
 import { searchDocs } from "../lib/searchIndex.ts";
 import { navigate, route, section } from "../router.ts";
 import { openEntity } from "./entityDialog.ts";
+import { t } from "../lib/i18n.ts";
+
+/** Group ids (stable, English) → heading keys. */
+const GROUP_KEY: Record<SearchGroup, string> = {
+  Recent: "shell.search.group_recent",
+  Commands: "shell.search.group_commands",
+  Entities: "shell.search.group_entities",
+  Rooms: "shell.search.group_rooms",
+  Automations: "shell.search.group_automations",
+  "Scripts & scenes": "shell.search.group_scripts",
+  Pages: "shell.search.group_pages",
+  Settings: "shell.search.group_settings",
+};
 
 const GROUP_ICON: Record<SearchGroup, IconData> = {
   Recent: History,
@@ -60,12 +74,12 @@ export function SearchPalette() {
   const groups = computed(() => rank(query(), searchDocs(), history(), now()));
   const sections = computed<Section[]>(() => {
     const q = query().trim();
-    const found: Section[] = groups().map((g) => ({ id: `g:${g.group}`, heading: g.group, hits: g.hits }));
+    const found: Section[] = groups().map((g) => ({ id: `g:${g.group}`, heading: t(GROUP_KEY[g.group]), hits: g.hits }));
     if (!q) return found;
     const askRow: Section = {
       id: "g:ask",
-      heading: "Alfred",
-      hits: [{ id: ASK_ID, group: "Commands", label: `Ask Alfred: "${q}"`, action: { kind: "ask", query: q }, score: 0 }],
+      heading: "Alfred", // i18n-ignore
+      hits: [{ id: ASK_ID, group: "Commands", label: t("shell.search.ask", { q }), action: { kind: "ask", query: q }, score: 0 }],
     };
     return found.length ? [...found, askRow] : [askRow];
   });
@@ -85,7 +99,7 @@ export function SearchPalette() {
     if (!hit) return;
     const a = hit.action;
     if (a.kind === "ask") {
-      const label = `Ask Alfred: "${a.query}"`;
+      const label = t("shell.search.ask", { q: a.query });
       rememberUse({ id: `ask:${a.query.toLowerCase()}`, group: "Commands", label, action: a });
       askAlfred(a.query);
       return;
@@ -104,15 +118,15 @@ export function SearchPalette() {
   return (
     <Command.Backdrop isOpen={searchOpen} variant="blur" class={searchInstant() ? "search-instant" : undefined}>
       <Command.Container size="lg">
-        <Command.Dialog aria-label="Search" onInputChange={(v: string) => query.set(v)} filter={() => true}>
-          <Command.InputGroup aria-label="Search Alfred">
+        <Command.Dialog aria-label={t("shell.topbar.search")} onInputChange={(v: string) => query.set(v)} filter={() => true}>
+          <Command.InputGroup aria-label={t("shell.search.input_label")}>
             <Command.InputGroup.Prefix>
               <Icon icon={Search} size={16} class="text-muted" />
             </Command.InputGroup.Prefix>
-            <Command.InputGroup.Input placeholder="Search devices, rooms, automations, pages… or ask Alfred" />
+            <Command.InputGroup.Input placeholder={t("shell.search.placeholder")} />
             <Command.InputGroup.ClearButton />
           </Command.InputGroup>
-          <Command.List aria-label="Results" items={sections} onAction={run}>
+          <Command.List aria-label={t("shell.search.results")} items={sections} onAction={run}>
             {(s: Section) => (
               // Command.Group renders its children after the heading (no items renderer): static rows per section.
               <Command.Group id={s.id} heading={s.heading}>

@@ -26,7 +26,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/auth/login", post(login))
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/login/mfa", post(login_mfa))
-        .route("/api/auth/me", get(me))
+        .route("/api/auth/me", get(me).patch(patch_me))
+        .route("/api/i18n", get(i18n_info))
         .route("/api/auth/mfa", get(mfa_status).delete(mfa_disable))
         .route("/api/auth/mfa/setup", post(mfa_setup))
         .route("/api/auth/mfa/enable", post(mfa_enable))
@@ -344,7 +345,45 @@ async fn me(State(s): State<AppState>, u: CurrentUser, headers: axum::http::Head
         "sensitive": p.has(Cap::Sensitive),
         "all_entities": p.all_scope(),
     });
+    // The language the UI shows: own choice while enabled, else the hub's, else en.
+    let lang = headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok());
+    v["locale"] = json!(s.hub.core_config().resolve_language(u.0.language.as_deref(), lang));
     Json(v)
+}
+
+#[derive(Deserialize)]
+struct MePatch {
+    /// `null` / "" = follow the hub default.
+    #[serde(default)]
+    language: Option<String>,
+}
+
+/// Self-service preferences (today: the UI / assistant language). Guests and restricted users too.
+async fn patch_me(State(s): State<AppState>, u: CurrentUser, Json(r): Json<MePatch>) -> ApiResult<Json<Value>> {
+    let cfg = s.hub.core_config();
+    let code = crate::i18n::normalize_opt(r.language.as_deref()).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+    if code.as_deref().is_some_and(|c| !cfg.enabled_languages().contains(&c)) {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "this language is not enabled on the hub (Settings › General › Languages)".into()));
+    }
+    let user = s.auth.set_language(&u.0.id, code.as_deref()).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+    let mut v = json!(user);
+    v["locale"] = json!(cfg.resolve_language(user.language.as_deref(), None));
+    Ok(Json(v))
+}
+
+/// Public (also before sign-in): the language the UI should start in for this browser
+/// (hub `config.language`, else `Accept-Language`, else English) and the shipped languages.
+/// A signed-in user's own `language` (from `/api/auth/me`) overrides `locale`.
+async fn i18n_info(State(s): State<AppState>, headers: axum::http::HeaderMap) -> Json<Value> {
+    let accept = headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok());
+    let cfg = s.hub.core_config();
+    let enabled = cfg.enabled_languages();
+    Json(json!({
+        "locale": cfg.resolve_language(None, accept),
+        "hub": cfg.language,
+        // Every built-in language (catalogs are all embedded); `enabled`: offered in the pickers.
+        "locales": crate::i18n::LOCALES.iter().map(|l| json!({ "code": l.code, "name": l.native, "dir": if l.rtl { "rtl" } else { "ltr" }, "enabled": enabled.contains(&l.code) })).collect::<Vec<_>>(),
+    }))
 }
 
 #[derive(Deserialize)]
@@ -557,7 +596,9 @@ async fn patch_config(State(s): State<AppState>, _a: Admin, Json(patch): Json<Ma
             cur[k] = v;
         }
     }
-    let cfg: crate::core::CoreConfig = serde_json::from_value(cur)?;
+    let mut cfg: crate::core::CoreConfig = serde_json::from_value(cur)?;
+    cfg.language = crate::i18n::normalize_opt(cfg.language.as_deref()).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e.to_string()))?;
+    cfg.languages = crate::i18n::normalize_list(&cfg.languages).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e.to_string()))?;
     if cfg.time_zone.parse::<chrono_tz::Tz>().is_err() {
         return Err(ApiError(StatusCode::BAD_REQUEST, format!("unknown time zone {}", cfg.time_zone)));
     }
@@ -1220,7 +1261,7 @@ struct ConvReq {
 /// The assistant acts as the user; from away (relay) its sensitive actions wait for an
 /// approval with step-up.
 fn caller(s: &AppState, u: &CurrentUser, req: &ReqCtx) -> Caller {
-    Caller::user(s.principal(&u.0).with_remote(req.relay))
+    Caller::user(s.principal(&u.0).with_remote(req.relay)).with_language(Some(s.hub.core_config().resolve_language(u.0.language.as_deref(), None).to_owned()))
 }
 
 async fn ai_converse(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Json(r): Json<ConvReq>) -> ApiResult<Json<Value>> {

@@ -1,3 +1,4 @@
+// i18n: strict
 // Plain-language room status for the room card and the summary line: one honest sentence derived from the heating
 // status (zone state, plan forecast, next schedule change) and Wi-Fi sensing occupancy. No invented numbers: when the
 // plan has no forecast the line says what the zone is doing, not when it will be done.
@@ -6,6 +7,7 @@ import { domainOf } from "../../api/store.ts";
 import type { State } from "../../api/types.ts";
 import type { RoomLive } from "../house/live.ts";
 import { timeOnly } from "../../lib/format.ts";
+import { t } from "../../lib/i18n.ts";
 
 type StatusTone = "heat" | "cool" | "warn" | "calm" | "muted";
 interface RoomStatus {
@@ -16,12 +18,12 @@ interface RoomStatus {
 /** "25 min" / "3 h" / "2 d" since an ISO time (null when unknown or in the future). */
 export function since(iso: string | null | undefined, now: number): string | null {
   if (!iso) return null;
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t) || t > now + 60_000) return null;
-  const min = Math.max(1, Math.round((now - t) / 60_000));
-  if (min < 60) return `${min} min`;
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at) || at > now + 60_000) return null;
+  const min = Math.max(1, Math.round((now - at) / 60_000));
+  if (min < 60) return t("home.since.min", { n: min });
   const h = Math.round(min / 60);
-  return h < 48 ? `${h} h` : `${Math.round(h / 24)} d`;
+  return h < 48 ? t("home.since.h", { n: h }) : t("home.since.d", { n: Math.round(h / 24) });
 }
 
 /** When the plan expects the zone to reach its target (first forecast step at / above target), else null. */
@@ -43,39 +45,45 @@ export function roomStatus(live: RoomLive | undefined, h: HeatingStatus | null, 
   const empty = live.occupied === false ? since(live.occupiedSince, now) : null;
   if (z) {
     const target = z.target;
-    if (live.action === "off") return { text: "Heating off", tone: "muted" };
-    if (live.windowOpen) return { text: "Window open — heating paused", tone: "warn" };
+    if (live.action === "off") return { text: t("home.room.heating_off"), tone: "muted" };
+    if (live.windowOpen) return { text: t("home.room.window_paused"), tone: "warn" };
     if (live.action === "heating") {
       const eta = live.felt != null && live.felt >= target - 0.05 ? null : reachesAt(h, z.id, target, now);
-      return { text: eta ? `Heating · reaches ${fmtTemp(target)} by ${eta}` : `Heating to ${fmtTemp(target)}`, tone: "heat" };
+      return { text: eta ? t("home.room.heating_eta", { temp: fmtTemp(target), time: eta }) : t("home.room.heating_to", { temp: fmtTemp(target) }), tone: "heat" };
     }
-    if (live.action === "cooling") return { text: `Cooling to ${fmtTemp(target)}`, tone: "cool" };
-    if (z.state === "away") return { text: `Away · holding ${fmtTemp(target)}`, tone: "calm" };
-    const next = z.next_change && Date.parse(z.next_change.at) - now < 12 * 3600_000 ? ` · ${fmtTemp(z.next_change.temperature)} at ${timeOnly(z.next_change.at)}` : "";
-    if (empty) return { text: `Empty for ${empty} · holding ${fmtTemp(target)}`, tone: "calm" };
-    return { text: `Comfortable · ${fmtTemp(target)} target${next}`, tone: "calm" };
+    if (live.action === "cooling") return { text: t("home.room.cooling_to", { temp: fmtTemp(target) }), tone: "cool" };
+    if (z.state === "away") return { text: t("home.room.away_holding", { temp: fmtTemp(target) }), tone: "calm" };
+    const next = z.next_change && Date.parse(z.next_change.at) - now < 12 * 3600_000 ? z.next_change : null;
+    if (empty) return { text: t("home.room.empty_holding", { for: empty, temp: fmtTemp(target) }), tone: "calm" };
+    return {
+      text: next
+        ? t("home.room.comfortable_next", { temp: fmtTemp(target), next: fmtTemp(next.temperature), time: timeOnly(next.at) })
+        : t("home.room.comfortable", { temp: fmtTemp(target) }),
+      tone: "calm",
+    };
   }
-  if (live.action === "heating") return { text: "Heating", tone: "heat" };
-  if (live.action === "cooling") return { text: "Cooling", tone: "cool" };
-  if (empty) return { text: `Empty for ${empty}`, tone: "muted" };
-  if (live.occupied) return { text: "Someone is here", tone: "calm" };
+  if (live.action === "heating") return { text: t("home.room.heating"), tone: "heat" };
+  if (live.action === "cooling") return { text: t("home.room.cooling"), tone: "cool" };
+  if (empty) return { text: t("home.room.empty_for", { for: empty }), tone: "muted" };
+  if (live.occupied) return { text: t("home.room.someone"), tone: "calm" };
   return null;
 }
 
 // ---------- devices of a room ----------
 
-type DeviceGroup = "Lights" | "Climate" | "Doors & windows" | "Media" | "Sensors" | "Other";
-const ORDER: DeviceGroup[] = ["Lights", "Climate", "Doors & windows", "Media", "Sensors", "Other"];
+/** Group ids; the room card shows them as `home.group.<id>`. */
+type DeviceGroup = "lights" | "climate" | "openings" | "media" | "sensors" | "other";
+const ORDER: DeviceGroup[] = ["lights", "climate", "openings", "media", "sensors", "other"];
 
 function deviceGroup(id: string, st: State | undefined): DeviceGroup {
   const d = domainOf(id);
   const dc = String(st?.attributes.device_class ?? "");
-  if (d === "light") return "Lights";
-  if (d === "climate" || d === "water_heater" || d === "fan" || d === "humidifier") return "Climate";
-  if (d === "cover" || d === "lock" || (d === "binary_sensor" && /door|window|opening|garage/.test(`${dc} ${id}`))) return "Doors & windows";
-  if (d === "media_player" || d === "remote" || d === "camera") return "Media";
-  if (d === "sensor" || d === "binary_sensor") return "Sensors";
-  return "Other";
+  if (d === "light") return "lights";
+  if (d === "climate" || d === "water_heater" || d === "fan" || d === "humidifier") return "climate";
+  if (d === "cover" || d === "lock" || (d === "binary_sensor" && /door|window|opening|garage/.test(`${dc} ${id}`))) return "openings";
+  if (d === "media_player" || d === "remote" || d === "camera") return "media";
+  if (d === "sensor" || d === "binary_sensor") return "sensors";
+  return "other";
 }
 
 export function groupDevices(ids: string[], state: (id: string) => State | undefined): { group: DeviceGroup; ids: string[] }[] {

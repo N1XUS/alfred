@@ -49,6 +49,10 @@ pub struct User {
     /// Two-factor sign-in is on (derived from `totp`; what clients see).
     #[serde(default)]
     pub mfa: bool,
+    /// UI / assistant language (BCP 47 tag of a shipped locale, e.g. `uk`); `None` = the hub's
+    /// `config.language`, then the browser's (see [`crate::i18n::resolve`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 impl User {
@@ -82,6 +86,8 @@ struct Stored {
     password_hash: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     totp: Option<Totp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    language: Option<String>,
 }
 
 impl Stored {
@@ -95,7 +101,7 @@ impl From<Stored> for User {
     fn from(s: Stored) -> Self {
         let role = s.role();
         let scope = s.scope.unwrap_or_else(|| Scope::for_role(role));
-        User { id: s.id, username: s.username, name: s.name, role, is_admin: role.is_admin(), scope, local_only: s.local_only, expires_at: s.expires_at, password_hash: s.password_hash, mfa: s.totp.is_some(), totp: s.totp }
+        User { id: s.id, username: s.username, name: s.name, role, is_admin: role.is_admin(), scope, local_only: s.local_only, expires_at: s.expires_at, password_hash: s.password_hash, mfa: s.totp.is_some(), totp: s.totp, language: s.language }
     }
 }
 
@@ -112,6 +118,7 @@ impl From<&User> for Stored {
             expires_at: u.expires_at,
             password_hash: u.password_hash.clone(),
             totp: u.totp.clone(),
+            language: u.language.clone(),
         }
     }
 }
@@ -144,6 +151,9 @@ pub struct UserEdit {
     pub local_only: Option<bool>,
     #[serde(default, deserialize_with = "double_option")]
     pub expires_at: Option<Option<DateTime<Utc>>>,
+    /// UI language: `Some(None)` / `""` clears it (follow the hub default).
+    #[serde(default, deserialize_with = "double_option")]
+    pub language: Option<Option<String>>,
 }
 
 fn double_option<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> std::result::Result<Option<Option<T>>, D::Error> {
@@ -616,6 +626,7 @@ impl Auth {
             password_hash,
             totp: None,
             mfa: false,
+            language: None,
         };
         self.save_user(&u)?;
         Ok(u)
@@ -652,6 +663,15 @@ impl Auth {
             }
         }
         Ok(n)
+    }
+
+    /// A user's own UI / assistant language (`None` or "" = follow the hub default). Anyone may
+    /// set their own; it changes nothing else.
+    pub fn set_language(&self, user_id: &str, language: Option<&str>) -> Result<User> {
+        let mut u = self.user(user_id).ok_or_else(|| anyhow!("user not found"))?;
+        u.language = crate::i18n::normalize_opt(language)?;
+        self.save_user(&u)?;
+        Ok(u)
     }
 
     /// Edit a user without an acting user (CLI, tests). Owner and last-admin guards apply.
@@ -717,6 +737,9 @@ impl Auth {
                 bail!("guests need an end date (expires_at)");
             }
             u.expires_at = e;
+        }
+        if let Some(l) = &edit.language {
+            u.language = crate::i18n::normalize_opt(l.as_deref())?;
         }
         self.save_user(&u)?;
         if let Some(p) = edit.password.as_deref() {

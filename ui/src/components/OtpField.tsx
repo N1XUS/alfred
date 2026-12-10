@@ -1,3 +1,4 @@
+// i18n: strict
 // 6-digit authenticator code input (two groups of three), used by sign-in and the
 // two-factor settings dialogs.
 import { signal, type Signal } from "@rivetjs/reactivity";
@@ -25,6 +26,7 @@ export function OtpField(props: {
     <div class="flex flex-col gap-2">
       <span class="text-sm font-medium">{props.label}</span>
       <InputOTP
+        dir="ltr"
         maxLength={6}
         pattern={REGEXP_ONLY_DIGITS}
         value={props.value}

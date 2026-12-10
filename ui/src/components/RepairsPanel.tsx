@@ -1,3 +1,4 @@
+// i18n: strict
 // Settings → System → Needs attention: hub-detected problems with a plain explanation and a one-tap fix.
 import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
@@ -14,6 +15,7 @@ import { navigate } from "../router.ts";
 import { Loading, Panel } from "./common.tsx";
 import { openDevice, openEntity } from "./entityDialog.ts";
 import { Tip } from "./Tip.tsx";
+import { hubText, t } from "../lib/i18n.ts";
 
 const ICON = {
   error: CircleAlert,
@@ -39,32 +41,32 @@ function IssueRow(props: { issue: RepairIssue }) {
       async () => {
         const r = await api.fixRepair(i.id);
         repairs.set(r);
-        if (r.resolved) toast.success("Connected");
+        if (r.resolved) toast.success(t("shell.repairs.connected"));
         else
-          toast.warning("Still can't connect", {
-            description: "Alfred keeps retrying in the background.",
+          toast.warning(t("shell.repairs.still_failing"), {
+            description: t("shell.repairs.still_failing_hint"),
           });
       },
-      "Could not retry",
+      t("shell.repairs.retry_failed"),
       undefined,
       busy,
     );
   };
-  const ignore = () => attempt(async () => repairs.set(await api.ignoreRepair(i.id)), "Could not ignore");
+  const ignore = () => attempt(async () => repairs.set(await api.ignoreRepair(i.id)), t("shell.repairs.ignore_failed"));
   return (
     <li class="flex gap-3 py-3">
       <Icon icon={ICON[i.severity]} size={18} class={["mt-0.5 shrink-0", TONE[i.severity]]} />
       <div class="min-w-0 flex-1">
-        <p class="text-sm font-medium">{i.title}</p>
-        <p class="text-xs text-muted">{i.description}</p>
+        <p class="text-sm font-medium">{hubText(i, "title")}</p>
+        <p class="text-xs text-muted">{hubText(i, "description")}</p>
         <div class="mt-2 flex flex-wrap gap-2">
           {i.fix && (
             <Button size="sm" variant="secondary" isPending={busy()} onPress={fix}>
-              {i.fix.label ?? (i.fix.kind === "retry" ? "Try again now" : "Open")}
+              {i.fix.label ? hubText(i.fix, "label") : i.fix.kind === "retry" ? t("shell.repairs.try_now") : t("common.action.open")}
             </Button>
           )}
           <Button size="sm" variant="ghost" onPress={ignore}>
-            Ignore
+            {t("common.action.ignore")}
           </Button>
         </div>
       </div>
@@ -76,11 +78,11 @@ export function RepairsPanel() {
   clientEffect(() => {
     void refreshRepairs();
   });
-  const showIgnored = () => attempt(async () => repairs.set(await api.unignoreRepairs()), "Could not show ignored issues");
+  const showIgnored = () => attempt(async () => repairs.set(await api.unignoreRepairs()), t("shell.repairs.show_ignored_failed"));
   return (
     <Panel>
       <div class="mb-1 flex items-center justify-between gap-2">
-        <h2 class="font-semibold">Needs attention</h2>
+        <h2 class="font-semibold">{t("shell.repairs.title")}</h2>
         <div class="flex items-center gap-1">
           {() => {
             const n = repairs()?.issues.length ?? 0;
@@ -90,8 +92,8 @@ export function RepairsPanel() {
               </Chip>
             ) : null;
           }}
-          <Tip label="Check again">
-            <Button isIconOnly size="sm" variant="ghost" aria-label="Check again" onPress={() => void refreshRepairs()}>
+          <Tip label={t("shell.repairs.check_again")}>
+            <Button isIconOnly size="sm" variant="ghost" aria-label={t("shell.repairs.check_again")} onPress={() => void refreshRepairs()}>
               <Icon icon={RefreshCw} size={14} />
             </Button>
           </Tip>
@@ -111,12 +113,12 @@ export function RepairsPanel() {
             ) : (
               <p class="flex items-center gap-2 py-3 text-sm text-muted">
                 <Icon icon={CircleCheck} size={16} class="text-success" />
-                Everything looks healthy.
+                {t("shell.repairs.healthy")}
               </p>
             )}
             {r.ignored > 0 && (
               <Button size="sm" variant="ghost" class="mt-1" onPress={showIgnored}>
-                {`Show ${r.ignored} ignored`}
+                {t("shell.repairs.show_ignored", { n: r.ignored })}
               </Button>
             )}
           </>

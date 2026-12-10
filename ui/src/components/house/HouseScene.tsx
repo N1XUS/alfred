@@ -1,3 +1,4 @@
+// i18n: strict
 // SVG renderer of a house plan: a 2.5D cut-away of stacked floors (selected floor full, floors below as ghost slabs,
 // floors above as dashed outlines) or a flat top-down plan. Rooms are tinted by felt temperature, emitters glow when
 // they run, open windows/doors are highlighted (with a draught while the room heats), the boiler feeds active circuits,
@@ -32,6 +33,7 @@ import {
 } from "./geom.ts";
 import { devImportant, devLive, deviceKind, emitterState, equipmentLive, isOpen, powerKw, sourceRunning, type RoomLive } from "./live.ts";
 import "./house.css";
+import { t } from "../../lib/i18n.ts";
 
 const CUT = 1.05; // cut-away wall height in the 2.5D view (m)
 const WALL_T = 0.14;
@@ -136,7 +138,7 @@ export function HouseScene(props: SceneProps) {
       }}
       data-placing={props.placing ? "" : undefined}
     >
-      <svg ref={svg} viewBox={vbStr()} role="img" aria-label="House floor plan" preserveAspectRatio="xMidYMid meet">
+      <svg ref={svg} viewBox={vbStr()} role="img" aria-label={t("home.house.plan_aria")} preserveAspectRatio="xMidYMid meet">
         <Defs id={id} />
         {() => {
           const g = geo();
@@ -341,7 +343,7 @@ function SceneBody(props: {
   );
 }
 
-const fmt = (t: number | null) => (t === null ? "no reading" : `${t.toFixed(1)}°`);
+const fmt = (v: number | null) => (v === null ? t("home.house.no_reading") : `${v.toFixed(1)}°`);
 const roomCentroid = (rooms: DRoom[], id: string | null): Pt | null => rooms.find((r) => r.id === id)?.centroid ?? null;
 
 function Stairs(props: { polygon: Pt[] }) {
@@ -450,7 +452,7 @@ function FloorEmitter(props: { id: string; e: Emitter; state: () => "heat" | "co
         <polygon points={p} fill={`url(#${props.id}-ufh)`} class="hv-ufh" />
         <polygon points={p} class="hv-ufh-edge" />
       </Show>
-      <title>{`${props.e.name ?? (props.e.kind === "mat" ? "Heating mat" : "Underfloor heating")}${props.state() === "heat" ? ": heating" : ""}`}</title>
+      <title>{withState(props.e.name ?? (props.e.kind === "mat" ? t("home.scene.heating_mat") : t("home.scene.underfloor")), props.state() === "heat" ? "heat" : undefined)}</title>
     </g>
   );
 }
@@ -465,7 +467,7 @@ function WallHeatBand(props: { id: string; e: Emitter; de: DEmitter; centroid: P
         <rect x={-L / 2 - 0.2} y="0.05" width={L + 0.4} height="0.9" rx="0.4" fill={`url(#${props.id}-rad)`} class="hv-glow" aria-hidden="true" />
       </Show>
       <rect x={-L / 2} y="0.03" width={L} height="0.13" fill={`url(#${props.id}-wallheat)`} class="hv-wallheat" data-on={on() ? "" : undefined} />
-      <title>{`${props.e.name ?? (props.e.entity_id ? entityName(props.e.entity_id) : "Wall heating")}${on() ? ": heating" : ""}`}</title>
+      <title>{withState(props.e.name ?? (props.e.entity_id ? entityName(props.e.entity_id) : t("home.scene.wall_heating")), on() ? "heat" : undefined)}</title>
     </g>
   );
 }
@@ -485,7 +487,18 @@ function EquipmentLayer(props: { id: string; floorId: string; data: HouseRespons
   );
 }
 
-const EQ_NAME: Record<string, string> = { hot_water_tank: "Hot-water tank", water_pump: "Circulation pump", solar_panels: "Solar panels", battery: "Battery" };
+/** "Radiator: heating" / "…: cooling" (title of an emitter). */
+function withState(name: string, tone: string | null | undefined): string {
+  return tone === "heat" ? t("home.scene.named_heating", { name }) : tone === "cool" ? t("home.scene.named_cooling", { name }) : name;
+}
+
+/** Equipment kind → message key of its default name. */
+const EQ_NAME: Record<string, string> = {
+  hot_water_tank: "home.scene.eq.hot_water_tank",
+  water_pump: "home.scene.eq.water_pump",
+  solar_panels: "home.scene.eq.solar_panels",
+  battery: "home.scene.eq.battery",
+};
 
 /** Panel centres (1.0 × 1.7 m, portrait) of a solar array in plan, rows along its angle, inside its footprint. */
 function solarCells(dq: DEquipment): Pt[] {
@@ -525,8 +538,9 @@ function EquipmentMark(props: { id: string; q: Equipment; dq: DEquipment }) {
     const l = live();
     const p = l.power !== undefined ? ` · ${Math.abs(l.power) >= 1000 ? `${(l.power / 1000).toFixed(1)} kW` : `${Math.round(l.power)} W`}` : "";
     const lv = l.level != null ? ` · ${Math.round(l.level * 100)}%` : "";
-    const t = l.temp != null ? ` · ${Math.round(l.temp)}°` : "";
-    return `${q.name ?? (q.entity_id ? entityName(q.entity_id) : EQ_NAME[q.kind])}${l.on ? " · on" : ""}${t}${lv}${p}`;
+    const tp = l.temp != null ? ` · ${Math.round(l.temp)}°` : "";
+    const name = q.name ?? (q.entity_id ? entityName(q.entity_id) : EQ_NAME[q.kind] ? t(EQ_NAME[q.kind]!) : q.kind);
+    return `${name}${l.on ? ` · ${t("common.state.on")}` : ""}${tp}${lv}${p}`;
   });
   if (q.kind === "solar_panels") {
     const poly = dq.polygon ?? [];
@@ -610,7 +624,7 @@ function WallEmitter(props: { id: string; e: Emitter; de: DEmitter; centroid: Pt
         ))}
       </Show>
       <rect x={-L / 2} y={isAc ? 0.06 : 0.09} width={L} height={isAc ? 0.22 : 0.12} rx="0.05" class="hv-rad-body" data-on={tone() ?? undefined} />
-      <title>{`${props.e.name ?? (props.e.entity_id ? entityName(props.e.entity_id) : isAc ? "Air conditioner" : "Radiator")}${tone() === "heat" ? ": heating" : tone() === "cool" ? ": cooling" : ""}`}</title>
+      <title>{withState(props.e.name ?? (props.e.entity_id ? entityName(props.e.entity_id) : isAc ? t("home.scene.ac") : t("home.scene.radiator")), tone())}</title>
     </g>
   );
 }
@@ -830,9 +844,9 @@ function RoomLabel(props: { room: DRoom; assumed?: boolean; at: { left: string; 
       >
         <span class="hv3d-pill__name">
           <span class="truncate">{props.room.name}</span>
-          {v()?.occupied && <Icon icon={User} size={10} class="hv-occ shrink-0" title="Someone is here (Wi-Fi sensing)" />}
+          {v()?.occupied && <Icon icon={User} size={10} class="hv-occ shrink-0" title={t("home.house.someone_wifi")} />}
           {props.assumed && (
-            <span class="hv3d-pill__assumed" title="Not in the original drawing: position and size are a guess">
+            <span class="hv3d-pill__assumed" title={t("home.house.assumed")}>
               ?
             </span>
           )}
@@ -851,9 +865,9 @@ function RoomLabel(props: { room: DRoom; assumed?: boolean; at: { left: string; 
 }
 
 const COMPASS_AT: Record<Exclude<CompassPlace, "none">, string> = {
-  "top-right": "right-2 top-2",
-  "top-left": "left-2 top-2",
-  "bottom-right": "bottom-2 right-2",
+  "top-right": "end-2 top-2",
+  "top-left": "start-2 top-2",
+  "bottom-right": "bottom-2 end-2",
 };
 
 export function Compass(props: { deg: number; place?: CompassPlace }) {
@@ -865,11 +879,11 @@ export function Compass(props: { deg: number; place?: CompassPlace }) {
         COMPASS_AT[props.place ?? "top-right"],
         "size-10 items-center justify-center rounded-full border border-white/50 bg-surface/60 shadow-sm backdrop-blur-md dark:border-white/10",
       ]}
-      aria-label="North"
-      title="North"
+      aria-label={t("home.house.north")}
+      title={t("home.house.north")}
     >
       <span class="flex flex-col items-center transition-transform duration-500" style={{ transform: `rotate(${props.deg.toFixed(1)}deg)` }}>
-        <span class="text-[9px] font-bold leading-none text-danger">N</span>
+        <span class="text-[9px] font-bold leading-none text-danger">{t("home.compass.N")}</span>
         <Icon icon={Navigation2} size={14} class="-mt-0.5 text-foreground/70" />
       </span>
     </div>

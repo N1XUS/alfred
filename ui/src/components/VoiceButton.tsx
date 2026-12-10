@@ -1,3 +1,4 @@
+// i18n: strict
 // Hub-voice mic button for the Assistant composer: records through lib/voice.ts, streams to the hub's pipeline
 // (stt → intent → tts), reports transcript / reply to the page and plays the spoken answer.
 import { Icon } from "@rivetjs/kit/icon";
@@ -7,6 +8,7 @@ import { PromptInput } from "@rivetjs/ui/prompt-input";
 import { toast } from "@rivetjs/ui/toast";
 import { AudioLines, Square } from "lucide";
 import { micSupport, playTts, startVoiceRun, type VoiceRun } from "../lib/voice.ts";
+import { t } from "../lib/i18n.ts";
 
 export interface VoiceReply {
   text: string;
@@ -80,15 +82,15 @@ export function VoiceButton(props: {
       run = null;
       if (r.error && r.error.code !== "cancelled") {
         if (transcript) props.onReply({ text: r.reply ?? "", error: r.error.message, conversationId: r.conversationId });
-        toast.danger("Voice assistant", { description: r.error.message, timeout: 7000 });
+        toast.danger(t("chat.voice.assistant"), { description: r.error.message, timeout: 7000 });
       } else if (transcript) {
         props.onReply({ text: r.reply ?? "", conversationId: r.conversationId, local: r.processedLocally });
-        if (r.tts) playTts(r.tts).catch((err: Error) => toast.warning("Could not play the spoken reply", { description: err.message }));
+        if (r.tts) playTts(r.tts).catch((err: Error) => toast.warning(t("chat.voice.play_spoken_failed"), { description: err.message }));
       } else if (!r.error) {
-        toast.warning("Didn't catch that", { description: "No speech was recognised. Try again a little closer to the microphone." });
+        toast.warning(t("chat.voice.no_speech"), { description: t("chat.voice.no_speech_hint") });
       }
     } catch (err) {
-      if (!disposed) toast.danger("Microphone", { description: (err as Error).message, timeout: 7000 });
+      if (!disposed) toast.danger(t("chat.voice.microphone"), { description: (err as Error).message, timeout: 7000 });
     } finally {
       props.recording.set(false);
       level.set(0);
@@ -98,7 +100,7 @@ export function VoiceButton(props: {
   };
 
   const label = () =>
-    !supported() ? "Hub voice unavailable" : props.recording() ? "Stop recording" : busy() ? "Processing…" : "Talk to Alfred (hub voice)";
+    !supported() ? t("chat.voice.unavailable") : props.recording() ? t("chat.voice.stop_recording") : busy() ? t("chat.voice.processing") : t("chat.voice.talk");
 
   return (
     <span title={supported() ? undefined : reason()} class="inline-flex">

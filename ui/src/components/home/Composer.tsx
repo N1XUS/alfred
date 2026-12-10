@@ -1,9 +1,11 @@
+// i18n: strict
 // Claude-style composer: a rounded prompt at the bottom centre of the home screen, a few suggestions while idle.
 // The prompt is the shared ChatComposer: answers stream into the one chat store (lib/chat.ts) and show in the answer
 // sheet over the house.
 import { Button } from "@rivetjs/ui/button";
 import { ask, draft, messages, sheetOpen } from "../../lib/chat.ts";
 import { ChatComposer } from "../ChatComposer.tsx";
+import { t } from "../../lib/i18n.ts";
 
 export { draft };
 
@@ -29,7 +31,7 @@ export function Composer(props: { suggestions: () => string[]; hideSuggestions?:
           ))}
         </div>
       )}
-      <ChatComposer inputId="home-composer-input" class="home-composer w-full" placeholder="Ask Alfred anything about your home…" />
+      <ChatComposer inputId="home-composer-input" class="home-composer w-full" placeholder={t("home.composer.placeholder")} />
     </div>
   );
 }

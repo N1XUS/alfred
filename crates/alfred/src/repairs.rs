@@ -7,6 +7,7 @@ use crate::auth::Auth;
 use crate::automation::Engine;
 use crate::core::backups;
 use crate::core::Hub;
+use crate::i18n::Msg;
 use crate::integrations::IntegrationManager;
 use anyhow::{ensure, Result};
 use chrono::{DateTime, Datelike, Duration, Utc};
@@ -40,11 +41,20 @@ pub struct Issue {
     /// `{kind:"device", device_id}`, `{kind:"entity", entity_id}`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fix: Option<Value>,
+    /// Message keys of `title` / `description` + params (namespace `hub`, docs/i18n.md).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub i18n: Option<Value>,
 }
 
 impl Issue {
     fn new(id: impl Into<String>, severity: Severity, title: impl Into<String>, description: impl Into<String>) -> Self {
-        Self { id: id.into(), severity, title: title.into(), description: description.into(), entities: vec![], fix: None }
+        Self { id: id.into(), severity, title: title.into(), description: description.into(), entities: vec![], fix: None, i18n: None }
+    }
+    /// An issue whose texts come from the hub catalog (English fields + keys for the UI).
+    fn msg(id: impl Into<String>, severity: Severity, title: Msg, description: Msg) -> Self {
+        let mut i = Self::new(id, severity, title.en(), description.en());
+        i.i18n = Some(crate::i18n::fields(&[("title", &title), ("description", &description)]));
+        i
     }
     fn fix(mut self, v: Value) -> Self {
         self.fix = Some(v);
@@ -61,18 +71,21 @@ pub struct Report {
     pub ignored: usize,
 }
 
-fn link(href: &str, label: &str) -> Value {
-    json!({ "kind": "link", "href": href, "label": label })
+/// A fix button: `{kind, label, i18n: {label: key}, …extra}`.
+fn fix_btn(kind: &str, label: Msg, extra: Value) -> Value {
+    let mut v = json!({ "kind": kind, "label": label.en(), "i18n": crate::i18n::fields(&[("label", &label)]) });
+    if let (Some(o), Value::Object(x)) = (v.as_object_mut(), extra) {
+        o.extend(x);
+    }
+    v
 }
 
-fn ago(t: DateTime<Utc>, now: DateTime<Utc>) -> String {
-    let m = (now - t).num_minutes().max(0);
-    match m {
-        0..=1 => "just now".into(),
-        2..=89 => format!("{m} minutes ago"),
-        90..=2879 => format!("{} hours ago", (m + 30) / 60),
-        _ => format!("{} days ago", (m + 720) / 1440),
-    }
+fn link(href: &str, label: &'static str) -> Value {
+    fix_btn("link", Msg::new(label), json!({ "href": href }))
+}
+
+fn iso(t: DateTime<Utc>) -> String {
+    t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
 fn integrations_issues(im: &IntegrationManager, out: &mut Vec<Issue>) {
@@ -93,13 +106,15 @@ fn integrations_issues(im: &IntegrationManager, out: &mut Vec<Issue>) {
         match st.state {
             // Reconnect opens the entry's reauth flow (same id, entities and devices kept).
             "reauth_required" => {
-                let why = st.error.as_deref().map(|err| format!("The login was rejected: {err}.")).unwrap_or_else(|| "The sign-in expired or was revoked.".to_owned());
-                out.push(Issue::new(format!("integration:{}", e.entry_id), Severity::Error, format!("{title} needs you to sign in again"), format!("{why} Reconnect to bring it back; its devices and automations stay as they are.")).fix(link(&format!("#/integrations?reauth={}", e.entry_id), "Reconnect")));
+                let desc = Msg::new("repairs.reauth.description").p("rejected", if st.error.is_some() { "yes" } else { "no" }).p("error", st.error.clone().unwrap_or_default());
+                out.push(Issue::msg(format!("integration:{}", e.entry_id), Severity::Error, Msg::new("repairs.reauth.title").p("title", title.clone()), desc).fix(link(&format!("#/integrations?reauth={}", e.entry_id), "repairs.fix.reconnect")));
             }
             "failed" => {
-                let err = st.error.clone().unwrap_or_default();
-                let retry = retry.map(|(n, s)| format!(" Retrying automatically in {} (attempt {}).", if s < 90 { format!("{s} s") } else { format!("{} min", s / 60) }, n + 1)).unwrap_or_default();
-                out.push(Issue::new(format!("integration:{}", e.entry_id), Severity::Error, format!("{title} can't connect"), format!("{err}.{retry}")).fix(json!({ "kind": "retry", "entry_id": e.entry_id, "label": "Try again now" })));
+                let mut desc = Msg::new("repairs.failed.description").p("error", st.error.clone().unwrap_or_default()).p("retry", if retry.is_some() { "yes" } else { "no" });
+                if let Some((n, s)) = retry {
+                    desc = desc.p("unit", if s < 90 { "s" } else { "min" }).p("wait", if s < 90 { s } else { s / 60 }).p("attempt", n + 1);
+                }
+                out.push(Issue::msg(format!("integration:{}", e.entry_id), Severity::Error, Msg::new("repairs.failed.title").p("title", title.clone()), desc).fix(fix_btn("retry", Msg::new("repairs.fix.retry"), json!({ "entry_id": e.entry_id }))));
             }
             _ => {}
         }
@@ -132,11 +147,11 @@ fn offline_issues(hub: &Hub, im: Option<&IntegrationManager>, now: DateTime<Utc>
     }
     for (key, (entities, since, device)) in groups {
         let name = device.as_deref().and_then(|d| hub.registry.device(d)).map(|d| d.name).unwrap_or_else(|| hub.states.get(&entities[0]).and_then(|s| s.attributes.get("friendly_name").and_then(Value::as_str).map(str::to_owned)).unwrap_or_else(|| entities[0].clone()));
-        let what = if entities.len() == 1 { String::new() } else { format!(" ({} entities)", entities.len()) };
-        let mut i = Issue::new(format!("offline:{key}"), Severity::Warning, format!("{name} is offline"), format!("Not responding since {}{what}. Check its power and network; automations using it may not work.", ago(since, now)));
+        let desc = Msg::new("repairs.offline.description").p("since", iso(since)).p("count", entities.len());
+        let mut i = Issue::msg(format!("offline:{key}"), Severity::Warning, Msg::new("repairs.offline.title").p("name", name), desc);
         i.fix = Some(match &device {
-            Some(d) => json!({ "kind": "device", "device_id": d, "label": "Open device" }),
-            None => json!({ "kind": "entity", "entity_id": entities[0], "label": "Open" }),
+            Some(d) => fix_btn("device", Msg::new("repairs.fix.open_device"), json!({ "device_id": d })),
+            None => fix_btn("entity", Msg::new("repairs.fix.open"), json!({ "entity_id": entities[0] })),
         });
         i.entities = entities;
         out.push(i);
@@ -157,12 +172,12 @@ fn battery_issues(hub: &Hub, out: &mut Vec<Issue>) {
         let Some(level) = low else { continue };
         let device = hub.registry.entity(&s.entity_id).and_then(|r| r.device_id);
         let name = device.as_deref().and_then(|d| hub.registry.device(d)).map(|d| d.name).or_else(|| s.attributes.get("friendly_name").and_then(Value::as_str).map(str::to_owned)).unwrap_or_else(|| s.entity_id.clone());
-        let pct = if level.is_nan() { "low".to_owned() } else { format!("at {level:.0} %") };
-        let mut i = Issue::new(format!("battery:{}", s.entity_id), Severity::Warning, format!("{name}: battery {pct}"), "Replace or charge the battery soon; the device stops reporting when it runs out.");
+        let level: Value = if level.is_nan() { "low".into() } else { json!(level.round() as i64) };
+        let mut i = Issue::msg(format!("battery:{}", s.entity_id), Severity::Warning, Msg::new("repairs.battery.title").p("name", name).p("level", level), Msg::new("repairs.battery.description"));
         i.entities = vec![s.entity_id.clone()];
         i.fix = Some(match device {
-            Some(d) => json!({ "kind": "device", "device_id": d, "label": "Open device" }),
-            None => json!({ "kind": "entity", "entity_id": s.entity_id, "label": "Open" }),
+            Some(d) => fix_btn("device", Msg::new("repairs.fix.open_device"), json!({ "device_id": d })),
+            None => fix_btn("entity", Msg::new("repairs.fix.open"), json!({ "entity_id": s.entity_id })),
         });
         out.push(i);
     }
@@ -171,14 +186,14 @@ fn battery_issues(hub: &Hub, out: &mut Vec<Issue>) {
 fn backup_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
     let c = backups::config(hub);
     let st = backups::status(hub);
-    let fix = link("#/settings/system", "Backup settings");
+    let fix = link("#/settings/system", "repairs.fix.backup_settings");
     let failed = st.last_error.is_some() && st.last_attempt.is_some_and(|a| st.last_ok.is_none_or(|ok| a > ok));
     if failed {
-        out.push(Issue::new("backup:failed", Severity::Error, "The last backup failed", st.last_error.clone().unwrap_or_default()).fix(fix.clone()));
+        out.push(Issue::msg("backup:failed", Severity::Error, Msg::new("repairs.backup_failed.title"), Msg::new("repairs.backup_failed.description").p("error", st.last_error.clone().unwrap_or_default())).fix(fix.clone()));
         return;
     }
     if !st.warnings.is_empty() {
-        out.push(Issue::new("backup:copy", Severity::Warning, "The last backup was not copied off the hub", format!("{} If the hub's storage fails, this backup is lost with it.", st.warnings.join("; "))).fix(fix.clone()));
+        out.push(Issue::msg("backup:copy", Severity::Warning, Msg::new("repairs.backup_copy.title"), Msg::new("repairs.backup_copy.description").p("warnings", st.warnings.join("; "))).fix(fix.clone()));
     }
     let max_age = match (c.enabled, &c.every) {
         (true, backups::Every::Daily) => Duration::days(2),
@@ -186,9 +201,9 @@ fn backup_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
         (false, _) => Duration::days(30),
     };
     match st.last_ok {
-        None if !c.enabled => out.push(Issue::new("backup:none", Severity::Info, "No backups yet", "Turn on automatic backups so the hub can be restored after an SD card failure.").fix(fix.clone())),
-        Some(t) if now - t > max_age && c.enabled => out.push(Issue::new("backup:stale", Severity::Warning, "Backups are overdue", format!("The last good backup was {}.", ago(t, now))).fix(fix.clone())),
-        Some(t) if now - t > max_age => out.push(Issue::new("backup:stale", Severity::Info, "No recent backup", format!("The last backup was {} and automatic backups are off.", ago(t, now))).fix(fix.clone())),
+        None if !c.enabled => out.push(Issue::msg("backup:none", Severity::Info, Msg::new("repairs.backup_none.title"), Msg::new("repairs.backup_none.description")).fix(fix.clone())),
+        Some(t) if now - t > max_age && c.enabled => out.push(Issue::msg("backup:stale", Severity::Warning, Msg::new("repairs.backup_overdue.title"), Msg::new("repairs.backup_overdue.description").p("at", iso(t))).fix(fix.clone())),
+        Some(t) if now - t > max_age => out.push(Issue::msg("backup:stale", Severity::Info, Msg::new("repairs.backup_old.title"), Msg::new("repairs.backup_old.description").p("at", iso(t))).fix(fix.clone())),
         _ => {}
     }
 }
@@ -214,7 +229,7 @@ pub fn disk_space(_path: &std::path::Path) -> Option<(u64, u64)> {
 
 fn system_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
     if let Some(sm) = crate::keepalive::safe_mode() {
-        out.push(Issue::new("system:safe_mode", Severity::Error, "Alfred is in safe mode", format!("{} Devices, automations and plugins are off until then.", sm.reason)).fix(link("#/settings/system", "Open")));
+        out.push(Issue::msg("system:safe_mode", Severity::Error, Msg::new("repairs.safe_mode.title"), Msg::new("repairs.safe_mode.description").p("reason", sm.reason)).fix(link("#/settings/system", "repairs.fix.open")));
     }
     if let Some(o) = crate::core::reset::last_outcome(&hub.config_dir) {
         if !o.ok {
@@ -234,16 +249,16 @@ fn system_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
         }
     }
     if now.year() < 2025 {
-        out.push(Issue::new("system:clock", Severity::Error, "The clock is not set", format!("The hub thinks it is {}. Schedules, sun times and history are wrong until it syncs time (check the network / NTP).", now.format("%Y-%m-%d %H:%M"))));
+        out.push(Issue::msg("system:clock", Severity::Error, Msg::new("repairs.clock.title"), Msg::new("repairs.clock.description").p("now", now.format("%Y-%m-%d %H:%M").to_string())));
     }
     if let Some((free, total)) = disk_space(&hub.config_dir) {
-        let gb = |b: u64| format!("{:.1} GB", b as f64 / 1e9);
+        let gb = |b: u64| (b as f64 / 1e8).round() / 10.0;
         let pct = free as f64 * 100.0 / total.max(1) as f64;
-        let desc = format!("{} free of {} ({pct:.0} %). When it fills up the database stops saving; remove old backups or move them to a NAS.", gb(free), gb(total));
+        let desc = Msg::new("repairs.disk.description").p("free", gb(free)).p("total", gb(total)).p("pct", pct.round());
         if free < 200_000_000 || pct < 3.0 {
-            out.push(Issue::new("system:disk", Severity::Error, "Storage is almost full", desc).fix(link("#/settings/system", "Backups")));
+            out.push(Issue::msg("system:disk", Severity::Error, Msg::new("repairs.disk_full.title"), desc).fix(link("#/settings/system", "repairs.fix.backups")));
         } else if free < 1_000_000_000 || pct < 10.0 {
-            out.push(Issue::new("system:disk", Severity::Warning, "Storage is getting full", desc).fix(link("#/settings/system", "Backups")));
+            out.push(Issue::msg("system:disk", Severity::Warning, Msg::new("repairs.disk_filling.title"), desc).fix(link("#/settings/system", "repairs.fix.backups")));
         }
     }
 }
@@ -252,8 +267,8 @@ fn system_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
 fn update_issues(out: &mut Vec<Issue>) {
     if let Some(a) = crate::update::available() {
         out.push(
-            Issue::new(format!("system:update:{}", a.version), Severity::Info, format!("Alfred {} is available", a.version), format!("This hub runs {}. The update is signed and checked before it installs; a build that does not start is rolled back.", crate::update::VERSION))
-                .fix(link("#/settings/system", "Update")),
+            Issue::msg(format!("system:update:{}", a.version), Severity::Info, Msg::new("repairs.update.title").p("version", a.version.clone()), Msg::new("repairs.update.description").p("current", crate::update::VERSION))
+                .fix(link("#/settings/system", "repairs.fix.update")),
         );
     }
 }
@@ -265,7 +280,8 @@ fn automation_issues(engine: &Engine, now: DateTime<Utc>, out: &mut Vec<Issue>) 
             continue;
         }
         let name = if a.alias.is_empty() { a.id.clone() } else { a.alias.clone() };
-        out.push(Issue::new(format!("automation:{}", a.id), Severity::Warning, format!("Automation \"{name}\" failed"), format!("Last run {}: {}", ago(t.started, now), t.error.unwrap_or_else(|| "an action failed".into()))).fix(link(&format!("#/automations/edit/{}", a.id), "Open automation")));
+        let desc = Msg::new("repairs.automation.description").p("at", iso(t.started)).p("has_error", if t.error.is_some() { "yes" } else { "no" }).p("error", t.error.unwrap_or_default());
+        out.push(Issue::msg(format!("automation:{}", a.id), Severity::Warning, Msg::new("repairs.automation.title").p("name", name), desc).fix(link(&format!("#/automations/edit/{}", a.id), "repairs.fix.open_automation")));
     }
 }
 
@@ -277,11 +293,8 @@ fn login_issues(auth: &Auth, out: &mut Vec<Issue>) {
     if sources.is_empty() {
         return;
     }
-    let desc = format!(
-        "Repeated failed sign-ins from {}. Alfred is slowing these attempts down. If it wasn't you, check that your passwords are strong and turn on two-factor sign-in. You can clear the block in Settings → Security.",
-        sources.join(", ")
-    );
-    out.push(Issue::new(format!("security:logins:{}", sources.join(",")), Severity::Warning, "Failed sign-in attempts", desc).fix(link("#/settings/security", "Review")));
+    let desc = Msg::new("repairs.logins.description").p("sources", sources.join(", "));
+    out.push(Issue::msg(format!("security:logins:{}", sources.join(",")), Severity::Warning, Msg::new("repairs.logins.title"), desc).fix(link("#/settings/security", "repairs.fix.review")));
 }
 
 /// Every current issue (most severe first), minus the ignored ones.

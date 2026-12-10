@@ -43,6 +43,10 @@ pub struct Notification {
     /// Users who dismissed it for themselves (non-admins cannot remove it for others).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hidden_for: Vec<String>,
+    /// Message keys of `title` / `message` + params (namespace `hub`, docs/i18n.md); the UI shows them
+    /// in the reader's language, older clients the English fields.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub i18n: Option<serde_json::Value>,
 }
 
 /// Who a notification is for.
@@ -106,6 +110,8 @@ pub struct NewNotification {
     pub source: String,
     pub link: Option<String>,
     pub audience: Audience,
+    /// See [`Notification::i18n`].
+    pub i18n: Option<serde_json::Value>,
 }
 
 pub struct Notifications {
@@ -165,7 +171,7 @@ impl Notifications {
                     _ => ulid::Ulid::new().to_string().to_lowercase(),
                 },
             };
-            let created = Notification { notification_id: id, title, message, created_at: now, read: false, source: n.source, link: safe_link(n.link), audience: n.audience, read_by: vec![], hidden_for: vec![] };
+            let created = Notification { notification_id: id, title, message, created_at: now, read: false, source: n.source, link: safe_link(n.link), audience: n.audience, read_by: vec![], hidden_for: vec![], i18n: n.i18n };
             items.insert(0, created.clone());
             items.truncate(MAX_NOTIFICATIONS);
             created
@@ -290,7 +296,7 @@ mod tests {
     use super::*;
 
     fn new(title: &str, message: &str, id: Option<&str>) -> NewNotification {
-        NewNotification { id: id.map(str::to_owned), title: title.into(), message: message.into(), source: "test".into(), link: None, audience: Audience::All }
+        NewNotification { id: id.map(str::to_owned), title: title.into(), message: message.into(), source: "test".into(), link: None, audience: Audience::All, i18n: None }
     }
 
     #[test]

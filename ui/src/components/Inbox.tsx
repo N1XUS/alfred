@@ -1,3 +1,4 @@
+// i18n: strict
 // Inbox: one panel for everything that wants attention (right panel on desktop, bottom sheet under 768px), by urgency, each row with at most one action (approvals
 // keep Approve / Deny). Sections: Needs you (agent approvals), Problems (repairs), Alfred did (brief, undo), Messages
 // (persistent notifications), Ideas (learned automations), New devices (discovery). Reuses each source's lib / API;
@@ -53,6 +54,7 @@ import {
 import { refreshRepairs, repairs } from "../lib/repairs.ts";
 import { navigate } from "../router.ts";
 import { openDevice, openEntity } from "./entityDialog.ts";
+import { dirOf, hubText, locale, t } from "../lib/i18n.ts";
 
 const close = () => inboxOpen.set(false);
 
@@ -109,11 +111,11 @@ function ApprovalRow(props: { c: McpConfirmation }) {
       action={
         <>
           <Button size="sm" variant="tertiary" isDisabled={isSettling(c.id)} onPress={() => void decideConfirmation(c, false)}>
-            Deny
+            {t("shell.approvals.deny")}
           </Button>
           <Button size="sm" variant="primary" isPending={isSettling(c.id)} onPress={() => void decideConfirmation(c, true)}>
             <Icon icon={Check} size={14} />
-            Approve
+            {t("shell.approvals.approve")}
           </Button>
         </>
       }
@@ -134,29 +136,29 @@ function ProblemRow(props: { issue: RepairIssue }) {
       async () => {
         const r = await api.fixRepair(i.id);
         repairs.set(r);
-        if (r.resolved) toast.success("Connected");
-        else toast.warning("Still can't connect", { description: "Alfred keeps retrying in the background." });
+        if (r.resolved) toast.success(t("shell.repairs.connected"));
+        else toast.warning(t("shell.repairs.still_failing"), { description: t("shell.repairs.still_failing_hint") });
       },
-      "Could not retry",
+      t("shell.repairs.retry_failed"),
       undefined,
       busy,
     );
   };
-  const ignore = () => attempt(async () => repairs.set(await api.ignoreRepair(i.id)), "Could not ignore");
+  const ignore = () => attempt(async () => repairs.set(await api.ignoreRepair(i.id)), t("shell.repairs.ignore_failed"));
   return (
     <Row
       icon={i.severity === "error" ? CircleAlert : TriangleAlert}
       tone={i.severity === "error" ? "text-danger" : "text-warning"}
-      title={i.title}
-      detail={i.description}
+      title={hubText(i, "title")}
+      detail={hubText(i, "description")}
       action={
         i.fix ? (
           <Button size="sm" variant="secondary" isPending={busy()} onPress={() => void fix()}>
-            {i.fix.label ?? (i.fix.kind === "retry" ? "Try again" : "Open")}
+            {i.fix.label ? hubText(i.fix, "label") : i.fix.kind === "retry" ? t("common.action.try_again") : t("common.action.open")}
           </Button>
         ) : (
           <Button size="sm" variant="ghost" onPress={() => void ignore()}>
-            Ignore
+            {t("common.action.ignore")}
           </Button>
         )
       }
@@ -171,9 +173,9 @@ function DidRow(props: { item: BriefItem }) {
     attempt(
       async () => {
         await undoBrief(i.id);
-        toast.success("Put back", { description: i.text });
+        toast.success(t("shell.inbox.put_back"), { description: i.text });
       },
-      "Could not undo",
+      t("shell.inbox.undo_failed"),
       undefined,
       busy,
     );
@@ -189,7 +191,7 @@ function DidRow(props: { item: BriefItem }) {
         props.item.can_undo && !props.item.undone && isAdmin() ? (
           <Button size="sm" variant="ghost" isPending={busy()} onPress={() => void undo()}>
             <Icon icon={Undo2} size={14} />
-            Undo
+            {t("common.action.undo")}
           </Button>
         ) : null
       }
@@ -207,13 +209,13 @@ function MessageRow(props: { n: HubNotification }) {
     <Row
       icon={BellRing}
       tone={props.n.read ? undefined : "text-accent"}
-      title={n.title}
-      detail={n.message}
+      title={hubText(n, "title")}
+      detail={hubText(n, "message")}
       meta={relativeTime(n.created_at)}
       unread={!props.n.read}
       onOpen={open}
       action={
-        <Button isIconOnly size="sm" variant="ghost" aria-label={`Dismiss ${n.title}`} onPress={() => void attempt(() => dismissNotification(n.notification_id), "Could not dismiss")}>
+        <Button isIconOnly size="sm" variant="ghost" aria-label={t("shell.inbox.dismiss_item", { title: hubText(n, "title") })} onPress={() => void attempt(() => dismissNotification(n.notification_id), t("shell.inbox.dismiss_failed"))}>
           <Icon icon={X} size={14} />
         </Button>
       }
@@ -228,9 +230,9 @@ function IdeaRow(props: { idea: Idea }) {
     attempt(
       async () => {
         const alias = await acceptIdea(i.id);
-        toast.success("Automation created", { description: alias });
+        toast.success(t("shell.inbox.automation_created"), { description: alias });
       },
-      "Could not create the automation",
+      t("shell.inbox.automate_failed"),
       undefined,
       busy,
     );
@@ -242,7 +244,7 @@ function IdeaRow(props: { idea: Idea }) {
       detail={i.why}
       action={
         <Button size="sm" variant="secondary" isPending={busy()} onPress={() => void automate()}>
-          Automate
+          {t("shell.inbox.automate")}
         </Button>
       }
     />
@@ -259,42 +261,42 @@ function InboxBody() {
   return (
     <>
       <Show when={approvals().length > 0}>
-        <Section title="Needs you" count={approvals().length}>
+        <Section title={t("shell.inbox.needs_you")} count={approvals().length}>
           <For each={approvals()} by={(c) => c.id}>
             {(c) => <ApprovalRow c={c()} />}
           </For>
         </Section>
       </Show>
       <Show when={problems().length > 0}>
-        <Section title="Problems" count={problems().length}>
+        <Section title={t("shell.inbox.problems")} count={problems().length}>
           <For each={problems()} by={(i) => i.id}>
             {(i) => <ProblemRow issue={i()} />}
           </For>
         </Section>
       </Show>
       <Show when={did().length > 0}>
-        <Section title="Alfred did">
+        <Section title={t("shell.inbox.alfred_did")}>
           <For each={did()} by={(i) => i.id}>
             {(i) => <DidRow item={i()} />}
           </For>
         </Section>
       </Show>
       <Show when={messages().length > 0}>
-        <Section title="Messages" count={unreadMessages().length}>
+        <Section title={t("shell.inbox.messages")} count={unreadMessages().length}>
           <For each={messages()} by={(n) => n.notification_id}>
             {(n) => <MessageRow n={n()} />}
           </For>
         </Section>
       </Show>
       <Show when={isAdmin() && ideas().length > 0}>
-        <Section title="Ideas">
+        <Section title={t("shell.inbox.ideas")}>
           <For each={ideas()} by={(i) => i.id}>
             {(i) => <IdeaRow idea={i()} />}
           </For>
         </Section>
       </Show>
       <Show when={devices().length > 0}>
-        <Section title="New devices" count={devices().length}>
+        <Section title={t("shell.inbox.new_devices")} count={devices().length}>
           <For each={devices()} by={(d) => d.id}>
             {(d) => (
               <Row
@@ -310,7 +312,7 @@ function InboxBody() {
                       navigate("/integrations");
                     }}
                   >
-                    Add
+                    {t("common.action.add")}
                   </Button>
                 }
               />
@@ -321,8 +323,8 @@ function InboxBody() {
       <Show when={empty()}>
         <div class="flex flex-col items-center gap-2 py-16 text-center">
           <Icon icon={CircleCheck} size={28} class="text-success" />
-          <p class="font-medium text-foreground">All clear</p>
-          <p class="text-sm text-muted">Nothing needs you right now. Approvals, problems and messages show up here.</p>
+          <p class="font-medium text-foreground">{t("shell.inbox.all_clear")}</p>
+          <p class="text-sm text-muted">{t("shell.inbox.all_clear_hint")}</p>
         </div>
       </Show>
     </>
@@ -332,20 +334,20 @@ function InboxBody() {
 function MarkAllRead() {
   return (
     <Show when={unreadMessages().length > 0}>
-      <Button size="sm" variant="ghost" onPress={() => void attempt(markAllNotificationsRead, "Could not mark messages as read")}>
-        Mark all read
+      <Button size="sm" variant="ghost" onPress={() => void attempt(markAllNotificationsRead, t("shell.inbox.mark_all_read_failed"))}>
+        {t("shell.inbox.mark_all_read")}
       </Button>
     </Show>
   );
 }
 
-/** Desktop: a right-hand panel. */
+/** Desktop: an end-side panel (right, left in RTL; placement is read when the panel mounts). */
 function InboxPanel() {
   return (
-    <Drawer.Content isOpen={inboxOpen} placement="right" class="w-full sm:max-w-md">
+    <Drawer.Content isOpen={inboxOpen} placement={dirOf(locale()) === "rtl" ? "left" : "right"} class="w-full sm:max-w-md">
       <Drawer.Header>
         <div class="flex w-full items-center gap-2 pe-8">
-          <Drawer.Heading class="flex-1">Inbox</Drawer.Heading>
+          <Drawer.Heading class="flex-1">{t("shell.topbar.inbox")}</Drawer.Heading>
           <MarkAllRead />
         </div>
       </Drawer.Header>
@@ -363,18 +365,18 @@ function InboxBottomSheet() {
     <Sheet isOpen={inboxOpen} placement="bottom" closeThreshold={0.3}>
       <Sheet.Backdrop class="inbox-sheet">
         <Sheet.Content class="inbox-sheet">
-          <Sheet.Dialog aria-label="Inbox" class="inbox-sheet pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+          <Sheet.Dialog aria-label={t("shell.topbar.inbox")} class="inbox-sheet pb-[max(1.5rem,env(safe-area-inset-bottom))]">
             <Sheet.Handle preventCycle />
             <Sheet.Header>
               <div class="flex w-full items-center gap-2 pe-10">
-                <Sheet.Heading class="flex-1">Inbox</Sheet.Heading>
+                <Sheet.Heading class="flex-1">{t("shell.topbar.inbox")}</Sheet.Heading>
                 <MarkAllRead />
               </div>
             </Sheet.Header>
             <Sheet.Body class="flex flex-col gap-6 pb-2 text-foreground">
               <InboxBody />
             </Sheet.Body>
-            <Sheet.CloseTrigger aria-label="Close inbox" />
+            <Sheet.CloseTrigger aria-label={t("shell.inbox.close")} />
           </Sheet.Dialog>
         </Sheet.Content>
       </Sheet.Backdrop>
@@ -410,8 +412,8 @@ export function InboxSheet() {
   // pressed button, so the modal has nothing to restore to).
   clientEffect(() => {
     if (inboxOpen()) return;
-    const t = setTimeout(() => restoreInboxFocus(), 320);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => restoreInboxFocus(), 320);
+    return () => clearTimeout(timer);
   });
   return <>{() => (inboxCompact() ? <InboxBottomSheet /> : <InboxPanel />)}</>;
 }

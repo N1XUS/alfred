@@ -514,14 +514,14 @@ pub async fn run(hub: &Arc<Hub>, scheduled: bool) -> Result<Info> {
             st.failures = 0;
             st.retry_at = None;
             if !warnings.is_empty() {
-                hub.notify("Backup not copied", &format!("Backup {} was saved on the hub, but: {}", info.name, warnings.join("; ")));
+                hub.notify_msg(crate::i18n::Msg::new("notify.backup_not_copied.title"), crate::i18n::Msg::new("notify.backup_not_copied.message").p("name", info.name.clone()).p("warnings", warnings.join("; ")));
             }
         }
         Err(e) => {
             st.last_error = Some(format!("{e:#}"));
             st.failures += 1;
             st.retry_at = (scheduled && st.failures < 3).then(|| now + chrono::Duration::hours(1));
-            hub.notify("Backup failed", &format!("{e:#}{}", if st.retry_at.is_some() { " — will retry in an hour." } else { "" }));
+            hub.notify_msg(crate::i18n::Msg::new("notify.backup_failed.title"), crate::i18n::Msg::new("notify.backup_failed.message").p("error", format!("{e:#}")).p("retry", if st.retry_at.is_some() { "yes" } else { "no" }));
         }
     }
     hub.storage.set(K_STATUS, &st)?;

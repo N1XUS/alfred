@@ -1,7 +1,9 @@
+// i18n: strict
 // Hub voice pipeline from the browser: microphone capture (AudioWorklet → 16 kHz mono s16le PCM) streamed as
 // binary frames over a dedicated `assist_pipeline/run` WebSocket, plus TTS playback. Used by the Assistant mic
 // button and the Settings → Voice test panel. Browser-only: call from handlers / clientEffect.
 import { token } from "../api/client.ts";
+import { t } from "./i18n.ts";
 
 export type Stage = "stt" | "intent" | "tts";
 
@@ -119,14 +121,14 @@ function workletModuleUrl(): string {
 
 /** Whether the hub-voice microphone can work here; `reason` explains why not. */
 export function micSupport(): { ok: boolean; reason?: string } {
-  if (typeof window === "undefined") return { ok: false, reason: "Not in a browser." };
+  if (typeof window === "undefined") return { ok: false, reason: t("chat.voice.not_browser") };
   if (!window.isSecureContext)
     return {
       ok: false,
-      reason: `The microphone needs a secure page: open Alfred at https://${location.hostname}:8443 (trust the hub's certificate once: Settings → System → Secure access).`,
+      reason: t("chat.voice.needs_https", { url: `https://${location.hostname}:8443` }),
     };
-  if (!navigator.mediaDevices?.getUserMedia) return { ok: false, reason: "This browser cannot capture audio (getUserMedia is missing)." };
-  if (typeof AudioWorkletNode === "undefined") return { ok: false, reason: "This browser does not support AudioWorklet." };
+  if (!navigator.mediaDevices?.getUserMedia) return { ok: false, reason: t("chat.voice.no_capture") };
+  if (typeof AudioWorkletNode === "undefined") return { ok: false, reason: t("chat.voice.no_worklet") };
   return { ok: true };
 }
 
@@ -152,7 +154,7 @@ export function playTts(out: { path?: string; url: string }): Promise<void> {
   currentAudio = audio;
   return new Promise((resolve, reject) => {
     audio.onended = () => resolve();
-    audio.onerror = () => reject(new Error("Could not play the reply audio"));
+    audio.onerror = () => reject(new Error(t("chat.voice.play_failed")));
     audio.play().catch(reject);
   });
 }
@@ -164,9 +166,9 @@ export function stopPlayback(): void {
 
 function micError(err: unknown): Error {
   const name = (err as Error)?.name;
-  if (name === "NotAllowedError" || name === "SecurityError") return new Error("Microphone access was denied. Allow it in the browser's site settings.");
-  if (name === "NotFoundError" || name === "OverconstrainedError") return new Error("No microphone found.");
-  if (name === "NotReadableError") return new Error("The microphone is in use by another application.");
+  if (name === "NotAllowedError" || name === "SecurityError") return new Error(t("chat.voice.mic_denied"));
+  if (name === "NotFoundError" || name === "OverconstrainedError") return new Error(t("chat.voice.no_mic"));
+  if (name === "NotReadableError") return new Error(t("chat.voice.mic_busy"));
   return err instanceof Error ? err : new Error(String(err));
 }
 
@@ -307,7 +309,7 @@ export async function startVoiceRun(opts: VoiceRunOptions = {}): Promise<VoiceRu
         ws.send(JSON.stringify({ type: "auth", access_token: token() ?? "" }));
         return;
       case "auth_invalid":
-        finish({ code: "auth_invalid", message: msg.message ?? "Authentication failed" });
+        finish({ code: "auth_invalid", message: msg.message ?? t("chat.voice.auth_failed") });
         return;
       case "auth_ok": {
         const input: Record<string, unknown> = withAudio ? { sample_rate: TARGET_RATE, vad: true } : { text: opts.text ?? "" };
@@ -325,7 +327,7 @@ export async function startVoiceRun(opts: VoiceRunOptions = {}): Promise<VoiceRu
         return;
       }
       case "result":
-        if (msg.id === 1 && msg.success === false) finish({ code: msg.error?.code ?? "error", message: msg.error?.message ?? "The hub refused the voice run" });
+        if (msg.id === 1 && msg.success === false) finish({ code: msg.error?.code ?? "error", message: msg.error?.message ?? t("chat.voice.refused") });
         return;
       case "event":
         if (msg.id === 1 && msg.event) handleEvent(msg.event as PipelineEvent);
@@ -364,7 +366,7 @@ export async function startVoiceRun(opts: VoiceRunOptions = {}): Promise<VoiceRu
         if (d.tts_output) result.tts = d.tts_output as TtsOutput;
         break;
       case "error":
-        result.error = { code: d.code ?? "error", message: d.message ?? "Voice pipeline error" };
+        result.error = { code: d.code ?? "error", message: d.message ?? t("chat.voice.pipeline_error") };
         endAudio(false);
         break;
     }
@@ -375,13 +377,13 @@ export async function startVoiceRun(opts: VoiceRunOptions = {}): Promise<VoiceRu
   ws.onerror = () => {
     /* onclose follows */
   };
-  ws.onclose = () => finish(finished ? undefined : { code: "connection_lost", message: "The connection to the hub closed before the voice run finished." });
+  ws.onclose = () => finish(finished ? undefined : { code: "connection_lost", message: t("chat.voice.connection_lost") });
 
   return {
     stop: () => {
       if (recording) endAudio(true);
     },
-    cancel: () => finish({ code: "cancelled", message: "Cancelled" }),
+    cancel: () => finish({ code: "cancelled", message: t("chat.voice.cancelled") }),
     get recording() {
       return recording;
     },

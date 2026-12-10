@@ -46,22 +46,22 @@ impl Integration for Multi {
     }
     async fn flow_step(&self, ctx: &mut FlowCtx, step_id: &str, input: Option<Map<String, Value>>) -> Result<FlowResult> {
         Ok(match (step_id, input) {
-            ("user", None) => FlowResult::Menu { step_id: "user".into(), options: vec![MenuOption { id: "wait".into(), label: "Wait".into() }, MenuOption { id: "web".into(), label: "Web".into() }, MenuOption { id: "boom".into(), label: "Boom".into() }, MenuOption { id: "bad".into(), label: "Bad".into() }], description: None },
+            ("user", None) => FlowResult::Menu { step_id: "user".into(), options: vec![MenuOption { id: "wait".into(), label: "Wait".into() }, MenuOption { id: "web".into(), label: "Web".into() }, MenuOption { id: "boom".into(), label: "Boom".into() }, MenuOption { id: "bad".into(), label: "Bad".into() }], description: None, i18n: None },
             ("wait", _) => {
                 let n = ctx.context.get("n").and_then(Value::as_u64).unwrap_or(0) + 1;
                 ctx.context.insert("n".into(), json!(n));
                 if n < 3 {
-                    FlowResult::Progress { step_id: "wait".into(), progress_action: "pairing".into(), description: None }
+                    FlowResult::Progress { step_id: "wait".into(), progress_action: "pairing".into(), description: None, i18n: None }
                 } else {
                     FlowResult::form("confirm", json!({ "type": "object", "properties": {} })).last_step()
                 }
             }
             ("confirm", Some(_)) => FlowResult::create("Waited", obj(json!({ "n": ctx.context["n"] }))),
-            ("web", None) => FlowResult::External { step_id: "web".into(), url: "https://example.invalid/consent".into(), description: None },
+            ("web", None) => FlowResult::External { step_id: "web".into(), url: "https://example.invalid/consent".into(), description: None, i18n: None },
             ("web", Some(i)) if i.get("code").and_then(Value::as_str) == Some("ok") => FlowResult::create("Web", i),
             ("web", Some(_)) => FlowResult::abort("denied"),
             ("boom", _) => bail!("device exploded"),
-            ("bad", _) => FlowResult::External { step_id: "bad".into(), url: "javascript:alert(1)".into(), description: None },
+            ("bad", _) => FlowResult::External { step_id: "bad".into(), url: "javascript:alert(1)".into(), description: None, i18n: None },
             (s, _) => bail!("unknown step {s}"),
         })
     }
@@ -264,7 +264,7 @@ async fn menu_progress_external_and_errors() {
     // Handler error → abort with the message (never a 500); invalid result → abort.
     let v = fm.start("multi", "user", Map::new()).await.unwrap();
     let boom = fm.step(&v.flow_id, pick("boom")).await.unwrap();
-    assert!(matches!(&boom.result, FlowResult::Abort { reason, description: Some(d) } if reason == "flow_error" && d.contains("exploded")), "{boom:?}");
+    assert!(matches!(&boom.result, FlowResult::Abort { reason, description: Some(d), .. } if reason == "flow_error" && d.contains("exploded")), "{boom:?}");
     assert!(fm.get(&v.flow_id).await.is_err(), "aborted flows are gone");
     let v = fm.start("multi", "user", Map::new()).await.unwrap();
     let bad = fm.step(&v.flow_id, pick("bad")).await.unwrap();
@@ -279,7 +279,7 @@ async fn menu_progress_external_and_errors() {
 #[test]
 fn results_parse_from_plugins_and_validate() {
     let r: FlowResult = serde_json::from_value(json!({ "type": "menu", "step_id": "m", "options": ["a", { "id": "b", "label": "Bee" }] })).unwrap();
-    assert_eq!(r, FlowResult::Menu { step_id: "m".into(), options: vec![MenuOption { id: "a".into(), label: "a".into() }, MenuOption { id: "b".into(), label: "Bee".into() }], description: None });
+    assert_eq!(r, FlowResult::Menu { step_id: "m".into(), options: vec![MenuOption { id: "a".into(), label: "a".into() }, MenuOption { id: "b".into(), label: "Bee".into() }], description: None, i18n: None });
     let r: FlowResult = serde_json::from_value(json!({ "type": "form", "step_id": "user" })).unwrap();
     assert!(r.validate().is_ok());
     for bad in [

@@ -14,7 +14,9 @@
     "preview": "vite preview",
     "typecheck": "tsgo --noEmit",
     "check": "rivet-check && tsgo --noEmit",
-    "test": "node --test \"src/**/*.test.ts\""
+    "test": "node --test \"src/**/*.test.ts\" && node scripts/i18n-check.mjs --quiet",
+    "i18n:check": "node scripts/i18n-check.mjs",
+    "i18n:todo": "node scripts/i18n-check.mjs --all --quiet"
   },
   "dependencies": {
     "@rivetjs/kit": "0.1.0-alpha.6",

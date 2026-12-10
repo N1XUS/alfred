@@ -1,3 +1,4 @@
+// i18n: strict
 import { Icon } from "@rivetjs/kit/icon";
 import { signal, untrack, type Signal } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
@@ -5,6 +6,7 @@ import { Button } from "@rivetjs/ui/button";
 import { toast } from "@rivetjs/ui/toast";
 import { LocateFixed } from "lucide";
 import { canLocate, parseCoords } from "../lib/geo.ts";
+import { t } from "../lib/i18n.ts";
 
 /**
  * "Use my location" when the browser allows it (HTTPS / localhost). Over plain http on the
@@ -41,7 +43,7 @@ export function LocateButton(props: { lat: Signal<string>; lon: Signal<string>; 
       },
       (e) => {
         locating.set(false);
-        toast.warning("Could not get your location", { description: e.message });
+        toast.warning(t("settings.locate.failed"), { description: e.message });
       },
       { timeout: 10_000 },
     );
@@ -50,15 +52,14 @@ export function LocateButton(props: { lat: Signal<string>; lon: Signal<string>; 
   return secure() ? (
     <Button size={props.size ?? "md"} variant={props.variant ?? "secondary"} class="self-start" isPending={locating()} isDisabled={props.isDisabled} onPress={locate}>
       <Icon icon={LocateFixed} size={props.size === "sm" ? 14 : 16} />
-      Use my location
+      {t("settings.locate.use_mine")}
     </Button>
   ) : (
     <p class="text-sm text-muted">
-      Your browser shares location only over HTTPS. Paste coordinates or a map link into Latitude — e.g. right-click your house on{" "}
+      {t("settings.locate.https_only")}{" "}
       <a class="text-accent underline" href="https://www.openstreetmap.org" target="_blank" rel="noopener noreferrer">
-        OpenStreetMap
-      </a>{" "}
-      → "Show address", or copy them from Google Maps. Town-level precision is enough.
+        {t("settings.locate.open_map")}
+      </a>
     </p>
   );
 }

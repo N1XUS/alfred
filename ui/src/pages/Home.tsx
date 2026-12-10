@@ -1,3 +1,4 @@
+// i18n: strict
 // Home: the house fills the screen (House3D, or the SVG HouseScene on low-end devices / reduced motion, each its own
 // chunk), one calm summary line on top (tap = details), the floor / view switch, a Claude-style composer at the bottom
 // centre with answers in a sheet over the house. Tapping a room / device / the summary opens a small glass card (a
@@ -31,7 +32,8 @@ import { chunkLoaded } from "../lib/chunks.ts";
 import { activeId, ask, loadConversations, openConversation, sheetOpen } from "../lib/chat.ts";
 import { navigate, route } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
-import { money } from "../lib/format.ts";
+import { formatNumber, money } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import { onHubEvent, poll } from "../components/live.tsx";
 
 // The renderer (and anything heavy it pulls in) is its own chunk: the summary + composer paint first.
@@ -156,7 +158,7 @@ export function Home() {
                 <FirstRun />
               </div>
             ) : s === "error" ? (
-              <p class="self-center text-center text-sm text-muted">The house plan could not be loaded.</p>
+              <p class="self-center text-center text-sm text-muted">{t("home.house.load_failed")}</p>
             ) : (
               <Skeleton class="m-auto h-2/3 w-2/3 rounded-[2rem] opacity-60" />
             ),
@@ -209,11 +211,11 @@ function InterviewWelcome(props: { onImport: () => void }) {
       <span class="home-interview-welcome__mark" aria-hidden="true">
         <Icon icon={House} size={40} strokeWidth={1.25} />
       </span>
-      <p class="text-lg font-medium text-foreground">Welcome home</p>
-      <p class="max-w-[22rem] text-center text-sm text-muted">A few quick questions and Alfred sketches your house here, puts your devices in their rooms and starts running things for you.</p>
+      <p class="text-lg font-medium text-foreground">{t("home.welcome.title")}</p>
+      <p class="max-w-[22rem] text-center text-sm text-muted">{t("home.welcome.lead")}</p>
       <Button size="sm" variant="ghost" class="rounded-full text-muted" onPress={props.onImport}>
         <Icon icon={FileUp} size={14} />
-        I have a floor plan instead
+        {t("home.welcome.have_plan")}
       </Button>
     </div>
   );
@@ -221,15 +223,15 @@ function InterviewWelcome(props: { onImport: () => void }) {
 
 /** Composer suggestions that fit the home right now (setup prompts on a fresh hub). */
 function suggestions(empty: boolean): string[] {
-  if (empty) return ["How do I describe my home?", "Find devices on my network", "What can Alfred do?"];
+  if (empty) return [t("home.suggest.describe"), t("home.suggest.find_devices"), t("home.suggest.what_can")];
   const out: string[] = [];
-  if (alertCount()) out.push("What needs my attention?");
-  if (openings().length) out.push("Which windows are open?");
-  if (lightsOn().length) out.push("Turn off all lights");
-  if (heating()?.configured) out.push("How much did heating cost today?");
+  if (alertCount()) out.push(t("home.suggest.attention"));
+  if (openings().length) out.push(t("home.suggest.windows_open"));
+  if (lightsOn().length) out.push(t("home.suggest.lights_off"));
+  if (heating()?.configured) out.push(t("home.suggest.heating_cost"));
   const room = house()?.derived?.rooms.find((r) => r.heated && /living/i.test(r.name)) ?? house()?.derived?.rooms.find((r) => r.heated);
-  if (room) out.push(`Make the ${room.name.toLowerCase()} cosier`);
-  out.push("Is everything OK at home?");
+  if (room) out.push(t("home.suggest.cosier", { room: room.name.toLowerCase() }));
+  out.push(t("home.suggest.all_ok"));
   return out.slice(0, 4);
 }
 
@@ -314,7 +316,7 @@ function HouseStage(props: { card: CardSignal; live: () => Map<string, RoomLive>
           const fl = floors();
           return fl.length > 1
             ? untrack(() => (
-                <Segment aria-label="Floor" size="sm" selectedKey={floorKey} class="glass-chip home-floors">
+                <Segment aria-label={t("home.house.floor")} size="sm" selectedKey={floorKey} class="glass-chip home-floors">
                   {fl.map((f) => (
                     <Segment.Item id={f.id}>{f.name}</Segment.Item>
                   ))}
@@ -322,13 +324,13 @@ function HouseStage(props: { card: CardSignal; live: () => Map<string, RoomLive>
               ))
             : null;
         }}
-        <Tip label={mode() === "iso" ? "Show floor plan" : "Show 3D house"}>
+        <Tip label={mode() === "iso" ? t("home.house.show_plan") : t("home.house.show_3d")}>
           <Button
             isIconOnly
             size="sm"
             variant="secondary"
             class="glass-chip home-view-toggle rounded-full"
-            aria-label={mode() === "iso" ? "Show floor plan" : "Show 3D house"}
+            aria-label={mode() === "iso" ? t("home.house.show_plan") : t("home.house.show_3d")}
             onPress={() => modeKey.set(mode() === "iso" ? "plan" : "iso")}
           >
             {() => {
@@ -384,9 +386,11 @@ function SummaryLine(props: { card: CardSignal; occupied: () => number | null })
         class="glass-chip home-summary rounded-full"
         data-tone={tone()}
         aria-expanded={isOpen()}
-        aria-label={`At home: ${parts()
-          .map((p) => p.text)
-          .join(", ")}. Show details`}
+        aria-label={t("home.summary.aria", {
+          parts: parts()
+            .map((p) => p.text)
+            .join(", "),
+        })}
         onPress={() => props.card.set(isOpen() ? null : { kind: "metric", id: "summary" })}
       >
         <span class="home-summary__text">
@@ -418,16 +422,16 @@ function CardFor(props: { c: NonNullable<CardState>; card: CardSignal; live: () 
   if (c.id === "lights")
     return (
       <ListCard
-        title="Lights"
-        subtitle={() => (lightsOn().length ? `${lightsOn().length} on` : "All off")}
+        title={t("home.lights.title")}
+        subtitle={() => t("home.lights.subtitle", { n: lightsOn().length })}
         ids={() => lightsOn()}
-        empty="Every light is off."
+        empty={t("home.lights.empty")}
         onDevice={(id) => props.card.set({ kind: "device", id })}
         onClose={close}
         action={() =>
           lightsOn().length > 1 ? (
             <Button size="sm" variant="secondary" class="rounded-full" onPress={() => void callService("light", "turn_off", { entity_id: lightsOn() })}>
-              Turn all off
+              {t("home.lights.all_off")}
             </Button>
           ) : null
         }
@@ -436,31 +440,31 @@ function CardFor(props: { c: NonNullable<CardState>; card: CardSignal; live: () 
   if (c.id === "openings")
     return (
       <ListCard
-        title="Doors & windows"
-        subtitle={() => (openings().length ? `${openings().length} open` : "All closed")}
+        title={t("home.openings.title")}
+        subtitle={() => t("home.openings.subtitle", { n: openings().length })}
         ids={() => openings()}
-        empty="Everything is closed."
+        empty={t("home.openings.empty")}
         onDevice={(id) => props.card.set({ kind: "device", id })}
         onClose={close}
       />
     );
   return (
     <ListCard
-      title="Alerts"
-      subtitle={() => `${alertCount()} active`}
+      title={t("home.alerts.title")}
+      subtitle={() => t("home.alerts.active", { n: alertCount() })}
       ids={() => alerts()}
-      empty={unreadMessages().length ? "No alarms. Messages are in the inbox." : "Nothing needs attention."}
+      empty={unreadMessages().length ? t("home.alerts.empty_inbox") : t("home.alerts.empty")}
       onDevice={(id) => props.card.set({ kind: "device", id })}
       onClose={close}
       action={() => (
         <div class="flex flex-wrap gap-2">
           {unreadMessages().length > 0 && (
             <Button size="sm" variant="secondary" class="rounded-full" onPress={() => openInbox()}>
-              {unreadMessages().length === 1 ? "1 message" : `${unreadMessages().length} messages`}
+              {t("home.alerts.messages", { n: unreadMessages().length })}
             </Button>
           )}
-          <Button size="sm" variant="secondary" class="rounded-full" onPress={() => void ask("What needs my attention at home right now?")}>
-            Ask Alfred
+          <Button size="sm" variant="secondary" class="rounded-full" onPress={() => void ask(t("home.alerts.ask_prompt"))}>
+            {t("home.ask_alfred")}
           </Button>
         </div>
       )}
@@ -470,7 +474,7 @@ function CardFor(props: { c: NonNullable<CardState>; card: CardSignal; live: () 
 
 const hubIssues = () => repairs()?.issues.filter((i) => i.severity !== "info") ?? [];
 const hubTone = () => (hubIssues().some((i) => i.severity === "error") ? "danger" : hubIssues().length ? "warn" : undefined);
-const hubValue = () => (hubIssues().length ? `${hubIssues().length} to fix` : "Healthy");
+const hubValue = () => t("home.summary.hub_value", { n: hubIssues().length });
 
 /** The summary line, expanded: heating in words + numbers, then one row per area of the home. */
 function SummaryCard(props: { card: CardSignal; live: () => Map<string, RoomLive>; onClose: () => void }) {
@@ -482,62 +486,62 @@ function SummaryCard(props: { card: CardSignal; live: () => Map<string, RoomLive
     <li>
       <Button variant="ghost" size="sm" class="home-row -mx-2 w-[calc(100%+1rem)]" onPress={() => props.card.set({ kind: "metric", id })}>
         <Icon icon={icon} size={16} class="home-row__icon" data-tone={tone?.()} />
-        <span class="flex-1 text-left">{label}</span>
+        <span class="flex-1 text-start">{label}</span>
         <span class="tabular-nums text-muted">{value()}</span>
-        <Icon icon={ChevronRight} size={14} class="text-muted" />
+        <Icon icon={ChevronRight} size={14} class="text-muted rtl:-scale-x-100" />
       </Button>
     </li>
   );
   return (
-    <GlassCard label="At home now" title="At home now" onClose={props.onClose}>
+    <GlassCard label={t("home.summary.title")} title={t("home.summary.title")} onClose={props.onClose}>
       <Show when={!!h()?.configured}>
-        <section class="pb-2" aria-label="Heating">
+        <section class="pb-2" aria-label={t("home.heating.title")}>
           <p class="text-sm leading-snug text-foreground">{h()!.headline}</p>
           <dl class="mt-2 grid grid-cols-4 gap-2 text-xs">
             <div>
-              <dt class="text-muted">Now</dt>
+              <dt class="text-muted">{t("home.heating.now")}</dt>
               <dd class="font-medium tabular-nums text-foreground">{fmtPower(h()!.power_w, h()!.power_measured)}</dd>
             </div>
             <div>
-              <dt class="text-muted">Today</dt>
-              <dd class="font-medium tabular-nums text-foreground">{h()!.today.kwh.toFixed(1)} kWh</dd>
+              <dt class="text-muted">{t("common.time.today")}</dt>
+              <dd class="font-medium tabular-nums text-foreground">{formatNumber(h()!.today.kwh, 1)} kWh</dd>
             </div>
             <div>
-              <dt class="text-muted">Cost</dt>
+              <dt class="text-muted">{t("home.heating.cost")}</dt>
               <dd class="font-medium tabular-nums text-foreground">{money(h()!.today.cost, h()!.price.unit)}</dd>
             </div>
             <div>
-              <dt class="text-muted">Saved</dt>
+              <dt class="text-muted">{t("home.heating.saved")}</dt>
               <dd class="font-medium tabular-nums text-success">{money(h()!.today.saved, h()!.price.unit)}</dd>
             </div>
           </dl>
         </section>
       </Show>
       <ul class="flex flex-col border-t border-separator/60 pt-1">
-        <Show when={!!h()?.configured}>{row(Flame, "Heating", () => fmtPower(h()!.power_w, h()!.power_measured), "heating", () => (h()!.power_w > 50 ? "heat" : undefined))}</Show>
-        {row(Lightbulb, "Lights", () => (lightsOn().length ? `${lightsOn().length} on` : "All off"), "lights", () => (lightsOn().length ? "warn" : undefined))}
-        {row(DoorOpen, "Doors & windows", () => (openings().length ? `${openings().length} open` : "All closed"), "openings", () => (openings().length ? "warn" : undefined))}
-        <Show when={alertCount() > 0}>{row(BellRing, "Alerts", () => `${alertCount()}`, "alerts", () => (alerts().length ? "danger" : "warn"))}</Show>
+        <Show when={!!h()?.configured}>{row(Flame, t("home.heating.title"), () => fmtPower(h()!.power_w, h()!.power_measured), "heating", () => (h()!.power_w > 50 ? "heat" : undefined))}</Show>
+        {row(Lightbulb, t("home.lights.title"), () => t("home.lights.subtitle", { n: lightsOn().length }), "lights", () => (lightsOn().length ? "warn" : undefined))}
+        {row(DoorOpen, t("home.openings.title"), () => t("home.openings.subtitle", { n: openings().length }), "openings", () => (openings().length ? "warn" : undefined))}
+        <Show when={alertCount() > 0}>{row(BellRing, t("home.alerts.title"), () => `${alertCount()}`, "alerts", () => (alerts().length ? "danger" : "warn"))}</Show>
         <Show when={(brief()?.total ?? 0) > 0 || (brief()?.attention.length ?? 0) > 0}>
           {row(
             Workflow,
-            "What Alfred did",
+            t("home.brief.title"),
             () => {
               const b = brief()!;
-              return b.attention.length ? (b.attention.length === 1 ? "1 question" : `${b.attention.length} questions`) : b.new ? `${b.new} new` : `${b.total} today`;
+              return b.attention.length ? t("home.brief.questions", { n: b.attention.length }) : b.new ? t("home.common.new_count", { n: b.new }) : t("home.brief.today_count", { n: b.total });
             },
             "brief",
             () => (brief()?.attention.length ? "warn" : undefined),
           )}
         </Show>
-        <Show when={ideas().length > 0}>{row(Sparkles, "Ideas from Alfred", () => `${ideas().length} new`, "ideas")}</Show>
+        <Show when={ideas().length > 0}>{row(Sparkles, t("home.ideas.title"), () => t("home.common.new_count", { n: ideas().length }), "ideas")}</Show>
         <Show when={isAdmin() && repairs() !== null}>
           <li>
             <Button variant="ghost" size="sm" class="home-row -mx-2 w-[calc(100%+1rem)]" onPress={() => navigate("/settings/system")}>
               <Icon icon={ShieldCheck} size={16} class="home-row__icon" data-tone={hubTone()} />
-              <span class="flex-1 text-left">Hub</span>
+              <span class="flex-1 text-start">{t("home.summary.hub")}</span>
               <span class="tabular-nums text-muted">{hubValue()}</span>
-              <Icon icon={ChevronRight} size={14} class="text-muted" />
+              <Icon icon={ChevronRight} size={14} class="text-muted rtl:-scale-x-100" />
             </Button>
           </li>
         </Show>
@@ -580,7 +584,7 @@ function ListCard(props: {
           <p class="py-3 text-sm text-muted">{props.empty}</p>
         )
       }
-      {props.ids().length > 8 && <p class="pt-1 text-xs text-muted">+{props.ids().length - 8} more: {entityName(props.ids()[8]!)}…</p>}
+      {props.ids().length > 8 && <p class="pt-1 text-xs text-muted">{t("home.list.more", { n: props.ids().length - 8, name: entityName(props.ids()[8]!) })}</p>}
       {props.action && <div class="pt-2">{props.action() as never}</div>}
     </GlassCard>
   );
@@ -589,24 +593,29 @@ function ListCard(props: {
 function HeatingCard(props: { onClose: () => void }) {
   const h = () => heating();
   return (
-    <GlassCard label="Heating" title="Heating" subtitle={h()?.configured ? fmtPower(h()!.power_w, h()!.power_measured) + " now" : ""} onClose={props.onClose}>
+    <GlassCard
+      label={t("home.heating.title")}
+      title={t("home.heating.title")}
+      subtitle={h()?.configured ? t("home.heating.now_value", { power: fmtPower(h()!.power_w, h()!.power_measured) }) : ""}
+      onClose={props.onClose}
+    >
       <p class="py-1 text-sm leading-snug text-foreground">{h()?.headline ?? ""}</p>
       <dl class="grid grid-cols-3 gap-2 pt-2 text-xs">
         <div>
-          <dt class="text-muted">Today</dt>
-          <dd class="font-medium tabular-nums text-foreground">{(h()?.today.kwh ?? 0).toFixed(1)} kWh</dd>
+          <dt class="text-muted">{t("common.time.today")}</dt>
+          <dd class="font-medium tabular-nums text-foreground">{formatNumber(h()?.today.kwh ?? 0, 1)} kWh</dd>
         </div>
         <div>
-          <dt class="text-muted">Cost</dt>
+          <dt class="text-muted">{t("home.heating.cost")}</dt>
           <dd class="font-medium tabular-nums text-foreground">{money(h()?.today.cost ?? 0, h()?.price.unit)}</dd>
         </div>
         <div>
-          <dt class="text-muted">Saved</dt>
+          <dt class="text-muted">{t("home.heating.saved")}</dt>
           <dd class="font-medium tabular-nums text-success">{money(h()?.today.saved ?? 0, h()?.price.unit)}</dd>
         </div>
       </dl>
-      <Button size="sm" variant="ghost" class="-ml-2 mt-2" onPress={() => navigate("/heating")}>
-        Open heating
+      <Button size="sm" variant="ghost" class="-ms-2 mt-2" onPress={() => navigate("/heating")}>
+        {t("home.heating.open")}
       </Button>
     </GlassCard>
   );

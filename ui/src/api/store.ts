@@ -3,7 +3,10 @@ import { computed, signal, type Signal } from "@rivetjs/reactivity";
 import { toast } from "@rivetjs/ui/toast";
 import { api, errorMessage, onUnauthorized, setToken, token } from "./client.ts";
 import { applyStates, entity, onAuthFailed, start as startSocket, stop as stopSocket } from "./ws.ts";
-import type { Area, Config, Device, Dict, EntityEntry, Role, State, User } from "./types.ts";
+import type { Area, Config, Device, Dict, EntityEntry, I18nInfo, Role, State, User } from "./types.ts";
+import { setTimeZoneSource } from "../lib/format.ts";
+import { locale, t } from "../lib/i18n.ts";
+import { applyLocale, initialLocale } from "../lib/i18nLoad.ts";
 
 type BootStatus = "loading" | "onboarding" | "login" | "guest" | "ready" | "offline";
 
@@ -19,6 +22,9 @@ export const displayName = computed(() => {
   return n && !/^(user|admin|owner)$/i.test(n) ? n : u?.username || "";
 });
 export const config = signal<Config | null>(null);
+setTimeZoneSource(() => config()?.time_zone);
+/** Built-in languages and which ones the hub offers (`GET /api/i18n`); empty until loaded. */
+export const hubLocales = signal<I18nInfo["locales"]>([]);
 export const areas = signal<Area[]>([]);
 export const devices = signal<Device[]>([]);
 export const registry = signal<EntityEntry[]>([]);
@@ -58,12 +64,23 @@ export function isAdminRole(r: Role): boolean {
   return r === "owner" || r === "admin";
 }
 
+/** Role names in the active language (getters: read them while rendering). */
 export const ROLE_LABEL: Record<Role, string> = {
-  owner: "Owner",
-  admin: "Admin",
-  member: "Member",
-  restricted: "Restricted",
-  guest: "Guest",
+  get owner() {
+    return t("common.role.owner");
+  },
+  get admin() {
+    return t("common.role.admin");
+  },
+  get member() {
+    return t("common.role.member");
+  },
+  get restricted() {
+    return t("common.role.restricted");
+  },
+  get guest() {
+    return t("common.role.guest");
+  },
 };
 
 // ---------- helpers ----------
@@ -115,7 +132,7 @@ export async function callService(domain: string, service: string, data: Dict = 
     applyStates(res?.changed_states ?? []);
     return true;
   } catch (err) {
-    toast.danger(`${domain}.${service} failed`, {
+    toast.danger(t("common.toast.service_failed", { service: `${domain}.${service}` }), {
       description: errorMessage(err),
       timeout: 7000,
     });
@@ -127,7 +144,7 @@ export async function callService(domain: string, service: string, data: Dict = 
  *  `busy`, when given, is true while the action runs. */
 export async function attempt<T>(
   fn: () => Promise<T>,
-  failure = "Something went wrong",
+  failure = t("common.status.error"),
   success?: string,
   busy?: Signal<boolean>,
 ): Promise<T | undefined> {
@@ -207,14 +224,40 @@ function toLogin(): void {
 }
 
 onUnauthorized(() => {
-  if (boot() === "ready" || boot() === "loading") toast.warning("Session expired", { description: "Please sign in again." });
+  if (boot() === "ready" || boot() === "loading") toast.warning(t("common.toast.session_expired"), { description: t("common.toast.sign_in_again") });
   toLogin();
 });
 onAuthFailed(toLogin);
 
+/** Pre-sign-in language: this browser's last one while the hub still offers it, else the hub's pick
+ *  (hub language → Accept-Language among enabled ones → en). Offline: the last one used here. */
+async function startLocale(): Promise<void> {
+  const info = await api.i18n().catch(() => null);
+  if (info) hubLocales.set(info.locales);
+  const last = initialLocale();
+  const offered = info ? info.locales.some((l) => l.code === last && l.enabled) : true;
+  await applyLocale(offered && last !== "en" ? last : (info?.locale ?? last));
+}
+
+/** The signed-in user's language (`me.locale`: own choice while enabled → hub → browser → en). */
+export async function syncLocale(me: User | null = user()): Promise<void> {
+  if (me?.locale && me.locale !== locale()) await applyLocale(me.locale);
+}
+
+/** Re-read the hub's languages (after Settings › General changes them) and re-apply the user's. */
+export async function refreshLocales(): Promise<void> {
+  const [info, me] = await Promise.all([api.i18n().catch(() => null), api.me().catch(() => null)]);
+  if (info) hubLocales.set(info.locales);
+  if (me) {
+    user.set(me);
+    await syncLocale(me);
+  }
+}
+
 export async function startApp(): Promise<void> {
   boot.set("loading");
   bootError.set("");
+  await startLocale();
   try {
     const ob = await api.onboarding();
     if (ob.needs_onboarding) {
@@ -232,6 +275,7 @@ export async function startApp(): Promise<void> {
     }
     const me = await api.me();
     user.set(me);
+    await syncLocale(me);
     await loadRegistries();
     startSocket();
     boot.set("ready");
@@ -245,6 +289,8 @@ export async function startApp(): Promise<void> {
 export async function completeAuth(newToken: string, u: User): Promise<void> {
   setToken(newToken);
   user.set(u);
+  // Login / onboarding answers carry the user without `locale`: ask `me` for it.
+  await syncLocale(u.locale ? u : await api.me().catch(() => u));
   await loadRegistries();
   startSocket();
   boot.set("ready");

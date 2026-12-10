@@ -710,7 +710,7 @@ impl Session {
         let stored = |prefix: &str| self.hub.storage.get::<ConfigEntry>(&format!("{prefix}{}", self.entry_id)).ok().flatten();
         let title = stored("config_entries/").or_else(|| stored("plugin_entries/")).map(|e| e.title).unwrap_or_else(|| self.domain.clone());
         tracing::warn!("oauth2 {}: entry {} needs reauthorization", self.domain, self.entry_id);
-        self.hub.notify(&format!("{title}: sign in again"), "The connection was revoked or expired. Open Settings → Integrations and press Reconnect.");
+        self.hub.notify_msg(crate::i18n::Msg::new("notify.reauth.title").p("title", title), crate::i18n::Msg::new("notify.oauth_expired.message"));
     }
 }
 
