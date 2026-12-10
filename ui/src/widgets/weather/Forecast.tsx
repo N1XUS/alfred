@@ -39,12 +39,12 @@ const CONDITIONS: Record<string, [IconData, string]> = {
   night: [CloudMoon, "#818cf8"],
 };
 const conditionIcon = (c: string | undefined): [IconData, string] => CONDITIONS[c ?? ""] ?? [CloudSun, "var(--color-muted)"];
-/** Illustrations in `public/weather/` (`<condition>-day|night.jpg`; sunny is day-only, clear-night night-only). */
+/** Illustrations in `public/weather/` (`<condition>-day|night.webp`; sunny is day-only, clear-night night-only). */
 const ART = new Set(["partlycloudy", "cloudy", "fog", "rainy", "pouring", "snowy", "snowy-rainy", "lightning", "lightning-rainy", "hail", "windy", "exceptional"]);
 function conditionArt(c: string | undefined, night: boolean): string {
   const base = c === "windy-variant" ? "windy" : (c ?? "");
-  if (base === "sunny" || base === "clear-night") return night || base === "clear-night" ? "/weather/clear-night.jpg" : "/weather/sunny-day.jpg";
-  return `/weather/${ART.has(base) ? base : "partlycloudy"}-${night ? "night" : "day"}.jpg`;
+  if (base === "sunny" || base === "clear-night") return night || base === "clear-night" ? "/weather/clear-night.webp" : "/weather/sunny-day.webp";
+  return `/weather/${ART.has(base) ? base : "partlycloudy"}-${night ? "night" : "day"}.webp`;
 }
 const conditionLabel = (c: string | undefined) =>
   c === "partlycloudy" ? "Partly cloudy" : c === "clear-night" ? "Clear night" : cap((c ?? "").replace(/-/g, " "));
