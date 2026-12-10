@@ -39,7 +39,9 @@ All paths relative to hub base. UI must call them **relative** (`api/...`, never
 | GET | `/api/auth/blocked` (admin) | – | `[{ "key","failures","last_failure","retry_in" }]`; `key` = `ip`, `ip\|username` or `mfa\|user_id`; last 24 h, in memory. Active backoffs also raise a `security:logins:*` repair |
 | DELETE | `/api/auth/blocked/:key` (admin) | – | `{ "cleared": n }`; an ip key also clears its `ip\|username` pairs |
 | POST | `/api/auth/logout` | – | `{}` |
-| GET | `/api/auth/me` | – | `User` + `capabilities: { configure, admin, approve, owner, sensitive, all_entities }` (what the UI may offer) + `session: { guest_link, kiosk, chat, expires_at }` when signed in from a guest link |
+| GET | `/api/auth/me` | – | `User` (incl. `language`: own pick or absent) + `locale` (resolved UI/AI language) + `capabilities: { configure, admin, approve, owner, sensitive, all_entities }` (what the UI may offer) + `session: { guest_link, kiosk, chat, expires_at }` when signed in from a guest link |
+| PATCH | `/api/auth/me` | `{ "language": "uk" \| null }` | `User` + `locale`; 400 for a language the hub has not enabled |
+| GET | `/api/i18n` (public) | – | `{ locale, hub, locales: [{ code, name, dir, enabled }] }`; `locale` from Accept-Language among enabled languages |
 | GET | `/api/auth/tokens` | – | `[{ "id","name","created_at","last_used_at","kind":"session"\|"long_lived" }]` |
 | POST | `/api/auth/tokens` | `{ "name" }` | `{ "id","name","token" }` (token shown once); 403 restricted / guest (also `POST /api/remote/pair`) |
 | DELETE | `/api/auth/tokens/:id` | – | `{}` |
@@ -120,7 +122,7 @@ AI SSE stream errors: `event: error`, data `{ "message" }`.
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/api/config` | – | `{ "location_name","latitude","longitude","elevation","time_zone","unit_system":"metric"\|"imperial","version","components":[...] }` |
+| GET | `/api/config` | – | `{ "location_name","latitude","longitude","elevation","time_zone","unit_system":"metric"\|"imperial","language":"uk"?,"languages":["uk",...] (enabled besides en + hub language),"version","components":[...] }` |
 | PATCH | `/api/config` (admin) | partial of above | config |
 | GET | `/api/states` | – | `[State]` |
 | GET | `/api/states/:entity_id` | – | `State` / 404 |

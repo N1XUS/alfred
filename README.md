@@ -108,4 +108,7 @@ sudo systemctl start alfred
 ```bash
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
+(cd ui && npm run check && npm test)   # npm test includes the i18n check (npm run i18n:check for details)
 ```
+
+Translations: [docs/i18n.md](docs/i18n.md).
