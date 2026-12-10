@@ -397,18 +397,32 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
         hub2.trigger_shutdown();
     };
     // Local HTTPS next to HTTP (secure-context features: microphone, location). Optional: a failure only logs.
-    if cfg.http.https_port != 0 {
-        match start_https(&hub.config_dir, &cfg.http, app.clone(), hub.shutdown_signal()).await {
-            Ok(a) => tracing::info!("listening on https://{a} (local CA)"),
-            Err(e) => tracing::warn!("https disabled: {e:#}"),
+    let https = if cfg.http.https_port != 0 {
+        match start_https(&hub.config_dir, &cfg.http, app.clone(), hub.shutdown_wait()).await {
+            Ok((a, server)) => {
+                tracing::info!("listening on https://{a} (local CA)");
+                Some(server)
+            }
+            Err(e) => {
+                tracing::warn!("https disabled: {e:#}");
+                None
+            }
         }
-    }
+    } else {
+        None
+    };
     // Graceful shutdown waits for every open response; a stuck long-lived body
     // (stream, slow client) must not stall restart/update/restore or the final
-    // disk sync below, so in-flight requests get a bounded grace period.
+    // disk sync below, so in-flight requests get a bounded grace period. HTTP and
+    // HTTPS stop on the same signal and share it, before anything is unloaded.
     let graceful = hub.shutdown_wait();
-    let server = std::future::IntoFuture::into_future(axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(graceful));
-    serve_until(server, shutdown, SHUTDOWN_GRACE).await?;
+    let http = std::future::IntoFuture::into_future(axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(graceful));
+    let https = async move {
+        if let Some(server) = https {
+            server.await;
+        }
+    };
+    serve_until(both_servers(http, https), shutdown, SHUTDOWN_GRACE).await?;
 
     // Switch off heat sources heating turned on while every integration (MQTT,
     // Zigbee, …) is still up to carry the command; unloading comes after.
@@ -455,22 +469,45 @@ where
     }
 }
 
-async fn start_https(config_dir: &std::path::Path, http: &alfred::config::HttpConfig, app: axum::Router, mut sd: tokio::sync::watch::Receiver<bool>) -> Result<SocketAddr> {
+/// Run the main (HTTP) server next to a secondary one (HTTPS) as one future for
+/// [`serve_until`]: an HTTP error ends it at once; otherwise it ends when both
+/// have drained (the secondary logs its own errors).
+async fn both_servers<S, T>(main: S, secondary: T) -> std::io::Result<()>
+where
+    S: std::future::Future<Output = std::io::Result<()>>,
+    T: std::future::Future<Output = ()>,
+{
+    tokio::pin!(main, secondary);
+    tokio::select! {
+        r = &mut main => {
+            r?;
+            secondary.await;
+            Ok(())
+        }
+        () = &mut secondary => main.await,
+    }
+}
+
+/// Bind the local HTTPS listener; the returned server stops gracefully when
+/// `shutdown` resolves (run it under [`serve_until`] with the HTTP server).
+async fn start_https(
+    config_dir: &std::path::Path,
+    http: &alfred::config::HttpConfig,
+    app: axum::Router,
+    shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+) -> Result<(SocketAddr, impl std::future::Future<Output = ()> + Send)> {
     let tls = alfred::tls::LocalTls::load_or_create(&config_dir.join("tls"), &http.https_hosts, http.https_port)?;
     tls.spawn_refresh();
     let tcp = bind(&http.bind, http.https_port).await?;
     let listener = alfred::tls::TlsListener::new(tcp, tls.server_config()?)?;
     let addr = axum::serve::Listener::local_addr(&listener)?;
-    tokio::spawn(async move {
-        let shutdown = async move {
-            let _ = sd.wait_for(|v| *v).await;
-        };
-        let app = alfred::tls::with_peer_addr(app);
+    let app = alfred::tls::with_peer_addr(app);
+    let server = async move {
         if let Err(e) = axum::serve(listener, app.into_make_service_with_connect_info::<alfred::tls::TlsPeer>()).with_graceful_shutdown(shutdown).await {
             tracing::warn!("https server stopped: {e}");
         }
-    });
-    Ok(addr)
+    };
+    Ok((addr, server))
 }
 
 /// Bind the HTTP listener. `0.0.0.0` (the default) tries dual-stack `[::]`
@@ -527,5 +564,60 @@ mod tests {
         };
         serve_until(server, shutdown, Duration::from_secs(5)).await.unwrap();
         assert_eq!(start.elapsed(), Duration::from_millis(1200));
+    }
+
+    /// A server that drains `drain` after `stop` fires (never, if `None`).
+    fn fake_server(stop: tokio::sync::watch::Receiver<bool>, drain: Option<Duration>) -> impl std::future::Future<Output = std::io::Result<()>> {
+        let mut stop = stop;
+        async move {
+            let _ = stop.wait_for(|v| *v).await;
+            match drain {
+                Some(d) => tokio::time::sleep(d).await,
+                None => std::future::pending::<()>().await,
+            }
+            Ok(())
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn both_servers_share_the_shutdown_grace() {
+        // HTTPS drains after HTTP: shutdown waits for both, within the grace.
+        let start = tokio::time::Instant::now();
+        let (tx, rx) = tokio::sync::watch::channel(false);
+        let http = fake_server(rx.clone(), Some(Duration::from_millis(100)));
+        let https = fake_server(rx, Some(Duration::from_secs(2)));
+        let shutdown = async move {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            tx.send_replace(true);
+        };
+        serve_until(both_servers(http, async move { https.await.unwrap() }), shutdown, Duration::from_secs(5)).await.unwrap();
+        assert_eq!(start.elapsed(), Duration::from_secs(3));
+
+        // A stuck HTTPS stream cannot hold shutdown past the grace.
+        let start = tokio::time::Instant::now();
+        let (tx, rx) = tokio::sync::watch::channel(false);
+        let http = fake_server(rx.clone(), Some(Duration::ZERO));
+        let https = fake_server(rx, None);
+        let shutdown = async move {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            tx.send_replace(true);
+        };
+        serve_until(both_servers(http, async move { https.await.unwrap() }), shutdown, Duration::from_secs(5)).await.unwrap();
+        assert_eq!(start.elapsed(), Duration::from_secs(6));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn http_error_ends_both_servers_at_once() {
+        let http = async { Err::<(), _>(std::io::Error::other("bind lost")) };
+        let r = both_servers(http, std::future::pending::<()>()).await;
+        assert!(r.is_err());
+        // HTTPS ending early (it logs its own error) leaves HTTP serving until it stops.
+        let start = tokio::time::Instant::now();
+        let http = async {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            Ok(())
+        };
+        both_servers(http, async {}).await.unwrap();
+        assert_eq!(start.elapsed(), Duration::from_secs(2));
     }
 }
