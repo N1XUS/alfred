@@ -12,6 +12,7 @@ import { Spinner } from "@rivetjs/ui/spinner";
 import { toast } from "@rivetjs/ui/toast";
 import { Copy, ExternalLink, KeyRound, LogIn } from "lucide";
 import { api } from "../api/client.ts";
+import { oauthRedirectUri } from "../api/flows.ts";
 import { attempt } from "../api/store.ts";
 import type { ConfigEntry, Dict, Integration } from "../api/types.ts";
 import { FIELD } from "./common.tsx";
@@ -41,9 +42,7 @@ export function OAuthConnect(props: ConnectProps) {
   const busy = signal(false);
 
   clientEffect(() => {
-    // Spotify apps were registered with the older Spotify-only address, which the hub still accepts.
-    const path = domain === "spotify" ? "api/spotify/callback" : "api/oauth2/callback";
-    redirect.set(new URL(path, location.href).toString());
+    redirect.set(oauthRedirectUri(domain));
   });
 
   const saveCreds = async () => {

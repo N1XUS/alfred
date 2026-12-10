@@ -31,17 +31,25 @@ const enc = encodeURIComponent;
 /** Entry flows: bound to an existing entry (same id, entities kept). */
 export type EntryFlowSource = "reauth" | "reconfigure" | "options";
 
-/** This hub's OAuth callback as the browser reaches it (sign-ins run by the hub inside a flow). */
-const redirectUri = () => new URL("api/oauth2/callback", location.href).toString();
+/**
+ * This hub's OAuth callback as the browser reaches it (sign-ins run by the hub, also inside a flow).
+ * Spotify apps were registered with the older Spotify-only address, which the hub still accepts:
+ * keep using it so existing apps need no change at the provider.
+ */
+export const oauthRedirectUri = (domain?: string) =>
+  new URL(domain === "spotify" ? "api/spotify/callback" : "api/oauth2/callback", location.href).toString();
 
 export const flowsApi = {
   start: (handler: string, prefill?: Dict, source?: string) =>
     request<FlowStep>("flows", {
       method: "POST",
-      body: { handler, source: source ?? (prefill ? "discovery" : "user"), prefill: prefill ?? {}, redirect_uri: redirectUri() },
+      body: { handler, source: source ?? (prefill ? "discovery" : "user"), prefill: prefill ?? {}, redirect_uri: oauthRedirectUri(handler) },
     }),
-  startEntry: (entryId: string, source: EntryFlowSource) =>
-    request<FlowStep>("flows", { method: "POST", body: { source, entry_id: entryId, redirect_uri: redirectUri() } }),
+  /** `domain`: the entry's integration (picks the OAuth callback it was registered with). */
+  startEntry: (entryId: string, source: EntryFlowSource, domain?: string) =>
+    request<FlowStep>("flows", { method: "POST", body: { source, entry_id: entryId, redirect_uri: oauthRedirectUri(domain) } }),
+  /** Finish a flow's sign-in with the pasted redirect URL (the provider could not reach the hub). */
+  completeSignIn: (url: string) => request<{ flow?: boolean }>("oauth2/complete", { method: "POST", body: { url } }),
   get: (id: string) => request<FlowStep>(`flows/${enc(id)}`),
   step: (id: string, input: Dict | null, nextStepId?: string) =>
     request<FlowStep>(`flows/${enc(id)}`, { method: "POST", body: { input, next_step_id: nextStepId } }),

@@ -192,9 +192,15 @@ function IntegrationsView() {
       toast.warning("That integration no longer exists");
       return;
     }
-    if (integration.flows?.reauth && !integration.oauth2) startEntryFlow(integration, entry, "reauth");
-    else edit(integration, entry);
+    reconnect(integration, entry);
   });
+
+  // Reconnect: the entry's reauth flow (password form, or the hub's OAuth sign-in for Spotify / Google / Netatmo /
+  // OAuth plugins). Device-code sign-ins (tado°) have no reauth flow and keep their Sign in again in Configure.
+  const reconnect = (integration: Integration, entry: ConfigEntry) => {
+    if (integration.flows?.reauth) startEntryFlow(integration, entry, "reauth");
+    else edit(integration, entry);
+  };
 
   const edit = (integration: Integration, entry: ConfigEntry | null) => {
     if (!entry && integration.config_flow) {
@@ -307,7 +313,7 @@ function IntegrationsView() {
     if (key === "configure") edit(integration, entry);
     else if (key === "add") edit(integration, null);
     else if (key === "homekit") showHomeKit(entry);
-    else if (key === "reconnect") integration.flows?.reauth && !integration.oauth2 ? startEntryFlow(integration, entry, "reauth") : edit(integration, entry);
+    else if (key === "reconnect") reconnect(integration, entry);
     else if (key === "reconfigure") startEntryFlow(integration, entry, "reconfigure");
     else if (key === "options") startEntryFlow(integration, entry, "options");
     else if (key === "network") navigate(`/${entry.domain === "zwave_js" ? "zwave" : "matter"}/${encodeURIComponent(entry.entry_id)}`);
@@ -504,7 +510,7 @@ function IntegrationsView() {
         {() => {
           const f = flowFor();
           return f && flowOpen()
-            ? untrack(() => <SetupFlow handler={f.integration.domain} prefill={f.prefill} entryId={f.entry?.entry_id} source={f.source} onDone={flowDone} />)
+            ? untrack(() => <SetupFlow handler={f.entry?.domain ?? f.integration.domain} prefill={f.prefill} entryId={f.entry?.entry_id} source={f.source} onDone={flowDone} />)
             : null;
         }}
       </Modal.Content>
@@ -547,7 +553,23 @@ function IntegrationsView() {
                     <BindkeyNotice properties={c.properties} />
                     <TextField variant={FIELD} label="Name" value={title} description="Shown in lists and the logbook." />
                     <SchemaForm schema={c.integration.config_schema} values={values} errors={errors()} idPrefix={`cfg-${c.integration.domain}`} />
-                    {c.integration.oauth2 && (
+                    {c.integration.oauth2 && c.entry && c.integration.flows?.reauth ? (
+                      <div class="flex items-center gap-3 rounded-xl border border-separator p-3">
+                        <Icon icon={LogIn} size={16} class="shrink-0 text-muted" />
+                        <p class="min-w-0 flex-1 text-sm text-muted">Signed in with a {c.integration.name} account.</p>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onPress={() => {
+                            const entry = c.entry!;
+                            open.set(false);
+                            reconnect(c.integration, entry);
+                          }}
+                        >
+                          Reconnect
+                        </Button>
+                      </div>
+                    ) : c.integration.oauth2 && (
                       <OAuthConnect
                         integration={c.integration}
                         entry={c.entry}
