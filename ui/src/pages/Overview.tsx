@@ -546,7 +546,7 @@ export function Overview() {
                 <>
                   {t("dashboards.overview.greeting_line", { greeting: greeting() })}
                   <br />
-                  <span class="hero__name">{t("dashboards.overview.greeting_name", { name: displayName().split(" ")[0] })}</span>
+                  <span class="hero__name" dir="auto">{t("dashboards.overview.greeting_name", { name: displayName().split(" ")[0] })}</span>
                 </>
               ) : (
                 t("dashboards.overview.greeting_alone", { greeting: greeting() })

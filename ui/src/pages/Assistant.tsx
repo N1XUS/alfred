@@ -102,7 +102,7 @@ export function Assistant(_props: { conversationId: string | null }) {
                   activeId() === c().id && "bg-surface-secondary",
                 ]}
               >
-                <span class="block truncate text-sm font-medium">{c().title || t("chat.page.untitled")}</span>
+                <span class="block truncate text-sm font-medium" dir="auto">{c().title || t("chat.page.untitled")}</span>
                 <span class="block text-xs text-muted">{relativeTime(c().updated_at)}</span>
               </a>
             )}

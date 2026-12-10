@@ -108,7 +108,7 @@ function Recents() {
                   isCurrent={() => (section() === "" || section() === "assistant") && activeId() === c().id}
                   onPress={() => sb.setOpenMobile(false)}
                 >
-                  <span class="truncate">{c().title || t("shell.nav.untitled")}</span>
+                  <span class="truncate" dir="auto">{c().title || t("shell.nav.untitled")}</span>
                 </Sidebar.MenuButton>
               </Sidebar.MenuItem>
             )}
