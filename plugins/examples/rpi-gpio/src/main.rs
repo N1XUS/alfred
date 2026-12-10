@@ -299,6 +299,7 @@ async fn main() -> anyhow::Result<()> {
                 manufacturer: Some("Raspberry Pi".into()),
                 model: Some("GPIO header".into()),
                 sw_version: Some(env!("CARGO_PKG_VERSION").into()),
+                ..Default::default()
             };
 
             let mut seen = std::collections::HashSet::new();
