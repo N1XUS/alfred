@@ -28,6 +28,7 @@ import { href, navigate, route, section } from "../router.ts";
 import { Pages, pageMeta } from "../pages/index.tsx";
 import { lazyOptions } from "./common.tsx";
 import { ConfirmHost } from "./confirm.tsx";
+import { StepUpHost } from "./StepUp.tsx";
 import { onHubEvent, poll } from "./live.tsx";
 import { Tip } from "./Tip.tsx";
 
@@ -462,6 +463,7 @@ export function Shell() {
       </div>
       <EntityDetailHost />
       <ConfirmHost />
+      <StepUpHost />
       <DiscoveryLive />
       <McpConfirmations placement="auto" />
       {() => (inboxMounted() ? <InboxSheet /> : null)}

@@ -68,6 +68,13 @@ import type {
   GuestLink,
   NewGuestLink,
   ViewAs,
+  AccessLogPage,
+  AccessLogQuery,
+  NewTempGrant,
+  SecuritySettings,
+  StepUpChallenge,
+  StepUpStatus,
+  TempGrant,
 } from "./types.ts";
 
 const TOKEN_KEY = "alfred.token";
@@ -111,6 +118,25 @@ export function onUnauthorized(fn: () => void): void {
   unauthorizedHandler = fn;
 }
 
+/**
+ * Asked when the hub answers 401 `step_up_required` (unlock / disarm / open from away): the app shows the password /
+ * code dialog and resolves true once the hub accepted it, false when the user cancelled. Not a sign-out.
+ */
+let stepUpHandler: ((challenge: StepUpChallenge) => Promise<boolean>) | null = null;
+export function onStepUp(fn: (challenge: StepUpChallenge) => Promise<boolean>): void {
+  stepUpHandler = fn;
+}
+
+/** The step-up challenge of a 401 response, or null for an ordinary 401 (expired session). */
+async function stepUpChallenge(res: Response): Promise<StepUpChallenge | null> {
+  try {
+    const body = (await res.clone().json()) as { code?: string; step_up?: StepUpChallenge };
+    return body.code === "step_up_required" ? (body.step_up ?? { action: "", window_minutes: 5, methods: ["password"] }) : null;
+  } catch {
+    return null;
+  }
+}
+
 interface RequestOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
@@ -118,6 +144,8 @@ interface RequestOptions {
   auth?: boolean;
   signal?: AbortSignal;
   query?: Record<string, string | undefined>;
+  /** Internal: already retried once after a step-up. */
+  steppedUp?: boolean;
 }
 
 function apiUrl(path: string, query?: Record<string, string | undefined>): string {
@@ -190,6 +218,12 @@ export async function rawRequest(path: string, opts: RequestOptions = {}): Promi
     throw new ApiError("Cannot reach the hub. Check your connection.", 0, "network");
   }
   if (res.status === 401 && auth) {
+    const challenge = await stepUpChallenge(res);
+    if (challenge) {
+      // Confirm it's them, then retry once; cancelling leaves the session signed in.
+      if (!opts.steppedUp && stepUpHandler && (await stepUpHandler(challenge))) return rawRequest(path, { ...opts, steppedUp: true });
+      throw await errorFromResponse(res);
+    }
     unauthorizedHandler?.();
     throw await errorFromResponse(res);
   }
@@ -248,6 +282,16 @@ export const api = {
   /** Unauthenticated: a 401 here means a wrong / missing PIN or a dead link, not an expired session. */
   redeemGuest: (code: string, pin?: string) =>
     request<{ token: string; user: User; link: { name: string; expires_at: string; kiosk: boolean; chat: boolean } }>("guest/redeem", { method: "POST", body: { code, pin }, auth: false }),
+  // phase 3: access log, security settings, step-up, temporary access
+  accessLog: (q: AccessLogQuery = {}) =>
+    request<AccessLogPage>("audit", { query: Object.fromEntries(Object.entries(q).map(([k, v]) => [k, v === undefined ? undefined : String(v)])) }),
+  security: () => request<SecuritySettings>("security"),
+  saveSecurity: (body: SecuritySettings) => request<SecuritySettings>("security", { method: "PUT", body }),
+  stepUpStatus: () => request<StepUpStatus>("auth/step_up"),
+  /** Password or 6-digit authenticator code. A wrong one is a 400 (never signs out). */
+  stepUp: (body: { password?: string; code?: string }) => request<{ fresh_until: string }>("auth/step_up", { method: "POST", body }),
+  addGrant: (userId: string, body: NewTempGrant) => request<{ user: User; grant: TempGrant }>(`users/${enc(userId)}/grants`, { method: "POST", body }),
+  removeGrant: (userId: string, grantId: string) => request<{ user: User }>(`users/${enc(userId)}/grants/${enc(grantId)}`, { method: "DELETE" }),
   /** Owner only: `id` (an admin) becomes the owner, the caller an admin. */
   transferOwnership: (id: string) => request<User>(`users/${enc(id)}/transfer_ownership`, { method: "POST" }),
   deleteUser: (id: string) => request<Dict>(`users/${enc(id)}`, { method: "DELETE" }),

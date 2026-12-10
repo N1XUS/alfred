@@ -17,6 +17,104 @@ export interface Scope {
   /** Sensitive domains this user may operate (lock, alarm_control_panel, cover, camera…). */
   sensitive?: string[];
   view_only?: string[];
+  /** Temporary access (added / removed only through the grants endpoints; scope saves keep it). */
+  temporary?: TempGrant[];
+}
+
+/** What a temporary grant opens: a room, a device (or `domain.*`), or unlocking / opening one sensitive device. */
+export type TempKind = "area" | "entity" | "sensitive";
+
+export interface TempGrant {
+  id: string;
+  kind: TempKind;
+  /** Area id, entity id / `domain.*`, or (sensitive) a domain or one entity. */
+  value: string;
+  expires_at: string;
+  note?: string;
+  created_by?: string;
+  created_at?: string;
+}
+
+export interface NewTempGrant {
+  kind: TempKind;
+  value: string;
+  /** Either an end time or a length in hours. */
+  expires_at?: string;
+  hours?: number;
+  note?: string;
+}
+
+export type AccessOutcome = "ok" | "denied" | "failed";
+
+/** One access-log entry (GET /api/audit). Never carries secrets. */
+export interface AccessEntry {
+  id: string;
+  at: string;
+  kind: string;
+  outcome: AccessOutcome;
+  user_id?: string;
+  user?: string;
+  /** local, relay (from away) or system. */
+  source?: "local" | "relay" | "system";
+  ip?: string;
+  /** rest, ws, assistant, mcp, link, camera… */
+  surface?: string;
+  target?: string;
+  target_id?: string;
+  action?: string;
+  reason?: string;
+}
+
+export interface AccessLogPage {
+  entries: AccessEntry[];
+  /** Pass as `before` for the next (older) page; null at the end. */
+  next: string | null;
+  kinds: string[];
+}
+
+export interface AccessLogQuery {
+  user_id?: string;
+  /** Comma-separated kinds. */
+  kind?: string;
+  outcome?: AccessOutcome;
+  since?: string;
+  until?: string;
+  limit?: number;
+  before?: string;
+}
+
+export interface HistoryWindows {
+  /** null: unlimited. */
+  member: number | null;
+  restricted: number;
+  guest: number;
+}
+
+/** Settings › Security (admins). */
+export interface SecuritySettings {
+  step_up: boolean;
+  step_up_minutes: number;
+  audit_days: number;
+  history_hours: HistoryWindows;
+  guest_cleanup_days: number;
+  /** Read-only: entries in the access log now. */
+  audit_entries?: number;
+}
+
+/** 401 `step_up_required` payload. */
+export interface StepUpChallenge {
+  action: string;
+  window_minutes: number;
+  methods: ("password" | "totp")[];
+}
+
+export interface StepUpStatus {
+  enabled: boolean;
+  window_minutes: number;
+  remote: boolean;
+  required_here: boolean;
+  fresh_until: string | null;
+  methods: ("password" | "totp")[];
 }
 
 export interface User {

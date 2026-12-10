@@ -3,21 +3,25 @@
 // a "view as" preview the hub evaluates (read-only: no token, no impersonation).
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack, type Signal } from "@rivetjs/reactivity";
-import { clientEffect } from "@rivetjs/runtime/dom";
+import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { Drawer } from "@rivetjs/ui/drawer";
 import { Switch } from "@rivetjs/ui/switch";
+import { TextField } from "@rivetjs/ui/textfield";
 import { ToggleButton } from "@rivetjs/ui/toggle-button";
-import { Eye, EyeOff, RefreshCw } from "lucide";
+import { Clock, Eye, EyeOff, Plus, RefreshCw } from "lucide";
 import { api, errorMessage } from "../../api/client.ts";
 import { areas, attempt, entityAreaId, entityName, ROLE_LABEL } from "../../api/store.ts";
-import type { Role, Scope, User, ViewAs } from "../../api/types.ts";
+import type { Role, Scope, TempGrant, TempKind, User, ViewAs } from "../../api/types.ts";
 import { entity, entityIds } from "../../api/ws.ts";
 import { EntityField } from "../../components/EntityField.tsx";
-import { Loading } from "../../components/common.tsx";
-import { domainPatterns, isScopedRole, normalizeScope, SENSITIVE_GRANTS, summarizeScope, summaryText, type ScopeEntity } from "../../lib/scope.ts";
+import { FIELD, Loading } from "../../components/common.tsx";
+import { Pick } from "../../components/Pick.tsx";
+import { activeGrants, grantText, presetsFor, remainingText } from "../../lib/access.ts";
+import { dateTime, now } from "../../lib/format.ts";
+import { domainPatterns, isAdminRole, isScopedRole, normalizeScope, SENSITIVE_GRANTS, summarizeScope, summaryText, type ScopeEntity } from "../../lib/scope.ts";
 
 const roleOf = (u: User): Role => u.role ?? (u.is_admin ? "admin" : "member");
 
@@ -260,6 +264,98 @@ function ViewAsPanel(props: { user: User; version: () => number }) {
   );
 }
 
+const SENSITIVE_DOMAINS = ["lock", "alarm_control_panel", "cover", "valve", "camera", "siren"];
+
+const KIND_ITEMS: { value: TempKind; label: string }[] = [
+  { value: "area", label: "A room" },
+  { value: "entity", label: "A device" },
+  { value: "sensitive", label: "Unlock / open a device" },
+];
+
+/**
+ * Temporary access for one user (members, restricted users, guests): extra rooms / devices, or unlocking one door,
+ * that end on their own. Saved at once (not with the sheet's Save); the hub logs each grant and its end.
+ */
+function TemporaryAccess(props: { user: User; onSaved: (u: User) => void }) {
+  const kind = signal<string>("entity");
+  const value = signal("");
+  const length = signal("2");
+  const note = signal("");
+  const busy = signal(false);
+  const scoped = () => isScopedRole(roleOf(props.user));
+  const grants = computed(() => activeGrants(props.user.scope?.temporary, now()));
+  const areaName = (id: string) => areas().find((a) => a.id === id)?.name ?? id;
+  const presets = () => presetsFor(kind() as TempKind, scoped());
+  // Keep the length valid for the kind (unlock for restricted / guests: at most a day).
+  clientEffect(() => {
+    const ok = presets().some((p) => p.value === length());
+    if (!ok) untrack(() => length.set("2"));
+  });
+  const add = async () => {
+    if (!value()) return;
+    const body = { kind: kind() as TempKind, value: value(), hours: Number(length()), note: note().trim() || undefined };
+    const r = await attempt(() => api.addGrant(props.user.id, body), "Could not give access", "Temporary access given", busy);
+    if (!r) return;
+    props.onSaved(r.user);
+    value.set("");
+    note.set("");
+  };
+  const remove = async (g: TempGrant) => {
+    const r = await attempt(() => api.removeGrant(props.user.id, g.id), "Could not end access", "Access ended", busy);
+    if (r) props.onSaved(r.user);
+  };
+  return (
+    <section class="flex flex-col gap-3 rounded-2xl border border-separator p-3">
+      <div class="flex items-center gap-2">
+        <Icon icon={Clock} size={16} class="text-muted" />
+        <div>
+          <h3 class="text-sm font-medium">Temporary access</h3>
+          <p class="text-xs text-muted">Ends on its own. Applies at once, without Save.</p>
+        </div>
+      </div>
+      {grants().length > 0 && (
+        <ul class="flex flex-col divide-y divide-separator rounded-xl border border-separator">
+          <For each={grants()} by={(g) => g.id}>
+            {(g) => (
+              <li class="flex items-center gap-2 px-3 py-2 text-sm">
+                <div class="min-w-0 flex-1">
+                  <p class="truncate">{grantText(g(), areaName, (id) => entityName(id))}</p>
+                  <p class="text-xs text-muted">
+                    {remainingText(g().expires_at, now())} · until {dateTime(g().expires_at)}
+                    {g().note ? ` · ${g().note}` : ""}
+                  </p>
+                </div>
+                <Button size="sm" variant="ghost" isDisabled={busy()} onPress={() => void remove(g())}>
+                  End now
+                </Button>
+              </li>
+            )}
+          </For>
+        </ul>
+      )}
+      <div class="grid gap-2 sm:grid-cols-2">
+        <Pick label="Give" items={KIND_ITEMS} value={kind} onChange={() => value.set("")} />
+        <Pick label="For" items={presets().map((p) => ({ value: p.value, label: p.label }))} value={length} />
+      </div>
+      {kind() === "area" ? (
+        <Pick label="Room" items={[{ value: "", label: "Choose a room" }, ...areas().map((a) => ({ value: a.id, label: a.name }))]} value={value} />
+      ) : (
+        <EntityField
+          domains={kind() === "sensitive" ? SENSITIVE_DOMAINS : undefined}
+          value={() => value()}
+          onChange={(v) => value.set(Array.isArray(v) ? (v[0] ?? "") : (v ?? ""))}
+          placeholder={kind() === "sensitive" ? "Front door, garage…" : "Device"}
+        />
+      )}
+      <TextField variant={FIELD} label="Note (optional)" value={note} placeholder="Plumber, Tuesday" maxLength={120} />
+      <Button variant="secondary" size="sm" class="self-start" isPending={busy()} isDisabled={!value()} onPress={() => void add()}>
+        <Icon icon={Plus} size={14} />
+        Give access
+      </Button>
+    </section>
+  );
+}
+
 /** The access sheet for one user. `prompt`: opened right after the role became restricted / guest. */
 export function ScopeSheet(props: { open: Signal<boolean>; user: () => User | null; prompt?: () => boolean; onSaved: (u: User) => void }) {
   const draft = signal<Scope>({});
@@ -308,6 +404,15 @@ export function ScopeSheet(props: { open: Signal<boolean>; user: () => User | nu
         )}
         <ScopeSummaryLine role={role} scope={() => draft()} />
         <ScopeFields role={role} draft={draft} />
+        {props.user() && !isAdminRole(role()) && (
+          <TemporaryAccess
+            user={props.user()!}
+            onSaved={(u) => {
+              props.onSaved(u);
+              version.update((n) => n + 1);
+            }}
+          />
+        )}
         <Button variant="secondary" size="sm" class="self-start" onPress={() => preview.update((p) => !p)}>
           <Icon icon={preview() ? EyeOff : Eye} size={14} />
           {preview() ? "Hide preview" : `View as ${props.user()?.name || props.user()?.username || "them"}`}
