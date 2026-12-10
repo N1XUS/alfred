@@ -181,9 +181,7 @@ async fn webdav_upload_and_retention() {
         StatusCode::NO_CONTENT
     }
     let app = axum::Router::new().route("/dav/{name}", put(up).delete(del)).with_state(files.clone());
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = l.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    let addr = crate::testkit::serve(app).await;
 
     let (h, _d) = hub();
     update_config(&h, &json!({"keep": 1, "webdav": {"url": format!("http://{addr}/dav/"), "username": "alfred", "password": "pw"}})).unwrap();

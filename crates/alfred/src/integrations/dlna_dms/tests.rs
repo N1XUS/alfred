@@ -5,10 +5,7 @@ use std::time::Duration;
 
 const DESC: &str = include_str!("fixtures/dms_description.xml");
 
-fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (s, d) = crate::core::storage::Storage::temp();
-    (Hub::new(s, d.path().to_owned()).unwrap(), d)
-}
+use crate::testkit::hub;
 
 fn entry(opts: Value) -> crate::integrations::ConfigEntry {
     ConfigEntry { entry_id: "s1".into(), domain: DOMAIN.into(), title: "Server".into(), options: opts.as_object().cloned().unwrap(), enabled: true }

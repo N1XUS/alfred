@@ -168,9 +168,7 @@ async fn fake_tv(accept: bool) -> (String, String, Fake) {
                 }
             }
         }));
-    let rest = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let rest_addr = rest.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(rest, app).await.unwrap() });
+    let rest_addr = crate::testkit::serve(app).await;
 
     let wsl = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let ws_addr = wsl.local_addr().unwrap();

@@ -457,9 +457,7 @@ mod tests {
                 ([("content-type", "text/xml")], body).into_response()
             }),
         );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}/api", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let base = format!("{}/api", crate::testkit::serve_url(app).await);
         let (h, _d) = hub();
         let err = setup(&h, &Entsoe, "entsoe", "e0", json!({"security_token": "bad", "zone": "NL", "x_base_url": base})).await.err().unwrap();
         assert!(err.to_string().contains("refused"), "{err:#}");

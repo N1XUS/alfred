@@ -514,7 +514,7 @@ impl Integration for Shelly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::storage::Storage;
+    
     use crate::integrations::ConfigEntry;
     use axum::extract::{Query, State as AxState};
     use axum::routing::get;
@@ -524,18 +524,10 @@ mod tests {
     type DevState = Arc<Mutex<Value>>;
 
     async fn serve(app: Router) -> String {
-        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = l.local_addr().unwrap();
-        tokio::spawn(async move {
-            let _ = axum::serve(l, app).await;
-        });
-        addr.to_string()
+        crate::testkit::serve(app).await.to_string()
     }
 
-    fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-        let (s, d) = Storage::temp();
-        (Hub::new(s, d.path().to_owned()).unwrap(), d)
-    }
+    use crate::testkit::hub;
 
     async fn setup(h: &Arc<Hub>, host: &str) {
         let entry = ConfigEntry { entry_id: "e".into(), domain: "shelly".into(), title: "Shelly".into(), options: json!({"host": host}).as_object().cloned().unwrap(), enabled: true };

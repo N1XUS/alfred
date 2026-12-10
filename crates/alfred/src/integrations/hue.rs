@@ -888,11 +888,7 @@ mod tests {
         pub async fn start(v2: bool) -> (std::net::SocketAddr, Log) {
             let log: Log = Arc::default();
             let app = Router::new().fallback(handle).with_state(S { log: log.clone(), v2 });
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let addr = listener.local_addr().unwrap();
-            tokio::spawn(async move {
-                let _ = axum::serve(listener, app).await;
-            });
+            let addr = crate::testkit::serve(app).await;
             (addr, log)
         }
     }

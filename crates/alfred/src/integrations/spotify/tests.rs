@@ -6,7 +6,6 @@ use crate::core::Hub;
 use axum::http::{HeaderMap, Method as HMethod, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use std::sync::atomic::AtomicUsize;
-use tokio::net::TcpListener;
 
 const ME: &str = include_str!("fixtures/me.json");
 const PLAYER: &str = include_str!("fixtures/player.json");
@@ -26,11 +25,7 @@ fn j(s: &str) -> Value {
     serde_json::from_str(s).unwrap()
 }
 
-fn test_hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (s, d) = crate::core::storage::Storage::temp();
-    let hub = Hub::new(s, d.path().to_owned()).unwrap();
-    (hub, d)
-}
+use crate::testkit::hub as test_hub;
 
 // ---------------------------------------------------------------- PKCE / OAuth
 
@@ -309,9 +304,7 @@ async fn fake_spotify() -> (Arc<Fake>, String) {
         let f = f.clone();
         async move { handle(&f, m, u, h, b) }
     });
-    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = l.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    let addr = crate::testkit::serve(app).await;
     (fake, format!("http://{addr}"))
 }
 

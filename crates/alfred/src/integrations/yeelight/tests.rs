@@ -1,6 +1,5 @@
 use super::protocol::*;
 use super::*;
-use crate::core::storage::Storage;
 use crate::core::{Context, Target};
 use crate::integrations::ConfigEntry;
 use tokio::net::{TcpListener, UdpSocket};
@@ -119,10 +118,7 @@ async fn fake(props: &[(&str, &str)]) -> (String, Arc<Fake>) {
     (addr, f)
 }
 
-fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (s, d) = Storage::temp();
-    (Hub::new(s, d.path().to_owned()).unwrap(), d)
-}
+use crate::testkit::hub;
 
 async fn setup(h: &Arc<Hub>, opts: Value) -> Result<()> {
     let entry = ConfigEntry { entry_id: "e".into(), domain: "yeelight".into(), title: "Yeelight".into(), options: opts.as_object().cloned().unwrap(), enabled: true };

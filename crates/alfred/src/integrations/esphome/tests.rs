@@ -1,5 +1,4 @@
 use super::*;
-use crate::core::storage::Storage;
 use crate::core::Target;
 use crate::integrations::ConfigEntry;
 use base64::Engine;
@@ -135,10 +134,7 @@ async fn serve_conn(mut s: TcpStream, psk: Option<[u8; 32]>, st: Arc<Mutex<FakeS
 // helpers
 // ---------------------------------------------------------------------------
 
-fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (s, d) = Storage::temp();
-    (Hub::new(s, d.path().to_owned()).unwrap(), d)
-}
+use crate::testkit::hub;
 
 async fn setup(h: &Arc<Hub>, opts: Value) -> SetupCtx {
     let entry = ConfigEntry { entry_id: "e".into(), domain: "esphome".into(), title: "ESPHome".into(), options: opts.as_object().cloned().unwrap(), enabled: true };

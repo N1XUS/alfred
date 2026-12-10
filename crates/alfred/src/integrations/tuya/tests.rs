@@ -5,7 +5,6 @@
 use super::mapping::*;
 use super::protocol::*;
 use super::*;
-use crate::core::storage::Storage;
 use crate::core::Target;
 
 const KEY: &[u8; 16] = b"0123456789abcdef";
@@ -566,10 +565,7 @@ async fn wrong_key_fails_negotiation() {
     assert!(format!("{e:#}").contains("negotiation"), "{e:#}");
 }
 
-fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (s, dir) = Storage::temp();
-    (Hub::new(s, dir.path().to_owned()).unwrap(), dir)
-}
+use crate::testkit::hub;
 
 async fn setup_entry(h: &Arc<Hub>, options: Value) -> SetupCtx {
     let entry = ConfigEntry { entry_id: "e".into(), domain: "tuya".into(), title: "Tuya".into(), options: d(options), enabled: true };

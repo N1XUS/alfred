@@ -1,6 +1,5 @@
 use super::protocol::*;
 use super::*;
-use crate::core::storage::Storage;
 use crate::core::Target;
 use crate::integrations::ConfigEntry;
 use axum::extract::{Path, State as AxState};
@@ -163,18 +162,11 @@ async fn fake(pair_after: u32) -> (Fake, String) {
             }),
         )
         .with_state(f.clone());
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = l.local_addr().unwrap().to_string();
-    tokio::spawn(async move {
-        let _ = axum::serve(l, app).await;
-    });
+    let addr = crate::testkit::serve(app).await.to_string();
     (f, addr)
 }
 
-fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (s, d) = Storage::temp();
-    (Hub::new(s, d.path().to_owned()).unwrap(), d)
-}
+use crate::testkit::hub;
 
 fn entry(opts: Value) -> ConfigEntry {
     ConfigEntry { entry_id: "e".into(), domain: DOMAIN.into(), title: "Nanoleaf".into(), options: d(opts), enabled: true }

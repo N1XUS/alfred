@@ -2,10 +2,7 @@ use super::*;
 use crate::integrations::upnp::testdev::wait_for;
 use crate::integrations::ConfigEntry;
 
-fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (s, d) = crate::core::storage::Storage::temp();
-    (Hub::new(s, d.path().to_owned()).unwrap(), d)
-}
+use crate::testkit::hub;
 
 fn entry(opts: Value) -> ConfigEntry {
     ConfigEntry { entry_id: "c1".into(), domain: DOMAIN.into(), title: "Living Room TV".into(), options: opts.as_object().cloned().unwrap(), enabled: true }

@@ -121,11 +121,7 @@ async fn fake_server() -> (String, Arc<Fake>) {
     *f.sessions.lock() = fx(SESSIONS);
     let f2 = f.clone();
     let app = axum::Router::new().fallback(move |req: Request| handle(f2.clone(), req));
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = l.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(l, app).await;
-    });
+    let addr = crate::testkit::serve(app).await;
     (format!("http://{addr}"), f)
 }
 
@@ -133,10 +129,7 @@ fn entry(options: Value) -> ConfigEntry {
     ConfigEntry { entry_id: "j1".into(), domain: DOMAIN.into(), title: "Media Box".into(), options: options.as_object().unwrap().clone(), enabled: true }
 }
 
-fn new_hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (s, d) = crate::core::storage::Storage::temp();
-    (Hub::new(s, d.path().to_owned()).unwrap(), d)
-}
+use crate::testkit::hub as new_hub;
 
 async fn wait_for(mut f: impl FnMut() -> bool) {
     for _ in 0..100 {

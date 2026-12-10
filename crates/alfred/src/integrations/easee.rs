@@ -502,9 +502,7 @@ mod tests {
                 let r: Response = (Http::ACCEPTED, axum::Json(json!({"device": "EH123456", "commandId": 48, "ticks": 1}))).into_response();
                 r
             }));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let base = crate::testkit::serve_url(app).await;
         (base, c)
     }
 

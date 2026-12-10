@@ -1,7 +1,6 @@
 use super::device::*;
 use super::protocol::*;
 use super::*;
-use crate::core::storage::Storage;
 use crate::core::Context;
 use crate::integrations::ConfigEntry;
 use axum::body::Bytes;
@@ -15,10 +14,7 @@ use num_bigint::BigUint;
 use serde_json::Map;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (s, d) = Storage::temp();
-    (Hub::new(s, d.path().to_owned()).unwrap(), d)
-}
+use crate::testkit::hub;
 
 async fn setup(h: &Arc<Hub>, opts: Value) -> Result<()> {
     let entry = ConfigEntry { entry_id: "e".into(), domain: "tplink".into(), title: "TP-Link".into(), options: opts.as_object().cloned().unwrap(), enabled: true };
@@ -428,11 +424,7 @@ async fn klap_tapo_bulb_end_to_end() {
     let creds = Creds { user: "me@example.com".into(), pass: "pw".into() };
     let st: Klap = Arc::new(Mutex::new(KlapDev { auth: klap_auth_hash(true, &creds), bulb: l530(true, 80, 0, 0, 4000), ..Default::default() }));
     let app = Router::new().route("/app/handshake1", post(hs1)).route("/app/handshake2", post(hs2)).route("/app/request", post(klap_req)).with_state(st.clone());
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = l.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(l, app).await;
-    });
+    let addr = crate::testkit::serve(app).await;
     let (h, _d) = hub();
     // Wrong password → clear auth error (no fallback creds match either).
     let e = setup(&h, json!({"host": addr.to_string(), "username": "me@example.com", "password": "nope"})).await.unwrap_err();
@@ -508,11 +500,7 @@ async fn aes_tapo_plug_end_to_end() {
     plug["model"] = json!("P100");
     let st = Arc::new(Mutex::new(AesDev { plug, ..Default::default() }));
     let app = Router::new().route("/app", post(aes_app)).with_state(st.clone());
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = l.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(l, app).await;
-    });
+    let addr = crate::testkit::serve(app).await;
     let (h, _d) = hub();
     // No /app/handshake1 route → KLAP probe 404s → AES.
     let user = "me@example.com";

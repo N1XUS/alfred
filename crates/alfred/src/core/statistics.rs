@@ -263,12 +263,9 @@ pub fn floor_hour(t: DateTime<Utc>) -> DateTime<Utc> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::storage::{HistoryPoint, Storage};
+    use crate::core::storage::HistoryPoint;
 
-    fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-        let (s, d) = Storage::temp();
-        (Hub::new(s, d.path().to_owned()).unwrap(), d)
-    }
+    use crate::testkit::hub;
 
     fn pt(h: &Hub, id: &str, t: DateTime<Utc>, v: f64) {
         h.storage.history_append(&[(id.to_owned(), HistoryPoint { state: v.to_string(), attributes: Default::default(), last_changed: t })]).unwrap();

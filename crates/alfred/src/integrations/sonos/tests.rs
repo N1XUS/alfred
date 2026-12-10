@@ -8,10 +8,7 @@ const FAVS: &str = include_str!("fixtures/favorites.xml");
 const KITCHEN: &str = "RINCON_000E58A0B1C201400";
 const LIVING: &str = "RINCON_000E58A0B1C301400";
 
-fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (s, d) = crate::core::storage::Storage::temp();
-    (Hub::new(s, d.path().to_owned()).unwrap(), d)
-}
+use crate::testkit::hub;
 
 async fn call(hub: &Arc<Hub>, domain: &str, service: &str, data: Value) -> Result<Value> {
     hub.call_service(domain, service, crate::core::Target::default(), data.as_object().cloned().unwrap(), Context::new()).await.map(|r| r.response)

@@ -179,9 +179,7 @@ mod tests {
         let app = axum::Router::new()
             .route("/solar_api/v1/GetPowerFlowRealtimeData.fcgi", axum::routing::get(|| async { axum::Json(flow(None)) }))
             .route("/solar_api/v1/GetMeterRealtimeData.cgi", axum::routing::get(|| async { axum::Json(json!({"Body": {"Data": {}}, "Head": {"Status": {"Code": 0}}})) }));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let base = crate::testkit::serve_url(app).await;
         let (h, _d) = hub();
         assert!(setup(&h, &Fronius, "fronius", "f0", json!({"host": "http://x/y"})).await.is_err());
         let _c = setup(&h, &Fronius, "fronius", "f1", json!({"host": "192.0.2.10", "x_base_url": base})).await.unwrap();

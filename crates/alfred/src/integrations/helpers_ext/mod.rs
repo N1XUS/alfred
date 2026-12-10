@@ -219,17 +219,8 @@ pub(crate) fn register_forwarding_service(hub: &Arc<Hub>, domain: &str, service:
 #[cfg(test)]
 pub(crate) mod testutil {
     use super::*;
-    use crate::core::storage::Storage;
-    use crate::integrations::ConfigEntry;
 
-    pub fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-        let (s, d) = Storage::temp();
-        (Hub::new(s, d.path().to_owned()).unwrap(), d)
-    }
-
-    pub fn entry(domain: &str, id: &str, opts: Value) -> ConfigEntry {
-        ConfigEntry { entry_id: id.into(), domain: domain.into(), title: id.into(), options: opts.as_object().cloned().unwrap_or_default(), enabled: true }
-    }
+    pub use crate::testkit::{entry, hub};
 
     /// Set up an integration entry; the returned ctx owns the spawned tasks (keep it alive).
     pub async fn setup(h: &Arc<Hub>, i: &dyn Integration, domain: &str, id: &str, opts: Value) -> anyhow::Result<SetupCtx> {

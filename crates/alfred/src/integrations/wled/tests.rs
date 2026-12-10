@@ -1,6 +1,5 @@
 use super::model::*;
 use super::*;
-use crate::core::storage::Storage;
 use crate::core::{features, Context, Target};
 use crate::integrations::ConfigEntry;
 use axum::extract::ws::{Message as AxMsg, WebSocket, WebSocketUpgrade};
@@ -183,10 +182,7 @@ async fn wait_for(f: impl Fn() -> bool) {
     panic!("condition not reached");
 }
 
-fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (s, d) = Storage::temp();
-    (Hub::new(s, d.path().to_owned()).unwrap(), d)
-}
+use crate::testkit::hub;
 
 fn entry(host: &str) -> ConfigEntry {
     ConfigEntry { entry_id: "w".into(), domain: "wled".into(), title: "WLED".into(), options: json!({"host": host, "update_check": false, "keepalive": 0.5}).as_object().cloned().unwrap(), enabled: true }

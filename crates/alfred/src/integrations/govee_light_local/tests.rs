@@ -1,6 +1,5 @@
 use super::protocol::*;
 use super::*;
-use crate::core::storage::Storage;
 use crate::core::{Context, Target};
 use crate::integrations::ConfigEntry;
 
@@ -122,10 +121,7 @@ async fn fake(reply_port: u16) -> (Fake, SocketAddr) {
     (f, addr)
 }
 
-fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (s, d) = Storage::temp();
-    (Hub::new(s, d.path().to_owned()).unwrap(), d)
-}
+use crate::testkit::hub;
 
 async fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
     for _ in 0..150 {

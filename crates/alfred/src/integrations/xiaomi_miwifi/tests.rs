@@ -7,7 +7,6 @@ use crate::core::Context;
 use parking_lot::Mutex;
 use std::collections::BTreeMap;
 use std::time::Instant;
-use crate::core::storage::Storage;
 use crate::integrations::ConfigEntry;
 use axum::body::{to_bytes, Body};
 use axum::extract::{Request, State as AxState};
@@ -202,18 +201,10 @@ async fn handle(AxState(m): AxState<Mock>, req: Request) -> Response {
 
 async fn serve(m: Mock) -> String {
     let app = axum::Router::new().fallback(handle).with_state(m);
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = l.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(l, app).await;
-    });
-    addr.to_string()
+    crate::testkit::serve(app).await.to_string()
 }
 
-fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (s, d) = Storage::temp();
-    (Hub::new(s, d.path().to_owned()).unwrap(), d)
-}
+use crate::testkit::hub;
 
 fn ctx(h: &Arc<Hub>, opts: Value) -> SetupCtx {
     let entry = ConfigEntry { entry_id: "r1".into(), domain: DOMAIN.into(), title: "Xiaomi router".into(), options: opts.as_object().cloned().unwrap(), enabled: true };

@@ -172,9 +172,7 @@ mod tests {
                 }))
             }),
         );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let base = crate::testkit::serve_url(app).await;
         let (h, _d) = hub();
         let err = setup(&h, &SolarEdge, "solaredge", "s0", json!({"site_id": "123456", "api_key": "bad", "x_base_url": base})).await.err().unwrap();
         assert!(err.to_string().contains("refused"), "{err:#}");

@@ -7,7 +7,6 @@ use super::events::*;
 use super::soap::*;
 use super::xml;
 use super::*;
-use crate::core::storage::Storage;
 use crate::core::{Context, Target};
 use crate::integrations::camera::digest::{parse_params, DigestChallenge};
 use crate::integrations::ConfigEntry;
@@ -455,10 +454,7 @@ async fn mock(require_digest: bool) -> Mock {
     Mock { port, state }
 }
 
-fn new_hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (storage, dir) = Storage::temp();
-    (Hub::new(storage, dir.path().to_owned()).unwrap(), dir)
-}
+use crate::testkit::hub as new_hub;
 
 fn entry(port: u16, password: &str) -> ConfigEntry {
     let options = json!({"host": "127.0.0.1", "port": port, "username": "admin", "password": password}).as_object().cloned().unwrap();
