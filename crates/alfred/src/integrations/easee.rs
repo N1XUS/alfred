@@ -120,10 +120,10 @@ impl Integration for Easee {
 
         let every = Duration::from_secs(ctx.opt_f64("scan_seconds").unwrap_or(60.0).clamp(30.0, 600.0) as u64);
         ctx.spawn(async move {
-            let mut failures = 0u32;
+            let mut misses = crate::integrations::Misses::default();
             loop {
                 // Exponential back-off on failures (Easee asks clients for it), at most 30 min.
-                let wait = every.saturating_mul(1 << failures.min(5)).min(Duration::from_secs(1800));
+                let wait = every.saturating_mul(1 << misses.count().min(5)).min(Duration::from_secs(1800));
                 tokio::time::sleep(wait).await;
                 let mut err = None;
                 for c in &chargers {
@@ -136,12 +136,12 @@ impl Integration for Easee {
                     }
                 }
                 let Some(e) = err else {
-                    failures = 0;
+                    misses.ok();
                     continue;
                 };
-                failures += 1;
+                let gone = misses.fail();
                 let msg = format!("{e:#}");
-                if failures == 3 || super::needs_user(&msg) {
+                if gone || super::needs_user(&msg) {
                     tracing::info!("easee: {msg}");
                     for c in &chargers {
                         c.apply(Value::Null);
@@ -502,9 +502,7 @@ mod tests {
                 let r: Response = (Http::ACCEPTED, axum::Json(json!({"device": "EH123456", "commandId": 48, "ticks": 1}))).into_response();
                 r
             }));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let base = crate::testkit::serve_url(app).await;
         (base, c)
     }
 

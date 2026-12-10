@@ -29,6 +29,7 @@ impl Described {
         self.floors.is_none() && self.rooms.iter().all(Vec::is_empty) && self.heating.is_none() && self.emitters.is_none()
     }
 
+    #[cfg(test)]
     pub fn room_count(&self) -> usize {
         self.rooms.iter().map(Vec::len).sum()
     }

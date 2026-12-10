@@ -12,7 +12,7 @@ use super::{CalEvent, Source, When};
 use crate::core::Hub;
 use crate::integrations::oauth2::{Session, Spec};
 use crate::integrations::{Integration, SetupCtx};
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
@@ -150,23 +150,19 @@ impl Google {
 
     /// One API call with the bearer token; a 401 refreshes once.
     async fn call(&self, method: Method, url: &str, query: &[(&str, String)], body: Option<&Value>) -> Result<(StatusCode, Value)> {
-        let mut token = self.session.access_token().await?;
-        for attempt in 0..2 {
+        let (method, body) = (&method, &body);
+        let send = |token: String| async move {
             let mut rb = self.http.request(method.clone(), url).bearer_auth(&token).query(query);
             if let Some(b) = body {
                 rb = rb.json(b);
             }
             let r = rb.send().await.map_err(|e| anyhow!("Google Calendar unreachable: {e}"))?;
             let st = r.status();
-            if st == StatusCode::UNAUTHORIZED && attempt == 0 {
-                token = self.session.refresh().await?;
-                continue;
-            }
             let bytes = r.bytes().await.unwrap_or_default();
             let v: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-            return Ok((st, v));
-        }
-        bail!("Google Calendar refused the access token")
+            Ok((st, v))
+        };
+        self.session.with_retry(send, |(st, _)| *st == StatusCode::UNAUTHORIZED).await
     }
 
     fn api_error(st: StatusCode, v: &Value) -> anyhow::Error {

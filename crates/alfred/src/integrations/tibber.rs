@@ -183,9 +183,7 @@ mod tests {
                 }
             }),
         );
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}/gql", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let base = format!("{}/gql", crate::testkit::serve_url(app).await);
         let (h, _d) = hub();
         let err = setup(&h, &Tibber, "tibber", "t0", json!({"access_token": "bad", "x_base_url": base})).await.err().unwrap();
         assert!(err.to_string().contains("refused"), "{err:#}");

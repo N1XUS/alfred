@@ -2,6 +2,7 @@
 //! and Gen2+ (RPC: `Shelly.GetStatus`, `Switch.Set`, `Light.Set`, `Cover.*`)
 //! are auto-detected via `/shelly`. Polled every 5 seconds.
 
+use super::digest::{cnonce, DigestChallenge};
 use super::{Integration, SetupCtx};
 use crate::core::registry::Device;
 use crate::core::{features, Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNAVAILABLE};
@@ -10,7 +11,6 @@ use async_trait::async_trait;
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -305,24 +305,6 @@ pub fn command_path(gen: u8, kind: Kind, index: u32, service: &str, data: &Map<S
     })
 }
 
-/// `Authorization` header for Gen2 digest auth (SHA-256, qop=auth).
-pub fn digest_header(www_authenticate: &str, user: &str, password: &str, method: &str, uri: &str, cnonce: &str) -> Option<String> {
-    let rest = www_authenticate.trim().strip_prefix("Digest")?.trim();
-    let mut params: HashMap<String, String> = HashMap::new();
-    for part in rest.split(',') {
-        let (k, v) = part.trim().split_once('=')?;
-        params.insert(k.trim().to_lowercase(), v.trim().trim_matches('"').to_owned());
-    }
-    let realm = params.get("realm")?;
-    let nonce = params.get("nonce")?;
-    let h = |s: String| hex::encode(Sha256::digest(s.as_bytes()));
-    let ha1 = h(format!("{user}:{realm}:{password}"));
-    let ha2 = h(format!("{method}:{uri}"));
-    let nc = "00000001";
-    let response = h(format!("{ha1}:{nonce}:{nc}:{cnonce}:auth:{ha2}"));
-    Some(format!(r#"Digest username="{user}", realm="{realm}", nonce="{nonce}", uri="{uri}", algorithm=SHA-256, qop=auth, nc={nc}, cnonce="{cnonce}", response="{response}""#))
-}
-
 pub struct ShellyDev {
     host: String,
     gen: u8,
@@ -386,8 +368,8 @@ async fn get_json(host: &str, path: &str, gen: u8, user: Option<&str>, password:
     if resp.status() == reqwest::StatusCode::UNAUTHORIZED && gen >= 2 {
         let pw = password.ok_or_else(|| anyhow!("device requires a password"))?;
         let www = resp.headers().get(reqwest::header::WWW_AUTHENTICATE).and_then(|v| v.to_str().ok()).ok_or_else(|| anyhow!("401 without challenge"))?.to_owned();
-        let cnonce = format!("{:016x}", rand::random::<u64>());
-        let auth = digest_header(&www, "admin", pw, "GET", path, &cnonce).ok_or_else(|| anyhow!("unsupported auth challenge"))?;
+        let ch = DigestChallenge::parse(&www).ok_or_else(|| anyhow!("unsupported auth challenge"))?;
+        let auth = ch.respond("GET", path, "admin", pw, 1, &cnonce());
         resp = CLIENT.get(&url).header(reqwest::header::AUTHORIZATION, auth).send().await.map_err(|e| anyhow!("{host}: {e}"))?;
     }
     let status = resp.status();
@@ -514,7 +496,7 @@ impl Integration for Shelly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::storage::Storage;
+    
     use crate::integrations::ConfigEntry;
     use axum::extract::{Query, State as AxState};
     use axum::routing::get;
@@ -524,18 +506,10 @@ mod tests {
     type DevState = Arc<Mutex<Value>>;
 
     async fn serve(app: Router) -> String {
-        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = l.local_addr().unwrap();
-        tokio::spawn(async move {
-            let _ = axum::serve(l, app).await;
-        });
-        addr.to_string()
+        crate::testkit::serve(app).await.to_string()
     }
 
-    fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-        let (s, d) = Storage::temp();
-        (Hub::new(s, d.path().to_owned()).unwrap(), d)
-    }
+    use crate::testkit::hub;
 
     async fn setup(h: &Arc<Hub>, host: &str) {
         let entry = ConfigEntry { entry_id: "e".into(), domain: "shelly".into(), title: "Shelly".into(), options: json!({"host": host}).as_object().cloned().unwrap(), enabled: true };
@@ -687,8 +661,9 @@ mod tests {
 
     #[test]
     fn digest_matches_reference() {
+        let digest_header = |www: &str, user: &str, pw: &str, method: &str, uri: &str, cnonce: &str| DigestChallenge::parse(www).map(|c| c.respond(method, uri, user, pw, 1, cnonce));
         let h = digest_header(r#"Digest qop="auth", realm="shellypro4pm-f008d1d8b8b8", nonce="60dc59c6", algorithm=SHA-256"#, "admin", "pw", "GET", "/rpc/Shelly.GetStatus", "abc").unwrap();
-        let sha = |s: &str| hex::encode(Sha256::digest(s.as_bytes()));
+        let sha = |s: &str| hex::encode(<sha2::Sha256 as sha2::Digest>::digest(s.as_bytes()));
         let ha1 = sha("admin:shellypro4pm-f008d1d8b8b8:pw");
         let ha2 = sha("GET:/rpc/Shelly.GetStatus");
         let want = sha(&format!("{ha1}:60dc59c6:00000001:abc:auth:{ha2}"));

@@ -217,6 +217,17 @@ pub enum FetchError {
     Other(String),
 }
 
+/// Outcome of the first login during setup: rejected credentials (or a login
+/// pause) fail setup; an unreachable router is retried in the background.
+pub fn first_login(res: Result<(), FetchError>, domain: &str, host: &str) -> Result<()> {
+    match res {
+        Ok(()) => {}
+        Err(e @ (FetchError::Auth(_) | FetchError::RateLimited(_))) => bail!("{e}"),
+        Err(e) => tracing::warn!("{domain} {host}: {e}; retrying in the background"),
+    }
+    Ok(())
+}
+
 /// A router's client list.
 #[async_trait]
 pub trait Source: Send + Sync + 'static {
@@ -735,13 +746,9 @@ fn register_services<S: Source>(ctx: &mut SetupCtx, rt: &Arc<Router<S>>) {
 pub(crate) mod testkit {
     //! Shared helpers for router integration tests (mock routers on 127.0.0.1 only).
     use super::*;
-    use crate::core::storage::Storage;
     use crate::integrations::ConfigEntry;
 
-    pub fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-        let (s, d) = Storage::temp();
-        (Hub::new(s, d.path().to_owned()).unwrap(), d)
-    }
+    pub use crate::testkit::hub;
 
     pub fn ctx(h: &Arc<Hub>, domain: &str, opts: Value) -> SetupCtx {
         let entry = ConfigEntry { entry_id: "r1".into(), domain: domain.into(), title: "Router".into(), options: opts.as_object().cloned().unwrap(), enabled: true };
@@ -751,11 +758,6 @@ pub(crate) mod testkit {
 
     /// Serve `app` on an ephemeral loopback port; returns `127.0.0.1:port`.
     pub async fn serve(app: axum::Router) -> String {
-        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = l.local_addr().unwrap();
-        tokio::spawn(async move {
-            let _ = axum::serve(l, app).await;
-        });
-        addr.to_string()
+        crate::testkit::serve(app).await.to_string()
     }
 }

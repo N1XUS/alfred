@@ -881,10 +881,6 @@ pub fn import_source(u: &str) -> Result<ImportSource> {
     }
 }
 
-fn html_unescape(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&#x27;", "'").replace("&amp;", "&")
-}
-
 /// First `<code>` block in a Discourse topic's first post that is a blueprint.
 pub fn extract_forum_yaml(topic_json: &str) -> Result<String> {
     let v: Value = serde_json::from_str(topic_json).context("forum topic is not JSON")?;
@@ -895,7 +891,7 @@ pub fn extract_forum_yaml(topic_json: &str) -> Result<String> {
         let Some(open_end) = after.find('>') else { break };
         let body = &after[open_end + 1..];
         let Some(close) = body.find("</code>") else { break };
-        let text = html_unescape(&body[..close]);
+        let text = crate::util::xml_unescape(&body[..close]);
         if text.contains("blueprint:") && parse_yaml(&text).ok().is_some_and(|y| y.get("blueprint").is_some()) {
             return Ok(text);
         }

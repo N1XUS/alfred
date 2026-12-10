@@ -192,17 +192,16 @@ impl Integration for Tenko {
 
         let every = Duration::from_secs(ctx.opt_f64("scan_seconds").unwrap_or(60.0).clamp(30.0, 600.0) as u64);
         ctx.spawn(async move {
-            let mut failures = 0u32;
+            let mut misses = crate::integrations::Misses::default();
             loop {
                 tokio::time::sleep(every).await;
                 match fetch(&boiler.api, boiler.fam).await {
                     Ok(v) => {
-                        failures = 0;
+                        misses.ok();
                         boiler.apply(v);
                     }
                     Err(e) => {
-                        failures += 1;
-                        if failures == 3 {
+                        if misses.fail() {
                             tracing::info!("tenko: {e:#}");
                             boiler.apply(Value::Null);
                         }

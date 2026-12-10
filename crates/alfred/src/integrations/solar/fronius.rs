@@ -63,18 +63,18 @@ impl Integration for Fronius {
         first.publish(&sensors);
         let every = Duration::from_secs(ctx.opt_f64("scan_seconds").unwrap_or(15.0).clamp(5.0, 300.0) as u64);
         ctx.spawn(async move {
-            let mut failures = 0u32;
+            let mut misses = crate::integrations::Misses::default();
             loop {
                 tokio::time::sleep(every).await;
                 match read(&http, &base).await {
                     Ok(r) => {
-                        failures = 0;
+                        misses.ok();
                         r.publish(&sensors);
                     }
                     Err(e) => {
-                        failures += 1;
+                        let gone = misses.fail();
                         // Inverters sleep at night: a few misses are normal.
-                        if failures == 3 {
+                        if gone {
                             tracing::info!("fronius {host}: {e:#}");
                             sensors.unavailable();
                         }
@@ -179,9 +179,7 @@ mod tests {
         let app = axum::Router::new()
             .route("/solar_api/v1/GetPowerFlowRealtimeData.fcgi", axum::routing::get(|| async { axum::Json(flow(None)) }))
             .route("/solar_api/v1/GetMeterRealtimeData.cgi", axum::routing::get(|| async { axum::Json(json!({"Body": {"Data": {}}, "Head": {"Status": {"Code": 0}}})) }));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let base = crate::testkit::serve_url(app).await;
         let (h, _d) = hub();
         assert!(setup(&h, &Fronius, "fronius", "f0", json!({"host": "http://x/y"})).await.is_err());
         let _c = setup(&h, &Fronius, "fronius", "f1", json!({"host": "192.0.2.10", "x_base_url": base})).await.unwrap();

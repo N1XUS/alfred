@@ -132,10 +132,6 @@ impl Node {
         self.last_result = None;
     }
 
-    pub fn cancel_calibration(&mut self) {
-        self.calib = None;
-    }
-
     /// Normalised motion: 0 = baseline, 50 = threshold, 100 = twice the threshold gap.
     pub fn normalized(&self, p: &Params) -> Option<f64> {
         let s = self.last_score?;

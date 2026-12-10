@@ -99,9 +99,7 @@ async fn google_calendar_two_way() {
         .route("/calendars/{cal}/events/{id}", axum::routing::patch(one).delete(one))
         .route("/token", axum::routing::post(token))
         .with_state(api.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let base = crate::testkit::serve_url(app).await;
 
     // Not connected yet → setup refuses.
     assert!(format!("{:#}", setup(&h, &GoogleCalendar, "google_calendar", "g1", json!({"x_base_url": base})).await.err().unwrap()).contains("Connect"));

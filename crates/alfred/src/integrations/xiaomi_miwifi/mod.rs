@@ -18,7 +18,6 @@ use async_trait::async_trait;
 use luci::{Hash, Luci, LuciError, Mode};
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
-use std::time::Duration;
 
 pub use rp::{is_private_mac, parse_track_option, phone_hint, TrackCfg};
 
@@ -159,7 +158,7 @@ pub(crate) async fn setup_router(ctx: &mut SetupCtx) -> Result<Arc<Router<Miwifi
     let entry_id = ctx.entry.entry_id.clone();
     let mode = Mode::parse(ctx.opt_str("encryption").as_deref());
     let known: Option<Hash> = hub.storage.get(&k_hash(&entry_id)).ok().flatten();
-    let timeout = Duration::from_secs_f64(ctx.opt_f64("timeout").unwrap_or(10.0).clamp(1.0, 30.0));
+    let timeout = ctx.opt_secs("timeout", 10.0, 1.0, 30.0);
     let luci = Luci::new(&host, &password, mode, known, &nonce_mac(&hub), timeout);
 
     // First contact: a wrong password fails setup right away (no retry loop);

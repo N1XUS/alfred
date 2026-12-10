@@ -552,10 +552,7 @@ impl Integration for MediaSource {
 mod tests {
     use super::*;
 
-    fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-        let (s, d) = crate::core::storage::Storage::temp();
-        (Hub::new(s, d.path().to_owned()).unwrap(), d)
-    }
+    use crate::testkit::hub;
 
     struct Fake;
     #[async_trait]

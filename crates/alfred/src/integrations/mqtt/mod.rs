@@ -181,11 +181,6 @@ pub fn device_triggers(device_id: &str) -> Vec<Value> {
     v
 }
 
-/// Settings of the live connection: (discovery prefix, discovery enabled).
-pub fn discovery_settings() -> Option<(String, bool)> {
-    active().map(|c| (c.prefix.clone(), c.discovery))
-}
-
 fn trigger_matches(topic: &str) -> bool {
     TRIGGERS.lock().keys().any(|f| topic_matches(f, topic))
 }

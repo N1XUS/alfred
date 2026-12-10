@@ -266,14 +266,11 @@ impl Integration for Person {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::storage::Storage;
+    
     use crate::integrations::ConfigEntry;
     use serde_json::Map;
 
-    fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-        let (s, d) = Storage::temp();
-        (Hub::new(s, d.path().to_owned()).unwrap(), d)
-    }
+    use crate::testkit::hub;
 
     fn entry(domain: &str, opts: Value) -> ConfigEntry {
         ConfigEntry { entry_id: format!("{domain}1"), domain: domain.into(), title: domain.into(), options: opts.as_object().cloned().unwrap_or_default(), enabled: true }

@@ -130,11 +130,7 @@ async fn fake_server() -> (String, Arc<Fake>) {
     *f.sessions.lock() = fx(SESSIONS);
     let f2 = f.clone();
     let app = axum::Router::new().fallback(move |req: Request| handle(f2.clone(), req));
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = l.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(l, app).await;
-    });
+    let addr = crate::testkit::serve(app).await;
     (format!("http://{addr}"), f)
 }
 

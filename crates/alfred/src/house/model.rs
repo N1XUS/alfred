@@ -325,9 +325,6 @@ impl HousePlan {
     pub fn floor(&self, id: &str) -> Option<&Floor> {
         self.floors.iter().find(|f| f.id == id)
     }
-    pub fn floor_mut(&mut self, id: &str) -> Option<&mut Floor> {
-        self.floors.iter_mut().find(|f| f.id == id)
-    }
     pub fn rooms(&self) -> impl Iterator<Item = (&Floor, &Room)> {
         self.floors.iter().flat_map(|f| f.rooms.iter().map(move |r| (f, r)))
     }

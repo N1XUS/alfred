@@ -100,9 +100,7 @@ async fn rooms_and_station() {
         .route("/api/setroomthermpoint", axum::routing::post(set))
         .route("/api/setthermmode", axum::routing::post(set))
         .with_state(mock.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let base = crate::testkit::serve_url(app).await;
 
     let (h, _d) = hub();
     assert!(setup(&h, &Netatmo, "netatmo", "n1", json!({"x_base_url": base})).await.is_err(), "not connected");
@@ -160,9 +158,7 @@ async fn stations_go_unavailable_after_failed_polls() {
         .route("/api/homestatus", axum::routing::get(homestatus))
         .route("/api/getstationsdata", axum::routing::get(stations))
         .with_state(mock.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let base = crate::testkit::serve_url(app).await;
     let (h, _d) = hub();
     oauth2::store_token(&h, "n2", &oauth2::Token { access_token: "tok".into(), refresh_token: Some("r".into()), expires_at: 0, scope: None, reauth: false }).unwrap();
     let _c = setup(&h, &Netatmo, "netatmo", "n2", json!({"x_base_url": base, "x_scan_ms": 30})).await.unwrap();

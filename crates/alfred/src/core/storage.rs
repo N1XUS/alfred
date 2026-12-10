@@ -10,7 +10,7 @@
 //! power cut loses at most that much history; the database stays consistent.
 
 use anyhow::{Context as _, Result};
-use chrono::{DateTime, TimeZone, Utc};
+use chrono::{DateTime, Utc};
 use redb::{Database, Durability, ReadableTable, TableDefinition};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
@@ -452,13 +452,10 @@ impl Storage {
     }
 }
 
-pub fn ts_millis(ms: i64) -> DateTime<Utc> {
-    Utc.timestamp_millis_opt(ms).single().unwrap_or_else(Utc::now)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
 
     #[test]
     fn export_snapshot_roundtrip() {

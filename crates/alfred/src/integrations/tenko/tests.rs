@@ -85,9 +85,7 @@ async fn server(smart: bool) -> (String, S) {
         .route("/api/v1/{name}", get(get_v1).post(move |s, h, Path(n): Path<String>, b| write(s, h, Path(format!("v1/{n}")), b)))
         .route("/api/v1.2/smart/{name}", post(move |s, h, Path(n): Path<String>, b| write(s, h, Path(format!("v1.2/smart/{n}")), b)))
         .with_state(st.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}/api", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let base = format!("{}/api", crate::testkit::serve_url(app).await);
     (base, st)
 }
 

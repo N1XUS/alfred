@@ -7,7 +7,7 @@ use crate::core::Attributes;
 use anyhow::{bail, Result};
 use base64::Engine;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use crate::util::xml_escape;
 
 pub const WS_PORT: u16 = 8001;
 pub const WSS_PORT: u16 = 8002;
@@ -186,10 +186,6 @@ pub fn soap_action_header(action: &str) -> String {
     format!("\"{RENDERING_CONTROL}#{action}\"")
 }
 
-fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
-}
-
 /// Text of the first `<tag>` (any namespace prefix).
 pub fn xml_text(xml: &str, tag: &str) -> Option<String> {
     let mut rest = xml;
@@ -315,15 +311,4 @@ pub fn channel_keys(ch: &str) -> Result<Vec<String>> {
 /// Fixed source name → key.
 pub fn source_key(src: &str) -> Option<&'static str> {
     SOURCES.iter().find(|(n, _)| n.eq_ignore_ascii_case(src.trim())).map(|(_, k)| *k)
-}
-
-/// Collected key/value pairs for the device registry.
-pub fn device_props(i: &DeviceInfo) -> BTreeMap<&'static str, String> {
-    let mut m = BTreeMap::new();
-    for (k, v) in [("model", &i.model), ("model_code", &i.model_code), ("os", &i.os), ("firmware", &i.firmware)] {
-        if let Some(v) = v {
-            m.insert(k, v.clone());
-        }
-    }
-    m
 }

@@ -4,15 +4,11 @@ use super::geom;
 use super::import::{self, Options};
 use super::model::*;
 use super::vision::{self, VisionModel};
-use crate::core::{storage::Storage, Context, Hub};
+use crate::core::Context;
 use async_trait::async_trait;
 use serde_json::{json, Value};
-use std::sync::Arc;
 
-fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (st, dir) = Storage::temp();
-    (Hub::new(st, dir.path().to_path_buf()).unwrap(), dir)
-}
+use crate::testkit::hub;
 
 fn room(id: &str, poly: Vec<[f64; 2]>) -> Room {
     Room { id: id.into(), name: id.into(), polygon: poly, ..Default::default() }

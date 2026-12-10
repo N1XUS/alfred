@@ -210,13 +210,10 @@ fn sun_cond(hub: &Arc<Hub>, o: &Map<String, Value>) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::{storage::Storage, Context};
+    use crate::core::Context;
     use serde_json::json;
 
-    fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-        let (s, d) = Storage::temp();
-        (Hub::new(s, d.path().to_owned()).unwrap(), d)
-    }
+    use crate::testkit::hub;
 
     #[tokio::test]
     async fn state_and_numeric_conditions() {

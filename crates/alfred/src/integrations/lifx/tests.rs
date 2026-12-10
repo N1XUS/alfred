@@ -1,5 +1,4 @@
 use super::*;
-use crate::core::storage::Storage;
 use crate::core::{Context, Target};
 use crate::integrations::ConfigEntry;
 
@@ -133,10 +132,7 @@ async fn fake(init: Bulb) -> (SocketAddr, Arc<Mutex<Bulb>>) {
     (addr, b)
 }
 
-fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (s, d) = Storage::temp();
-    (Hub::new(s, d.path().to_owned()).unwrap(), d)
-}
+use crate::testkit::hub;
 
 async fn setup(h: &Arc<Hub>, host: &str, interval: f64) -> Result<()> {
     let entry = ConfigEntry { entry_id: "e".into(), domain: "lifx".into(), title: "LIFX".into(), options: json!({"host": host, "scan_interval": interval}).as_object().cloned().unwrap(), enabled: true };

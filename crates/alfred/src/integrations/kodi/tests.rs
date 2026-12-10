@@ -232,12 +232,7 @@ async fn fake_http(f: Arc<FakeKodi>) -> String {
             r
         }
     });
-    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = l.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(l, app).await;
-    });
-    format!("http://{addr}")
+    crate::testkit::serve_url(app).await
 }
 
 async fn free_port() -> u16 {
@@ -248,10 +243,7 @@ fn entry(options: Value) -> ConfigEntry {
     ConfigEntry { entry_id: "k1".into(), domain: DOMAIN.into(), title: "Living Room Kodi".into(), options: options.as_object().unwrap().clone(), enabled: true }
 }
 
-fn new_hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (s, d) = crate::core::storage::Storage::temp();
-    (Hub::new(s, d.path().to_owned()).unwrap(), d)
-}
+use crate::testkit::hub as new_hub;
 
 async fn wait_for(mut f: impl FnMut() -> bool) {
     for _ in 0..100 {

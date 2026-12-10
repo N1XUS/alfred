@@ -2,6 +2,7 @@
 //! imports. No DTDs, no namespaces resolution (prefixes are kept in names).
 
 use std::collections::BTreeMap;
+use crate::util::xml_unescape as unescape;
 
 #[derive(Debug, Clone, Default)]
 pub struct Node {
@@ -38,10 +39,6 @@ impl Node {
         }
         s
     }
-}
-
-fn unescape(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&#39;", "'").replace("&amp;", "&")
 }
 
 fn parse_attrs(s: &str) -> BTreeMap<String, String> {

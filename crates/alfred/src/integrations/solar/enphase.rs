@@ -94,23 +94,23 @@ impl Integration for Enphase {
         let every = Duration::from_secs(ctx.opt_f64("scan_seconds").unwrap_or(30.0).clamp(10.0, 300.0) as u64);
         let hub = ctx.hub.clone();
         ctx.spawn(async move {
-            let mut failures = 0u32;
+            let mut misses = crate::integrations::Misses::default();
             let mut told = false;
             loop {
                 tokio::time::sleep(every).await;
                 match api.read().await {
                     Ok(r) => {
-                        failures = 0;
+                        misses.ok();
                         told = false;
                         r.publish(&sensors);
                     }
                     Err(e) => {
-                        failures += 1;
+                        let gone = misses.fail();
                         if e.downcast_ref::<Unauthorized>().is_some() && !told {
                             told = true;
                             sensors.unavailable();
                             hub.notify("Enphase token rejected", &format!("The gateway at {host} no longer accepts the owner token. Create a new one at entrez.enphaseenergy.com and update the {name} entry."));
-                        } else if failures == 3 {
+                        } else if gone {
                             tracing::info!("enphase {host}: {e:#}");
                             sensors.unavailable();
                         }
@@ -306,9 +306,7 @@ mod tests {
             .route("/ivp/meters/readings", get(|| async { axum::Json(json!([{"eid": 7, "actEnergyDlvd": 1_500_000.0, "actEnergyRcvd": 2_250_500.0}])) }))
             .route("/ivp/ensemble/secctrl", get(|| async { axum::Json(json!({"agg_soc": 72})) }))
             .route("/ivp/livedata/status", get(|| async { axum::Json(json!({"meters": {"storage": {"agg_p_mw": -1_200_000}}})) }));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let base = crate::testkit::serve_url(app).await;
         let (h, _d) = hub();
 
         let err = setup(&h, &Enphase, "enphase_envoy", "e0", json!({"host": "192.0.2.20", "x_base_url": base})).await.err().unwrap();

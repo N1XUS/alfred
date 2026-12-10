@@ -24,6 +24,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
+use crate::util::html_escape as esc;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -176,8 +177,4 @@ async fn device_poll(State(s): State<AppState>, _a: Admin, Path(flow_id): Path<S
             Ok(Json(json!({ "status": "done", "entry": st })))
         }
     }
-}
-
-fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }

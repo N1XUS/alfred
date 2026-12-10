@@ -64,7 +64,7 @@ pub fn parse_description(xml: &str) -> BTreeMap<String, String> {
         if let Some(i) = xml.find(&open) {
             let rest = &xml[i + open.len()..];
             if let Some(j) = rest.find(&close) {
-                let v = rest[..j].trim().replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">");
+                let v = crate::util::xml_unescape(rest[..j].trim());
                 if !v.is_empty() && v.len() <= 128 {
                     m.insert(key.to_owned(), v);
                 }

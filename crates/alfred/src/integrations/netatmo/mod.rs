@@ -121,21 +121,21 @@ impl Integration for Netatmo {
             _ => Duration::from_secs(60 * ctx.opt_f64("scan_minutes").unwrap_or(5.0).clamp(2.0, 60.0) as u64),
         };
         ctx.spawn(async move {
-            let mut failures = 0u32;
+            let mut misses = crate::integrations::Misses::default();
             loop {
                 tokio::time::sleep(every).await;
                 poll.homes().await;
                 if !poll.sensors.is_empty() {
                     match poll.api.get("/api/getstationsdata", &[]).await {
                         Ok(v) => {
-                            failures = 0;
+                            misses.ok();
                             poll.publish_stations(v["body"]["devices"].as_array().map(Vec::as_slice).unwrap_or_default());
                         }
                         Err(e) => {
-                            failures += 1;
+                            let gone = misses.fail();
                             tracing::warn!("netatmo weather: {e:#}");
                             // Stale readings must not look current: unavailable after 3 failed polls.
-                            if failures == 3 {
+                            if gone {
                                 poll.publish_stations(&[]);
                             }
                         }
@@ -173,22 +173,20 @@ struct Api {
 
 impl Api {
     async fn send(&self, method: Method, path: &str, query: &[(&str, String)]) -> Result<Value> {
-        let mut token = self.session.access_token().await?;
-        for attempt in 0..2 {
+        let method = &method;
+        let send = |token: String| async move {
             let r = self.http.request(method.clone(), format!("{}{path}", self.base)).bearer_auth(&token).query(query).send().await.map_err(|e| anyhow!("Netatmo unreachable: {e}"))?;
             let st = r.status();
             let v: Value = r.json().await.unwrap_or(Value::Null);
-            // Netatmo: 403 + code 2/3 = expired / invalid token.
-            if (st == StatusCode::UNAUTHORIZED || (st == StatusCode::FORBIDDEN && matches!(v["error"]["code"].as_i64(), Some(2 | 3)))) && attempt == 0 {
-                token = self.session.refresh().await?;
-                continue;
-            }
-            if !st.is_success() {
-                bail!("Netatmo answered {st}: {}", v["error"]["message"].as_str().unwrap_or("").chars().take(160).collect::<String>());
-            }
-            return Ok(v);
+            Ok((st, v))
+        };
+        // Netatmo: 403 + code 2/3 = expired / invalid token.
+        let refused = |(st, v): &(StatusCode, Value)| *st == StatusCode::UNAUTHORIZED || (*st == StatusCode::FORBIDDEN && matches!(v["error"]["code"].as_i64(), Some(2 | 3)));
+        let (st, v) = self.session.with_retry(send, refused).await?;
+        if !st.is_success() {
+            bail!("Netatmo answered {st}: {}", v["error"]["message"].as_str().unwrap_or("").chars().take(160).collect::<String>());
         }
-        bail!("Netatmo refused the access token")
+        Ok(v)
     }
     async fn get(&self, path: &str, query: &[(&str, String)]) -> Result<Value> {
         self.send(Method::GET, path, query).await

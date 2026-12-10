@@ -6,10 +6,7 @@ const DESC: &str = include_str!("../upnp/fixtures/dmr_description.xml");
 const AVT_NS: &str = "urn:schemas-upnp-org:metadata-1-0/AVT/";
 const RCS_NS: &str = "urn:schemas-upnp-org:metadata-1-0/RCS/";
 
-fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (s, d) = crate::core::storage::Storage::temp();
-    (Hub::new(s, d.path().to_owned()).unwrap(), d)
-}
+use crate::testkit::hub;
 
 fn entry(opts: Value) -> ConfigEntry {
     ConfigEntry { entry_id: "d1".into(), domain: DOMAIN.into(), title: "Renderer".into(), options: opts.as_object().cloned().unwrap(), enabled: true }

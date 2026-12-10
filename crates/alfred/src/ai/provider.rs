@@ -79,32 +79,6 @@ fn strip_old_thinking(messages: &mut [Value]) {
     }
 }
 
-/// Append a user message carrying an image (png/jpeg/webp/gif) or a PDF
-/// (base64, no data: prefix) plus text. PDFs need the Anthropic provider.
-pub fn push_user_media(kind: &str, messages: &mut Vec<Value>, text: &str, media_type: &str, data_b64: &str) -> Result<()> {
-    let pdf = media_type == "application/pdf";
-    if !pdf && !media_type.starts_with("image/") {
-        bail!("unsupported attachment type {media_type}");
-    }
-    strip_old_thinking(messages);
-    if kind == "anthropic" {
-        let kind = if pdf { "document" } else { "image" };
-        messages.push(json!({ "role": "user", "content": [
-            { "type": kind, "source": { "type": "base64", "media_type": media_type, "data": data_b64 } },
-            { "type": "text", "text": text },
-        ] }));
-    } else {
-        if pdf {
-            bail!("PDF input needs the Anthropic provider; upload a picture of the page instead");
-        }
-        messages.push(json!({ "role": "user", "content": [
-            { "type": "text", "text": text },
-            { "type": "image_url", "image_url": { "url": format!("data:{media_type};base64,{data_b64}") } },
-        ] }));
-    }
-    Ok(())
-}
-
 /// A file the user attached to a chat message (base64 body, no `data:` prefix).
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct Attachment {

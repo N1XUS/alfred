@@ -11,7 +11,7 @@
 //! Username: the one set on the box; empty → the box's last-used user
 //! (`X_AVM-DE_GetUserList`), else `dslf-config` (old FRITZ!OS).
 
-use super::camera::digest::{cnonce, DigestChallenge};
+use super::digest::{cnonce, DigestChallenge};
 use super::router_presence::{self as rp, Brand, Client, Conn, FetchError, Info, Router, Source};
 use super::tvcommon::{clean_host, norm_mac};
 use super::{Integration, SetupCtx};
@@ -60,17 +60,14 @@ pub fn tag<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
     None
 }
 
-pub fn unescape(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&#39;", "'").replace("&amp;", "&")
-}
+pub use crate::util::xml_unescape as unescape;
 
 fn text(xml: &str, name: &str) -> Option<String> {
     tag(xml, name).map(|t| unescape(t.trim())).filter(|t| !t.is_empty())
 }
 
 pub fn envelope(service: &str, action: &str, args: &[(&str, String)]) -> String {
-    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-    let a: String = args.iter().map(|(k, v)| format!("<{k}>{}</{k}>", esc(v))).collect();
+    let a: String = args.iter().map(|(k, v)| format!("<{k}>{}</{k}>", crate::util::xml_escape(v))).collect();
     format!(r#"<?xml version="1.0" encoding="utf-8"?><s:Envelope s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/" xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:{action} xmlns:u="{service}">{a}</u:{action}></s:Body></s:Envelope>"#)
 }
 
@@ -400,7 +397,7 @@ pub(crate) async fn setup_router(ctx: &mut SetupCtx) -> Result<Arc<Router<Fritz>
     let password = ctx.opt_str("password").ok_or_else(|| anyhow!("the FRITZ!Box password is required"))?;
     let user = ctx.opt_str("username").unwrap_or_default();
     let port = ctx.opt_f64("port").map(|p| p as u16).unwrap_or(DEFAULT_PORT);
-    let timeout = Duration::from_secs_f64(ctx.opt_f64("timeout").unwrap_or(10.0).clamp(1.0, 30.0));
+    let timeout = ctx.opt_secs("timeout", 10.0, 1.0, 30.0);
     let base = if host.contains(':') { format!("http://{host}") } else { format!("http://{host}:{port}") };
     let src = Fritz::new(&base, user.trim(), &password, timeout);
     src.resolve_user().await;
@@ -449,7 +446,7 @@ mod tests {
 
     fn check_digest(h: &axum::http::HeaderMap, method: &str, uri: &str) -> bool {
         let Some(a) = h.get("authorization").and_then(|v| v.to_str().ok()) else { return false };
-        let p = crate::integrations::camera::digest::parse_params(a.trim_start_matches("Digest "));
+        let p = crate::integrations::digest::parse_params(a.trim_start_matches("Digest "));
         let g = |k: &str| p.iter().find(|(pk, _)| pk == k).map(|(_, v)| v.clone()).unwrap_or_default();
         let ch = DigestChallenge { realm: "F!Box SOAP-Auth".into(), nonce: "n0nce".into(), opaque: None, algorithm: "MD5".into(), qop: Some("auth".into()) };
         let nc: u32 = u32::from_str_radix(&g("nc"), 16).unwrap_or(0);

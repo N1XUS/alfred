@@ -6,7 +6,6 @@
 //! associated data. Nothing here opens a connection: the integration does
 //! not talk to Apple TVs yet (see the module docs of `apple_tv`).
 
-use super::opack::{self, Opack};
 use anyhow::{bail, Result};
 
 pub const HEADER_LEN: usize = 4;
@@ -95,7 +94,9 @@ impl FrameReader {
 /// Pair-setup M1 (`PS_Start`): OPACK `{"_pd": TLV8{Method: 0, State: 1}, "_pwTy": 1}`.
 /// The Apple TV would then show a PIN; M2–M6 (SRP-6a, Ed25519 exchange) are
 /// not implemented.
+#[cfg(test)]
 pub fn pair_setup_m1() -> Vec<u8> {
+    use super::opack::{self, Opack};
     use crate::integrations::homekit::tlv;
     let pd = tlv::encode(&[(tlv::METHOD, &[0x00]), (tlv::STATE, &[0x01])]);
     let body = Opack::Dict(vec![(Opack::str("_pd"), Opack::Data(pd)), (Opack::str("_pwTy"), Opack::Int(1))]);

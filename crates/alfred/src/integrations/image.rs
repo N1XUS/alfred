@@ -106,7 +106,8 @@ pub async fn fetch(entity_id: &str) -> Result<(String, axum::body::Bytes)> {
     }
 }
 
-/// Minimal PNG encoder (8-bit RGB) for generated pictures (demo, QR codes).
+/// Minimal PNG encoder (8-bit RGB) for test pictures.
+#[cfg(test)]
 pub fn encode_png_rgb(width: u32, height: u32, pixel: impl Fn(u32, u32) -> [u8; 3]) -> Vec<u8> {
     use std::io::Write;
     fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {

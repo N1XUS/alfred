@@ -1,11 +1,7 @@
 use super::*;
 use crate::core::registry::Device;
-use crate::core::storage::Storage;
 
-fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (st, dir) = Storage::temp();
-    (Hub::new(st, dir.path().to_path_buf()).unwrap(), dir)
-}
+use crate::testkit::hub;
 
 fn pick(c: &str) -> Answer {
     Answer { choice: Some(c.into()), ..Default::default() }

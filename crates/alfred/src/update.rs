@@ -449,10 +449,7 @@ mod tests {
         for (name, body) in files {
             app = app.route(&format!("/{name}"), axum::routing::get(move || async move { body.clone() }));
         }
-        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = l.local_addr().unwrap();
-        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
-        format!("http://{addr}")
+        crate::testkit::serve_url(app).await
     }
 
     fn manifest(version: &str, tarball: &[u8]) -> Vec<u8> {

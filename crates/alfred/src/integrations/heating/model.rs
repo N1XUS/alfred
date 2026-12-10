@@ -371,12 +371,3 @@ impl House {
         flow
     }
 }
-
-/// Initial state for a live house: measured air, emitter charge from how long it has been on.
-pub fn approx_charge(on_for_h: f64, off_for_h: f64, tau_up: f64, tau_down: f64) -> f64 {
-    if on_for_h > 0.0 {
-        1.0 - (-on_for_h / tau_up).exp()
-    } else {
-        (-off_for_h / tau_down).exp() * 0.5
-    }
-}

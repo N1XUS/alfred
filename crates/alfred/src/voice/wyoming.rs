@@ -35,10 +35,6 @@ impl Event {
     pub fn new(kind: &str, data: Value) -> Self {
         Self { kind: kind.to_owned(), data: data.as_object().cloned().unwrap_or_default(), payload: vec![] }
     }
-    pub fn with_payload(mut self, p: Vec<u8>) -> Self {
-        self.payload = p;
-        self
-    }
     pub fn str(&self, k: &str) -> Option<&str> {
         self.data.get(k).and_then(Value::as_str)
     }

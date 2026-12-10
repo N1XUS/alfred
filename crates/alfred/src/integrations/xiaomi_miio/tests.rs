@@ -1,7 +1,6 @@
 use super::devices::{self, Family, Hum, Plug};
 use super::protocol::{self, decode, encode, key_iv, parse_header, parse_token, HELLO};
 use super::*;
-use crate::core::storage::Storage;
 use crate::core::{Context, Target};
 use crate::integrations::ConfigEntry;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -247,10 +246,7 @@ async fn fake(token: [u8; 16], did: u32, handler: Handler) -> Fake {
     Fake { addr, calls, silent }
 }
 
-fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (s, d) = Storage::temp();
-    (Hub::new(s, d.path().to_owned()).unwrap(), d)
-}
+use crate::testkit::hub;
 
 async fn setup(h: &Arc<Hub>, opts: Value) -> Result<()> {
     let mut o = d(json!({"token": TOKEN, "timeout_ms": 150, "scan_interval": 0.2}));

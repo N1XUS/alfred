@@ -1,5 +1,4 @@
 use super::*;
-use crate::core::storage::Storage;
 use crate::integrations::ConfigEntry;
 
 struct Fake {
@@ -17,10 +16,7 @@ impl CameraSource for Fake {
     }
 }
 
-fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (storage, dir) = Storage::temp();
-    (Hub::new(storage, dir.path().to_owned()).unwrap(), dir)
-}
+use crate::testkit::hub;
 
 fn ctx(hub: &Arc<Hub>) -> SetupCtx {
     SetupCtx::new(hub.clone(), ConfigEntry { entry_id: "e1".into(), domain: "generic".into(), title: "t".into(), options: Default::default(), enabled: true })

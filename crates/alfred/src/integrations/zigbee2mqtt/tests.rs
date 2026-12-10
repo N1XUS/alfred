@@ -4,10 +4,7 @@ use tokio::sync::mpsc;
 const INFO: &str = include_str!("fixtures/bridge_info.json");
 const DEVICES: &str = include_str!("fixtures/bridge_devices.json");
 
-fn hub() -> (Arc<Hub>, tempfile::TempDir) {
-    let (s, d) = crate::core::storage::Storage::temp();
-    (Hub::new(s, d.path().to_owned()).unwrap(), d)
-}
+use crate::testkit::hub;
 
 /// A bridge whose requests land in a channel instead of a broker.
 fn bridge(hub: &Arc<Hub>, timeout: Duration) -> (Arc<Bridge>, mpsc::UnboundedReceiver<(String, Value)>) {
