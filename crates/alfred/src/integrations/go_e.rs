@@ -81,17 +81,16 @@ impl Integration for GoE {
 
         let every = Duration::from_secs(ctx.opt_f64("scan_seconds").unwrap_or(10.0).clamp(3.0, 300.0) as u64);
         ctx.spawn(async move {
-            let mut failures = 0u32;
+            let mut misses = crate::integrations::Misses::default();
             loop {
                 tokio::time::sleep(every).await;
                 match charger.fetch().await {
                     Ok(s) => {
-                        failures = 0;
+                        misses.ok();
                         charger.apply(s);
                     }
                     Err(e) => {
-                        failures += 1;
-                        if failures == 3 {
+                        if misses.fail() {
                             tracing::info!("go-e {host}: {e:#}");
                             charger.apply(Value::Null);
                         }

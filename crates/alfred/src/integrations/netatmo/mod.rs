@@ -121,21 +121,21 @@ impl Integration for Netatmo {
             _ => Duration::from_secs(60 * ctx.opt_f64("scan_minutes").unwrap_or(5.0).clamp(2.0, 60.0) as u64),
         };
         ctx.spawn(async move {
-            let mut failures = 0u32;
+            let mut misses = crate::integrations::Misses::default();
             loop {
                 tokio::time::sleep(every).await;
                 poll.homes().await;
                 if !poll.sensors.is_empty() {
                     match poll.api.get("/api/getstationsdata", &[]).await {
                         Ok(v) => {
-                            failures = 0;
+                            misses.ok();
                             poll.publish_stations(v["body"]["devices"].as_array().map(Vec::as_slice).unwrap_or_default());
                         }
                         Err(e) => {
-                            failures += 1;
+                            let gone = misses.fail();
                             tracing::warn!("netatmo weather: {e:#}");
                             // Stale readings must not look current: unavailable after 3 failed polls.
-                            if failures == 3 {
+                            if gone {
                                 poll.publish_stations(&[]);
                             }
                         }

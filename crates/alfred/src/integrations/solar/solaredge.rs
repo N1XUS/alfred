@@ -68,27 +68,27 @@ impl Integration for SolarEdge {
         publish_flow(&sensors, &flow);
         ctx.spawn(async move {
             let mut tick = 0u32;
-            let mut failures = 0u32;
+            let mut misses = crate::integrations::Misses::default();
             loop {
                 tokio::time::sleep(if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(360) }).await;
                 tick += 1;
                 match api.get("currentPowerFlow").await {
                     Ok(v) => {
-                        failures = 0;
+                        misses.ok();
                         publish_flow(&sensors, &v);
                     }
                     Err(e) => {
-                        failures += 1;
+                        let gone = misses.fail();
                         tracing::warn!("solaredge: {e:#}");
                         // Stale values must not look current (~18 min of failed polls).
-                        if failures == 3 {
+                        if gone {
                             sensors.unavailable();
                         }
                     }
                 }
                 if tick % 5 == 0 {
                     match api.get("overview").await {
-                        Ok(v) if failures == 0 => publish_overview(&sensors, &v),
+                        Ok(v) if misses.count() == 0 => publish_overview(&sensors, &v),
                         Ok(_) => {}
                         Err(e) => tracing::warn!("solaredge: {e:#}"),
                     }

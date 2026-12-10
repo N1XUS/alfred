@@ -63,18 +63,18 @@ impl Integration for Fronius {
         first.publish(&sensors);
         let every = Duration::from_secs(ctx.opt_f64("scan_seconds").unwrap_or(15.0).clamp(5.0, 300.0) as u64);
         ctx.spawn(async move {
-            let mut failures = 0u32;
+            let mut misses = crate::integrations::Misses::default();
             loop {
                 tokio::time::sleep(every).await;
                 match read(&http, &base).await {
                     Ok(r) => {
-                        failures = 0;
+                        misses.ok();
                         r.publish(&sensors);
                     }
                     Err(e) => {
-                        failures += 1;
+                        let gone = misses.fail();
                         // Inverters sleep at night: a few misses are normal.
-                        if failures == 3 {
+                        if gone {
                             tracing::info!("fronius {host}: {e:#}");
                             sensors.unavailable();
                         }

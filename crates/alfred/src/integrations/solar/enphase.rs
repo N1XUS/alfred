@@ -94,23 +94,23 @@ impl Integration for Enphase {
         let every = Duration::from_secs(ctx.opt_f64("scan_seconds").unwrap_or(30.0).clamp(10.0, 300.0) as u64);
         let hub = ctx.hub.clone();
         ctx.spawn(async move {
-            let mut failures = 0u32;
+            let mut misses = crate::integrations::Misses::default();
             let mut told = false;
             loop {
                 tokio::time::sleep(every).await;
                 match api.read().await {
                     Ok(r) => {
-                        failures = 0;
+                        misses.ok();
                         told = false;
                         r.publish(&sensors);
                     }
                     Err(e) => {
-                        failures += 1;
+                        let gone = misses.fail();
                         if e.downcast_ref::<Unauthorized>().is_some() && !told {
                             told = true;
                             sensors.unavailable();
                             hub.notify("Enphase token rejected", &format!("The gateway at {host} no longer accepts the owner token. Create a new one at entrez.enphaseenergy.com and update the {name} entry."));
-                        } else if failures == 3 {
+                        } else if gone {
                             tracing::info!("enphase {host}: {e:#}");
                             sensors.unavailable();
                         }

@@ -291,6 +291,27 @@ pub fn secs_clamped(secs: f64, min: f64, max: f64) -> std::time::Duration {
     std::time::Duration::try_from_secs_f64(s).unwrap_or(std::time::Duration::from_secs_f64(min.max(0.0)))
 }
 
+/// Consecutive failed polls of a device or cloud API. A few misses are
+/// tolerated; the third in a row marks the data unavailable.
+#[derive(Debug, Default)]
+pub struct Misses(u32);
+
+impl Misses {
+    pub const LIMIT: u32 = 3;
+    /// A successful poll resets the count.
+    pub fn ok(&mut self) {
+        self.0 = 0;
+    }
+    /// Count a failed poll; true exactly when this one reaches [`Self::LIMIT`].
+    pub fn fail(&mut self) -> bool {
+        self.0 = self.0.saturating_add(1);
+        self.0 == Self::LIMIT
+    }
+    pub fn count(&self) -> u32 {
+        self.0
+    }
+}
+
 /// Back-off between automatic retries of an entry that failed to set up
 /// (device or router still booting after a power cut, cloud briefly down…).
 const RETRY_SECS: [u64; 7] = [30, 60, 120, 300, 600, 900, 1800];
@@ -712,6 +733,17 @@ mod tests {
         assert_eq!(secs_clamped(-1.0, 1.0, 60.0), std::time::Duration::from_secs(1));
         assert_eq!(secs_clamped(f64::NAN, 1.0, 60.0), std::time::Duration::from_secs(1));
         assert_eq!(secs_clamped(f64::INFINITY, 1.0, 60.0), std::time::Duration::from_secs(60));
+    }
+
+    #[test]
+    fn misses_report_the_third_failure_once() {
+        let mut m = Misses::default();
+        assert!(!m.fail() && !m.fail());
+        m.ok();
+        assert_eq!(m.count(), 0);
+        assert!(!m.fail() && !m.fail() && m.fail());
+        assert!(!m.fail());
+        assert_eq!(m.count(), 4);
     }
 
     #[test]
