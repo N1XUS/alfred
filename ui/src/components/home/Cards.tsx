@@ -1,3 +1,4 @@
+// i18n: strict
 // Small glass cards over the house: a room, a device, or a metric chip's detail. One metric, at most 1–2 actions;
 // anything else goes through the composer ("Ask Alfred") or the full entity dialog.
 import { Icon } from "@rivetjs/kit/icon";
@@ -18,19 +19,20 @@ import { formatState, now } from "../../lib/format.ts";
 import { openEntity } from "../entityDialog.ts";
 import type { RoomLive } from "../house/live.ts";
 import { Tip } from "../Tip.tsx";
+import { t } from "../../lib/i18n.ts";
 
 export function GlassCard(props: { title: Content; subtitle?: Content; onClose: () => void; children?: Content; label: string; aside?: Content }) {
   return (
     <section class="home-card glass flex max-h-full min-h-0 w-full flex-col overflow-hidden rounded-3xl" aria-label={props.label}>
       <span class="home-card__handle" aria-hidden="true" />
-      <header class="flex items-start gap-2 pb-1 pl-4 pr-2 pt-3">
+      <header class="flex items-start gap-2 pb-1 ps-4 pe-2 pt-3">
         <div class="min-w-0 flex-1">
           <h2 class="truncate text-[15px] font-semibold tracking-tight text-foreground">{props.title}</h2>
           {props.subtitle && <p class="truncate text-xs text-muted">{props.subtitle}</p>}
         </div>
         {props.aside}
-        <Tip label="Close">
-          <Button size="sm" variant="ghost" isIconOnly aria-label="Close" onPress={() => props.onClose()}>
+        <Tip label={t("common.action.close")}>
+          <Button size="sm" variant="ghost" isIconOnly aria-label={t("common.action.close")} onPress={() => props.onClose()}>
             <Icon icon={X} size={16} />
           </Button>
         </Tip>
@@ -46,7 +48,7 @@ function BigValue(props: { value: Content; unit?: Content; aside?: Content }) {
     <div class="flex items-end justify-between gap-3 py-2">
       <p class="font-display text-4xl font-light leading-none tracking-tight tabular-nums text-foreground">
         {props.value}
-        {props.unit && <span class="ml-0.5 align-top text-lg text-muted">{props.unit}</span>}
+        {props.unit && <span class="ms-0.5 align-top text-lg text-muted">{props.unit}</span>}
       </p>
       {props.aside}
     </div>
@@ -65,7 +67,7 @@ export function DeviceAction(props: { entityId: string }) {
   const call = (service: string) => void callService(d, service, { entity_id: props.entityId });
   if (TOGGLE.has(d))
     return (
-      <Switch aria-label={`Toggle ${name}`} size="sm" isSelected={() => st()?.state === "on"} isDisabled={() => off()} onChange={() => call(st()?.state === "on" ? "turn_off" : "turn_on")}>
+      <Switch aria-label={t("home.device.toggle", { name })} size="sm" isSelected={() => st()?.state === "on"} isDisabled={() => off()} onChange={() => call(st()?.state === "on" ? "turn_off" : "turn_on")}>
         <Switch.Content>
           <Switch.Control>
             <Switch.Thumb />
@@ -76,13 +78,13 @@ export function DeviceAction(props: { entityId: string }) {
   if (d === "cover")
     return (
       <span class="flex gap-1">
-        <Tip label="Open">
-          <Button isIconOnly size="sm" variant="secondary" aria-label={`Open ${name}`} isDisabled={off()} onPress={() => call("open_cover")}>
+        <Tip label={t("common.action.open")}>
+          <Button isIconOnly size="sm" variant="secondary" aria-label={t("home.device.open_named", { name })} isDisabled={off()} onPress={() => call("open_cover")}>
             <Icon icon={ArrowUp} size={16} />
           </Button>
         </Tip>
-        <Tip label="Close">
-          <Button isIconOnly size="sm" variant="secondary" aria-label={`Close ${name}`} isDisabled={off()} onPress={() => call("close_cover")}>
+        <Tip label={t("common.action.close")}>
+          <Button isIconOnly size="sm" variant="secondary" aria-label={t("home.device.close_named", { name })} isDisabled={off()} onPress={() => call("close_cover")}>
             <Icon icon={ArrowDown} size={16} />
           </Button>
         </Tip>
@@ -92,7 +94,7 @@ export function DeviceAction(props: { entityId: string }) {
     return (
       <Button size="sm" variant="secondary" class="rounded-full" isDisabled={off()} onPress={() => call(st()?.state === "locked" ? "unlock" : "lock")}>
         <Icon icon={st()?.state === "locked" ? LockOpen : Lock} size={14} />
-        {st()?.state === "locked" ? "Unlock" : "Lock"}
+        {st()?.state === "locked" ? t("home.device.unlock") : t("home.device.lock")}
       </Button>
     );
   return null;
@@ -105,14 +107,14 @@ export function DeviceRow(props: { entityId: string; onOpen?: (id: string) => vo
       <Button
         variant="ghost"
         size="sm"
-        class="-ml-2 h-auto min-w-0 flex-1 justify-start gap-1 py-1.5 text-left font-normal"
+        class="-ms-2 h-auto min-w-0 flex-1 justify-start gap-1 py-1.5 text-start font-normal"
         onPress={() => (props.onOpen ? props.onOpen(props.entityId) : openEntity(props.entityId))}
       >
         <span class="min-w-0 flex-1">
           <span class="block truncate text-sm text-foreground">{props.label ?? entityName(props.entityId)}</span>
           <span class={["block truncate text-xs tabular-nums", isUnavailable(st()) ? "text-warning" : "text-muted"]}>{formatState(st())}</span>
         </span>
-        <Icon icon={ChevronRight} size={14} class="shrink-0 text-muted" />
+        <Icon icon={ChevronRight} size={14} class="shrink-0 text-muted rtl:-scale-x-100" />
       </Button>
       <DeviceAction entityId={props.entityId} />
     </li>
@@ -123,11 +125,11 @@ export function DeviceCard(props: { entityId: string; onClose: () => void }) {
   const st = () => entity(props.entityId)();
   const unit = computed(() => String(st()?.attributes.unit_of_measurement ?? ""));
   return (
-    <GlassCard label={`Device ${entityName(props.entityId)}`} title={entityName(props.entityId)} subtitle={prettyDomain(props.entityId)} onClose={props.onClose}>
+    <GlassCard label={t("home.device.label", { name: entityName(props.entityId) })} title={entityName(props.entityId)} subtitle={prettyDomain(props.entityId)} onClose={props.onClose}>
       <BigValue value={formatState(st()).replace(` ${unit()}`, "")} unit={unit() || undefined} aside={<DeviceAction entityId={props.entityId} />} />
-      <Button size="sm" variant="ghost" class="-ml-2 mt-1" onPress={() => openEntity(props.entityId)}>
+      <Button size="sm" variant="ghost" class="-ms-2 mt-1" onPress={() => openEntity(props.entityId)}>
         <Icon icon={SlidersHorizontal} size={14} />
-        More controls
+        {t("home.device.more_controls")}
       </Button>
     </GlassCard>
   );
@@ -163,25 +165,25 @@ export function RoomCard(props: { room: DRoom; live: () => RoomLive | undefined;
   const occupied = () => props.live()?.occupied ?? null;
   return (
     <GlassCard
-      label={`Room ${r.name}`}
+      label={t("home.room.label", { name: r.name })}
       title={r.name}
       onClose={props.onClose}
       aside={
         occupied() !== null ? (
           <span class={["room-occ mt-0.5", occupied() ? "is-on" : ""]}>
             <Icon icon={occupied() ? User : UserX} size={12} />
-            {occupied() ? "Occupied" : "Empty"}
+            {occupied() ? t("home.room.occupied") : t("home.room.empty")}
           </span>
         ) : undefined
       }
     >
       <div class="flex items-end justify-between gap-3 pb-1 pt-1">
-        <p class="room-temp text-foreground" aria-label={felt() == null ? "No temperature" : `${felt()!.toFixed(1)} degrees`}>
+        <p class="room-temp text-foreground" aria-label={felt() == null ? t("home.room.no_temp") : t("home.room.degrees", { temp: felt()!.toFixed(1) })}>
           {felt() == null ? "–" : felt()!.toFixed(1)}
           {felt() != null && <span class="room-temp__unit">°</span>}
         </p>
         {props.live()?.humidity != null && (
-          <span class="flex items-center gap-1 pb-1.5 text-sm tabular-nums text-muted" title="Humidity">
+          <span class="flex items-center gap-1 pb-1.5 text-sm tabular-nums text-muted" title={t("home.room.humidity")}>
             <Icon icon={Droplet} size={14} />
             {Math.round(props.live()!.humidity!)}%
           </span>
@@ -201,7 +203,7 @@ export function RoomCard(props: { room: DRoom; live: () => RoomLive | undefined;
           </Show>
           <Show when={lights().length > 0}>
             <Switch
-              aria-label={`Lights in ${r.name}`}
+              aria-label={t("home.room.lights_in", { name: r.name })}
               size="sm"
               class="room-lights"
               isSelected={() => anyLightOn()}
@@ -213,7 +215,7 @@ export function RoomCard(props: { room: DRoom; live: () => RoomLive | undefined;
                 </Switch.Control>
                 <span class="flex items-center gap-1.5 text-sm">
                   <Icon icon={Lightbulb} size={14} class={anyLightOn() ? "text-[var(--home-warn)]" : "text-muted"} />
-                  {lights().length === 1 ? "Light" : "Lights"}
+                  {t("home.room.lights", { n: lights().length })}
                 </span>
               </Switch.Content>
             </Switch>
@@ -225,7 +227,7 @@ export function RoomCard(props: { room: DRoom; live: () => RoomLive | undefined;
           <Disclosure.Heading>
             <Button slot="trigger" variant="ghost" size="sm" class="-mx-2 w-[calc(100%+1rem)] justify-between font-normal text-muted">
               <span>
-                Devices <span class="tabular-nums">· {devices().length}</span>
+                {t("home.room.devices")} <span class="tabular-nums">· {devices().length}</span>
               </span>
               <Disclosure.Indicator />
             </Button>
@@ -234,8 +236,8 @@ export function RoomCard(props: { room: DRoom; live: () => RoomLive | undefined;
             <Disclosure.Body class="flex flex-col gap-2 pb-1">
               <For each={groups()} by={(g) => g.group}>
                 {(g) => (
-                  <section aria-label={g().group}>
-                    <h3 class="pt-1 text-[11px] font-medium uppercase tracking-wide text-muted">{g().group}</h3>
+                  <section aria-label={t(`home.group.${g().group}`)}>
+                    <h3 class="pt-1 text-[11px] font-medium uppercase tracking-wide text-muted">{t(`home.group.${g().group}`)}</h3>
                     <ul class="flex flex-col divide-y divide-separator/50">
                       <For each={g().ids} by={(id) => id}>
                         {(id) => <DeviceRow entityId={id()} label={stripRoom(entityName(id()), r.name, areaName())} onOpen={props.onDevice} />}
@@ -273,17 +275,17 @@ function TargetStepper(props: { entityId: string; state: () => State | undefined
     }, 600);
   };
   return (
-    <div class="room-stepper" role="group" aria-label="Target temperature">
-      <Tip label="Lower target">
-        <Button isIconOnly size="sm" variant="ghost" class="rounded-full" aria-label="Lower target" isDisabled={value() === null} onPress={() => bump(-1)}>
+    <div class="room-stepper" role="group" aria-label={t("home.room.target")}>
+      <Tip label={t("home.room.lower")}>
+        <Button isIconOnly size="sm" variant="ghost" class="rounded-full" aria-label={t("home.room.lower")} isDisabled={value() === null} onPress={() => bump(-1)}>
           <Icon icon={Minus} size={14} />
         </Button>
       </Tip>
       <span class="min-w-[3.25rem] text-center text-sm font-medium tabular-nums" aria-live="polite">
         {value() === null ? "–" : fmtTemp(value())}
       </span>
-      <Tip label="Raise target">
-        <Button isIconOnly size="sm" variant="ghost" class="rounded-full" aria-label="Raise target" isDisabled={value() === null} onPress={() => bump(1)}>
+      <Tip label={t("home.room.raise")}>
+        <Button isIconOnly size="sm" variant="ghost" class="rounded-full" aria-label={t("home.room.raise")} isDisabled={value() === null} onPress={() => bump(1)}>
           <Icon icon={Plus} size={14} />
         </Button>
       </Tip>
@@ -304,7 +306,7 @@ function BoostButton(props: { entityId: string; boosting: () => boolean }) {
   return (
     <Button size="sm" variant={props.boosting() ? "primary" : "secondary"} class="rounded-full" isPending={busy()} onPress={() => void run()}>
       <Icon icon={Flame} size={14} />
-      {props.boosting() ? "Boosting · stop" : "Boost 1 h"}
+      {props.boosting() ? t("home.room.boost_stop") : t("home.room.boost")}
     </Button>
   );
 }

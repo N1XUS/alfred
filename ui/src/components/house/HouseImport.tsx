@@ -1,3 +1,4 @@
+// i18n: strict
 // "Show me your house" prompt for when no plan exists: upload a floor plan (image / PDF / RoomPlan JSON / SVG) →
 // POST /api/house/import → draft preview rendered with the same HouseScene → ask for one real length when the
 // importer could not find a scale → Confirm saves it (PUT /api/house). "Describe it" goes to the Assistant page.
@@ -19,6 +20,7 @@ import { navigate } from "../../router.ts";
 import { FIELD_CLASS } from "../common.tsx";
 import { HouseScene } from "./HouseScene.tsx";
 import { roomLiveMap } from "./live.ts";
+import { t } from "../../lib/i18n.ts";
 
 type Req = { format: ImportFormat; data: string; media_type?: string };
 
@@ -43,7 +45,7 @@ function readFile(file: File, asDataUrl: boolean): Promise<string> {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result ?? ""));
-    r.onerror = () => reject(r.error ?? new Error("Could not read the file"));
+    r.onerror = () => reject(r.error ?? new Error(t("home.import.read_failed")));
     if (asDataUrl) r.readAsDataURL(file);
     else r.readAsText(file);
   });
@@ -117,10 +119,10 @@ export function HousePrompt(props: { variant?: "card" | "welcome" }) {
     await attempt(
       async () => {
         await saveHouse(p.plan);
-        toast.success("House saved", { description: `${p.plan.floors.length} floor(s), ${p.derived?.rooms.length ?? 0} rooms` });
+        toast.success(t("home.import.saved"), { description: t("home.import.saved_desc", { floors: p.plan.floors.length, rooms: p.derived?.rooms.length ?? 0 }) });
         preview.set(null);
       },
-      "Could not save the house",
+      t("home.import.save_failed"),
       undefined,
       saving,
     );
@@ -130,7 +132,7 @@ export function HousePrompt(props: { variant?: "card" | "welcome" }) {
 
   const fileInput = (cls: string, body: () => unknown) => (
     <label class={[cls, busy() ? "pointer-events-none opacity-70" : ""]}>
-      <input type="file" accept="image/*,application/pdf,.pdf,.json,.svg,.xml" class="sr-only" aria-label="Upload a floor plan" onChange={(e) => void onFile(e.currentTarget)} />
+      <input type="file" accept="image/*,application/pdf,.pdf,.json,.svg,.xml" class="sr-only" aria-label={t("home.import.upload")} onChange={(e) => void onFile(e.currentTarget)} />
       {body() as never}
     </label>
   );
@@ -143,7 +145,7 @@ export function HousePrompt(props: { variant?: "card" | "welcome" }) {
     </Show>
   );
   const firstName = computed(() => (user()?.name || "").trim().split(/\s+/)[0] || "");
-  const place = computed(() => config()?.location_name || "your home");
+  const place = computed(() => config()?.location_name || "");
   clientEffect(() => {
     if (props.variant === "welcome" && isAdmin()) void refreshDiscovered().catch(() => {});
   });
@@ -156,46 +158,46 @@ export function HousePrompt(props: { variant?: "card" | "welcome" }) {
             <Icon icon={House} size={26} />
           </span>
           <h1 id="firstrun-title" class="firstrun__title">
-            {firstName() ? `Welcome home, ${firstName()}` : "Welcome home"}
+            {firstName() ? t("home.import.welcome_named", { name: firstName() }) : t("home.welcome.title")}
           </h1>
-          <p class="firstrun__lead">Alfred is ready. Tell it about {place()} and it will draw the house, set up the heating and connect your devices.</p>
+          <p class="firstrun__lead">{place() ? t("home.import.lead_named", { place: place() }) : t("home.import.lead")}</p>
           <div class="firstrun__tiles">
-            <button type="button" class="firstrun__tile" onClick={() => startDraft("My home has ")}>
+            <button type="button" class="firstrun__tile" onClick={() => startDraft(t("home.import.draft_start"))}>
               <span class="firstrun__icon" data-tone="accent">
                 <Icon icon={MessageSquareText} size={18} />
               </span>
-              <span class="firstrun__tile-title">Tell Alfred about your home</span>
-              <span class="firstrun__tile-text">Floors, rooms and what heats them. Alfred sketches the plan for you.</span>
+              <span class="firstrun__tile-title">{t("home.import.tell_title")}</span>
+              <span class="firstrun__tile-text">{t("home.import.tell_text")}</span>
             </button>
             {fileInput("firstrun__tile cursor-pointer", () => (
               <>
                 <span class="firstrun__icon">{busy() ? <Spinner size="sm" /> : <Icon icon={FileUp} size={18} />}</span>
-                <span class="firstrun__tile-title">{busy() ? "Reading your plan…" : "Upload a floor plan"}</span>
-                <span class="firstrun__tile-text">A photo of a sketch, a PDF or a RoomPlan scan works.</span>
+                <span class="firstrun__tile-title">{busy() ? t("home.import.reading") : t("home.import.upload")}</span>
+                <span class="firstrun__tile-text">{t("home.import.upload_text")}</span>
               </>
             ))}
             <button type="button" class="firstrun__tile" onClick={() => navigate("/integrations")}>
               <span class="firstrun__icon" data-tone={discoveredCount() > 0 ? "live" : undefined}>
                 <Icon icon={Radar} size={18} />
               </span>
-              <span class="firstrun__tile-title">{discoveredCount() > 0 ? `${discoveredCount()} device${discoveredCount() === 1 ? "" : "s"} found nearby` : "Add your devices"}</span>
-              <span class="firstrun__tile-text">{discoveredCount() > 0 ? "Alfred spotted them on your network. Nothing is added without you." : "Lights, plugs, thermostats, Zigbee and Matter."}</span>
+              <span class="firstrun__tile-title">{discoveredCount() > 0 ? t("home.import.found_nearby", { n: discoveredCount() }) : t("home.import.add_devices")}</span>
+              <span class="firstrun__tile-text">{discoveredCount() > 0 ? t("home.import.found_text") : t("home.import.devices_text")}</span>
             </button>
           </div>
           {errorLine()}
         </section>
       ) : (
       <div class="relative overflow-hidden rounded-3xl border border-separator bg-surface p-5 shadow-sm sm:p-6">
-        <div class="pointer-events-none absolute -right-16 -top-20 size-64 rounded-full bg-[radial-gradient(closest-side,rgb(249_115_22/0.18),transparent)]" />
-        <div class="pointer-events-none absolute -bottom-24 -left-10 size-64 rounded-full bg-[radial-gradient(closest-side,rgb(56_189_248/0.16),transparent)]" />
+        <div class="pointer-events-none absolute -end-16 -top-20 size-64 rounded-full bg-[radial-gradient(closest-side,rgb(249_115_22/0.18),transparent)]" />
+        <div class="pointer-events-none absolute -bottom-24 -start-10 size-64 rounded-full bg-[radial-gradient(closest-side,rgb(56_189_248/0.16),transparent)]" />
         <div class="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div class="flex items-start gap-3">
             <span class="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-accent/10 text-accent">
               <Icon icon={House} size={22} />
             </span>
             <div>
-              <h3 class="text-lg font-semibold tracking-tight text-foreground">Show me your house</h3>
-              <p class="text-sm text-muted">Upload a floor plan or describe it to Alfred. Rooms, walls and windows make the heating smarter.</p>
+              <h3 class="text-lg font-semibold tracking-tight text-foreground">{t("home.import.show_title")}</h3>
+              <p class="text-sm text-muted">{t("home.import.show_text")}</p>
             </div>
           </div>
           <div class="flex shrink-0 flex-wrap items-center gap-2">
@@ -204,13 +206,13 @@ export function HousePrompt(props: { variant?: "card" | "welcome" }) {
               () => (
                 <>
                   {busy() ? <Spinner size="sm" /> : <Icon icon={FileUp} size={16} />}
-                  Upload plan
+                  {t("home.import.upload_plan")}
                 </>
               ),
             )}
             <Button variant="secondary" size="sm" class="rounded-full" onPress={() => navigate("/assistant")}>
               <Icon icon={MessageSquareText} size={16} />
-              Describe it
+              {t("home.import.describe")}
             </Button>
           </div>
         </div>
@@ -225,13 +227,13 @@ export function HousePrompt(props: { variant?: "card" | "welcome" }) {
           <div class="flex flex-col gap-4 rounded-3xl border border-separator bg-surface p-4 shadow-sm sm:p-6">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 class="text-base font-semibold text-foreground">Draft from your plan</h3>
+                <h3 class="text-base font-semibold text-foreground">{t("home.import.draft_title")}</h3>
                 <p class="text-sm text-muted">
-                  {p.plan.floors.length} floor{p.plan.floors.length === 1 ? "" : "s"} · {p.derived?.rooms.length ?? 0} rooms · {Math.round(p.derived?.totals.area_m2 ?? 0)} m²
+                  {t("home.import.draft_stats", { floors: p.plan.floors.length, rooms: p.derived?.rooms.length ?? 0, area: Math.round(p.derived?.totals.area_m2 ?? 0) })}
                 </p>
               </div>
               {p.plan.floors.length > 1 && (
-                <Segment aria-label="Floor" size="sm" selectedKey={floor}>
+                <Segment aria-label={t("home.house.floor")} size="sm" selectedKey={floor}>
                   {p.plan.floors.map((f) => (
                     <Segment.Item id={f.id}>{f.name}</Segment.Item>
                   ))}
@@ -244,19 +246,19 @@ export function HousePrompt(props: { variant?: "card" | "welcome" }) {
                 <Icon icon={Ruler} size={18} class="mb-2 text-warning" />
                 <NumberField
                   class={`${FIELD_CLASS.numberField} w-44`}
-                  aria-label={`Length of ${p.needs_scale.description} in metres`}
+                  aria-label={t("home.import.length_aria", { what: p.needs_scale.description })}
                   minValue={0.1}
                   step={0.05}
                   formatOptions={{ maximumFractionDigits: 2 }}
                   onChange={(v: number) => length.set(v)}
                 >
-                  <span class="mb-1 block text-sm text-foreground">How long is {p.needs_scale.description}? (m)</span>
+                  <span class="mb-1 block text-sm text-foreground">{t("home.import.length_q", { what: p.needs_scale.description })}</span>
                   <NumberField.Group>
                     <NumberField.Input class="w-full min-w-0 tabular-nums" />
                   </NumberField.Group>
                 </NumberField>
                 <Button size="sm" isDisabled={busy() || !(length() > 0)} onPress={() => void applyScale()}>
-                  Apply scale
+                  {t("home.import.apply_scale")}
                 </Button>
               </div>
             )}
@@ -278,22 +280,22 @@ export function HousePrompt(props: { variant?: "card" | "welcome" }) {
                 {Object.entries(p.areas).map(([roomId, a]) => (
                   <span class="inline-flex items-center gap-1 rounded-full border border-separator bg-surface-secondary/60 px-2.5 py-1 text-xs">
                     <span class="text-muted">{p.derived?.rooms.find((r) => r.id === roomId)?.name ?? roomId}</span>
-                    <Icon icon={ArrowRight} size={11} class="text-muted" />
+                    <Icon icon={ArrowRight} size={11} class="text-muted rtl:-scale-x-100" />
                     <span class="font-medium text-foreground">{a.name}</span>
-                    {a.created && <span class="rounded-full bg-accent/15 px-1.5 text-[10px] font-semibold text-accent">new</span>}
+                    {a.created && <span class="rounded-full bg-accent/15 px-1.5 text-[10px] font-semibold text-accent">{t("home.import.new")}</span>}
                   </span>
                 ))}
               </div>
             )}
             <div class="flex flex-wrap items-center justify-end gap-2">
-              {!isAdmin() && <span class="mr-auto text-xs text-muted">Only an administrator can save the house.</span>}
+              {!isAdmin() && <span class="me-auto text-xs text-muted">{t("home.import.admin_only")}</span>}
               <Button variant="tertiary" size="sm" onPress={() => preview.set(null)}>
                 <Icon icon={X} size={16} />
-                Discard
+                {t("home.import.discard")}
               </Button>
               <Button size="sm" isDisabled={saving() || !isAdmin() || errors().length > 0 || (!!p.needs_scale && !(length() > 0))} onPress={() => void confirm()}>
                 {saving() ? <Spinner size="sm" /> : <Icon icon={Check} size={16} />}
-                Confirm
+                {t("home.import.confirm")}
               </Button>
             </div>
           </div>

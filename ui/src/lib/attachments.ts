@@ -1,7 +1,9 @@
+// i18n: strict
 // Files attached to an assistant message: picked, dropped or pasted into a composer, sent as base64 with the next message.
 // Big photos are downscaled in the browser first (the hub is a Pi; the provider limit is 5 MB per image).
 import { signal } from "@rivetjs/reactivity";
 import { toast } from "@rivetjs/ui/toast";
+import { t } from "./i18n.ts";
 
 interface PendingAttachment {
   id: string;
@@ -78,10 +80,10 @@ async function prepare(f: File): Promise<PendingAttachment> {
       try {
         blob = await downscale(f);
       } catch {
-        throw new Error(`${f.name}: this browser can't read that image format`);
+        throw new Error(t("chat.attachments.err_image_format", { name: f.name }));
       }
     }
-    if (blob.size > MAX_IMAGE) throw new Error(`${f.name}: image is over 5 MB`);
+    if (blob.size > MAX_IMAGE) throw new Error(t("chat.attachments.err_image_size", { name: f.name, mb: 5 }));
     const name = keep ? f.name : f.name.replace(/\.[^.]+$/, "") + ".jpg";
     return {
       id,
@@ -93,7 +95,7 @@ async function prepare(f: File): Promise<PendingAttachment> {
     };
   }
   if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) {
-    if (f.size > MAX_PDF) throw new Error(`${f.name}: PDF is over 10 MB`);
+    if (f.size > MAX_PDF) throw new Error(t("chat.attachments.err_pdf_size", { name: f.name, mb: 10 }));
     return {
       id,
       name: f.name,
@@ -103,7 +105,7 @@ async function prepare(f: File): Promise<PendingAttachment> {
     };
   }
   if (isText(f)) {
-    if (f.size > MAX_TEXT) throw new Error(`${f.name}: text file is over 256 KB`);
+    if (f.size > MAX_TEXT) throw new Error(t("chat.attachments.err_text_size", { name: f.name, kb: 256 }));
     return {
       id,
       name: f.name,
@@ -112,7 +114,7 @@ async function prepare(f: File): Promise<PendingAttachment> {
       data: toBase64(await f.arrayBuffer()),
     };
   }
-  throw new Error(`${f.name}: unsupported file. Attach photos, PDFs or text files.`);
+  throw new Error(t("chat.attachments.err_unsupported", { name: f.name }));
 }
 
 /** Pending attachments of one composer. */
@@ -123,8 +125,8 @@ export function createAttachments() {
   const add = async (files: File[]) => {
     const room = MAX_FILES - items().length - preparing();
     if (files.length > room)
-      toast.warning("Too many files", {
-        description: `Attach up to ${MAX_FILES} files per message.`,
+      toast.warning(t("chat.attachments.too_many"), {
+        description: t("chat.attachments.too_many_hint", { n: MAX_FILES }),
       });
     const take = files.slice(0, Math.max(0, room));
     preparing.update((n) => n + take.length);
@@ -134,7 +136,7 @@ export function createAttachments() {
           const a = await prepare(f);
           items.update((l) => [...l, a]);
         } catch (err) {
-          toast.danger("Can't attach file", {
+          toast.danger(t("chat.attachments.cant_attach"), {
             description: (err as Error).message,
           });
         } finally {

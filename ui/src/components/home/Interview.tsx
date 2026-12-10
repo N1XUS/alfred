@@ -1,3 +1,4 @@
+// i18n: strict
 // First-run setup interview, in the composer's place at the bottom of Home: one question at a time, answered
 // with a tap (or a few typed words for rooms). Every answer is applied by the hub right away, so the house above
 // builds itself while the user talks to Alfred. Ends with a summary of what Alfred now runs on its own.
@@ -30,13 +31,14 @@ import {
 } from "../../api/interview.ts";
 import { FIELD } from "../common.tsx";
 import { attempt } from "../../api/store.ts";
+import { t } from "../../lib/i18n.ts";
 
 const busy = signal<"" | "answer" | "back" | "skip" | "describe">("");
 
 async function run(what: "answer" | "back" | "skip" | "describe", fn: () => Promise<unknown>) {
   if (busy()) return;
   busy.set(what);
-  await attempt(fn, "Alfred could not take that answer");
+  await attempt(fn, t("home.interview.answer_failed"));
   busy.set("");
 }
 
@@ -49,7 +51,7 @@ export function InterviewCard() {
     return x.total ? Math.min(1, (x.index ?? 0) / x.total) : 1;
   });
   return (
-    <section class="glass home-interview" aria-label="Set up your home" aria-busy={busy() !== ""}>
+    <section class="glass home-interview" aria-label={t("home.interview.label")} aria-busy={busy() !== ""}>
       <Show when={v().kind !== "done"}>
         <div class="home-interview__top">
           <Button
@@ -57,17 +59,17 @@ export function InterviewCard() {
             size="sm"
             variant="ghost"
             class="rounded-full"
-            aria-label="Previous question"
+            aria-label={t("home.interview.previous")}
             isDisabled={!v().can_back || busy() !== ""}
             onPress={() => run("back", interviewBack)}
           >
-            <Icon icon={ChevronLeft} size={16} />
+            <Icon icon={ChevronLeft} size={16} class="rtl:-scale-x-100" />
           </Button>
-          <div class="home-interview__progress" role="progressbar" aria-label="Setup progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress() * 100)}>
+          <div class="home-interview__progress" role="progressbar" aria-label={t("home.interview.progress")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress() * 100)}>
             <span style={{ width: `${Math.max(4, progress() * 100)}%` }} />
           </div>
           <Button size="sm" variant="ghost" class="rounded-full text-muted" isDisabled={busy() !== ""} onPress={() => run("skip", () => skipInterview(true))}>
-            Skip setup
+            {t("home.interview.skip")}
           </Button>
         </div>
       </Show>
@@ -99,16 +101,17 @@ function Question(props: { v: InterviewView }) {
   );
 }
 
+// Message keys (t() runs at render time).
 const HEATING: Record<string, string> = {
-  boiler: "a boiler",
-  heat_pump: "a heat pump",
-  electric: "electric heaters",
-  district: "district heating",
+  boiler: "home.interview.source.boiler",
+  heat_pump: "home.interview.source.heat_pump",
+  electric: "home.interview.source.electric",
+  district: "home.interview.source.district",
 };
 const EMITTERS: Record<string, string> = {
-  radiators: "radiators",
-  underfloor: "underfloor heating",
-  mixed: "underfloor downstairs, radiators upstairs",
+  radiators: "home.interview.emitters.radiators",
+  underfloor: "home.interview.emitters.underfloor",
+  mixed: "home.interview.emitters.mixed",
 };
 
 /** What the last description filled in, so the user can check it before going on. */
@@ -117,17 +120,17 @@ function Understood() {
     const u = interviewUnderstood();
     if (!u) return "";
     const out: string[] = [];
-    if (u.floors) out.push(u.floors === 1 ? "1 floor" : `${u.floors} floors`);
-    if (u.rooms) out.push(u.rooms === 1 ? "1 room" : `${u.rooms} rooms`);
-    if (u.heating) out.push(`heated by ${HEATING[u.heating] ?? u.heating}`);
-    if (u.emitters) out.push(EMITTERS[u.emitters] ?? u.emitters);
+    if (u.floors) out.push(t("home.interview.floors", { n: u.floors }));
+    if (u.rooms) out.push(t("home.interview.rooms", { n: u.rooms }));
+    if (u.heating) out.push(t("home.interview.heated_by", { source: HEATING[u.heating] ? t(HEATING[u.heating]!) : u.heating }));
+    if (u.emitters) out.push(EMITTERS[u.emitters] ? t(EMITTERS[u.emitters]!) : u.emitters);
     return out.join(" · ");
   });
   return (
     <p class="home-interview__understood" role="status">
       <Icon icon={Check} size={14} />
       <span>
-        Got it: {parts()}. {interview()?.can_back ? "Back shows each answer if something's off." : ""}
+        {t("home.interview.got_it", { parts: parts() })} {interview()?.can_back ? t("home.interview.back_hint") : ""}
       </span>
     </p>
   );
@@ -138,13 +141,13 @@ function Describe(props: { v: InterviewView }) {
   const text = signal("");
   const big = props.v.step === "floors";
   const submit = () => {
-    const t = text().trim();
-    if (!t || busy()) return;
-    void run("describe", () => describeHome(t));
+    const said = text().trim();
+    if (!said || busy()) return;
+    void run("describe", () => describeHome(said));
   };
   const button = (
     <Button type="submit" variant="secondary" class="rounded-full" isDisabled={!text().trim() || busy() !== ""} isPending={busy() === "describe"}>
-      Tell Alfred
+      {t("home.interview.tell")}
     </Button>
   );
   return (
@@ -159,7 +162,7 @@ function Describe(props: { v: InterviewView }) {
         <>
           <TextArea
             variant={FIELD}
-            aria-label="Describe your home"
+            aria-label={t("home.interview.describe")}
             class="min-h-[4.5rem] w-full text-[14px]"
             value={text}
             onInput={(e) => text.set(e.currentTarget.value)}
@@ -169,13 +172,13 @@ function Describe(props: { v: InterviewView }) {
                 submit();
               }
             }}
-            placeholder={"Or just tell me, e.g. \u201cTwo floors. Kitchen, living room and WC downstairs, 3 bedrooms and a bathroom upstairs. Gas boiler with radiators.\u201d"}
+            placeholder={t("home.interview.describe_placeholder")}
           />
           <div class="flex justify-end">{button}</div>
         </>
       ) : (
         <>
-          <TextField class="flex-1" variant={FIELD} aria-label="Answer in your own words" value={text} placeholder="Or type it…" autoComplete="off" />
+          <TextField class="flex-1" variant={FIELD} aria-label={t("home.interview.own_words")} value={text} placeholder={t("home.interview.type_it")} autoComplete="off" />
           {button}
         </>
       )}
@@ -248,7 +251,7 @@ function RoomsStep(props: { v: InterviewView }) {
       }}
     >
       <Question v={props.v} />
-      <div class="home-interview__chips" role="group" aria-label="Rooms">
+      <div class="home-interview__chips" role="group" aria-label={t("home.interview.rooms_label")}>
         <For each={all} by={(id) => id}>
           {(id) => (
             <Button
@@ -265,9 +268,9 @@ function RoomsStep(props: { v: InterviewView }) {
         </For>
       </div>
       <div class="flex items-end gap-2">
-        <TextField class="flex-1" variant={FIELD} aria-label="Other rooms" value={text} placeholder={props.v.placeholder ?? "Other rooms…"} autoComplete="off" />
+        <TextField class="flex-1" variant={FIELD} aria-label={t("home.interview.other_rooms")} value={text} placeholder={props.v.placeholder ?? t("home.interview.other_rooms_placeholder")} autoComplete="off" />
         <Button type="submit" variant="primary" class="rounded-full" isDisabled={empty() || busy() !== ""} isPending={busy() === "answer"}>
-          Continue
+          {t("common.action.continue")}
         </Button>
       </div>
     </form>
@@ -279,8 +282,8 @@ function PickStep(props: { v: InterviewView }) {
   const picked = signal(items.filter((i) => i.selected).map((i) => i.id));
   const label = computed(() => {
     const n = picked().length;
-    if (!items.length) return "Finish";
-    return n ? `Turn on ${n === 1 ? "this" : `these ${n}`}` : "Finish without";
+    if (!items.length) return t("home.interview.finish");
+    return n ? t("home.interview.turn_on", { n }) : t("home.interview.finish_without");
   });
   return (
     <div class="flex flex-col gap-3">
@@ -289,7 +292,7 @@ function PickStep(props: { v: InterviewView }) {
         <div class="home-interview__list">
           <CheckboxGroup
             variant={FIELD}
-            aria-label="Automations to turn on"
+            aria-label={t("home.interview.automations_label")}
             value={picked}
             items={items.map((i) => ({ value: i.id, label: i.label, description: i.why }))}
           />
@@ -298,7 +301,7 @@ function PickStep(props: { v: InterviewView }) {
       <div class="flex justify-end gap-2">
         <Show when={items.length > 0 && picked().length > 0}>
           <Button variant="secondary" class="rounded-full" isDisabled={busy() !== ""} onPress={() => void send({ choices: [] })}>
-            Not now
+            {t("home.common.not_now")}
           </Button>
         </Show>
         <Button variant="primary" class="rounded-full" isDisabled={busy() !== ""} isPending={busy() === "answer"} onPress={() => void send({ choices: picked() })}>
@@ -320,7 +323,7 @@ function DevicesStep(props: { v: InterviewView }) {
   const picked = signal(items.filter((i) => i.selected).map((i) => i.id));
   const byHand = signal<Record<string, string>>({});
   const count = computed(() => picked().length + Object.values(byHand()).filter(Boolean).length);
-  const roomItems = [{ value: "", label: "No room yet" }, ...rooms.map((r) => ({ value: r, label: r }))];
+  const roomItems = [{ value: "", label: t("home.interview.no_room") }, ...rooms.map((r) => ({ value: r, label: r }))];
   const submit = () => {
     const assign = Object.entries(byHand())
       .filter(([, room]) => room)
@@ -334,20 +337,20 @@ function DevicesStep(props: { v: InterviewView }) {
         <div class="home-interview__list">
           <CheckboxGroup
             variant={FIELD}
-            aria-label="Devices to place"
+            aria-label={t("home.interview.devices_label")}
             value={picked}
-            items={items.map((i) => ({ value: i.id, label: i.label, description: `→ ${i.room}` }))}
+            items={items.map((i) => ({ value: i.id, label: i.label, description: t("home.interview.to_room", { room: i.room }) }))}
           />
         </div>
       </Show>
       <Show when={unplaced.length > 0}>
-        <ul class="home-interview__list home-interview__rooms" aria-label="Devices without a room">
+        <ul class="home-interview__list home-interview__rooms" aria-label={t("home.interview.unplaced")}>
           {unplaced.map((d) => (
             <li class="flex items-center gap-3 py-1">
               <span class="min-w-0 flex-1 truncate text-sm text-foreground">{d.label}</span>
               <Pick
                 class="w-44 shrink-0"
-                aria-label={`Room for ${d.label}`}
+                aria-label={t("home.interview.room_for", { name: d.label })}
                 items={roomItems}
                 value={byHand()[d.id] ?? ""}
                 onChange={(room) => byHand.update((m) => ({ ...m, [d.id]: room }))}
@@ -359,7 +362,7 @@ function DevicesStep(props: { v: InterviewView }) {
       <Found />
       <div class="flex justify-end gap-2">
         <Button variant="primary" class="rounded-full" isDisabled={busy() !== ""} isPending={busy() === "answer"} onPress={submit}>
-          {count() ? `Put ${count() === 1 ? "it" : `these ${count()}`} in place` : "Continue"}
+          {count() ? t("home.interview.put_in_place", { n: count() }) : t("common.action.continue")}
         </Button>
       </div>
     </div>
@@ -394,11 +397,11 @@ function Found() {
         return;
       }
       const saved = await api.createEntry(f.domain, { title: f.title || d.name, options: cleanValues(values) });
-      if (saved.state === "failed") toast.warning(`${d.name} did not answer`, { description: saved.error ?? undefined, timeout: 8000 });
-      else toast.success(`Added ${d.name}`);
+      if (saved.state === "failed") toast.warning(t("home.interview.no_answer", { name: d.name }), { description: saved.error ?? undefined, timeout: 8000 });
+      else toast.success(t("home.interview.added", { name: d.name }));
       void refreshDiscovered();
       refreshAfterAdd();
-    }, `Could not add ${d.name}`);
+    }, t("home.interview.add_failed", { name: d.name }));
     adding.set("");
   };
   const scan = async () => {
@@ -406,7 +409,7 @@ function Found() {
     await attempt(async () => {
       await discoveryApi.scan();
       setTimeout(() => void refreshDiscovered(), 3000);
-    }, "Could not search the network");
+    }, t("home.interview.scan_failed"));
     setTimeout(() => scanning.set(false), 3000);
   };
   return (
@@ -414,23 +417,23 @@ function Found() {
       <div class="flex items-center gap-2.5">
         <Icon icon={Radar} size={16} class="shrink-0 text-accent" />
         <p class="min-w-0 flex-1 text-[13px] leading-snug text-muted">
-          {list().length ? "On your network, not added yet:" : "Nothing new on your network. Zigbee, Matter and cloud devices are added by hand."}
+          {list().length ? t("home.interview.found") : t("home.interview.found_none")}
         </p>
         <Button size="sm" variant="ghost" class="rounded-full" isPending={scanning()} onPress={() => void scan()}>
-          Search again
+          {t("home.interview.search_again")}
         </Button>
       </div>
       <Show when={list().length > 0}>
         <ul class="flex flex-col">
           <For each={list} by={(d) => d.id}>
             {(d) => (
-              <li class="flex items-center gap-3 py-1.5 pl-[26px]">
+              <li class="flex items-center gap-3 py-1.5 ps-[26px]">
                 <div class="min-w-0 flex-1">
                   <p class="truncate text-sm text-foreground">{d().name}</p>
                   <p class="truncate text-xs text-muted">{d().integration}</p>
                 </div>
                 <Button size="sm" variant="secondary" class="rounded-full" isDisabled={adding() !== "" && adding() !== d().id} isPending={adding() === d().id} onPress={() => void add(d())}>
-                  Add
+                  {t("common.action.add")}
                 </Button>
               </li>
             )}
@@ -438,9 +441,9 @@ function Found() {
         </ul>
       </Show>
       <Show when={!list().length}>
-        <div class="pl-[26px]">
+        <div class="ps-[26px]">
           <Button size="sm" variant="secondary" class="rounded-full" onPress={() => navigate("/integrations")}>
-            Add a device by hand
+            {t("home.interview.add_by_hand")}
           </Button>
         </div>
       </Show>
@@ -458,11 +461,11 @@ function Done(props: { v: InterviewView }) {
   const s = props.v.summary;
   const parts = s
     ? [
-        s.floors ? `${s.floors} ${s.floors === 1 ? "floor" : "floors"}` : "",
-        s.rooms ? `${s.rooms} rooms` : "",
-        s.heating ? `heated by ${s.heating}` : "",
-        s.devices ? `${s.devices} ${s.devices === 1 ? "device" : "devices"} placed` : "",
-        s.automations ? `${s.automations} ${s.automations === 1 ? "automation" : "automations"} running` : "",
+        s.floors ? t("home.interview.floors", { n: s.floors }) : "",
+        s.rooms ? t("home.interview.rooms", { n: s.rooms }) : "",
+        s.heating ? t("home.interview.heated_by", { source: s.heating }) : "",
+        s.devices ? t("home.interview.devices_placed", { n: s.devices }) : "",
+        s.automations ? t("home.interview.automations_running", { n: s.automations }) : "",
       ].filter(Boolean)
     : [];
   const first = s?.minutes_to_first_automation;
@@ -473,15 +476,17 @@ function Done(props: { v: InterviewView }) {
           <Icon icon={House} size={15} />
         </span>
         <div class="min-w-0 flex-1">
-          <p class="text-[15px] font-medium leading-snug text-foreground">Alfred knows your home now</p>
-          <p class="mt-0.5 text-[13px] leading-snug text-muted">{parts.join(" · ") || "Add rooms and devices whenever you like."}</p>
-          {first != null ? <p class="mt-1 text-[13px] leading-snug text-muted">First automation running {first < 1 ? "in under a minute" : `after ${Math.round(first)} min`}.</p> : null}
-          <p class="mt-1 text-[13px] leading-snug text-muted">Room sizes are a first guess: drag devices onto the house, or tell Alfred "the kitchen is 4 by 5 metres".</p>
+          <p class="text-[15px] font-medium leading-snug text-foreground">{t("home.interview.done_title")}</p>
+          <p class="mt-0.5 text-[13px] leading-snug text-muted">{parts.join(" · ") || t("home.interview.done_empty")}</p>
+          {first != null ? (
+            <p class="mt-1 text-[13px] leading-snug text-muted">{first < 1 ? t("home.interview.first_soon") : t("home.interview.first_after", { n: Math.round(first) })}</p>
+          ) : null}
+          <p class="mt-1 text-[13px] leading-snug text-muted">{t("home.interview.sizes_note")}</p>
         </div>
       </div>
       <div class="flex justify-end">
         <Button variant="primary" class="rounded-full" onPress={() => interviewClosed.set(true)}>
-          Start using Alfred
+          {t("home.interview.start")}
         </Button>
       </div>
     </div>

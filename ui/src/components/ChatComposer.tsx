@@ -1,3 +1,4 @@
+// i18n: strict
 // The one chat composer (home screen + Chats page): prompt, attachments, optional hub voice and browser dictation.
 // Text lives in the shared `draft` (lib/chat.ts), so a half-typed question follows the user between surfaces; sending
 // goes through `ask` into the shared conversation.
@@ -12,6 +13,7 @@ import { ATTACH_ACCEPT, createAttachments } from "../lib/attachments.ts";
 import { activeId, ask, busy, chatStatus, draft, stop, voiceReply, voiceTranscript } from "../lib/chat.ts";
 import { PendingAttachments } from "./ChatAttachments.tsx";
 import { VoiceButton } from "./VoiceButton.tsx";
+import { t } from "../lib/i18n.ts";
 
 type SpeechRec = {
   start(): void;
@@ -49,7 +51,7 @@ export function ChatComposer(props: {
 
   // PromptInput.TextArea reads `placeholder` once: keep it in step with dictation / hub voice recording.
   clientEffect(() => {
-    const ph = listening() || voiceRecording() ? "Listening…" : placeholder;
+    const ph = listening() || voiceRecording() ? t("chat.composer.listening") : placeholder;
     document.getElementById(inputId)?.setAttribute("placeholder", ph);
   });
 
@@ -72,13 +74,13 @@ export function ChatComposer(props: {
     rec.continuous = false;
     const base = draft() ? draft() + " " : "";
     rec.onresult = (e: any) => {
-      let t = "";
-      for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
-      draft.set(base + t);
+      let heard = "";
+      for (let i = 0; i < e.results.length; i++) heard += e.results[i][0].transcript;
+      draft.set(base + heard);
       if (e.results[e.results.length - 1].isFinal) rec.stop();
     };
     rec.onerror = (e: any) => {
-      if (e?.error && e.error !== "aborted" && e.error !== "no-speech") toast.warning("Dictation stopped", { description: String(e.error) });
+      if (e?.error && e.error !== "aborted" && e.error !== "no-speech") toast.warning(t("chat.composer.dictation_stopped"), { description: String(e.error) });
     };
     rec.onend = () => listening.set(false);
     recognition = rec;
@@ -94,11 +96,11 @@ export function ChatComposer(props: {
             <PromptInput.Shell {...dz} onPaste={att.onPaste}>
               <PendingAttachments att={att} />
               <PromptInput.Content>
-                <PromptInput.TextArea id={inputId} aria-label="Ask Alfred" placeholder={placeholder} />
+                <PromptInput.TextArea id={inputId} aria-label={t("chat.composer.ask_alfred")} placeholder={placeholder} />
               </PromptInput.Content>
               <PromptInput.Toolbar>
                 <PromptInput.ToolbarStart>
-                  <ChatAttachmentInput.Trigger aria-label="Attach photos or files" />
+                  <ChatAttachmentInput.Trigger aria-label={t("chat.composer.attach")} />
                   {props.voice && (
                     <VoiceButton
                       recording={voiceRecording}
@@ -109,7 +111,7 @@ export function ChatComposer(props: {
                     />
                   )}
                   {props.voice && speechSupported() && (
-                    <PromptInput.Action aria-label={listening() ? "Stop dictation" : "Dictate"} tooltip={listening() ? "Stop dictation" : "Dictate"} onPress={toggleMic}>
+                    <PromptInput.Action aria-label={listening() ? t("chat.composer.stop_dictation") : t("chat.composer.dictate")} tooltip={listening() ? t("chat.composer.stop_dictation") : t("chat.composer.dictate")} onPress={toggleMic}>
                       <Icon icon={listening() ? MicOff : Mic} size={16} class={listening() ? "text-danger" : ""} />
                     </PromptInput.Action>
                   )}

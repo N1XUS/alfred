@@ -1,3 +1,4 @@
+// i18n: strict
 // Step-up from away: the hub answers 401 `step_up_required` to an unlock / disarm / open through remote access until
 // the user re-enters their password or an authenticator code (Settings › Security). The API client asks here, then
 // retries the action once. `<StepUpHost />` is rendered once in the shell.
@@ -11,6 +12,7 @@ import { api, errorMessage, onStepUp } from "../api/client.ts";
 import type { StepUpChallenge } from "../api/types.ts";
 import { FIELD } from "./common.tsx";
 import { OtpField } from "./OtpField.tsx";
+import { t } from "../lib/i18n.ts";
 
 const open = signal(false);
 const challenge = signal<StepUpChallenge>({ action: "", window_minutes: 5, methods: ["password"] });
@@ -21,13 +23,13 @@ const busy = signal(false);
 const error = signal("");
 let resolver: ((ok: boolean) => void) | null = null;
 
-/** "unlock the door" style wording for the challenge's service. */
-function actionText(action: string): string {
+/** The kind of action the challenge guards (an ICU select value in `shell.step_up.body`). */
+function actionKind(action: string): "disarm" | "unlock" | "open" | "other" {
   const svc = action.split(".")[1] ?? "";
-  if (svc.includes("disarm")) return "disarm the alarm";
-  if (svc.startsWith("unlock")) return "unlock it";
-  if (svc.startsWith("open")) return "open it";
-  return "do this";
+  if (svc.includes("disarm")) return "disarm";
+  if (svc.startsWith("unlock")) return "unlock";
+  if (svc.startsWith("open")) return "open";
+  return "other";
 }
 
 function ask(c: StepUpChallenge): Promise<boolean> {
@@ -74,7 +76,7 @@ export function StepUpHost() {
   return (
     <Modal.Content isOpen={open} onOpenChange={(o: boolean) => !o && settle(false)} size="sm" placement="center">
       <Modal.Header>
-        <Modal.Heading>Confirm it's you</Modal.Heading>
+        <Modal.Heading>{t("shell.step_up.title")}</Modal.Heading>
       </Modal.Header>
       <Modal.Body>
         <form
@@ -85,13 +87,12 @@ export function StepUpHost() {
           }}
         >
           <p class="text-sm text-muted">
-            You're connected from away. To {actionText(challenge().action)}, enter {method() === "totp" ? "the code from your authenticator app" : "your password"}. Alfred
-            won't ask again for {challenge().window_minutes} minutes on this device.
+            {t("shell.step_up.body", { action: actionKind(challenge().action), method: method(), minutes: challenge().window_minutes })}
           </p>
           {method() === "totp" ? (
-            <OtpField label="Code from your app" value={code} autoFocus isDisabled={busy()} isInvalid={!!error()} onComplete={() => void submit()} />
+            <OtpField label={t("shell.step_up.code_label")} value={code} autoFocus isDisabled={busy()} isInvalid={!!error()} onComplete={() => void submit()} />
           ) : (
-            <TextField variant={FIELD} label="Your password" type="password" value={password} autoComplete="current-password" autoFocus isRequired isInvalid={!!error()} />
+            <TextField variant={FIELD} label={t("shell.step_up.password_label")} type="password" value={password} autoComplete="current-password" autoFocus isRequired isInvalid={!!error()} />
           )}
           {error() && (
             <p class="text-sm text-danger" role="alert">
@@ -108,7 +109,7 @@ export function StepUpHost() {
                 error.set("");
               }}
             >
-              {method() === "totp" ? "Use my password instead" : "Use an authenticator code instead"}
+              {method() === "totp" ? t("shell.step_up.use_password") : t("shell.step_up.use_code")}
             </Button>
           )}
           <button type="submit" class="hidden" />
@@ -116,11 +117,11 @@ export function StepUpHost() {
       </Modal.Body>
       <Modal.Footer>
         <Button variant="secondary" onPress={() => settle(false)}>
-          Cancel
+          {t("common.action.cancel")}
         </Button>
         <Button variant="primary" isPending={busy()} onPress={() => void submit()}>
           <Icon icon={ShieldCheck} size={14} />
-          Confirm
+          {t("shell.step_up.confirm")}
         </Button>
       </Modal.Footer>
     </Modal.Content>

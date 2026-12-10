@@ -1,3 +1,4 @@
+// i18n: strict
 // The one assistant chat state of the app: recent conversations (sidebar, Chats page) and the active conversation.
 // Every chat surface reads and writes it: the home composer + answer sheet, the Chats page (`#/assistant/<id>`), the
 // search palette's "Ask Alfred" and "Change with Alfred" chips. Switching surfaces keeps the conversation, its approval
@@ -7,6 +8,7 @@ import { api, errorMessage, rawRequest } from "../api/client.ts";
 import type { ConversationSummary, ToolCall } from "../api/types.ts";
 import type { UiHint } from "../api/mcp.ts";
 import type { AttachmentInfo } from "./attachments.ts";
+import { t } from "./i18n.ts";
 
 export interface ChatMsg {
   id: string;
@@ -39,7 +41,7 @@ export const offline = signal<boolean | null>(null);
 /** The active conversation's title ("New conversation" before the first reply names it). */
 export const chatTitle = computed(() => {
   const id = activeId();
-  return id ? conversations()?.find((c) => c.id === id)?.title || "Conversation" : "New conversation";
+  return id ? conversations()?.find((c) => c.id === id)?.title || t("chat.title.conversation") : t("chat.title.new");
 });
 
 let counter = 0;
@@ -123,7 +125,7 @@ export async function openConversation(id: string): Promise<void> {
         role: "assistant",
         text: "",
         tools: [],
-        error: `Could not load this conversation: ${errorMessage(err)}`,
+        error: t("chat.thread.load_failed", { error: errorMessage(err) }),
       },
     ]);
   } finally {
@@ -179,7 +181,7 @@ export async function ask(raw: string, files?: OutgoingFiles): Promise<void> {
       }
       if (event === "delta") patchLast((m) => ({ ...m, text: m.text + (p.text ?? "") }));
       else if (event === "tool") patchLast((m) => ({ ...m, tools: [...m.tools, p as ToolCall] }));
-      else if (event === "error") patchLast((m) => ({ ...m, error: p.message ?? p.text ?? "Error" }));
+      else if (event === "error") patchLast((m) => ({ ...m, error: p.message ?? p.text ?? t("chat.thread.error") }));
       else if (event === "done") {
         patchLast((m) => ({
           ...m,
@@ -203,7 +205,7 @@ export async function ask(raw: string, files?: OutgoingFiles): Promise<void> {
       ...m,
       streaming: false,
       error: aborted ? undefined : errorMessage(err),
-      text: m.text || (aborted ? "_Stopped._" : ""),
+      text: m.text || (aborted ? `_${t("chat.thread.stopped")}_` : ""),
     }));
     chatStatus.set(aborted ? "ready" : "error");
   }

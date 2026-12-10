@@ -1,3 +1,4 @@
+// i18n: strict
 // Small rich chips for AI tool-result hints (`UiHint`): changed devices, saved automations / config with Undo,
 // inline Approve / Deny for sensitive actions, and "undone" notes. Usage: `<AiChips hints={hintsFromTools(m().tools)} />`.
 import { Icon } from "@rivetjs/kit/icon";
@@ -11,8 +12,9 @@ import { href } from "../router.ts";
 import { decideConfirmation } from "../lib/approvals.ts";
 import { HousePlanCard } from "./HousePlanCard.tsx";
 import { attempt } from "../api/store.ts";
+import { t } from "../lib/i18n.ts";
 
-const PILL = "inline-flex max-w-full items-center gap-1.5 rounded-full border border-separator bg-surface/80 py-1 pl-2.5 pr-2.5 text-xs shadow-xs backdrop-blur";
+const PILL = "inline-flex max-w-full items-center gap-1.5 rounded-full border border-separator bg-surface/80 py-1 ps-2.5 pe-2.5 text-xs shadow-xs backdrop-blur";
 const MINI = "h-6 min-w-0 gap-1 rounded-full px-2 text-xs";
 
 function hintKey(h: UiHint, i: number): string {
@@ -60,7 +62,7 @@ function Chip(props: { hint: UiHint }) {
     case "automation_saved":
       return (
         <UndoPill undoId={h.undo_id} icon={Workflow}>
-          <span class="shrink-0 text-muted">{h.created ? "Automation created" : "Automation updated"}</span>
+          <span class="shrink-0 text-muted">{h.created ? t("chat.chips.automation_created") : t("chat.chips.automation_updated")}</span>
           <a href={href(`/automations/edit/${encodeURIComponent(h.id)}`)} class="truncate font-medium text-foreground hover:underline">
             {h.alias}
           </a>
@@ -80,7 +82,7 @@ function Chip(props: { hint: UiHint }) {
       return (
         <span class={[PILL, "text-muted"]}>
           <Icon icon={Undo2} size={12} class="shrink-0" />
-          <span class="truncate">Undone: {h.summary}</span>
+          <span class="truncate">{t("chat.chips.undone_summary", { summary: h.summary })}</span>
         </span>
       );
     default:
@@ -97,11 +99,11 @@ function UndoPill(props: { undoId: string | null; icon: typeof Workflow; childre
     state.set("busy");
     const ok = await attempt(async () => {
       const r = await aiApi.undo(id);
-      if (!r.ok) throw new Error(r.summary || "Nothing to undo");
+      if (!r.ok) throw new Error(r.summary || t("chat.chips.nothing_to_undo"));
       summary.set(r.summary);
       state.set("undone");
       return true;
-    }, "Undo failed");
+    }, t("chat.chips.undo_failed"));
     if (!ok) state.set("idle");
   };
   return (
@@ -109,16 +111,16 @@ function UndoPill(props: { undoId: string | null; icon: typeof Workflow; childre
       {state() === "undone" ? (
         <span class={[PILL, "text-muted"]}>
           <Icon icon={Undo2} size={12} class="shrink-0" />
-          <span class="truncate">Undone{summary() ? `: ${summary()}` : ""}</span>
+          <span class="truncate">{summary() ? t("chat.chips.undone_summary", { summary: summary() }) : t("chat.chips.undone")}</span>
         </span>
       ) : (
-        <span class={[PILL, props.undoId && "pr-1"]}>
+        <span class={[PILL, props.undoId && "pe-1"]}>
           <Icon icon={props.icon} size={12} class="shrink-0 text-accent" />
           {props.children}
           {props.undoId && (
             <Button size="sm" variant="ghost" class={MINI} isPending={state() === "busy"} onPress={() => void undo()}>
               <Icon icon={Undo2} size={12} />
-              Undo
+              {t("common.action.undo")}
             </Button>
           )}
         </span>
@@ -141,20 +143,20 @@ function ConfirmPill(props: { id: string; summary: string; expiresAt: string }) 
         <span class={[PILL, "text-muted"]}>
           <Icon icon={state() === "approved" ? CircleCheck : X} size={12} class={state() === "approved" ? "shrink-0 text-success" : "shrink-0"} />
           <span class="truncate">
-            {state() === "approved" ? "Approved" : "Denied"}: {props.summary}
+            {state() === "approved" ? t("chat.chips.approved", { summary: props.summary }) : t("chat.chips.denied", { summary: props.summary })}
           </span>
         </span>
       ) : (
-        <span class={[PILL, "border-warning/40 bg-warning/10 pr-1"]}>
+        <span class={[PILL, "border-warning/40 bg-warning/10 pe-1"]}>
           <Icon icon={ShieldAlert} size={12} class="shrink-0 text-warning" />
           <span class="truncate font-medium">{props.summary}</span>
           <Button size="sm" variant="ghost" class={MINI} isDisabled={state() === "busy"} onPress={() => void decide(false)}>
             <Icon icon={X} size={12} />
-            Deny
+            {t("chat.chips.deny")}
           </Button>
           <Button size="sm" variant="primary" class={MINI} isPending={state() === "busy"} onPress={() => void decide(true)}>
             <Icon icon={Check} size={12} />
-            Approve
+            {t("chat.chips.approve")}
           </Button>
         </span>
       )}

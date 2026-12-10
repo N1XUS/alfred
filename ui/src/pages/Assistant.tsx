@@ -1,3 +1,4 @@
+// i18n: strict
 // Chats (`#/assistant`, `#/assistant/<id>`): the full-page view of the one assistant conversation (lib/chat.ts) with
 // the conversation history beside it. Same thread (ChatThread), composer (ChatComposer), approval chips and draft as the
 // home answer sheet: opening the page shows the conversation that was active on home, and back. The URL follows the
@@ -28,14 +29,11 @@ import {
 } from "../lib/chat.ts";
 import { relativeTime } from "../lib/format.ts";
 import { href, navigate, route } from "../router.ts";
+import { dirOf, locale, t } from "../lib/i18n.ts";
 
-const OFFLINE_SUGGESTIONS = ["Turn on the kitchen lights", "What's the temperature in the living room?", "Which lights are on?"];
-const SUGGESTIONS = [
-  "Which lights are on right now?",
-  "Turn off everything in the living room",
-  "What was the warmest room today?",
-  "Create an automation that closes the blinds at sunset",
-];
+// Keys, translated while rendering.
+const OFFLINE_SUGGESTIONS = ["chat.suggest.offline_kitchen", "chat.suggest.offline_temperature", "chat.suggest.offline_lights"];
+const SUGGESTIONS = ["chat.suggest.lights_on", "chat.suggest.living_room_off", "chat.suggest.warmest_room", "chat.suggest.blinds_sunset"];
 
 const pathOf = (id: string | null) => (id ? `/assistant/${encodeURIComponent(id)}` : "/assistant");
 
@@ -83,7 +81,7 @@ export function Assistant(_props: { conversationId: string | null }) {
     <div class="flex flex-col gap-1">
       <Button variant="secondary" class="mb-2 w-full justify-start" onPress={startNew}>
         <Icon icon={Plus} size={16} />
-        New chat
+        {t("chat.page.new_chat")}
       </Button>
       {() =>
         conversations() === null ? (
@@ -91,7 +89,7 @@ export function Assistant(_props: { conversationId: string | null }) {
             <Spinner size="sm" />
           </div>
         ) : !conversations()!.length ? (
-          <p class="px-2 py-4 text-xs text-muted">No conversations yet. Ask something below and it shows up here.</p>
+          <p class="px-2 py-4 text-xs text-muted">{t("chat.page.no_conversations")}</p>
         ) : (
           <For each={conversations()!} by={(c) => c.id}>
             {(c) => (
@@ -104,7 +102,7 @@ export function Assistant(_props: { conversationId: string | null }) {
                   activeId() === c().id && "bg-surface-secondary",
                 ]}
               >
-                <span class="block truncate text-sm font-medium">{c().title || "Untitled"}</span>
+                <span class="block truncate text-sm font-medium">{c().title || t("chat.page.untitled")}</span>
                 <span class="block text-xs text-muted">{relativeTime(c().updated_at)}</span>
               </a>
             )}
@@ -116,8 +114,8 @@ export function Assistant(_props: { conversationId: string | null }) {
 
   return (
     <div class="-mb-24 flex h-[calc(100dvh-8.5rem)] min-h-[28rem] gap-5 md:-mb-6 md:h-[calc(100dvh-6.5rem)]">
-      <aside class="hidden w-64 shrink-0 overflow-y-auto rounded-2xl border border-separator bg-surface p-3 shadow-xs lg:block" aria-label="Conversations">
-        <p class="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted">Conversations</p>
+      <aside class="hidden w-64 shrink-0 overflow-y-auto rounded-2xl border border-separator bg-surface p-3 shadow-xs lg:block" aria-label={t("chat.page.conversations")}>
+        <p class="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted">{t("chat.page.conversations")}</p>
         <ConversationList />
       </aside>
 
@@ -128,15 +126,15 @@ export function Assistant(_props: { conversationId: string | null }) {
           {offline() && !empty() && (
             <Chip size="sm" variant="soft" color="warning" class="hidden shrink-0 xl:inline-flex">
               <Icon icon={WifiOff} size={12} />
-              Offline assistant (basic commands)
+              {t("chat.page.offline_chip")}
             </Chip>
           )}
           <Button size="sm" variant="ghost" class="lg:hidden" onPress={() => listOpen.set(true)}>
             <Icon icon={History} size={16} />
-            History
+            {t("chat.page.history")}
           </Button>
-          <Tip label="New chat">
-            <Button size="sm" variant="ghost" isIconOnly aria-label="New chat" onPress={startNew}>
+          <Tip label={t("chat.page.new_chat")}>
+            <Button size="sm" variant="ghost" isIconOnly aria-label={t("chat.page.new_chat")} onPress={startNew}>
               <Icon icon={Plus} size={16} />
             </Button>
           </Tip>
@@ -150,32 +148,29 @@ export function Assistant(_props: { conversationId: string | null }) {
                   <Icon icon={Bot} size={28} />
                 </div>
                 <div>
-                  <p class="text-lg font-semibold">How can I help at home?</p>
+                  <p class="text-lg font-semibold">{t("chat.page.empty_title")}</p>
                   <p class="text-sm text-muted">
-                    {offline()
-                      ? "I understand simple commands and questions about your devices."
-                      : "Ask about your devices, control them, or have me draft an automation."}
+                    {offline() ? t("chat.page.empty_offline") : t("chat.page.empty_online")}
                   </p>
                 </div>
                 {offline() && (
                   <div class="flex flex-col items-center gap-1.5">
                     <Chip size="sm" variant="soft" color="warning">
                       <Icon icon={WifiOff} size={12} />
-                      Offline assistant (basic commands)
+                      {t("chat.page.offline_chip")}
                     </Chip>
                     <p class="text-xs text-muted">
-                      No AI provider is configured.{" "}
+                      {t("chat.page.no_provider")}{" "}
                       <a class="text-accent underline-offset-2 hover:underline" href={href("/settings/ai")}>
-                        Set up AI
-                      </a>{" "}
-                      for conversations, automation drafts and insights.
+                        {t("chat.page.set_up_ai")}
+                      </a>
                     </p>
                   </div>
                 )}
                 <div class="flex flex-wrap justify-center gap-2">
-                  {(offline() ? OFFLINE_SUGGESTIONS : SUGGESTIONS).map((s) => (
-                    <Button size="sm" variant="secondary" class="h-auto max-w-full whitespace-normal py-1.5 text-left" onPress={() => void ask(s)}>
-                      {s}
+                  {(offline() ? OFFLINE_SUGGESTIONS : SUGGESTIONS).map((k) => (
+                    <Button size="sm" variant="secondary" class="h-auto max-w-full whitespace-normal py-1.5 text-start" onPress={() => void ask(t(k))}>
+                      {t(k)}
                     </Button>
                   ))}
                 </div>
@@ -186,32 +181,30 @@ export function Assistant(_props: { conversationId: string | null }) {
         </div>
 
         <div class="border-t border-separator p-3">
-          <ChatComposer inputId="assistant-input" class="mx-auto max-w-3xl" placeholder="Ask Alfred…" voice />
+          <ChatComposer inputId="assistant-input" class="mx-auto max-w-3xl" placeholder={t("chat.composer.placeholder")} voice />
           <p class="mt-1.5 text-center text-[11px] text-muted">
             {offline() ? (
               <>
-                Offline assistant: basic device commands only.{" "}
+                {t("chat.page.footer_offline")}{" "}
                 <a class="text-accent underline-offset-2 hover:underline" href={href("/settings/ai")}>
-                  Set up an AI provider
-                </a>{" "}
-                for full answers.
+                  {t("chat.page.set_up_ai")}
+                </a>
               </>
             ) : (
               <>
-                Alfred controls devices only as allowed in{" "}
+                {t("chat.page.footer_online")}{" "}
                 <a class="text-accent underline-offset-2 hover:underline" href={href("/settings/ai")}>
-                  Settings → AI
+                  {t("chat.page.ai_settings")}
                 </a>
-                . Answers can be wrong.
               </>
             )}
           </p>
         </div>
       </section>
 
-      <Drawer.Content isOpen={listOpen} placement="left">
+      <Drawer.Content isOpen={listOpen} placement={dirOf(locale()) === "rtl" ? "right" : "left"}>
         <Drawer.Header>
-          <Drawer.Heading>Conversations</Drawer.Heading>
+          <Drawer.Heading>{t("chat.page.conversations")}</Drawer.Heading>
         </Drawer.Header>
         <Drawer.Body>
           <ConversationList />

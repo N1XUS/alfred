@@ -1,3 +1,4 @@
+// i18n: strict
 // House view: the floor plan as a live 2.5D model (or a top-down plan) with felt temperatures, heating, open windows,
 // devices and the boiler. Tap a room for its heating card + house facts; drag a dot to move a device; place new ones.
 // No plan yet: the heating room cards plus a prompt to upload / describe the house (HouseImport.tsx).
@@ -26,6 +27,7 @@ import { lazyOptions } from "../common.tsx";
 import { webglTier } from "./tier.ts";
 import { Tip } from "../Tip.tsx";
 import { onHubEvent } from "../live.tsx";
+import { t } from "../../lib/i18n.ts";
 
 // three.js lives in its own chunk, fetched only when the 3D view is shown
 const House3D = lazyComponent(
@@ -49,7 +51,7 @@ export function HouseView(props: { tiles?: boolean; onDevice?: (entityId: string
     return h.plan && h.derived ? "plan" : "none";
   });
   return (
-    <section class="flex flex-col gap-4" aria-label="House">
+    <section class="flex flex-col gap-4" aria-label={t("home.house.label")}>
       {() => {
         // re-mount only when the kind of view changes, so floor / view / dialogs survive reloads after edits
         const s = view();
@@ -123,44 +125,44 @@ function HouseModel(props: { onDevice?: (entityId: string) => void; compass?: Co
     <>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex min-w-0 items-center gap-2">
-          <h2 class="text-lg font-semibold tracking-tight text-foreground">Home</h2>
+          <h2 class="text-lg font-semibold tracking-tight text-foreground">{t("home.house.title")}</h2>
           <span class="hidden text-sm text-muted sm:inline">
-            {Math.round(data().derived?.totals.area_m2 ?? 0)} m² · {floors().length} floor{floors().length === 1 ? "" : "s"}
+            {t("home.house.stats", { area: Math.round(data().derived?.totals.area_m2 ?? 0), n: floors().length })}
           </span>
           <Show when={kw() !== null && kw()! > 0}>
             <span
               class="inline-flex min-w-0 items-center gap-1 rounded-full bg-orange-500/12 px-2 py-0.5 text-xs font-medium text-orange-600 dark:text-orange-400"
-              title={`${data().plan?.heat_source?.name ?? "Heating"} · ${kw()!.toFixed(1)} kW`}
+              title={`${data().plan?.heat_source?.name ?? t("home.heating.title")} · ${kw()!.toFixed(1)} kW`}
             >
               <Icon icon={Flame} size={12} class="shrink-0 animate-pulse motion-reduce:animate-none" />
-              <span class="min-w-0 max-w-[40vw] truncate sm:max-w-none">{data().plan?.heat_source?.name ?? "Heating"}</span>
-              <span class="shrink-0 whitespace-nowrap">· {kw()!.toFixed(1)} kW</span>
+              <span class="min-w-0 max-w-[40vw] truncate sm:max-w-none">{data().plan?.heat_source?.name ?? t("home.heating.title")}</span>
+              <span class="shrink-0 whitespace-nowrap">{`· ${kw()!.toFixed(1)} kW`}</span>
             </span>
           </Show>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <Show when={floors().length > 1}>
-            <Segment aria-label="Floor" size="sm" selectedKey={floorKey}>
+            <Segment aria-label={t("home.house.floor")} size="sm" selectedKey={floorKey}>
               {untrack(floors).map((f) => (
                 <Segment.Item id={f.id}>
                   <Icon icon={Layers} size={14} class="hidden sm:inline" />
                   {f.name}
                 </Segment.Item>
               ))}
-              <Segment.Item id="all" aria-label="Whole house">
+              <Segment.Item id="all" aria-label={t("home.house.whole")}>
                 <Icon icon={Building2} size={14} />
-                <span class="hidden sm:inline">All</span>
+                <span class="hidden sm:inline">{t("home.house.all")}</span>
               </Segment.Item>
             </Segment>
           </Show>
-          <Segment aria-label="View" size="sm" selectedKey={modeKey}>
-            <Segment.Item id="iso" aria-label="3D view">
+          <Segment aria-label={t("home.house.view")} size="sm" selectedKey={modeKey}>
+            <Segment.Item id="iso" aria-label={t("home.house.view_3d")}>
               <Icon icon={Box} size={14} />
-              <span class="hidden sm:inline">3D</span>
+              <span class="hidden sm:inline">{t("home.house.short_3d")}</span>
             </Segment.Item>
-            <Segment.Item id="plan" aria-label="Floor plan">
+            <Segment.Item id="plan" aria-label={t("home.house.floor_plan")}>
               <Icon icon={MapIcon} size={14} />
-              <span class="hidden sm:inline">Plan</span>
+              <span class="hidden sm:inline">{t("home.house.plan")}</span>
             </Segment.Item>
           </Segment>
         </div>
@@ -168,20 +170,20 @@ function HouseModel(props: { onDevice?: (entityId: string) => void; compass?: Co
 
       <div class="relative overflow-hidden rounded-3xl border border-separator bg-[radial-gradient(120%_80%_at_50%_0%,var(--color-surface),var(--color-surface-secondary))] p-2 shadow-sm sm:p-4">
         <Show when={!placing()}>
-          <div class="absolute left-3 top-3 z-10 sm:left-5 sm:top-5">
-            <Tip label="Place a device">
-              <Button size="sm" variant="secondary" isIconOnly aria-label="Place a device" class="shadow-sm" onPress={() => placeOpen.set(true)}>
+          <div class="absolute start-3 top-3 z-10 sm:start-5 sm:top-5">
+            <Tip label={t("home.house.place")}>
+              <Button size="sm" variant="secondary" isIconOnly aria-label={t("home.house.place")} class="shadow-sm" onPress={() => placeOpen.set(true)}>
                 <Icon icon={MapPinPlus} size={16} />
               </Button>
             </Tip>
           </div>
         </Show>
         <Show when={!!placing()}>
-          <div class="absolute inset-x-0 top-3 z-10 mx-auto flex w-fit items-center gap-2 rounded-full border border-separator bg-surface/80 py-1 pl-3 pr-1 text-sm shadow-md backdrop-blur-md">
+          <div class="absolute inset-x-0 top-3 z-10 mx-auto flex w-fit items-center gap-2 rounded-full border border-separator bg-surface/80 py-1 ps-3 pe-1 text-sm shadow-md backdrop-blur-md">
             <Icon icon={MapPinPlus} size={15} class="text-accent" />
-            Tap where <span class="font-medium">{entityName(placing() ?? "")}</span> is
-            <Tip label="Cancel placing">
-              <Button size="sm" variant="tertiary" isIconOnly aria-label="Cancel placing" onPress={() => placing.set(null)}>
+            {t("home.house.tap_where", { name: entityName(placing() ?? "") })}
+            <Tip label={t("home.house.cancel_placing")}>
+              <Button size="sm" variant="tertiary" isIconOnly aria-label={t("home.house.cancel_placing")} onPress={() => placing.set(null)}>
                 <Icon icon={X} size={14} />
               </Button>
             </Tip>
@@ -243,14 +245,14 @@ function HouseModel(props: { onDevice?: (entityId: string) => void; compass?: Co
       </Modal.Content>
 
       <Modal.Content isOpen={placeOpen} size="sm">
-        <Modal.Header>Place a device</Modal.Header>
+        <Modal.Header>{t("home.house.place")}</Modal.Header>
         <Modal.Body>
-          <p class="mb-3 text-sm text-muted">Pick a device, then tap where it is on the plan. Drag a dot later to move it.</p>
+          <p class="mb-3 text-sm text-muted">{t("home.house.place_hint")}</p>
           <EntityField id="house-place-entity" value={() => pick()} onChange={(v) => pick.set(typeof v === "string" ? v : undefined)} />
         </Modal.Body>
         <Modal.Footer>
           <Button slot="close" variant="tertiary">
-            Cancel
+            {t("common.action.cancel")}
           </Button>
           <Button
             isDisabled={!pick()}
@@ -259,7 +261,7 @@ function HouseModel(props: { onDevice?: (entityId: string) => void; compass?: Co
               placeOpen.set(false);
             }}
           >
-            Choose spot
+            {t("home.house.choose_spot")}
           </Button>
         </Modal.Footer>
       </Modal.Content>
@@ -272,7 +274,7 @@ function FloatingRoom(props: { roomId: string; live: Map<string, RoomLive>; onCl
   const room = computed(() => house()?.derived?.rooms.find((r) => r.id === props.roomId) ?? null);
   const zone = computed(() => zoneForArea(room()?.area_id ?? null));
   return (
-    <div class="absolute inset-x-2 bottom-2 z-30 flex flex-col gap-2 sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-4 sm:w-80">
+    <div class="absolute inset-x-2 bottom-2 z-30 flex flex-col gap-2 sm:inset-x-auto sm:bottom-auto sm:end-4 sm:top-4 sm:w-80">
       {() => {
         const z = zone();
         const r = room();
@@ -284,11 +286,11 @@ function FloatingRoom(props: { roomId: string; live: Map<string, RoomLive>; onCl
               <div>
                 <p class="mb-1 font-semibold tracking-tight text-foreground">{r.name}</p>
                 <p class="text-4xl font-light leading-none tracking-tighter tabular-nums text-foreground">
-                  {props.live.get(r.id)?.felt == null ? <span class="text-xl text-muted">no sensor</span> : `${props.live.get(r.id)!.felt!.toFixed(1)}°`}
+                  {props.live.get(r.id)?.felt == null ? <span class="text-xl text-muted">{t("home.house.no_sensor")}</span> : `${props.live.get(r.id)!.felt!.toFixed(1)}°`}
                 </p>
               </div>
-              <Tip label="Close">
-                <Button size="sm" variant="tertiary" isIconOnly aria-label="Close" onPress={props.onClose}>
+              <Tip label={t("common.action.close")}>
+                <Button size="sm" variant="tertiary" isIconOnly aria-label={t("common.action.close")} onPress={props.onClose}>
                   <Icon icon={X} size={14} />
                 </Button>
               </Tip>
@@ -298,7 +300,7 @@ function FloatingRoom(props: { roomId: string; live: Map<string, RoomLive>; onCl
       }}
       <Button size="sm" variant="secondary" class="self-end rounded-full shadow-md" onPress={props.onMore}>
         <Icon icon={Info} size={14} />
-        Room details
+        {t("home.house.room_details")}
       </Button>
     </div>
   );
@@ -308,9 +310,9 @@ function Legend() {
   const stops = [16, 17.5, 19, 20.4, 21.4, 23, 24.5, 26];
   const gradient = computed(() => `linear-gradient(90deg, ${stops.map((t) => tempColor(t, resolvedTheme())).join(", ")})`);
   return (
-    <div class="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 rounded-full border border-separator/60 bg-surface/60 px-2.5 py-1 text-[10px] text-muted shadow-sm backdrop-blur-md">
+    <div class="pointer-events-none absolute bottom-3 start-3 flex items-center gap-2 rounded-full border border-separator/60 bg-surface/60 px-2.5 py-1 text-[10px] text-muted shadow-sm backdrop-blur-md">
       <span class="tabular-nums">16°</span>
-      <span class="h-1.5 w-20 rounded-full ring-1 ring-separator/50 sm:w-28" style={{ background: gradient() }} />
+      <span class="h-1.5 w-20 rounded-full ring-1 ring-separator/50 rtl:-scale-x-100 sm:w-28" style={{ background: gradient() }} />
       <span class="tabular-nums">26°</span>
     </div>
   );
@@ -334,9 +336,9 @@ function RoomDetail(props: { room: DRoom; live: () => RoomLive | undefined; onCl
           <div class="flex items-end justify-between rounded-3xl border border-separator bg-surface p-4">
             <div>
               <p class="mb-2 text-base font-semibold tracking-tight text-foreground">{r.name}</p>
-              <p class="text-xs font-medium text-muted">Temperature</p>
+              <p class="text-xs font-medium text-muted">{t("home.house.temperature")}</p>
               <p class="text-5xl font-light leading-none tracking-tighter tabular-nums text-foreground">
-                {props.live()?.felt == null ? <span class="text-2xl text-muted">no sensor</span> : props.live()!.felt!.toFixed(1)}
+                {props.live()?.felt == null ? <span class="text-2xl text-muted">{t("home.house.no_sensor")}</span> : props.live()!.felt!.toFixed(1)}
                 {props.live()?.felt != null && <span class="align-top text-2xl text-muted">°</span>}
               </p>
             </div>
@@ -350,21 +352,21 @@ function RoomDetail(props: { room: DRoom; live: () => RoomLive | undefined; onCl
         );
       }}
       <dl class="grid grid-cols-2 gap-2 text-sm">
-        <Fact label="Floor area" value={`${r.area_m2.toFixed(1)} m²`} />
-        <Fact label="Volume" value={`${r.volume_m3.toFixed(0)} m³ · ${r.ceiling_m.toFixed(1)} m ceiling`} />
+        <Fact label={t("home.fact.area")} value={`${r.area_m2.toFixed(1)} m²`} />
+        <Fact label={t("home.fact.volume")} value={t("home.fact.volume_value", { volume: r.volume_m3.toFixed(0), ceiling: r.ceiling_m.toFixed(1) })} />
         <Fact
-          label="Exterior walls"
-          value={walls.length ? walls.map((c) => `${c} ${r.exterior_wall_m[c].toFixed(1)} m`).join(" · ") : "none (interior room)"}
+          label={t("home.fact.walls")}
+          value={walls.length ? walls.map((c) => `${t(`home.compass.${c}`)} ${r.exterior_wall_m[c].toFixed(1)} m`).join(" · ") : t("home.fact.interior")}
         />
-        <Fact label="Windows" value={wins.length ? wins.map((c) => `${c} ${r.window_m2[c].toFixed(1)} m²`).join(" · ") : "none"} />
-        <Fact label="Heat loss" value={`${r.priors.ua_w_k.toFixed(0)} W/K`} />
-        <Fact label="Heat capacity" value={`${Math.round(r.priors.heat_capacity_kj_k)} kJ/K`} />
-        <Fact label="Emitters" value={r.priors.emitter_w ? `${(r.priors.emitter_w / 1000).toFixed(1)} kW` : "none"} />
-        <Fact label="Sun aperture" value={`${r.priors.solar_aperture_m2.toFixed(1)} m²`} />
+        <Fact label={t("home.fact.windows")} value={wins.length ? wins.map((c) => `${t(`home.compass.${c}`)} ${r.window_m2[c].toFixed(1)} m²`).join(" · ") : t("home.fact.none")} />
+        <Fact label={t("home.fact.heat_loss")} value={`${r.priors.ua_w_k.toFixed(0)} W/K`} />
+        <Fact label={t("home.fact.heat_capacity")} value={`${Math.round(r.priors.heat_capacity_kj_k)} kJ/K`} />
+        <Fact label={t("home.fact.emitters")} value={r.priors.emitter_w ? `${(r.priors.emitter_w / 1000).toFixed(1)} kW` : t("home.fact.none")} />
+        <Fact label={t("home.fact.sun")} value={`${r.priors.solar_aperture_m2.toFixed(1)} m²`} />
       </dl>
       <Show when={devices().length > 0}>
         <div>
-          <h4 class="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Devices here</h4>
+          <h4 class="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">{t("home.house.devices_here")}</h4>
           <ul class="flex flex-col divide-y divide-separator/70 rounded-2xl border border-separator">
             <For each={devices()} by={(p) => p.entity_id}>
               {(p) => (

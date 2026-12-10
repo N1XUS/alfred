@@ -1,3 +1,4 @@
+// i18n: strict
 // App-wide security prompt for pending agent confirmations (sensitive MCP / assistant actions waiting for a human).
 // A floating glass card with the newest request (+N more stacked behind), a countdown bar and Approve / Deny.
 // Push-driven: loads on mount / socket (re)connect and re-fetches on the `mcp_confirmation_created` /
@@ -17,6 +18,7 @@ import { connection } from "../api/ws.ts";
 import { approvals, clock, decideConfirmation, isSettling, pending, refreshConfirmations } from "../lib/approvals.ts";
 import { inboxOpen } from "../lib/inbox.ts";
 import { onHubEvent, poll } from "./live.tsx";
+import { t } from "../lib/i18n.ts";
 
 /** Fallback poll while the websocket is not connected. */
 const OFFLINE_POLL_MS = 15000;
@@ -26,9 +28,9 @@ type ApprovalPlacement = "auto" | "top" | "bottom-right" | "bottom";
 
 const PLACEMENT: Record<ApprovalPlacement, string> = {
   // Mobile: above the composer; desktop: bottom-right corner.
-  auto: "inset-x-3 bottom-[var(--mcp-approvals-bottom,calc(env(safe-area-inset-bottom)+5.5rem))] sm:inset-x-auto sm:right-5 sm:bottom-5 sm:w-[24rem]",
+  auto: "inset-x-3 bottom-[var(--mcp-approvals-bottom,calc(env(safe-area-inset-bottom)+5.5rem))] sm:inset-x-auto sm:end-5 sm:bottom-5 sm:w-[24rem]",
   top: "left-1/2 top-3 w-[min(24rem,calc(100vw-1.5rem))] -translate-x-1/2 sm:top-5",
-  "bottom-right": "right-3 bottom-[var(--mcp-approvals-bottom,1.25rem)] w-[min(24rem,calc(100vw-1.5rem))] sm:right-5",
+  "bottom-right": "end-3 bottom-[var(--mcp-approvals-bottom,1.25rem)] w-[min(24rem,calc(100vw-1.5rem))] sm:end-5",
   bottom: "left-1/2 bottom-[var(--mcp-approvals-bottom,calc(env(safe-area-inset-bottom)+5.5rem))] w-[min(24rem,calc(100vw-1.5rem))] -translate-x-1/2",
 };
 
@@ -47,7 +49,7 @@ function secondsLeft(c: McpConfirmation, t: number): number {
 }
 
 function countdown(s: number): string {
-  return s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${s}s`;
+  return s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : t("shell.approvals.seconds", { s });
 }
 
 /** Fraction of the approval window left (1 → 0). */
@@ -61,13 +63,13 @@ const GLASS = "rounded-2xl border border-white/30 bg-surface/75 shadow-[0_12px_4
 
 function Card(props: { c: McpConfirmation }) {
   return (
-    <div class={["relative overflow-hidden", GLASS]} role="alertdialog" aria-label="Agent request waiting for approval" aria-describedby="mcp-confirm-summary">
+    <div class={["relative overflow-hidden", GLASS]} role="alertdialog" aria-label={t("shell.approvals.card_label")} aria-describedby="mcp-confirm-summary">
       <div class="flex items-start gap-3 p-3.5 pb-3">
         <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-warning/15 text-warning">
           <Icon icon={ShieldAlert} size={18} />
         </span>
         <div class="min-w-0 flex-1">
-          <p class="text-[11px] font-medium uppercase tracking-wide text-muted">Approval needed</p>
+          <p class="text-[11px] font-medium uppercase tracking-wide text-muted">{t("shell.approvals.needed")}</p>
           <p id="mcp-confirm-summary" class="text-sm font-semibold leading-snug">
             {props.c.summary}
           </p>
@@ -76,29 +78,29 @@ function Card(props: { c: McpConfirmation }) {
             {who(props.c) ? ` · ${who(props.c)}` : ""}
           </p>
         </div>
-        <span class="shrink-0 pt-0.5 text-xs font-medium tabular-nums text-muted" aria-label="Time left">
+        <span class="shrink-0 pt-0.5 text-xs font-medium tabular-nums text-muted" aria-label={t("shell.approvals.time_left")}>
           {clock() ? countdown(secondsLeft(props.c, clock())) : ""}
         </span>
       </div>
       <div class="flex items-center gap-2 px-3.5 pb-3.5">
         {more() > 0 && (
-          <span class="rounded-full bg-default/60 px-2 py-0.5 text-xs font-medium text-muted" aria-label={`${more()} more waiting`}>
-            +{more()} more
+          <span class="rounded-full bg-default/60 px-2 py-0.5 text-xs font-medium text-muted" aria-label={t("shell.approvals.more_waiting", { n: more() })}>
+            {t("shell.approvals.more", { n: more() })}
           </span>
         )}
         <div class="flex-1" />
         <Button size="sm" variant="tertiary" isDisabled={isSettling(props.c.id)} onPress={() => void decideConfirmation(props.c, false)}>
           <Icon icon={X} size={14} />
-          Deny
+          {t("shell.approvals.deny")}
         </Button>
         <Button size="sm" variant="primary" isPending={isSettling(props.c.id)} onPress={() => void decideConfirmation(props.c, true)}>
           <Icon icon={Check} size={14} />
-          Approve
+          {t("shell.approvals.approve")}
         </Button>
       </div>
       <div class="absolute inset-x-0 bottom-0 h-0.5 bg-warning/15" aria-hidden="true">
         <div
-          class="h-full origin-left bg-warning transition-transform duration-1000 ease-linear"
+          class="h-full origin-left rtl:origin-right bg-warning transition-transform duration-1000 ease-linear"
           style={{ transform: `scaleX(${remaining(props.c, clock())})` }}
         />
       </div>
@@ -131,7 +133,7 @@ export function McpConfirmations(props: { placement?: ApprovalPlacement; class?:
             data-rv-top-layer=""
             data-mcp-approvals=""
             role="region"
-            aria-label="Agent requests"
+            aria-label={t("shell.approvals.region")}
             aria-live="assertive"
           >
             {/* Stack hint: translucent sheets peeking out behind the card (below it at the top, above it at the bottom). */}

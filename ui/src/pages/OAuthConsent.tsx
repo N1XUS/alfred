@@ -1,3 +1,4 @@
+// i18n: strict
 // OAuth consent (`#/oauth?request=<id>`): shown full-screen after login when an MCP client (e.g. claude.ai) asks for access.
 import { Icon } from "@rivetjs/kit/icon";
 import { signal, untrack } from "@rivetjs/reactivity";
@@ -14,11 +15,13 @@ import { mcpApi, scopesUpTo, type McpScope, type OAuthRequest } from "../api/mcp
 import { user } from "../api/store.ts";
 import { FIELD } from "../components/common.tsx";
 import { route } from "../router.ts";
+import { t } from "../lib/i18n.ts";
 
-const SCOPE_TEXT: Record<McpScope, string> = {
-  read: "Read only: see devices, states and history",
-  control: "Control: also operate devices and run scenes",
-  admin: "Admin: also change configuration",
+// Keys, translated while rendering.
+const SCOPE_KEY: Record<McpScope, string> = {
+  read: "auth.oauth.scope_read",
+  control: "auth.oauth.scope_control",
+  admin: "auth.oauth.scope_admin",
 };
 
 export function OAuthConsent() {
@@ -30,11 +33,11 @@ export function OAuthConsent() {
   const busy = signal<"" | "approve" | "deny">("");
 
   clientEffect(() => {
-    document.title = "Authorize access · Alfred";
+    document.title = `${t("auth.oauth.page_title")} · Alfred`;
   });
   clientEffect(() => {
     if (!requestId) {
-      error.set("This sign-in link is missing its request id.");
+      error.set(t("auth.oauth.missing_request"));
       return;
     }
     void (async () => {
@@ -81,7 +84,7 @@ export function OAuthConsent() {
                 <Alert status="danger">
                   <Alert.Indicator />
                   <Alert.Content>
-                    <Alert.Title>Cannot continue</Alert.Title>
+                    <Alert.Title>{t("auth.oauth.cannot_continue")}</Alert.Title>
                     <Alert.Description>{error()}</Alert.Description>
                   </Alert.Content>
                 </Alert>
@@ -93,25 +96,25 @@ export function OAuthConsent() {
                 untrack(() => (
                   <>
                     <div class="text-center">
-                      <h1 class="text-lg font-semibold tracking-tight">{req()!.client_name} wants to access Alfred</h1>
+                      <h1 class="text-lg font-semibold tracking-tight">{t("auth.oauth.title", { client: req()!.client_name })}</h1>
                       <p class="mt-1 text-sm text-muted">
-                        Signed in as {user()?.name ?? user()?.username ?? ""}. You will return to{" "}
-                        <span class="font-medium text-foreground">{req()!.redirect_host}</span>.
+                        {t("auth.oauth.signed_in_as", { name: user()?.name ?? user()?.username ?? "" })}{" "}
+                        {t("auth.oauth.return_to", { host: req()!.redirect_host })}
                       </p>
                     </div>
-                    <Pick variant={FIELD} label="Access" items={scopesUpTo(req()!.max_scope).map((s) => ({ value: s, label: SCOPE_TEXT[s] }))} value={scope} />
+                    <Pick variant={FIELD} label={t("auth.oauth.access")} items={scopesUpTo(req()!.max_scope).map((s) => ({ value: s, label: t(SCOPE_KEY[s]) }))} value={scope} />
                     <div>
-                      <Switch isSelected={allowSensitive} label="Allow sensitive actions without confirmation" />
-                      <p class="mt-1 text-xs text-muted">Off: unlocking doors, disarming alarms and similar wait for your approval in Alfred.</p>
+                      <Switch isSelected={allowSensitive} label={t("auth.oauth.allow_sensitive")} />
+                      <p class="mt-1 text-xs text-muted">{t("auth.oauth.allow_sensitive_hint")}</p>
                     </div>
                     <div class="grid grid-cols-2 gap-2">
                       <Button variant="tertiary" isPending={busy() === "deny"} isDisabled={busy() === "approve"} onPress={() => void submit(false)}>
                         <Icon icon={X} size={16} />
-                        Deny
+                        {t("auth.oauth.deny")}
                       </Button>
                       <Button variant="primary" isPending={busy() === "approve"} isDisabled={busy() === "deny"} onPress={() => void submit(true)}>
                         <Icon icon={Check} size={16} />
-                        Approve
+                        {t("auth.oauth.approve")}
                       </Button>
                     </div>
                   </>

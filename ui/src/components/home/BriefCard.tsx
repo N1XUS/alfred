@@ -1,3 +1,4 @@
+// i18n: strict
 // Home glance: what Alfred did in the last 24 h (automation runs and actions people asked for in chat or over MCP
 // that changed something), each with its reason and one-tap Undo, today's heating in one line, and automations the household keeps undoing ("Pause it",
 // "Keep it", or tell Alfred what to change). Opening the card marks everything seen.
@@ -26,11 +27,12 @@ import {
 import { dayLabel, houseDay, timeOnly } from "../../lib/format.ts";
 import { GlassCard } from "./Cards.tsx";
 import { startDraft } from "./Composer.tsx";
+import { t } from "../../lib/i18n.ts";
 
 /** "14:05" today, "Yesterday 14:05" otherwise (house time zone). */
 const time = (iso: string) => {
   const day = houseDay(iso);
-  return day === houseDay(Date.now()) ? timeOnly(iso) : `${dayLabel(day)} ${timeOnly(iso)}`;
+  return day === houseDay(Date.now()) ? timeOnly(iso) : t("home.brief.day_time", { day: dayLabel(day), time: timeOnly(iso) });
 };
 
 function ItemRow(props: { item: BriefItem }) {
@@ -40,34 +42,34 @@ function ItemRow(props: { item: BriefItem }) {
     await attempt(
       async () => {
         await undoBrief(i.id);
-        toast.success("Put back", { description: i.changes.length === 1 ? i.changes[0]!.name : `${i.changes.length} devices` });
+        toast.success(t("home.brief.put_back"), { description: i.changes.length === 1 ? i.changes[0]!.name : t("home.brief.devices", { n: i.changes.length }) });
       },
-      "Could not undo",
+      t("home.brief.undo_failed"),
       undefined,
       busy,
     );
   };
-  const state = i.undone ? "Undone" : i.reverted ? "You changed it back" : "";
+  const state = i.undone ? t("home.brief.undone") : i.reverted ? t("home.brief.reverted") : "";
   return (
     <li class="flex gap-2.5 py-2.5" data-new={i.new || undefined}>
       <Icon
         icon={i.by === "assistant" ? MessageCircle : i.by === "mcp" ? Plug : i.learned ? Sparkles : Workflow}
         size={16}
         class={["mt-0.5 shrink-0", i.learned ? "text-accent" : "text-muted"]}
-        aria-label={i.by === "automation" ? (i.learned ? "Routine Alfred learned" : "Automation") : "Asked for"}
+        aria-label={i.by === "automation" ? (i.learned ? t("home.brief.by_learned") : t("home.brief.by_automation")) : t("home.brief.by_asked")}
       />
       <div class="min-w-0 flex-1">
         <p class={["text-sm leading-snug", state ? "text-muted line-through decoration-muted/50" : "text-foreground"]}>{i.text}</p>
         <p class="text-xs leading-snug text-muted">
           <span class="tabular-nums">{time(i.at)}</span> · {i.why}
-          {i.learned ? " · a routine Alfred learned" : ""}
+          {i.learned ? <> · {t("home.brief.learned_note")}</> : null}
         </p>
         {state ? <p class="text-xs text-muted">{state}</p> : null}
       </div>
       <Show when={isAdmin() && i.can_undo && !i.reverted}>
-        <Button size="sm" variant="ghost" class="shrink-0 rounded-full" isPending={busy()} aria-label={`Undo: ${i.text}`} onPress={() => void undo()}>
+        <Button size="sm" variant="ghost" class="shrink-0 rounded-full" isPending={busy()} aria-label={t("home.brief.undo_aria", { text: i.text })} onPress={() => void undo()}>
           <Icon icon={Undo2} size={14} />
-          Undo
+          {t("common.action.undo")}
         </Button>
       </Show>
     </li>
@@ -82,10 +84,10 @@ function AttentionRow(props: { a: BriefAttention; onClose: () => void }) {
     const ok = await attempt(async () => {
       if (what === "pause") {
         await pauseFromBrief(a.automation);
-        toast.success(`Paused “${a.name}”`, { description: "Turn it back on under Automations." });
+        toast.success(t("home.brief.paused", { name: a.name }), { description: t("home.brief.paused_hint") });
       } else await keepFromBrief(a.automation);
       return true;
-    }, "Could not update the automation");
+    }, t("home.brief.update_failed"));
     if (!ok) busy.set("");
   };
   return (
@@ -95,9 +97,9 @@ function AttentionRow(props: { a: BriefAttention; onClose: () => void }) {
         <p class="text-sm leading-snug text-foreground">{a.text}</p>
       </div>
       <Show when={isAdmin()}>
-        <div class="flex flex-wrap gap-2 pl-[26px]">
+        <div class="flex flex-wrap gap-2 ps-[26px]">
           <Button size="sm" variant="secondary" class="rounded-full" isPending={busy() === "pause"} isDisabled={busy() !== ""} onPress={() => void run("pause")}>
-            Pause it
+            {t("home.brief.pause")}
           </Button>
           <Button
             size="sm"
@@ -106,13 +108,13 @@ function AttentionRow(props: { a: BriefAttention; onClose: () => void }) {
             isDisabled={busy() !== ""}
             onPress={() => {
               props.onClose();
-              startDraft(`Change the automation “${a.name}” so that `);
+              startDraft(t("home.brief.change_draft", { name: a.name }));
             }}
           >
-            Tell Alfred what to change
+            {t("home.brief.tell_change")}
           </Button>
           <Button size="sm" variant="ghost" class="rounded-full" isPending={busy() === "keep"} isDisabled={busy() !== ""} onPress={() => void run("keep")}>
-            Keep it
+            {t("home.brief.keep")}
           </Button>
         </div>
       </Show>
@@ -123,43 +125,43 @@ function AttentionRow(props: { a: BriefAttention; onClose: () => void }) {
 /** Evening summary (admins): on/off, time, where it goes, and "Send now" with today's text as a preview. */
 function EveningRow(props: { e: BriefEvening }) {
   const sending = signal(false);
-  const save = (patch: { enabled?: boolean; at?: string; service?: string }) => attempt(() => setEvening(patch), "Could not save the evening summary");
+  const save = (patch: { enabled?: boolean; at?: string; service?: string }) => attempt(() => setEvening(patch), t("home.evening.save_failed"));
   const sendNow = () =>
     attempt(
       async () => {
         const r = await sendEveningNow();
-        if (r.sent) toast.success("Summary sent", { description: r.message });
-        else toast("Nothing new today", { description: "Alfred sends the summary only when there is something to tell." });
+        if (r.sent) toast.success(t("home.evening.sent"), { description: r.message });
+        else toast(t("home.evening.nothing"), { description: t("home.evening.nothing_hint") });
       },
-      "Could not send the summary",
+      t("home.evening.send_failed"),
       undefined,
       sending,
     );
   return (
-    <section class="mt-1 flex flex-col gap-3 border-t border-separator/60 pt-3" aria-label="Evening summary">
+    <section class="mt-1 flex flex-col gap-3 border-t border-separator/60 pt-3" aria-label={t("home.evening.title")}>
       <div class="flex items-center gap-2.5">
         <Icon icon={BellRing} size={16} class="shrink-0 text-muted" />
-        <Switch size="sm" isSelected={() => props.e.settings.enabled} onChange={(on: boolean) => void save({ enabled: on })} label="Evening summary" />
+        <Switch size="sm" isSelected={() => props.e.settings.enabled} onChange={(on: boolean) => void save({ enabled: on })} label={t("home.evening.title")} />
         <Show when={props.e.settings.enabled}>
-          <TimeInput class="ms-auto w-[5.5rem]" aria-label="Send at" value={() => props.e.settings.at} onChange={(at) => at && void save({ at })} />
+          <TimeInput class="ms-auto w-[5.5rem]" aria-label={t("home.evening.send_at")} value={() => props.e.settings.at} onChange={(at) => at && void save({ at })} />
         </Show>
       </div>
       <Show when={props.e.settings.enabled}>
-        <div class="flex flex-col gap-2 pl-[26px]">
+        <div class="flex flex-col gap-2 ps-[26px]">
           <Show when={props.e.targets.length > 1}>
             <Pick
-              aria-label="Send to"
+              aria-label={t("home.evening.send_to")}
               items={props.e.targets.map((t) => ({ value: t.service, label: t.name }))}
               value={props.e.settings.service}
               onChange={(service) => void save({ service })}
             />
           </Show>
           <p class="text-xs leading-snug text-muted">
-            {props.e.preview ? `Tonight: \u201c${props.e.preview.message}\u201d` : "Nothing to tell yet today; Alfred only sends it when there is."}
+            {props.e.preview ? t("home.evening.tonight", { message: props.e.preview.message }) : t("home.evening.nothing_yet")}
           </p>
           <div>
             <Button size="sm" variant="ghost" class="rounded-full" isPending={sending()} isDisabled={!props.e.preview} onPress={() => void sendNow()}>
-              Send now
+              {t("home.evening.send_now")}
             </Button>
           </div>
         </div>
@@ -173,14 +175,14 @@ export function BriefCard(props: { onClose: () => void }) {
     void markBriefSeen();
   });
   return (
-    <GlassCard label="What Alfred did" title="What Alfred did" subtitle={() => brief()?.headline ?? ""} onClose={props.onClose}>
+    <GlassCard label={t("home.brief.title")} title={t("home.brief.title")} subtitle={() => brief()?.headline ?? ""} onClose={props.onClose}>
       {() => {
         const b = brief();
-        if (!b) return <p class="py-3 text-sm text-muted">Loading…</p>;
+        if (!b) return <p class="py-3 text-sm text-muted">{t("common.status.loading")}</p>;
         return (
           <div class="flex flex-col gap-2">
             <Show when={b.attention.length > 0}>
-              <ul class="flex flex-col gap-2 pt-1" aria-label="Needs your say">
+              <ul class="flex flex-col gap-2 pt-1" aria-label={t("home.brief.needs_say")}>
                 <For each={b.attention} by={(a) => a.automation}>
                   {(a) => <AttentionRow a={a()} onClose={props.onClose} />}
                 </For>
@@ -191,12 +193,12 @@ export function BriefCard(props: { onClose: () => void }) {
                 <Icon icon={Flame} size={16} class="home-brief__icon mt-0.5 shrink-0" data-tone="heat" />
                 <span>
                   {b.heating!.text}
-                  {b.heating!.adjustments > 0 ? <span class="text-muted"> {b.heating!.adjustments} adjustments in the last 24 h.</span> : null}
+                  {b.heating!.adjustments > 0 ? <span class="text-muted"> {t("home.brief.adjustments", { n: b.heating!.adjustments })}</span> : null}
                 </span>
               </p>
             </Show>
             <Show when={(b.moves?.moves.length ?? 0) > 0}>
-              <ul class="flex flex-col gap-1.5 pt-1" aria-label="Timed for a better price">
+              <ul class="flex flex-col gap-1.5 pt-1" aria-label={t("home.brief.moves")}>
                 <For each={b.moves.moves} by={(m) => `${m.domain}:${m.subject}:${m.from}`}>
                   {(m) => (
                     <li class="flex gap-2.5 text-sm leading-snug">
@@ -217,7 +219,7 @@ export function BriefCard(props: { onClose: () => void }) {
                 </For>
               </ul>
             ) : (
-              <p class="py-2 text-sm text-muted">When your automations, routines Alfred learned, or things you ask Alfred to do change something, it shows up here with the reason, and you can undo it.</p>
+              <p class="py-2 text-sm text-muted">{t("home.brief.empty")}</p>
             )}
             <Show when={isAdmin() && !!b.evening}>
               <EveningRow e={b.evening} />

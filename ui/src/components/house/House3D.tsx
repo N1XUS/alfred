@@ -1,3 +1,4 @@
+// i18n: strict
 // The three.js house (lazy chunk): canvas + DOM room labels + a device chip with one primary action. Live state is
 // resolved here from the stores into a plain snapshot; three/scene.ts never touches signals.
 import { Icon } from "@rivetjs/kit/icon";
@@ -54,6 +55,8 @@ import { devImportant, devLive, emitterState, equipmentLive, isOpen, sourceRunni
 import { HouseGL, type DevLive, type EquipLive, type LiveSnap } from "./three/scene.ts";
 import { Tip } from "../Tip.tsx";
 import { SuggestInput } from "../SuggestInput.tsx";
+import { t } from "../../lib/i18n.ts";
+import { cap, stateWord } from "../../lib/format.ts";
 
 interface House3DProps {
   data: HouseResponse;
@@ -459,19 +462,21 @@ interface Badge {
 
 type Thing = { kind: "em" | "eq"; id: string };
 
+/** Kind words, translated at render time (`kindWord`). */
 const EMITTER_KIND_LABEL: Record<HouseEmitterKind, string> = {
-  radiator: "radiator",
-  ac: "air conditioner",
-  underfloor: "floor heating",
-  mat: "heating mat",
-  wall_heating: "wall heating",
+  radiator: "home.thing.kind.radiator",
+  ac: "home.thing.kind.ac",
+  underfloor: "home.thing.kind.underfloor",
+  mat: "home.thing.kind.mat",
+  wall_heating: "home.thing.kind.wall_heating",
 };
 const EQUIPMENT_KIND_LABEL: Record<EquipmentKind, string> = {
-  hot_water_tank: "hot-water tank",
-  water_pump: "circulation pump",
-  solar_panels: "solar panels",
-  battery: "home battery",
+  hot_water_tank: "home.thing.kind.hot_water_tank",
+  water_pump: "home.thing.kind.water_pump",
+  solar_panels: "home.thing.kind.solar_panels",
+  battery: "home.thing.kind.battery",
 };
+const kindWord = (labels: Record<string, string>, k: string) => (labels[k] ? t(labels[k]!) : k);
 const EQUIPMENT_ICON: Record<EquipmentKind, IconNode> = { hot_water_tank: Cylinder, water_pump: Fan, solar_panels: SolarPanel, battery: BatteryMedium };
 
 function badgeImportant(b: Badge): boolean {
@@ -486,12 +491,12 @@ function badgeLook(b: Badge): { icon: IconNode; tone: string; label: string } {
   const name = b.entity ? entityName(b.entity) : (b.emitter ?? "");
   if (b.kind === "eq") {
     const k = b.emitter as EquipmentKind;
-    const label = `${b.title || (b.entity ? entityName(b.entity) : "")} · ${EQUIPMENT_KIND_LABEL[k] ?? k}`.replace(/^ · /, "");
+    const label = `${b.title || (b.entity ? entityName(b.entity) : "")} · ${kindWord(EQUIPMENT_KIND_LABEL, k)}`.replace(/^ · /, "");
     return { icon: EQUIPMENT_ICON[k] ?? CircleDot, tone: "", label };
   }
   if (b.kind === "em") {
     const heat = st?.attributes.hvac_action === "heating" || st?.state === "on" || st?.state === "heat";
-    const label = `${b.title || name} · ${EMITTER_KIND_LABEL[b.emitter as HouseEmitterKind] ?? b.emitter}`.replace(/^ · /, "");
+    const label = `${b.title || name} · ${kindWord(EMITTER_KIND_LABEL, b.emitter ?? "")}`.replace(/^ · /, "");
     if (b.emitter === "ac")
       return {
         icon: st?.attributes.hvac_action === "heating" ? Flame : Snowflake,
@@ -598,9 +603,9 @@ function RoomPill(props: { name: string; assumed?: boolean; live: () => RoomLive
     >
       <span class="hv3d-pill__name">
         <span class="truncate">{props.name}</span>
-        {l()?.occupied && <Icon icon={User} size={10} class="hv-occ shrink-0" title="Someone is here (Wi-Fi sensing)" />}
+        {l()?.occupied && <Icon icon={User} size={10} class="hv-occ shrink-0" title={t("home.house.someone_wifi")} />}
         {props.assumed && (
-          <span class="hv3d-pill__assumed" title="Not in the original drawing: position and size are a guess">
+          <span class="hv3d-pill__assumed" title={t("home.house.assumed")}>
             ?
           </span>
         )}
@@ -617,6 +622,9 @@ function RoomPill(props: { name: string; assumed?: boolean; live: () => RoomLive
   );
 }
 
+// Entity-id hint, not translated. i18n-ignore
+const POWER_HINT = "sensor.…_power";
+
 type ChipAction = { label: string; run: () => Promise<unknown> };
 
 /** The one quick action of an entity (toggle, open / close, lock), else "Boost 60 min" for its heating zone. */
@@ -625,19 +633,25 @@ function entityAction(id: string, st: State | undefined, zone: { entity_id: stri
   const s = st?.state;
   const name = entityName(id);
   if (d === "light" || d === "switch" || d === "fan" || d === "input_boolean")
-    return { label: s === "on" ? "Turn off" : "Turn on", run: () => callService(d, "toggle", { entity_id: id }) };
+    return { label: s === "on" ? t("home.device.turn_off") : t("home.device.turn_on"), run: () => callService(d, "toggle", { entity_id: id }) };
   if (d === "cover") {
     const open = s === "open" || s === "opening";
     return {
-      label: open ? "Close" : "Open",
+      label: open ? t("common.action.close") : t("common.action.open"),
       run: async () => {
-        if (await confirm({ title: `${open ? "Close" : "Open"} ${name}?`, confirmLabel: open ? "Close" : "Open", danger: false }))
+        if (
+          await confirm({
+            title: open ? t("home.device.confirm_close", { name }) : t("home.device.confirm_open", { name }),
+            confirmLabel: open ? t("common.action.close") : t("common.action.open"),
+            danger: false,
+          })
+        )
           await callService("cover", open ? "close_cover" : "open_cover", { entity_id: id });
       },
     };
   }
-  if (d === "lock" && s === "unlocked") return { label: "Lock", run: () => callService("lock", "lock", { entity_id: id }) };
-  if (zone) return { label: "Boost 60 min", run: () => heatingCall("boost", { entity_id: zone.entity_id, minutes: 60 }) };
+  if (d === "lock" && s === "unlocked") return { label: t("home.device.lock"), run: () => callService("lock", "lock", { entity_id: id }) };
+  if (zone) return { label: t("home.room.boost_60"), run: () => heatingCall("boost", { entity_id: zone.entity_id, minutes: 60 }) };
   return null;
 }
 
@@ -648,18 +662,18 @@ function DeviceChip(props: { id: string; onGrip: (e: PointerEvent) => void; onCl
   const zone = computed(() => heating()?.zones.find((z) => z.entity_id === props.id || (z.emitters ?? []).some((e) => e.entity_id === props.id)) ?? null);
   const stateText = computed(() => {
     const s = st();
-    if (!s) return "unknown";
+    if (!s) return t("common.state.unknown");
     const u = s.attributes.unit_of_measurement;
-    if (d === "cover" && num(s.attributes.current_position) !== null) return `${s.state} · ${s.attributes.current_position}%`;
-    if (d === "climate") return `${s.attributes.current_temperature ?? "–"}° · ${String(s.attributes.hvac_action ?? s.state)}`;
-    return u ? `${s.state} ${String(u)}` : s.state;
+    if (d === "cover" && num(s.attributes.current_position) !== null) return `${stateWord(s.state)} · ${s.attributes.current_position}%`;
+    if (d === "climate") return `${s.attributes.current_temperature ?? "–"}° · ${stateWord(String(s.attributes.hvac_action ?? s.state))}`;
+    return u ? `${s.state} ${String(u)}` : stateWord(s.state);
   });
   const action = computed(() => entityAction(props.id, st(), zone()));
   return (
-    <div class="hv3d-chip pointer-events-auto flex -translate-y-1/2 items-center gap-1.5 rounded-full border py-1 pl-1 pr-1 text-sm shadow-lg backdrop-blur-xl">
+    <div class="hv3d-chip pointer-events-auto flex -translate-y-1/2 items-center gap-1.5 rounded-full border py-1 ps-1 pe-1 text-sm shadow-lg backdrop-blur-xl">
       <span
         class="flex h-7 w-5 cursor-grab touch-none items-center justify-center rounded-full text-muted hover:bg-default active:cursor-grabbing"
-        title="Hold and drag to move"
+        title={t("home.house.drag_hint")}
         onPointerDown={(e) => props.onGrip(e)}
       >
         <Icon icon={GripVertical} size={14} />
@@ -691,8 +705,8 @@ function DeviceChip(props: { id: string; onGrip: (e: PointerEvent) => void; onCl
             ))
           : null;
       }}
-      <Tip label="Close">
-        <Button size="sm" variant="tertiary" isIconOnly class="rounded-full" aria-label="Close" onPress={props.onClose}>
+      <Tip label={t("common.action.close")}>
+        <Button size="sm" variant="tertiary" isIconOnly class="rounded-full" aria-label={t("common.action.close")} onPress={props.onClose}>
           <Icon icon={X} size={14} />
         </Button>
       </Tip>
@@ -716,36 +730,36 @@ function linkOptions(domains: string[], power = false) {
 /** Chip for a heating emitter or a piece of plant equipment: name, kind, room, power, live state, the linked entity's
  * quick action (or Boost for the room's heating zone), "Link a device" and "Show room". */
 function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<string, RoomLive>; onShowRoom: (roomId: string) => void; onClose: () => void }) {
-  const t = props.thing;
+  const th = props.thing;
   const busy = signal(false);
   const linking = signal(false);
   const info = computed(() => {
     const plan = props.data.plan;
     const d = props.data.derived;
-    if (t.kind === "em") {
-      const e = plan?.floors.flatMap((f) => f.emitters).find((x) => x.id === t.id);
-      const de = d?.emitters.find((x) => x.id === t.id);
+    if (th.kind === "em") {
+      const e = plan?.floors.flatMap((f) => f.emitters).find((x) => x.id === th.id);
+      const de = d?.emitters.find((x) => x.id === th.id);
       if (!e) return null;
       const roomId = e.room_id ?? de?.room_id ?? null;
       const room = d?.rooms.find((r) => r.id === roomId) ?? null;
-      const kind = EMITTER_KIND_LABEL[e.kind] ?? e.kind;
+      const kind = kindWord(EMITTER_KIND_LABEL, e.kind);
       const st = emitterState(e, props.live().get(roomId ?? ""));
       return {
-        name: e.name ?? (room ? `${room.name} ${kind}` : kind.charAt(0).toUpperCase() + kind.slice(1)),
+        name: e.name ?? (room ? t("home.thing.in_room", { room: room.name, kind }) : cap(kind)),
         kind,
         room,
         power: de?.power_w ? `${de.power_w >= 1000 ? `${(de.power_w / 1000).toFixed(1)} kW` : `${Math.round(de.power_w)} W`}` : null,
-        state: st === "heat" ? "heating" : st === "cool" ? "cooling" : "idle",
+        state: st === "heat" ? t("home.thing.heating") : st === "cool" ? t("home.thing.cooling") : t("home.thing.idle"),
         tone: st === "heat" ? "heat" : st === "cool" ? "cool" : "",
         entityId: e.entity_id,
         powerEntity: null as string | null,
       };
     }
-    const q = plan?.floors.flatMap((f) => f.equipment ?? []).find((x) => x.id === t.id);
-    const dq = d?.equipment?.find((x) => x.id === t.id);
+    const q = plan?.floors.flatMap((f) => f.equipment ?? []).find((x) => x.id === th.id);
+    const dq = d?.equipment?.find((x) => x.id === th.id);
     if (!q) return null;
     const room = d?.rooms.find((r) => r.id === dq?.room_id) ?? null;
-    const kind = EQUIPMENT_KIND_LABEL[q.kind] ?? q.kind;
+    const kind = kindWord(EQUIPMENT_KIND_LABEL, q.kind);
     const l = equipmentLive(q);
     const w = l.power;
     const size =
@@ -764,19 +778,19 @@ function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<s
     const state =
       q.kind === "solar_panels"
         ? l.on
-          ? "producing"
-          : "idle"
+          ? t("home.thing.producing")
+          : t("home.thing.idle")
         : q.kind === "battery"
-          ? `${l.level != null ? `${Math.round(l.level * 100)}% · ` : ""}${(w ?? 0) > 5 ? "charging" : (w ?? 0) < -5 ? "discharging" : "idle"}`
+          ? `${l.level != null ? `${Math.round(l.level * 100)}% · ` : ""}${(w ?? 0) > 5 ? t("home.thing.charging") : (w ?? 0) < -5 ? t("home.thing.discharging") : t("home.thing.idle")}`
           : q.kind === "hot_water_tank" && (l.temp != null || l.level != null)
-            ? `${[l.temp != null ? `${Math.round(l.temp)}°` : "", l.level != null ? `${Math.round(l.level * 100)}%` : ""].filter(Boolean).join(" · ")} · ${l.on ? "charging" : "idle"}`
+            ? `${[l.temp != null ? `${Math.round(l.temp)}°` : "", l.level != null ? `${Math.round(l.level * 100)}%` : ""].filter(Boolean).join(" · ")} · ${l.on ? t("home.thing.charging") : t("home.thing.idle")}`
             : l.on
               ? q.kind === "water_pump"
-                ? "running"
-                : "heating"
-              : "idle";
+                ? t("home.thing.running")
+                : t("home.thing.heating")
+              : t("home.thing.idle");
     return {
-      name: q.name ?? (room ? `${room.name} ${kind}` : kind.charAt(0).toUpperCase() + kind.slice(1)),
+      name: q.name ?? (room ? t("home.thing.in_room", { room: room.name, kind }) : cap(kind)),
       kind,
       room,
       power: [size, powerText].filter(Boolean).join(" · ") || null,
@@ -792,7 +806,7 @@ function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<s
     const byEntity = i.entityId
       ? heating()?.zones.find((z) => z.entity_id === i.entityId || (z.emitters ?? []).some((e) => e.entity_id === i.entityId))
       : undefined;
-    return byEntity ?? (t.kind === "em" ? zoneForArea(i.room?.area_id ?? null) : null);
+    return byEntity ?? (th.kind === "em" ? zoneForArea(i.room?.area_id ?? null) : null);
   });
   const action = computed(() => {
     const i = info();
@@ -804,7 +818,7 @@ function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<s
   const linkPower = signal(untrack(() => info()?.powerEntity ?? ""));
   const entityOptions = computed(() =>
     linkOptions(
-      t.kind === "em" ? ["climate", "switch", "valve", "number"] : ["switch", "sensor", "binary_sensor", "water_heater", "climate", "valve", "number"],
+      th.kind === "em" ? ["climate", "switch", "valve", "number"] : ["switch", "sensor", "binary_sensor", "water_heater", "climate", "valve", "number"],
     ),
   );
   const powerOptions = computed(() => linkOptions(["sensor"], true));
@@ -820,9 +834,9 @@ function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<s
     run(async () => {
       const ent = linkEntity().trim() || null;
       const ok =
-        t.kind === "em"
-          ? await callService("house", "move_emitter", { id: t.id, entity_id: ent })
-          : await callService("house", "set_equipment", { id: t.id, entity_id: ent, power_entity: linkPower().trim() || null });
+        th.kind === "em"
+          ? await callService("house", "move_emitter", { id: th.id, entity_id: ent })
+          : await callService("house", "set_equipment", { id: th.id, entity_id: ent, power_entity: linkPower().trim() || null });
       if (ok) linking.set(false);
     });
   return (
@@ -832,15 +846,15 @@ function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<s
     >
       <div class="flex items-start gap-2">
         <span class="flex min-w-0 flex-1 flex-col leading-tight">
-          <span class="truncate text-xs font-medium">{info()?.name ?? "Removed"}</span>
+          <span class="truncate text-xs font-medium">{info()?.name ?? t("home.thing.removed")}</span>
           <span class="truncate text-[11px] text-muted">{[info()?.kind, info()?.room?.name].filter(Boolean).join(" · ")}</span>
           <span class="text-[11px] tabular-nums text-muted">
             {[info()?.state, info()?.power].filter(Boolean).join(" · ")}
             {info()?.entityId ? ` · ${entityName(info()!.entityId!)}` : ""}
           </span>
         </span>
-        <Tip label="Close">
-          <Button size="sm" variant="tertiary" isIconOnly class="rounded-full" aria-label="Close" onPress={props.onClose}>
+        <Tip label={t("common.action.close")}>
+          <Button size="sm" variant="tertiary" isIconOnly class="rounded-full" aria-label={t("common.action.close")} onPress={props.onClose}>
             <Icon icon={X} size={14} />
           </Button>
         </Tip>
@@ -848,16 +862,16 @@ function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<s
       <Show when={linking()}>
         <div class="flex flex-col gap-1.5">
           <SuggestInput
-            aria-label={t.kind === "em" ? "Valve, switch or thermostat" : "State entity"}
-            placeholder={t.kind === "em" ? "climate.… / switch.…" : "switch.… / sensor.…"}
+            aria-label={th.kind === "em" ? t("home.thing.link_valve") : t("home.thing.link_state")}
+            placeholder={th.kind === "em" ? "climate.… / switch.…" : "switch.… / sensor.…"}
             options={entityOptions()}
             value={linkEntity()}
             onChange={(v) => linkEntity.set(v)}
           />
-          {t.kind === "eq" && (
+          {th.kind === "eq" && (
             <SuggestInput
-              aria-label="Power sensor"
-              placeholder="sensor.…_power"
+              aria-label={t("home.thing.power_sensor")}
+              placeholder={POWER_HINT}
               options={powerOptions()}
               value={linkPower()}
               onChange={(v) => linkPower.set(v)}
@@ -865,10 +879,10 @@ function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<s
           )}
           <div class="flex justify-end gap-1.5">
             <Button size="sm" variant="tertiary" class="rounded-full" onPress={() => linking.set(false)}>
-              Cancel
+              {t("common.action.cancel")}
             </Button>
             <Button size="sm" variant="primary" class="rounded-full" isPending={busy()} onPress={saveLink}>
-              Save
+              {t("common.action.save")}
             </Button>
           </div>
         </div>
@@ -896,7 +910,7 @@ function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<s
             }}
           >
             <Icon icon={Link2} size={14} />
-            {info()?.entityId ? "Change device" : "Link a device"}
+            {info()?.entityId ? t("home.thing.change") : t("home.thing.link")}
           </Button>
           {() => {
             const r = info()?.room;
@@ -904,7 +918,7 @@ function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<s
               ? untrack(() => (
                   <Button size="sm" variant="tertiary" class="rounded-full" onPress={() => props.onShowRoom(r.id)}>
                     <Icon icon={LocateFixed} size={14} />
-                    Show room
+                    {t("home.thing.show_room")}
                   </Button>
                 ))
               : null;

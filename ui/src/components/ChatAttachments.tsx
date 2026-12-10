@@ -1,3 +1,4 @@
+// i18n: strict
 // Attachment UI shared by the home composer and the Assistant page: pending chips in the prompt and chips on sent messages.
 // Image chips open the photos of their group in a lightbox.
 import { signal } from "@rivetjs/reactivity";
@@ -7,6 +8,7 @@ import { Lightbox } from "@rivetjs/ui/lightbox";
 import { PromptInput } from "@rivetjs/ui/prompt-input";
 import { Spinner } from "@rivetjs/ui/spinner";
 import type { AttachmentInfo, Attachments } from "../lib/attachments.ts";
+import { t } from "../lib/i18n.ts";
 
 type Viewable = { name: string; media_type: string; preview?: string };
 
@@ -31,7 +33,7 @@ function createViewer() {
 }
 
 function Viewer(props: { v: ReturnType<typeof createViewer> }) {
-  return <Lightbox isOpen={props.v.isOpen} index={props.v.index} slides={props.v.slides} carousel={{ finite: true }} aria-label="Attached photos" />;
+  return <Lightbox isOpen={props.v.isOpen} index={props.v.index} slides={props.v.slides} carousel={{ finite: true }} aria-label={t("chat.attachments.photos")} />;
 }
 
 /** A chip whose photo preview is a button opening the viewer. */
@@ -42,7 +44,7 @@ function Chip(props: { a: Viewable; size?: number; onOpen: () => void; onRemove?
         <button
           type="button"
           class="cursor-zoom-in rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-          aria-label={`View ${props.a.name}`}
+          aria-label={t("chat.attachments.view", { name: props.a.name })}
           onClick={() => props.onOpen()}
         >
           <ChatAttachment.Preview />
@@ -51,7 +53,7 @@ function Chip(props: { a: Viewable; size?: number; onOpen: () => void; onRemove?
         <ChatAttachment.Preview />
       )}
       <ChatAttachment.Info />
-      {props.onRemove && <ChatAttachment.Remove aria-label={`Remove ${props.a.name}`} onPress={() => props.onRemove?.()} />}
+      {props.onRemove && <ChatAttachment.Remove aria-label={t("chat.attachments.remove", { name: props.a.name })} onPress={() => props.onRemove?.()} />}
     </ChatAttachment>
   );
 }
@@ -70,7 +72,7 @@ export function PendingAttachments(props: { att: Attachments }) {
             {props.att.preparing() > 0 && (
               <span class="flex items-center gap-2 px-2 text-xs text-muted">
                 <Spinner size="sm" />
-                Preparing…
+                {t("chat.attachments.preparing")}
               </span>
             )}
           </PromptInput.Attachments>

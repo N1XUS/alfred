@@ -1,3 +1,4 @@
+// i18n: strict
 // The active conversation's messages (lib/chat.ts), shared by every chat surface: the home answer sheet and the Chats
 // page. Tool calls as collapsible chips, then the reply, then its hints: changed devices as live chips with their one
 // control, everything else (automation saved + Undo, approval needed, config changed…) through AiChips.
@@ -14,6 +15,7 @@ import { loadingConversation, messages, type ChatMsg } from "../lib/chat.ts";
 import { AiChips } from "./AiChips.tsx";
 import { SentAttachments } from "./ChatAttachments.tsx";
 import { DeviceAction } from "./home/Cards.tsx";
+import { t } from "../lib/i18n.ts";
 
 export function ChatThread(props: { class?: string; avatar?: boolean }) {
   return (
@@ -38,16 +40,16 @@ export function ChatThread(props: { class?: string; avatar?: boolean }) {
                   {() =>
                     m().tools.length ? (
                       <div class="mb-2 flex flex-col gap-1.5">
-                        {m().tools.map((t) => (
-                          <ChatTool toolName={t.name} triggerPrefix="Used " state="output-available" input={t.input} output={t.output} />
+                        {m().tools.map((tool) => (
+                          <ChatTool toolName={tool.name} triggerPrefix={t("chat.thread.used_prefix")} state="output-available" input={tool.input} output={tool.output} />
                         ))}
                       </div>
                     ) : null
                   }
-                  {() => (m().text ? <Markdown content={m().text} /> : m().streaming ? <TextShimmer class="text-sm">Thinking…</TextShimmer> : null)}
+                  {() => (m().text ? <Markdown content={m().text} /> : m().streaming ? <TextShimmer class="text-sm">{t("chat.thread.thinking")}</TextShimmer> : null)}
                   {() => (m().streaming && !m().tools.length ? null : <Hints m={m()} />)}
                   {m().error && <p class="mt-1 text-sm text-danger">{m().error}</p>}
-                  {m().local && !m().streaming && <p class="mt-1 text-[11px] text-muted">Answered offline</p>}
+                  {m().local && !m().streaming && <p class="mt-1 text-[11px] text-muted">{t("chat.thread.answered_offline")}</p>}
                 </ChatMessage.Body>
               </ChatMessage.Assistant>
             )
@@ -92,7 +94,7 @@ function DeviceChip(props: { entityId: string; name: string }) {
   const st = () => entity(props.entityId)();
   return (
     <span
-      class="answer-chip inline-flex max-w-full items-center gap-2 rounded-full border border-separator bg-surface py-1 pl-3 pr-1.5 text-xs shadow-xs"
+      class="answer-chip inline-flex max-w-full items-center gap-2 rounded-full border border-separator bg-surface py-1 ps-3 pe-1.5 text-xs shadow-xs"
       title={props.entityId}
     >
       <span class="truncate font-medium text-foreground">{props.name}</span>

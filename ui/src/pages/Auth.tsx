@@ -1,3 +1,4 @@
+// i18n: strict
 // Sign-in, first-run onboarding and the "hub unreachable" screen.
 import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
@@ -13,6 +14,7 @@ import { FIELD } from "../components/common.tsx";
 import { LocateButton } from "../components/LocateButton.tsx";
 import { OtpField } from "../components/OtpField.tsx";
 import { TimeZonePicker } from "../components/TimeZonePicker.tsx";
+import { t } from "../lib/i18n.ts";
 
 function AuthFrame(props: { title: string; subtitle: string; children?: Content }) {
   return (
@@ -87,7 +89,7 @@ export function Login() {
   };
 
   return (
-    <AuthFrame title={challenge() ? "Two-factor sign-in" : "Welcome back"} subtitle={challenge() ? "One more step to sign in" : "Sign in to your Alfred hub"}>
+    <AuthFrame title={challenge() ? t("auth.login.mfa_title") : t("auth.login.title")} subtitle={challenge() ? t("auth.login.mfa_subtitle") : t("auth.login.subtitle")}>
       <form class="flex flex-col gap-4" aria-busy={busy()} onSubmit={submit}>
         {error() && (
           <Alert status="danger">
@@ -103,7 +105,7 @@ export function Login() {
               <TextField
                 isReadOnly={busy()}
                 variant={FIELD}
-                label="Recovery code"
+                label={t("auth.login.recovery_code")}
                 value={code}
                 autoComplete="off"
                 spellCheck={false}
@@ -111,31 +113,31 @@ export function Login() {
                 isRequired
                 name="code"
                 placeholder="abcd-efgh"
-                description="One of the codes you saved when you turned on two-factor. Each works once."
+                description={t("auth.login.recovery_hint")}
               />
             ) : (
-              <OtpField label="Code from your authenticator app" value={code} autoFocus isDisabled={busy()} onComplete={() => void submit()} />
+              <OtpField label={t("auth.login.otp_label")} value={code} autoFocus isDisabled={busy()} onComplete={() => void submit()} />
             )}
             <Button type="submit" variant="primary" class="w-full" isPending={busy()}>
               <Icon icon={ShieldCheck} size={16} />
-              Verify
+              {t("auth.login.verify")}
             </Button>
             <Button variant="ghost" size="sm" class="self-center" isDisabled={busy()} onPress={back}>
-              <Icon icon={ArrowLeft} size={14} />
-              Use a different account
+              <Icon icon={ArrowLeft} size={14} class="rtl:-scale-x-100" />
+              {t("auth.login.different_account")}
             </Button>
             <Button variant="ghost" size="sm" class="self-center -mt-3" isDisabled={busy()} onPress={toggleRecovery}>
               <Icon icon={KeyRound} size={14} />
-              {recovery() ? "Use the authenticator app" : "Use a recovery code"}
+              {recovery() ? t("auth.login.use_app") : t("auth.login.use_recovery")}
             </Button>
           </>
         ) : (
           <>
-            <TextField isReadOnly={busy()} variant={FIELD} label="Username" value={username} autoComplete="username" autoFocus isRequired name="username" />
-            <TextField isReadOnly={busy()} variant={FIELD} label="Password" type="password" value={password} autoComplete="current-password" isRequired name="password" />
+            <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.field.username")} value={username} autoComplete="username" autoFocus isRequired name="username" />
+            <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.field.password")} type="password" value={password} autoComplete="current-password" isRequired name="password" />
             <Button type="submit" variant="primary" class="w-full" isPending={busy()}>
               <Icon icon={LogIn} size={16} />
-              Sign in
+              {t("auth.login.sign_in")}
             </Button>
           </>
         )}
@@ -149,7 +151,7 @@ export function Onboarding() {
   const username = signal("");
   const password = signal("");
   const password2 = signal("");
-  const location = signal("Home");
+  const location = signal(t("auth.onboarding.default_location"));
   const lat = signal("");
   const lon = signal("");
   const tz = signal(Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC");
@@ -163,15 +165,15 @@ export function Onboarding() {
     if (busy()) return;
     error.set("");
     if (password() !== password2()) {
-      error.set("Passwords do not match.");
+      error.set(t("auth.onboarding.password_mismatch"));
       return;
     }
     if (password().length < 8) {
-      error.set("Use at least 8 characters for the password.");
+      error.set(t("auth.onboarding.password_short", { n: 8 }));
       return;
     }
     if (setupCodeRequired() && !setupCode().trim()) {
-      error.set("Enter the setup code from the hub's log.");
+      error.set(t("auth.onboarding.setup_code_missing"));
       return;
     }
     busy.set(true);
@@ -195,7 +197,7 @@ export function Onboarding() {
   };
 
   return (
-    <AuthFrame title="Welcome to Alfred" subtitle="Create the owner account to set up your hub">
+    <AuthFrame title={t("auth.onboarding.title")} subtitle={t("auth.onboarding.subtitle")}>
       <form class="flex flex-col gap-4" aria-busy={busy()} onSubmit={submit}>
         {error() && (
           <Alert status="danger">
@@ -208,31 +210,31 @@ export function Onboarding() {
         {setupCodeRequired() && (
           <TextField isReadOnly={busy()}
             variant={FIELD}
-            label="Setup code"
+            label={t("auth.onboarding.setup_code")}
             value={setupCode}
             autoComplete="one-time-code"
             spellCheck={false}
             isRequired
             autoFocus
-            description="Printed in the hub's log/console at startup."
+            description={t("auth.onboarding.setup_code_hint")}
           />
         )}
-        <TextField isReadOnly={busy()} variant={FIELD} label="Your name" value={name} autoComplete="name" isRequired autoFocus={!setupCodeRequired()} />
-        <TextField isReadOnly={busy()} variant={FIELD} label="Username" value={username} autoComplete="username" isRequired />
+        <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.onboarding.your_name")} value={name} autoComplete="name" isRequired autoFocus={!setupCodeRequired()} />
+        <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.field.username")} value={username} autoComplete="username" isRequired />
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <TextField isReadOnly={busy()} variant={FIELD} label="Password" type="password" value={password} autoComplete="new-password" isRequired />
-          <TextField isReadOnly={busy()} variant={FIELD} label="Confirm" type="password" value={password2} autoComplete="new-password" isRequired />
+          <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.field.password")} type="password" value={password} autoComplete="new-password" isRequired />
+          <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.onboarding.confirm")} type="password" value={password2} autoComplete="new-password" isRequired />
         </div>
         <div class="mt-1 border-t border-separator pt-4">
           <p class="mb-3 flex items-center gap-2 text-sm font-medium">
             <Icon icon={MapPin} size={16} class="text-muted" />
-            Home location
+            {t("auth.onboarding.home_location")}
           </p>
           <div class="flex flex-col gap-4">
-            <TextField isReadOnly={busy()} variant={FIELD} label="Name" value={location} />
+            <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.onboarding.location_name")} value={location} />
             <div class="grid grid-cols-2 gap-3">
-              <TextField isReadOnly={busy()} variant={FIELD} label="Latitude" value={lat} inputMode="decimal" />
-              <TextField isReadOnly={busy()} variant={FIELD} label="Longitude" value={lon} inputMode="decimal" />
+              <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.onboarding.latitude")} value={lat} inputMode="decimal" />
+              <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.onboarding.longitude")} value={lon} inputMode="decimal" />
             </div>
             <LocateButton lat={lat} lon={lon} size="sm" variant="tertiary" isDisabled={busy()} />
             <TimeZonePicker value={tz} isReadOnly={busy()} />
@@ -240,7 +242,7 @@ export function Onboarding() {
         </div>
         <Button type="submit" variant="primary" class="w-full" isPending={busy()}>
           <Icon icon={Sparkles} size={16} />
-          Create account
+          {t("auth.onboarding.create_account")}
         </Button>
       </form>
     </AuthFrame>
@@ -249,15 +251,15 @@ export function Onboarding() {
 
 export function Offline() {
   return (
-    <AuthFrame title="Hub unreachable" subtitle="Alfred could not be contacted">
+    <AuthFrame title={t("auth.offline.title")} subtitle={t("auth.offline.subtitle")}>
       <div class="flex flex-col items-center gap-4 text-center">
         <div class="flex size-12 items-center justify-center rounded-full bg-danger-soft text-danger-soft-foreground">
           <Icon icon={CloudOff} size={22} />
         </div>
-        <p class="text-sm text-muted">{bootError() || "Check that the hub is running and that you are on the right network."}</p>
+        <p class="text-sm text-muted">{bootError() || t("auth.offline.hint")}</p>
         <Button variant="primary" class="w-full" onPress={() => void startApp()}>
           <Icon icon={RefreshCw} size={16} />
-          Try again
+          {t("common.action.try_again")}
         </Button>
       </div>
     </AuthFrame>
@@ -277,7 +279,7 @@ export function GuestRedeem() {
     e?.preventDefault();
     if (busy()) return;
     if (needsPin() && !/^\d{4,8}$/.test(pin().trim())) {
-      error.set("The PIN is 4 to 8 digits");
+      error.set(t("auth.guest.pin_invalid", { min: 4, max: 8 }));
       return;
     }
     error.set("");
@@ -302,7 +304,7 @@ export function GuestRedeem() {
   };
 
   return (
-    <AuthFrame title="Guest access" subtitle={needsPin() ? "Enter the PIN you were given" : "You were invited to use this home"}>
+    <AuthFrame title={t("auth.guest.title")} subtitle={needsPin() ? t("auth.guest.subtitle_pin") : t("auth.guest.subtitle")}>
       <form class="flex flex-col gap-4" onSubmit={submit}>
         {error() && (
           <Alert status="danger">
@@ -313,7 +315,7 @@ export function GuestRedeem() {
           </Alert>
         )}
         {signedIn() && !needsPin() && (
-          <p class="text-sm text-muted">This browser is signed in already. Continuing signs it in as the guest instead; use a private window to keep your own session.</p>
+          <p class="text-sm text-muted">{t("auth.guest.signed_in_warning")}</p>
         )}
         {needsPin() && (
           <TextField
@@ -331,10 +333,10 @@ export function GuestRedeem() {
         )}
         <Button type="submit" variant="primary" class="w-full" isPending={busy()}>
           <Icon icon={DoorOpen} size={16} />
-          {needsPin() ? "Continue" : "Open"}
+          {needsPin() ? t("common.action.continue") : t("common.action.open")}
         </Button>
         <Button variant="ghost" size="sm" class="self-center" isDisabled={busy()} onPress={cancel}>
-          Cancel
+          {t("common.action.cancel")}
         </Button>
       </form>
     </AuthFrame>

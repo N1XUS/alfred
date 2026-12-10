@@ -1,3 +1,4 @@
+// i18n: strict
 // App shell, Claude-desktop style: a narrow, calm, collapsible sidebar (New chat, Home, recent conversations, one
 // collapsed "Advanced" entry holding every legacy page, account menu at the bottom); a slim top bar. Mobile: the
 // sidebar is a drawer (menu button), no bottom tab bar. The home route is full-bleed (house + composer).
@@ -31,6 +32,7 @@ import { ConfirmHost } from "./confirm.tsx";
 import { StepUpHost } from "./StepUp.tsx";
 import { onHubEvent, poll } from "./live.tsx";
 import { Tip } from "./Tip.tsx";
+import { t } from "../lib/i18n.ts";
 
 // Overlays that are not needed for first paint: their own chunks, fetched right after the shell renders.
 const EntityDetailHost = lazyComponent(
@@ -96,7 +98,7 @@ function Recents() {
   return (
     <Show when={list().length > 0}>
       <Sidebar.Group class="shell-recents">
-        <Sidebar.GroupLabel>Recent chats</Sidebar.GroupLabel>
+        <Sidebar.GroupLabel>{t("shell.nav.recent_chats")}</Sidebar.GroupLabel>
         <Sidebar.Menu>
           <For each={list()} by={(c) => c.id}>
             {(c) => (
@@ -106,7 +108,7 @@ function Recents() {
                   isCurrent={() => (section() === "" || section() === "assistant") && activeId() === c().id}
                   onPress={() => sb.setOpenMobile(false)}
                 >
-                  <span class="truncate">{c().title || "Untitled"}</span>
+                  <span class="truncate">{c().title || t("shell.nav.untitled")}</span>
                 </Sidebar.MenuButton>
               </Sidebar.MenuItem>
             )}
@@ -120,7 +122,7 @@ function Recents() {
               class="text-muted"
             >
               <Icon icon={MessagesSquare} size={14} />
-              <span>All chats</span>
+              <span>{t("shell.nav.all_chats")}</span>
             </Sidebar.MenuButton>
           </Sidebar.MenuItem>
         </Sidebar.Menu>
@@ -149,14 +151,14 @@ function RoomsNav() {
   return (
     <Show when={rooms().length > 0}>
       <Sidebar.Group class="shell-rooms">
-        <Sidebar.GroupLabel>Rooms</Sidebar.GroupLabel>
+        <Sidebar.GroupLabel>{t("shell.nav.rooms")}</Sidebar.GroupLabel>
         <Sidebar.Menu>
           <For each={rooms()} by={(r) => r.id}>
             {(r) => (
               <Sidebar.MenuItem>
                 <Sidebar.MenuButton href={href(`/?room=${encodeURIComponent(r().id)}`)} onPress={() => sb.setOpenMobile(false)}>
                   <span class="flex-1 truncate">{r().name}</span>
-                  {r().heating && <span class="shell-heat" title="Heating" />}
+                  {r().heating && <span class="shell-heat" title={t("shell.nav.heating")} />}
                   {r().temp !== null && <span class="text-xs tabular-nums text-muted">{`${r().temp!.toFixed(1)}°`}</span>}
                 </Sidebar.MenuButton>
               </Sidebar.MenuItem>
@@ -176,10 +178,10 @@ function AdvancedNav() {
     <Sidebar.Group class="mt-auto">
       <Sidebar.Menu>
         <Sidebar.MenuItem defaultExpanded={ADVANCED_IDS.has(section())}>
-          <Sidebar.MenuTrigger id="shell-advanced" tooltip="Advanced">
+          <Sidebar.MenuTrigger id="shell-advanced" tooltip={t("shell.nav.advanced")}>
             <Icon icon={Wrench} size={16} />
-            <span class="flex-1">Advanced</span>
-            {total() > 0 && <span class="shell-dot" aria-label={`${total()} new`} />}
+            <span class="flex-1">{t("shell.nav.advanced")}</span>
+            {total() > 0 && <span class="shell-dot" aria-label={t("shell.nav.new_count", { n: total() })} />}
             <Sidebar.MenuIndicator />
           </Sidebar.MenuTrigger>
           <Sidebar.MenuSub>
@@ -202,9 +204,9 @@ function AdvancedNav() {
           </Sidebar.MenuSub>
         </Sidebar.MenuItem>
         <Sidebar.MenuItem>
-          <Sidebar.MenuButton id="shell-settings" href="#/settings" tooltip="Settings" isCurrent={() => section() === "settings"} onPress={() => sb.setOpenMobile(false)}>
+          <Sidebar.MenuButton id="shell-settings" href="#/settings" tooltip={t("shell.nav.settings")} isCurrent={() => section() === "settings"} onPress={() => sb.setOpenMobile(false)}>
             <Icon icon={Settings} size={16} />
-            <span>Settings</span>
+            <span>{t("shell.nav.settings")}</span>
           </Sidebar.MenuButton>
         </Sidebar.MenuItem>
       </Sidebar.Menu>
@@ -215,13 +217,17 @@ function AdvancedNav() {
 function AccountMenu() {
   const sb = useSidebar();
   // a generic / empty display name falls back to the login name, never to a placeholder
-  const name = computed(() => displayName() || "Account");
+  const name = computed(() => displayName() || t("shell.account.account"));
   const status = computed(() => (connection() === "connected" ? "success" : connection() === "auth_failed" ? "danger" : "warning"));
   const statusText = computed(() =>
-    connection() === "connected" ? `${ROLE_LABEL[role()]} · ${hubName()}` : connection() === "auth_failed" ? "Signed out" : "Reconnecting…",
+    connection() === "connected"
+      ? t("shell.account.role_at_hub", { role: ROLE_LABEL[role()], hub: hubName() })
+      : connection() === "auth_failed"
+        ? t("shell.connection.signed_out")
+        : t("shell.connection.reconnecting"),
   );
   const themeItem = (id: ThemeChoice, label: string, icon: IconData) => (
-    <Dropdown.Item id={`theme:${id}`} textValue={`${label} theme`}>
+    <Dropdown.Item id={`theme:${id}`} textValue={t("shell.account.theme_item", { theme: label })}>
       <Icon icon={icon} size={16} />
       <Label>{label}</Label>
       {theme() === id && <Icon icon={Check} size={14} class="ms-auto text-accent" />}
@@ -229,7 +235,7 @@ function AccountMenu() {
   );
   return (
     <Dropdown>
-      <Sidebar.MenuButton id="shell-account" size="lg" aria-label="Account menu" tooltip={name()} closeMobileOnAction={false}>
+      <Sidebar.MenuButton id="shell-account" size="lg" aria-label={t("shell.account.menu")} tooltip={name()} closeMobileOnAction={false}>
         <span class="relative shrink-0">
           <Avatar size="sm" color="accent">
             <Avatar.Fallback>{initials(name())}</Avatar.Fallback>
@@ -246,7 +252,7 @@ function AccountMenu() {
       </Sidebar.MenuButton>
       <Dropdown.Popover placement="top start">
         <Dropdown.Menu
-          aria-label="Account"
+          aria-label={t("shell.account.account")}
           onAction={(key: string | number) => {
             const k = String(key);
             if (k.startsWith("theme:")) setTheme(k.slice(6) as ThemeChoice);
@@ -256,19 +262,19 @@ function AccountMenu() {
             } else if (k === "logout") void logout();
           }}
         >
-          <Dropdown.Section aria-label="Theme">
-            {themeItem("light", "Light", Sun)}
-            {themeItem("dark", "Dark", Moon)}
-            {themeItem("system", "System", Monitor)}
+          <Dropdown.Section aria-label={t("shell.account.theme")}>
+            {themeItem("light", t("shell.account.theme_light"), Sun)}
+            {themeItem("dark", t("shell.account.theme_dark"), Moon)}
+            {themeItem("system", t("shell.account.theme_system"), Monitor)}
           </Dropdown.Section>
-          <Dropdown.Section aria-label="Account">
-            <Dropdown.Item id="settings" textValue="Settings">
+          <Dropdown.Section aria-label={t("shell.account.account")}>
+            <Dropdown.Item id="settings" textValue={t("shell.nav.settings")}>
               <Icon icon={Settings} size={16} />
-              <Label>Settings</Label>
+              <Label>{t("shell.nav.settings")}</Label>
             </Dropdown.Item>
-            <Dropdown.Item id="logout" textValue="Sign out">
+            <Dropdown.Item id="logout" textValue={t("shell.account.sign_out")}>
               <Icon icon={LogOut} size={16} />
-              <Label>Sign out</Label>
+              <Label>{t("shell.account.sign_out")}</Label>
             </Dropdown.Item>
           </Dropdown.Section>
         </Dropdown.Menu>
@@ -280,7 +286,7 @@ function AccountMenu() {
 /** The hub's home name (onboarding "location"); "Alfred" when it was left at the default. */
 const hubName = computed(() => {
   const n = (config()?.location_name ?? "").trim();
-  return n && n.toLowerCase() !== "home" ? n : "Alfred";
+  return n && n.toLowerCase() !== "home" ? n : "Alfred"; // i18n-ignore
 });
 
 function AppSidebar() {
@@ -309,26 +315,26 @@ function AppSidebar() {
             <Sidebar.MenuItem>
               <Sidebar.MenuButton
                 href="#/"
-                tooltip="Home"
+                tooltip={t("shell.nav.home")}
                 isCurrent={() => section() === "" && !route().query.has("chat")}
                 onPress={() => sb.setOpenMobile(false)}
               >
                 <Icon icon={House} size={16} />
-                <span>Home</span>
+                <span>{t("shell.nav.home")}</span>
               </Sidebar.MenuButton>
             </Sidebar.MenuItem>
             <Show when={chatAllowed()}>
             <Sidebar.MenuItem>
               <Sidebar.MenuButton
                 id="shell-new-chat"
-                tooltip="New chat"
+                tooltip={t("shell.nav.new_chat")}
                 onPress={() => {
                   sb.setOpenMobile(false);
                   startNewChat();
                 }}
               >
                 <Icon icon={SquarePen} size={16} />
-                <span>New chat</span>
+                <span>{t("shell.nav.new_chat")}</span>
               </Sidebar.MenuButton>
             </Sidebar.MenuItem>
             </Show>
@@ -356,7 +362,7 @@ function ConnectionHint() {
     <Show when={connection() !== "connected" && connection() !== "idle"}>
       <span class="flex items-center gap-2 rounded-full px-2.5 py-1 text-xs text-muted" role="status" aria-live="polite">
         <Status color={connection() === "auth_failed" ? "danger" : "warning"} size="sm" pulse />
-        {connection() === "auth_failed" ? "Signed out" : "Reconnecting…"}
+        {connection() === "auth_failed" ? t("shell.connection.signed_out") : t("shell.connection.reconnecting")}
       </span>
     </Show>
   );
@@ -368,14 +374,14 @@ function TopBarTitle() {
   const m = pageMeta;
   return (
     <div class="flex min-w-0 flex-1 items-center gap-1.5">
-      <nav aria-label="Breadcrumb" class="min-w-0">
+      <nav aria-label={t("shell.topbar.breadcrumb")} class="min-w-0">
         <ol class="flex min-w-0 items-center gap-1 text-sm">
           {() => {
             const cur = m();
             const crumbs = cur.heading ? cur.trail : [...cur.trail, { label: cur.title }];
             return crumbs.map((c, i) => (
               <li class={["flex min-w-0 items-center gap-1", i < crumbs.length - 2 && "hidden sm:flex"]}>
-                {i > 0 && <Icon icon={ChevronRight} size={12} class="shrink-0 text-muted" />}
+                {i > 0 && <Icon icon={ChevronRight} size={12} class="shrink-0 text-muted rtl:-scale-x-100" />}
                 {c.href ? (
                   <a href={c.href} class="truncate text-muted hover:text-foreground">
                     {c.label}
@@ -398,22 +404,22 @@ function TopBarTitle() {
 function TopBarActions() {
   return (
     <div class="flex shrink-0 items-center gap-1">
-      <Tip label="Search (Ctrl K / ⌘K)" placement="bottom">
-        <Button id="shell-search" isIconOnly size="sm" variant="ghost" aria-label="Search" aria-keyshortcuts="Meta+K Control+K" onPress={() => {
+      <Tip label={t("shell.topbar.search_tip")} placement="bottom">
+        <Button id="shell-search" isIconOnly size="sm" variant="ghost" aria-label={t("shell.topbar.search")} aria-keyshortcuts="Meta+K Control+K" onPress={() => {
             searchInstant.set(false);
             searchOpen.set(true);
           }}>
           <Icon icon={Search} size={16} />
         </Button>
       </Tip>
-      <Tip label="Inbox" placement="bottom">
+      <Tip label={t("shell.topbar.inbox")} placement="bottom">
         <Button
           id="shell-inbox"
           isIconOnly
           size="sm"
           variant="ghost"
           class="relative"
-          aria-label={inboxCount() ? `Inbox, ${inboxCount()} need attention` : "Inbox"}
+          aria-label={inboxCount() ? t("shell.topbar.inbox_count", { n: inboxCount() }) : t("shell.topbar.inbox")}
           onPress={() => openInbox("shell-inbox")}
         >
           <Icon icon={Bell} size={16} />
@@ -449,7 +455,7 @@ export function Shell() {
       navbar={() => (
         <>
           <AppLayout.MenuToggle class="md:hidden" />
-          <Tip label="Toggle sidebar" placement="bottom">
+          <Tip label={t("shell.topbar.toggle_sidebar")} placement="bottom">
             <Sidebar.Trigger id="alfred-sidebar-trigger" class="hidden md:inline-flex" />
           </Tip>
           {isHome() ? <span class="min-w-0 flex-1" /> : <TopBarTitle />}
