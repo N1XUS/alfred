@@ -30,6 +30,7 @@ pub mod template;
 pub mod testkit;
 pub mod tls;
 pub mod update;
+pub mod util;
 pub mod voice;
 
 /// Set by the restart API; main exits with code 10 so a supervisor restarts us.

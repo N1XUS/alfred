@@ -8,6 +8,7 @@ use anyhow::{bail, Result};
 use base64::Engine;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use crate::util::xml_escape;
 
 pub const WS_PORT: u16 = 8001;
 pub const WSS_PORT: u16 = 8002;
@@ -184,10 +185,6 @@ pub fn soap_envelope(action: &str, args: &[(&str, String)]) -> String {
 
 pub fn soap_action_header(action: &str) -> String {
     format!("\"{RENDERING_CONTROL}#{action}\"")
-}
-
-fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 /// Text of the first `<tag>` (any namespace prefix).

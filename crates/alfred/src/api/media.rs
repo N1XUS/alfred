@@ -21,6 +21,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::Value;
 use std::time::Duration;
+use crate::util::html_escape;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -155,10 +156,6 @@ async fn spotify_callback(State(s): State<AppState>, Query(q): Query<OAuthQuery>
         _ => "Missing code or state.".to_owned(),
     };
     Ok(Html(format!("<!doctype html><meta charset=utf-8><title>Alfred · Spotify</title><body style=\"font-family:sans-serif;padding:2rem\"><p>{msg}</p></body>")))
-}
-
-fn html_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
 #[cfg(test)]

@@ -60,17 +60,14 @@ pub fn tag<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
     None
 }
 
-pub fn unescape(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&#39;", "'").replace("&amp;", "&")
-}
+pub use crate::util::xml_unescape as unescape;
 
 fn text(xml: &str, name: &str) -> Option<String> {
     tag(xml, name).map(|t| unescape(t.trim())).filter(|t| !t.is_empty())
 }
 
 pub fn envelope(service: &str, action: &str, args: &[(&str, String)]) -> String {
-    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-    let a: String = args.iter().map(|(k, v)| format!("<{k}>{}</{k}>", esc(v))).collect();
+    let a: String = args.iter().map(|(k, v)| format!("<{k}>{}</{k}>", crate::util::xml_escape(v))).collect();
     format!(r#"<?xml version="1.0" encoding="utf-8"?><s:Envelope s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/" xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:{action} xmlns:u="{service}">{a}</u:{action}></s:Body></s:Envelope>"#)
 }
 
