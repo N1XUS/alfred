@@ -65,6 +65,16 @@ domain = "acme_dev"        # entry/flow domain (default: id); must not be a buil
 multi_entry = true         # config entries (one per account / device / location)
 config_flow = true         # plugin answers flow_start / flow_step (needs multi_entry)
 iot_class = "local_push"   # local_push|local_polling|cloud_push|cloud_polling|calculated|assumed_state
+entry_flows = ["reconfigure"]  # entry flows the plugin answers itself: reauth|reconfigure|options (needs config_flow)
+option_keys = ["interval"]     # config_schema keys the hub's default Options flow edits (needs multi_entry)
+
+[oauth2]                   # sign-in run by the hub (needs multi_entry); https, or http to 127.0.0.1/localhost only
+authorize_url = "https://example.com/oauth/authorize"
+token_url = "https://example.com/oauth/token"
+scopes = ["read"]
+pkce = true                # default
+console_url = "https://example.com/developers"  # shown with the application-credentials form
+# extra = { access_type = "offline" }           # extra authorize query params
 ```
 
 Compatibility (hub API = 2, accepts 1..=2):
@@ -90,6 +100,27 @@ Setup flows (built-ins and plugins share one engine, `crate::flows`):
 - Without `config_flow`: hub's default flow = one form from `config_schema` (step `user`).
 - Invalid result / plugin error → `abort flow_error`. Flows expire after 30 min idle; max 32 in progress.
 
+Entry flows (bound to an existing entry; same `entry_id`, entities, devices kept):
+- Sources `reauth` | `reconfigure` | `options`; `flow_start` adds `step_id` (= source; `user` for new entries) and `entry { entry_id, title, options }`; `entries` excludes the flow's own entry.
+- `create_entry.data` is merged into the entry's options (`null` removes a key, `********` keeps it), entry reloaded (`unload_entry` + `setup_entry`).
+- Who answers: `entry_flows` lists it → plugin; else hub defaults:
+  - `reauth`: `[oauth2]` → hub sign-in again; else a form of the schema's `password` fields (empty, never prefilled).
+  - `options`: form of `option_keys` (current values, secrets redacted).
+  - `reconfigure`: plugin only.
+- `/api/integrations` lists `flows: { reauth, reconfigure, options }` per domain.
+
+OAuth2 (`[oauth2]`; hub owns client credentials + tokens):
+- New entry flow: hub step `oauth_app` (client ID/secret form, only when `application_credentials/<domain>` missing; shows redirect URI) → hub `external` step `oauth` (consent URL, PKCE, state bound to the flow) → callback stores token on the flow → plugin `flow_start` (`config_flow`) or entry created directly (no schema fields).
+- In-flow token: plugin → hub `oauth2_token { flow_id }` (after the sign-in step) — e.g. to look up the account id for `configured()` checks.
+- Entry token: `oauth2_token { entry_id, force_refresh? }` → `{ access_token, token_type: "Bearer", expires_at }`; only own entries; hub refreshes a minute before expiry, stores rotated refresh tokens, serialises refreshes per entry. Refresh token / client secret never sent to plugins.
+- `invalid_grant` → entry `reauth_required` + notification; Reconnect runs the hub sign-in again for the same entry.
+- Tokens: `oauth2/tokens/<entry_id>`; deleted with the entry.
+
+Reauth (all plugin entries):
+- `setup_entry` error that looks like bad credentials (`401`, `unauthorized`, `invalid_grant`, `reauth`, `password`, …; SDK `AuthFailed` / `auth_failed()`) → state `reauth_required`, no retries, one notification.
+- Running entry: plugin → hub `request_reauth { entry_id, message? }` → same state + notification (once per episode).
+- Repairs list it with fix link `#/integrations?reauth=<entry_id>` ("Reconnect"); failed plugin entries get "Try again now" (retry).
+
 Entities / devices v2 (`register_entity` extra fields):
 - `entry_id` (owning entry; unique id scoped `"<entry_id>:<unique_id>"`), `device_class`, `unit_of_measurement`, `state_class`, `entity_category` (`config`|`diagnostic`), `translation_key` (stored as attribute; no i18n yet), `supported_features`, `suggested_display_precision`, `options`, `has_entity_name` (friendly name = device name + name), `suggested_object_id`, `disabled_by_default`.
 - `device`: `identifiers[]`, `connections[[type,id]]` (MAC lower-cased), `via_device`, `suggested_area` (new devices only), `configuration_url` (http/https), `hw_version`, `serial_number`; id `"<plugin>_<device.id>"`.
@@ -98,6 +129,8 @@ Entities / devices v2 (`register_entity` extra fields):
 Diagnostics:
 - Hub → plugin `diagnostics { entry_id|null }` → any JSON (plugin redacts its own secrets).
 - `GET /api/plugins/:id/diagnostics?entry_id=` → `{ generated_at, hub_version, plugin, entries, data, logs }`; hub redacts again: secret-looking keys, schema `password` fields, and any known secret option value found anywhere in strings.
+- `GET /api/integrations/entries/:entry_id/diagnostics` → same file for plugin entries; built-in entries: `{ generated_at, hub_version, integration, entry, devices, entities[{entity_id, disabled, device_id, state, attributes}], data, oauth2? }` (same redaction).
+- Built-ins: optional `Integration::diagnostics(hub, entry) -> JSON` (`data`; 20 s timeout). Richer: Hue (bridge identity/firmware, key accepted), MQTT (connection, discovery counts, items), Zigbee2MQTT (bridge snapshot + trouble counts).
 
 ## Wire protocol
 
@@ -112,6 +145,7 @@ Line-delimited JSON on stdin/stdout. **stderr** is captured into plugin logs. Re
 | `flow_start` / `flow_step` (v2) | see SDK v2 | `FlowResult` |
 | `flow_abort` (v2, notification) | `{ "flow_id" }` | – |
 | `diagnostics` (v2) | `{ "entry_id" }` | any JSON |
+| `flow_start` entry flows (v2) | `+ "step_id", "entry": { "entry_id","title","options" }` | `FlowResult` |
 | `call_service` | `{ "domain","service","entity_ids":[...],"data":{...},"context" }` | any JSON (returned to caller as `response`) |
 | `event` (notification) | `{ "subscription": n, "event": Event }` | – |
 | `config_updated` (notification) | `{ "config": {...} }` | – |
@@ -124,6 +158,8 @@ Line-delimited JSON on stdin/stdout. **stderr** is captured into plugin logs. Re
 | `register_entity` | `{ "entity_id"?, "unique_id", "domain", "name", "icon"?, "device"?: { "id","name","manufacturer","model","sw_version" }, "area"?: "Living room", "attributes"?: {}, "state"?: "on" }` | `{ "entity_id" }` (hub picks id if omitted: `<domain>.<slug(name)>`) |
 | `set_state` | `{ "entity_id","state","attributes"?: {} , "merge"?: true }` | `State` |
 | `set_states` (v2) | `{ "states": [{ "entity_id","state","attributes"?,"merge"? }] }` | `{ "count","errors" }` |
+| `oauth2_token` (v2, `[oauth2]`) | `{ "entry_id" \| "flow_id", "force_refresh"? }` | `{ "access_token","token_type","expires_at"? }` |
+| `request_reauth` (v2) | `{ "entry_id","message"? }` | `{}`; entry → `reauth_required` |
 | `remove_entity` | `{ "entity_id" }` | `{}` |
 | `fire_event` | `{ "event_type","data" }` | `{}` |
 | `call_service` | `{ "domain","service","target"?:{...},"data"?:{} }` | `{ "changed_states","response" }` |
@@ -157,9 +193,9 @@ Errors: JSON-RPC error object `{ "code": -32000, "message": "..." }`.
 
 ## SDKs
 
-- Python: `sdk/python/alfred_plugin.py` (single file, stdlib only, asyncio). v2: entries, flows, `set_states`, diagnostics.
-- Node: `sdk/node/alfred-plugin.mjs` (single file, no deps). v1 only (v2 pending).
-- Rust: `crates/alfred-plugin` (tokio). v2: `on_setup_entry`, `on_flow`, `on_diagnostics`, `set_states`.
+- Python: `sdk/python/alfred_plugin.py` (single file, stdlib only, asyncio). v2: entries, flows (incl. entry flows: `flow.entry`, `flow.update_entry`), `set_states`, diagnostics, `oauth2_token`, `request_reauth`, `AuthFailed`.
+- Node: `sdk/node/alfred-plugin.mjs` (single file, no deps, Node ≥ 18). v2 parity: `onSetupEntry`, `flowStep`, entity v2 fields, `setStates`, `onDiagnostics`, `oauth2Token`, `requestReauth`, `AuthFailed`. Tests: `node --test sdk/node/test/*.test.mjs`.
+- Rust: `crates/alfred-plugin` (tokio). v2: `on_setup_entry`, `on_flow` (`Flow::entry`), `on_diagnostics`, `set_states`, `oauth2_token`, `flow_oauth2_token`, `request_reauth`, `auth_failed()`.
 - Fake hub `sdk/testing/fake_hub.py` speaks v2 (`flow`, `flow-step`, `entry-add`, `diag`).
 
 Example plugins: `plugins/examples/` (`openweather` = SDK v2 reference).

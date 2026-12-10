@@ -294,18 +294,24 @@ Blueprint = { "domain": "automation"|"script", "path", "name", "description", "a
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| POST | `/api/flows` | `{ "handler": domain, "source"?: "user"\|"discovery"\|…, "prefill"?: {} }` | `FlowView` |
+| POST | `/api/flows` | `{ "handler": domain, "source"?: "user"\|"discovery"\|"reauth"\|"reconfigure"\|"options", "prefill"?: {}, "entry_id"?, "redirect_uri"? }` | `FlowView` |
 | GET | `/api/flows/:flow_id` | – | `FlowView` (poll while `progress`; finished flows stay readable briefly) |
 | POST | `/api/flows/:flow_id` | `{ "input"?: {}, "next_step_id"? }` (menu pick = `next_step_id`) | `FlowView` |
 | DELETE | `/api/flows/:flow_id` | – | `{ "aborted": bool }`; then 404 |
 | PUT | `/api/plugin_entries/:entry_id` | `{ "title"?, "options"?, "enabled"? }` (`********` keeps secrets) | `ConfigEntry` (reloaded) |
 | DELETE | `/api/plugin_entries/:entry_id` | – | `{}`; entities + devices removed |
 | GET | `/api/plugins/:id/diagnostics` | `?entry_id=` | JSON attachment `{ generated_at, hub_version, plugin, entries, data, logs }`, redacted twice |
+| GET | `/api/integrations/entries/:entry_id/diagnostics` | – | JSON attachment; built-in: `{ generated_at, hub_version, integration, entry, devices, entities, data, oauth2? }`; plugin entry: plugin diagnostics; redacted; 404 unknown |
 
 - `FlowView` = `{ "flow_id","handler","source","type", …step fields, "entry"?: ConfigEntry }`; `type`: `form { step_id, schema, errors?, description?, placeholders?, last_step? }` · `menu { step_id, options:[{id,label}] }` · `progress { step_id, progress_action }` · `external { step_id, url }` · `create_entry { title, data }` (+ `entry` with `state`/`error`, secrets redacted) · `abort { reason, description? }`.
 - Start aborts at once: `single_instance_allowed`, `use_oauth_connect` (OAuth2 integrations: use `/api/oauth2/*`), `plugin_not_ready`. Unknown handler → 404.
 - `config_flow: true` integrations (Hue: address → press link button → entry; SDK v2 plugins) should be added through flows; the others also accept a flow (one form from `config_schema`) besides `POST /api/integrations/:domain/entries`.
 - Plugin status `incompatible` (+ `last_error`): API version / `min_hub` / built-in domain mismatch; never started.
+- Entry flows (`reauth` / `reconfigure` / `options`): need `entry_id` (handler taken from the entry); result merged into the entry's options, entry reloaded, same id / entities; 4xx when the domain has no such flow (`flows` caps in `/api/integrations`: `{ reauth, reconfigure, options }`).
+- Hub defaults: reauth = form of the schema's password fields, or OAuth sign-in again; options = form of declared option keys. Hue: reauth (link button), reconfigure (new bridge address).
+- OAuth sign-ins inside flows (plugins with `[oauth2]`, entry reauth): steps `oauth_app` (application credentials form) → `external` `oauth` (consent URL; send `redirect_uri` = this hub's `/api/oauth2/callback` on start). The callback (or `/api/oauth2/complete`, → `{ "flow": true }`) finishes the step; poll `GET /api/flows/:id` while `external`.
+- Entry `state`: `loaded`\|`failed`\|`not_loaded`\|`reauth_required`\|`disabled`; `reauth_required` (rejected credentials, revoked sign-in, plugin `request_reauth`) waits for the user (no retries); repairs fix link `#/integrations?reauth=<entry_id>`.
+- `/api/application_credentials` lists plugin `[oauth2]` domains too (`plugin: true`); PUT/DELETE accept them.
 
 OAuth2 integrations list `"oauth2": { "console_url","credentials": bool,"device": bool }` in `/api/integrations` (`device`: RFC 8628 sign-in, open link + confirm code; built-in public clients such as tado° need no application credentials) and `"link_state": "linked"|"reauth_required"|"not_linked"` per entry. Tokens live in hub storage (`oauth2/tokens/<entry_id>`), never in entry options; refreshed a minute before expiry, rotated refresh tokens stored on every refresh; a refused refresh (`invalid_grant`) sets `reauth_required` + a notification (UI: Reconnect).
 | GET | `/api/integrations/esphome/discover` | – (admin; ~5 s mDNS scan of `_esphomelib._tcp`) | `[{ "name","host","port" }]`, without devices whose host or `<name>.local` is already an `esphome` entry |

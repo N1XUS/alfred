@@ -196,23 +196,28 @@ Calls to services nobody owns are emulated: `switch|light|fan|input_boolean.turn
 | shutdown | `@p.on_shutdown` | `p.onShutdown(fn)` | `plugin.on_shutdown(f)` |
 | config change | `@p.on_config_updated` | `p.onConfigUpdated(fn)` | `plugin.on_config_updated(f)` |
 
-### SDK v2 (Python / Rust; manifest `api = "2"`, `multi_entry = true`, optional `config_flow = true`)
+### SDK v2 (Python / Node / Rust; manifest `api = "2"`, `multi_entry = true`, optional `config_flow = true`)
 
-| | Python | Rust |
-|---|---|---|
-| set up entry | `@p.on_setup_entry async def f(entry)`; `entry.options`, `entry.title`, `entry.data` (scratch) | `plugin.on_setup_entry(\|e: Entry\| async move {…})`; `e.get::<T>("key")` |
-| entry entity | `await entry.entity(domain, uid, name, device_class=, unit_of_measurement=, has_entity_name=True, device={…})` | `EntityConfig::new(..).entry(&e.entry_id).device_class("temperature").unit("°C")` |
-| entry poll | `entry.every(600, fn)` (cancelled on unload) | own task; stop in `on_unload_entry` |
-| unload | `@p.on_unload_entry` (optional) | `plugin.on_unload_entry(f)` |
-| flow step | `@p.flow_step("user") async def f(flow, data)` → `Flow.form/menu/progress/external/create_entry/abort(...)` | `plugin.on_flow(\|f: Flow\| async move {…})` → `FlowResult::form(..).error(k, msg)`, `FlowResult::create(title, json!)`, `FlowResult::abort(r)` |
-| flow state | `flow.context` (dict), `flow.discovery`, `flow.entries`, `flow.configured(k, v)` | `f.context` (`Arc<Mutex<Map>>`), `f.discovery`, `f.entries`, `f.configured(k, &v)` |
-| batch states | `await p.set_states([(eid, state, attrs?), …])` | `p.set_states(vec![StateUpdate::new(eid, s).attr(k, v)]).await?` |
-| diagnostics | `@p.on_diagnostics async def f(entry) -> dict` | `plugin.on_diagnostics(\|e: Option<Entry>\| async move {…})` |
+| | Python | Node | Rust |
+|---|---|---|---|
+| set up entry | `@p.on_setup_entry async def f(entry)`; `entry.options`, `entry.title`, `entry.data` (scratch) | `p.onSetupEntry(async (entry) => …)`; same fields | `plugin.on_setup_entry(\|e: Entry\| async move {…})`; `e.get::<T>("key")` |
+| entry entity | `await entry.entity(domain, uid, name, device_class=, unit_of_measurement=, has_entity_name=True, device={…})` | `await entry.entity({ domain, unique_id, name, device_class, unit_of_measurement, device })` | `EntityConfig::new(..).entry(&e.entry_id).device_class("temperature").unit("°C")` |
+| entry poll | `entry.every(600, fn)` (cancelled on unload) | `entry.every(600_000, fn)` (cleared on unload) | own task; stop in `on_unload_entry` |
+| unload | `@p.on_unload_entry` (optional) | `p.onUnloadEntry(fn)` | `plugin.on_unload_entry(f)` |
+| flow step | `@p.flow_step("user") async def f(flow, data)` → `Flow.form/menu/progress/external/create_entry/abort(...)` | `p.flowStep('user', async (flow, input) => Flow.form(…))` → `Flow.form/menu/progress/external/createEntry/abort` | `plugin.on_flow(\|f: Flow\| async move {…})` → `FlowResult::form(..).error(k, msg)`, `FlowResult::create(title, json!)`, `FlowResult::abort(r)` |
+| flow state | `flow.context` (dict), `flow.discovery`, `flow.entries`, `flow.configured(k, v)` | `flow.context` (object), same | `f.context` (`Arc<Mutex<Map>>`), `f.discovery`, `f.entries`, `f.configured(k, &v)` |
+| entry flows | `@p.flow_step("reconfigure")`; `flow.entry`; `flow.update_entry(data)` | `p.flowStep('reconfigure', …)`; `flow.entry`; `flow.updateEntry(data)` | `f.step_id == "reconfigure"`; `f.entry`; `FlowResult::create(title, data)` |
+| batch states | `await p.set_states([(eid, state, attrs?), …])` | `await p.setStates([[entity, state, attrs?], …])` | `p.set_states(vec![StateUpdate::new(eid, s).attr(k, v)]).await?` |
+| diagnostics | `@p.on_diagnostics async def f(entry) -> dict` | `p.onDiagnostics(async (entry) => ({…}))` | `plugin.on_diagnostics(\|e: Option<Entry>\| async move {…})` |
+| OAuth token | `await p.oauth2_token(entry \| flow, force_refresh=False)` | `await p.oauth2Token(entry \| flow, { forceRefresh })` | `p.oauth2_token(&id, force).await?` / `p.flow_oauth2_token(&flow)` |
+| bad credentials | `raise AuthFailed("…")`; running: `await p.request_reauth(entry, msg)` | `throw new AuthFailed('…')`; `await p.requestReauth(entry, msg)` | `Err(auth_failed("…"))`; `p.request_reauth(&id, msg).await?` |
 
 - Old hub (API 1): v2 entity metadata sent as attributes, `set_states` falls back to one `set_state` each.
 - `data is None` = step shown; dict = submitted. Return `Flow.form(..., errors={"field": "msg"})` to re-show with errors.
 - Duplicate check: `if flow.configured("host", host): return Flow.abort("already_configured")`.
 - Fake hub: `-e 'flow' -e 'flow-step user {"host": "10.0.0.2"}' -e 'diag'`; `-c '{…}'` becomes the first entry.
+- Entry flows: list the ones you answer in `entry_flows = ["reconfigure"]`; the first step id = the source; finish with `create_entry` (data merged into the entry's options, same entry id). Not listed → hub defaults: Reconnect = form of your `password` fields, Options = form of `option_keys`.
+- Cloud accounts: add `[oauth2]` (authorize/token URLs, scopes) — the hub asks the user for the OAuth app credentials, runs the sign-in, keeps and refreshes tokens; you call `oauth2_token` before each API call (`force_refresh` after a 401). A revoked sign-in → Reconnect runs the sign-in again. Never store tokens in options.
 
 Behaviour shared by all SDKs:
 - `initialize` is answered immediately (with the announced services), then your init runs. If init throws, the error is logged and the plugin exits non-zero (hub restarts it with backoff).
