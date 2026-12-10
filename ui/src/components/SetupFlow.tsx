@@ -1,5 +1,6 @@
 // Step-by-step setup flow (docs/api.md § Setup flows): form / menu / progress / external / create_entry / abort.
 // Renders Modal.Body + Modal.Footer; put it inside a Modal.Content. Starts the flow when mounted, aborts it on Cancel.
+// Entry flows (`entryId` + `source` reauth / reconfigure / options) change an existing entry instead of adding one.
 import { Icon } from "@rivetjs/kit/icon";
 import { signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
@@ -9,7 +10,7 @@ import { Modal } from "@rivetjs/ui/modal";
 import { Spinner } from "@rivetjs/ui/spinner";
 import { ChevronRight, CircleCheck, ExternalLink } from "lucide";
 import { errorMessage } from "../api/client.ts";
-import { abortText, flowsApi, type FlowStep } from "../api/flows.ts";
+import { abortText, flowsApi, type EntryFlowSource, type FlowStep } from "../api/flows.ts";
 import type { ConfigEntry, Dict } from "../api/types.ts";
 import { cleanValues, SchemaForm, schemaDefaults, validateSchema } from "./SchemaForm.tsx";
 
@@ -17,12 +18,18 @@ import { cleanValues, SchemaForm, schemaDefaults, validateSchema } from "./Schem
 const fill = (text: string | undefined, values?: Record<string, unknown>) =>
   (text ?? "").replace(/\{(\w+)\}/g, (m, k: string) => (values && values[k] !== undefined ? String(values[k]) : m));
 
+/** What a finished flow did, by source. */
+const DONE_TEXT: Record<string, string> = { reauth: "reconnected", reconfigure: "updated", options: "saved" };
+
 export function SetupFlow(props: {
-  /** Integration or plugin domain. */
-  handler: string;
+  /** Integration or plugin domain (new entries). */
+  handler?: string;
   /** Discovery values (source `discovery`). */
   prefill?: Dict;
-  /** Finished: the created entry (null when aborted / closed). */
+  /** Entry flows: the entry to reconnect / reconfigure / change options of. */
+  entryId?: string;
+  source?: EntryFlowSource;
+  /** Finished: the created / changed entry (null when aborted / closed). */
   onDone: (entry: ConfigEntry | null) => void;
 }) {
   const step = signal<FlowStep | null>(null);
@@ -54,7 +61,24 @@ export function SetupFlow(props: {
   };
 
   clientEffect(() => {
-    void run(() => flowsApi.start(untrack(() => props.handler), untrack(() => props.prefill)));
+    const entryId = untrack(() => props.entryId);
+    const source = untrack(() => props.source);
+    void run(() => (entryId && source ? flowsApi.startEntry(entryId, source) : flowsApi.start(untrack(() => props.handler) ?? "", untrack(() => props.prefill))));
+  });
+
+  // External (sign-in in another tab): the hub moves on when the provider redirects back; poll for it.
+  clientEffect(() => {
+    const s = step();
+    if (s?.type !== "external") return;
+    const id = setInterval(() => {
+      flowsApi
+        .get(s.flow_id)
+        .then((r) => {
+          if (untrack(step) === s && (r.type !== "external" || r.step_id !== s.step_id)) apply(r);
+        })
+        .catch(() => undefined);
+    }, 2000);
+    return () => clearInterval(id);
   });
 
   // Progress: the hub re-runs the step; poll for the result.
@@ -198,19 +222,27 @@ export function SetupFlow(props: {
                 </a>
               </div>
             );
-          if (s.type === "create_entry")
+          if (s.type === "create_entry") {
+            const bad = s.entry?.state === "failed" || s.entry?.state === "reauth_required";
             return (
               <div class="flex flex-col items-center gap-2 py-6 text-center">
-                <Icon icon={CircleCheck} size={32} class={s.entry?.state === "failed" ? "text-warning" : "text-success"} />
-                <p class="text-sm font-medium text-foreground">{s.title} added</p>
-                {s.entry?.state === "failed" && <p class="text-xs text-danger">{s.entry.error ?? "It failed to load; Alfred retries in the background."}</p>}
+                <Icon icon={CircleCheck} size={32} class={bad ? "text-warning" : "text-success"} />
+                <p class="text-sm font-medium text-foreground">
+                  {s.entry?.title ?? s.title} {DONE_TEXT[s.source] ?? "added"}
+                </p>
+                {bad && (
+                  <p class="text-xs text-danger">
+                    {s.entry?.error ?? (s.entry?.state === "reauth_required" ? "The login was rejected: use Reconnect." : "It failed to load; Alfred retries in the background.")}
+                  </p>
+                )}
               </div>
             );
+          }
           return (
             <Alert status="warning">
               <Alert.Indicator />
               <Alert.Content>
-                <Alert.Title>Not set up</Alert.Title>
+                <Alert.Title>{s.source in DONE_TEXT ? "Nothing changed" : "Not set up"}</Alert.Title>
                 <Alert.Description>{abortText(s.reason, s.description)}</Alert.Description>
               </Alert.Content>
             </Alert>
@@ -229,7 +261,13 @@ export function SetupFlow(props: {
             </Button>
             {(step()?.type === "form" || step()?.type === "external") && (
               <Button variant="primary" isPending={busy()} onPress={submit}>
-                {step()?.type === "external" ? "Continue" : step()?.type === "form" && (step() as { last_step?: boolean }).last_step ? "Add" : "Next"}
+                {step()?.type === "external"
+                  ? "Continue"
+                  : step()?.type === "form" && (step() as { last_step?: boolean }).last_step
+                    ? props.source
+                      ? "Save"
+                      : "Add"
+                    : "Next"}
               </Button>
             )}
           </>
