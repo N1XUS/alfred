@@ -20,6 +20,7 @@ import { entity, entityIds } from "../api/ws.ts";
 import { FIELD } from "./common.tsx";
 import { JsonField, StepList, TemplateField, type StepKind } from "./StepEditor.tsx";
 import { parseDuration } from "../lib/format.ts";
+import { EntityField } from "./EntityField.tsx";
 
 type Opts = Dict;
 
@@ -262,7 +263,6 @@ function Chosen(props: { values: string[]; label: (v: string) => string; onRemov
 function EntityPicker(props: { id: string; opts: Opts; multiple: boolean; value: () => unknown; onChange: (v: unknown) => void; placeholder?: string }) {
   const options = computed(() => matchingEntities(props.opts));
   const suggestions = computed(() => options().map((id) => ({ id })));
-  const draft = signal("");
   if (!props.multiple) {
     return (
       <SuggestInput
@@ -275,33 +275,16 @@ function EntityPicker(props: { id: string; opts: Opts; multiple: boolean; value:
       />
     );
   }
-  const add = () => {
-    const v = draft().trim();
-    if (!v) return;
-    const cur = asList(props.value());
-    if (!cur.includes(v)) props.onChange([...cur, v]);
-    draft.set("");
-  };
+  const matching = computed(() => new Set(options()));
   return (
-    <div class="flex flex-col gap-2">
-      <Chosen values={asList(props.value())} label={(v) => v} onRemove={(v) => props.onChange(asList(props.value()).filter((x) => x !== v))} />
-      <div class="flex gap-2">
-        <div class="min-w-0 flex-1" onKeyDown={(e: KeyboardEvent) => e.key === "Enter" && (e.preventDefault(), add())}>
-          <SuggestInput
-            id={props.id}
-            aria-label="Add an entity"
-            options={suggestions()}
-            placeholder="Add an entity…"
-            value={draft()}
-            onChange={(v) => draft.set(v)}
-            onPick={() => add()}
-          />
-        </div>
-        <Button size="sm" variant="secondary" onPress={add}>
-          Add
-        </Button>
-      </div>
-    </div>
+    <EntityField
+      id={props.id}
+      multiple
+      placeholder="Add an entity…"
+      filter={(id) => matching().has(id)}
+      value={() => asList(props.value())}
+      onChange={(v) => props.onChange(v ?? [])}
+    />
   );
 }
 

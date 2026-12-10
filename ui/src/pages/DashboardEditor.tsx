@@ -10,7 +10,7 @@ import { SuggestInput } from "../components/SuggestInput.tsx";
 import { TextArea } from "@rivetjs/ui/textarea";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Pencil, Plus, Save, Trash2, X } from "lucide";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Pencil, Plus, Save, Trash2 } from "lucide";
 import { api } from "../api/client.ts";
 import { areas, attempt, entityName } from "../api/store.ts";
 import type { Dashboard, DashboardCard, DashboardCardType, StatPeriod } from "../api/types.ts";
@@ -20,6 +20,7 @@ import { getWidget } from "../widgets/registry.ts";
 import type { WidgetChoice } from "../widgets/types.ts";
 import { WidgetPicker } from "../widgets/WidgetPicker.tsx";
 import { Tip } from "../components/Tip.tsx";
+import { EntityField } from "../components/EntityField.tsx";
 
 type View = Dashboard["views"][number];
 
@@ -483,85 +484,21 @@ function CardModal(props: { open: ReturnType<typeof signal<boolean>>; card: Dash
   );
 }
 
-/** Ordered entity list with an autocomplete input (datalist of entity ids). */
+/** Ordered entity list with an autocomplete input. */
 function EntityPicker(props: { value: () => string[]; onChange: (ids: string[]) => void; numericOnly?: boolean }) {
-  const text = signal("");
-  const options = computed(() =>
-    entityIds().filter((id) => !props.value().includes(id) && (!props.numericOnly || Number.isFinite(Number(entity(id)()?.state)) || id.startsWith("sensor."))),
-  );
-  const add = (raw: string) => {
-    const id = raw.trim();
-    if (!id || props.value().includes(id)) return;
-    if (!entityIds().includes(id)) {
-      toast.warning(`Unknown entity ${id}`);
-      return;
-    }
-    props.onChange([...props.value(), id]);
-    text.set("");
-  };
   return (
     <div class="flex flex-col gap-2">
       <span class="text-sm font-medium">Entities</span>
-      {() =>
-        props.value().length ? (
-          <ul class="flex flex-col divide-y divide-separator rounded-xl border border-separator">
-            {props.value().map((id, i) => (
-              <li class="flex items-center gap-2 px-3 py-1.5">
-                <div class="min-w-0 flex-1">
-                  <p class="truncate text-sm">{entityName(id)}</p>
-                  <p class="truncate font-mono text-[11px] text-muted">{id}</p>
-                </div>
-                <Tip label="Move up">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    isIconOnly
-                    aria-label={`Move ${id} up`}
-                    isDisabled={i === 0}
-                    onPress={() => props.onChange(move(props.value(), i, i - 1))}
-                  >
-                    <Icon icon={ArrowUp} size={12} />
-                  </Button>
-                </Tip>
-                <Tip label="Remove">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    isIconOnly
-                    aria-label={`Remove ${id}`}
-                    onPress={() => props.onChange(props.value().filter((x) => x !== id))}
-                  >
-                    <Icon icon={X} size={12} />
-                  </Button>
-                </Tip>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p class="text-xs text-muted">No entities yet.</p>
-        )
-      }
-      <form
-        class="flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          add(text());
-        }}
-      >
-        <SuggestInput
-          aria-label="Add entity"
-          class="flex-1"
-          options={options().map((id) => ({ id, label: entityName(id) }))}
-          placeholder="Type to search, e.g. light.kitchen"
-          value={text()}
-          onChange={(v) => text.set(v)}
-          onPick={(id) => add(id)}
-        />
-        <Button type="submit" variant="secondary">
-          <Icon icon={Plus} size={14} />
-          Add
-        </Button>
-      </form>
+      <EntityField
+        multiple
+        reorder
+        strict
+        emptyText="No entities yet."
+        placeholder="Type to search, e.g. light.kitchen"
+        filter={(id) => !props.numericOnly || Number.isFinite(Number(entity(id)()?.state)) || id.startsWith("sensor.")}
+        value={props.value}
+        onChange={(v) => props.onChange(Array.isArray(v) ? v : [])}
+      />
     </div>
   );
 }

@@ -1,12 +1,13 @@
-// Entity id input(s) for schema forms: an autocomplete over the live entity ids, optionally limited to domains.
-// Single: one input. Multiple: an ordered list of chosen entities plus an "add" input.
+// Entity id input(s): an autocomplete over the live entity ids, optionally limited to domains or a filter.
+// Single: one input. Multiple: the chosen entities (a list, optionally reorderable, or chips) plus an "add" input.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
 import { Button } from "@rivetjs/ui/button";
-import { Plus, X } from "lucide";
+import { toast } from "@rivetjs/ui/toast";
+import { ArrowUp, Plus, X } from "lucide";
 import { domainOf, entityName } from "../api/store.ts";
 import { entityIds } from "../api/ws.ts";
-import { SuggestInput } from "./SuggestInput.tsx";
+import { SuggestInput, type Suggestion } from "./SuggestInput.tsx";
 import { Tip } from "./Tip.tsx";
 
 /** `["a.b", …]` from a list or a comma separated string. */
@@ -20,23 +21,47 @@ function entityList(v: unknown): string[] {
   return [];
 }
 
+const move = (l: string[], i: number, j: number): string[] => {
+  const next = [...l];
+  const [x] = next.splice(i, 1);
+  next.splice(j, 0, x);
+  return next;
+};
+
 export function EntityField(props: {
-  id: string;
+  id?: string;
   domains?: string[];
+  /** Extra condition on the suggested entity ids. */
+  filter?: (id: string) => boolean;
+  /** Suggestions to offer instead of the live entity ids (`domains` / `filter` do not apply). */
+  options?: () => Suggestion[];
   multiple?: boolean;
   value: () => unknown;
+  /** Multiple: `undefined` when the last entity is removed. */
   onChange: (v: string | string[] | undefined) => void;
   invalid?: boolean;
+  /** Multiple: how the chosen entities show. */
+  variant?: "list" | "chips";
+  /** Multiple, list: move-up buttons. */
+  reorder?: boolean;
+  /** Multiple: text while nothing is chosen. */
+  emptyText?: string;
+  /** Multiple: refuse ids that are not known entities (or not among `options`). */
+  strict?: boolean;
+  placeholder?: string;
 }) {
   const chosen = computed(() => entityList(props.value()));
-  const options = computed(() =>
-    entityIds()
-      .filter((id) => !props.domains?.length || props.domains.includes(domainOf(id)))
-      .filter((id) => !props.multiple || !chosen().includes(id))
-      .sort(),
+  const suggestions = computed(() =>
+    props.options
+      ? props.options().filter((o) => !props.multiple || !chosen().includes(o.id))
+      : entityIds()
+          .filter((id) => !props.domains?.length || props.domains.includes(domainOf(id)))
+          .filter((id) => !props.filter || props.filter(id))
+          .filter((id) => !props.multiple || !chosen().includes(id))
+          .sort()
+          .map((id) => ({ id, label: entityName(id) })),
   );
   const draft = signal("");
-  const suggestions = computed(() => options().map((id) => ({ id, label: entityName(id) })));
   const placeholder = () => (props.domains?.length ? `${props.domains[0]}.…` : "domain.object_id");
   if (!props.multiple) {
     return (
@@ -44,7 +69,7 @@ export function EntityField(props: {
         id={props.id}
         aria-label="Entity"
         options={suggestions()}
-        placeholder={placeholder()}
+        placeholder={props.placeholder ?? placeholder()}
         isInvalid={props.invalid}
         value={String(props.value() ?? "")}
         onChange={(raw) => {
@@ -54,41 +79,60 @@ export function EntityField(props: {
       />
     );
   }
+  const set = (next: string[]) => props.onChange(next.length ? next : undefined);
   const add = () => {
     const v = draft().trim();
     if (!v || chosen().includes(v)) return;
-    props.onChange([...chosen(), v]);
+    if (props.strict && !(props.options ? props.options().some((o) => o.id === v) : entityIds().includes(v))) {
+      toast.warning(`Unknown entity ${v}`);
+      return;
+    }
+    set([...chosen(), v]);
     draft.set("");
   };
+  const remove = (id: string) => set(chosen().filter((x) => x !== id));
   return (
     <div class="flex flex-col gap-2">
       {() =>
-        chosen().length ? (
-          <ul class="flex flex-col divide-y divide-separator rounded-xl border border-separator">
+        !chosen().length ? (
+          props.emptyText ? <p class="text-xs text-muted">{props.emptyText}</p> : null
+        ) : props.variant === "chips" ? (
+          <ul class="flex flex-wrap gap-1.5">
             {chosen().map((id) => (
-              <li class="flex items-center gap-2 px-3 py-1.5">
-                <div class="min-w-0 flex-1">
-                  <p class="truncate text-sm">{entityName(id)}</p>
-                  <p class="truncate font-mono text-[11px] text-muted">{id}</p>
-                </div>
+              <li class="flex items-center gap-1 rounded-full bg-surface-secondary py-0.5 pl-3 pr-1 text-xs">
+                <span class="max-w-[16rem] truncate">{entityName(id)}</span>
                 <Tip label="Remove">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    isIconOnly
-                    aria-label={`Remove ${id}`}
-                    onPress={() => {
-                      const next = chosen().filter((x) => x !== id);
-                      props.onChange(next.length ? next : undefined);
-                    }}
-                  >
+                  <Button size="sm" variant="ghost" isIconOnly class="size-6 min-w-0" aria-label={`Remove ${entityName(id)}`} onPress={() => remove(id)}>
                     <Icon icon={X} size={12} />
                   </Button>
                 </Tip>
               </li>
             ))}
           </ul>
-        ) : null
+        ) : (
+          <ul class="flex flex-col divide-y divide-separator rounded-xl border border-separator">
+            {chosen().map((id, i) => (
+              <li class="flex items-center gap-2 px-3 py-1.5">
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-sm">{entityName(id)}</p>
+                  <p class="truncate font-mono text-[11px] text-muted">{id}</p>
+                </div>
+                {props.reorder && (
+                  <Tip label="Move up">
+                    <Button size="sm" variant="ghost" isIconOnly aria-label={`Move ${id} up`} isDisabled={i === 0} onPress={() => set(move(chosen(), i, i - 1))}>
+                      <Icon icon={ArrowUp} size={12} />
+                    </Button>
+                  </Tip>
+                )}
+                <Tip label="Remove">
+                  <Button size="sm" variant="ghost" isIconOnly aria-label={`Remove ${id}`} onPress={() => remove(id)}>
+                    <Icon icon={X} size={12} />
+                  </Button>
+                </Tip>
+              </li>
+            ))}
+          </ul>
+        )
       }
       <div class="flex gap-2">
         <div class="min-w-0 flex-1" onKeyDown={(e: KeyboardEvent) => e.key === "Enter" && (e.preventDefault(), add())}>
@@ -96,7 +140,7 @@ export function EntityField(props: {
             id={props.id}
             aria-label="Add entity"
             options={suggestions()}
-            placeholder={`Add ${placeholder()}`}
+            placeholder={props.placeholder ?? `Add ${placeholder()}`}
             isInvalid={props.invalid}
             value={draft()}
             onChange={(v) => draft.set(v)}

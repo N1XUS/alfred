@@ -5,12 +5,11 @@ import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { BarChart } from "@rivetjs/ui/chart";
-import { Pick } from "../components/Pick.tsx";
 import { Segment } from "@rivetjs/ui/segment";
 import { Skeleton } from "@rivetjs/ui/skeleton";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
-import { ChevronLeft, ChevronRight, Droplet, Flame, PlugZap, Settings2, SolarPanel, Sun, Upload, Wallet, X, Zap } from "lucide";
+import { ChevronLeft, ChevronRight, Droplet, Flame, PlugZap, Settings2, SolarPanel, Sun, Upload, Wallet, Zap } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
 import { attempt, entityName, isAdmin } from "../api/store.ts";
 import { ENERGY_KEYS, type EnergyConfig, type EnergyKey, type EnergyPeriod, type EnergySummary, type StatMeta } from "../api/types.ts";
@@ -25,6 +24,7 @@ import { Disclosure } from "@rivetjs/ui/disclosure";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
 import { getTariff, setTariff, unitFor } from "../api/tariff.ts";
 import { SmartCharging } from "../components/energy/SmartCharging.tsx";
+import { EntityField } from "../components/EntityField.tsx";
 
 type RangeKind = "day" | "week" | "month" | "year";
 const PERIOD_OF: Record<RangeKind, EnergyPeriod> = {
@@ -488,54 +488,17 @@ function Section(props: { title: string; hint: string; open: ReturnType<typeof s
 }
 
 function SourcePicker(props: { label: string; value: () => string[]; options: () => StatMeta[]; onChange: (ids: string[]) => void }) {
-  const pick = signal("");
-  const items = computed(() => [
-    {
-      value: "",
-      label: "Add a sensor…",
-    },
-    ...props
-      .options()
-      .filter((m) => !props.value().includes(m.entity_id))
-      .map((m) => ({
-        value: m.entity_id,
-        label: `${m.name || m.entity_id}${m.unit ? ` (${m.unit})` : ""}`,
-      })),
-  ]);
   return (
     <div class="flex flex-col gap-2">
-      {() =>
-        props.value().length ? (
-          <ul class="flex flex-wrap gap-1.5">
-            {props.value().map((id) => (
-              <li class="flex items-center gap-1 rounded-full bg-surface-secondary py-0.5 pl-3 pr-1 text-xs">
-                <span class="max-w-[16rem] truncate">{entityName(id)}</span>
-                <Tip label="Remove">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    isIconOnly
-                    class="size-6 min-w-0"
-                    aria-label={`Remove ${entityName(id)}`}
-                    onPress={() => props.onChange(props.value().filter((x) => x !== id))}
-                  >
-                    <Icon icon={X} size={12} />
-                  </Button>
-                </Tip>
-              </li>
-            ))}
-          </ul>
-        ) : null
-      }
-      <Pick
-        variant={FIELD}
-        label={props.label}
-        items={items()}
-        value={pick}
-        onChange={(v: string) => {
-          if (v) props.onChange([...props.value(), v]);
-          pick.set("");
-        }}
+      <span class="text-sm font-medium">{props.label}</span>
+      <EntityField
+        multiple
+        strict
+        variant="chips"
+        placeholder="Add a sensor…"
+        options={() => props.options().map((m) => ({ id: m.entity_id, label: `${m.name || m.entity_id}${m.unit ? ` (${m.unit})` : ""}` }))}
+        value={props.value}
+        onChange={(v) => props.onChange(Array.isArray(v) ? v : [])}
       />
     </div>
   );
