@@ -5,6 +5,7 @@
 use super::model::{category as cat, ch, info_service, svc, Accessory, Bind, Char, Format, Service, EV, PR, PW};
 use crate::core::features as f;
 use crate::core::{Hub, State};
+use crate::integrations::light::color::{kelvin_to_mired, mired_to_kelvin, rgb_to_hs_exact};
 use serde_json::{json, Map, Value};
 
 /// A service call produced by a controller write.
@@ -121,7 +122,7 @@ fn light_modes(s: &State) -> (bool, bool, bool) {
 fn mired_range(s: &State) -> (f64, f64) {
     let min_k = s.attr_f64("min_color_temp_kelvin").unwrap_or(2000.0).max(1000.0);
     let max_k = s.attr_f64("max_color_temp_kelvin").unwrap_or(6500.0).max(min_k + 1.0);
-    let (lo, hi) = ((1e6 / max_k).round().max(50.0), (1e6 / min_k).round().min(1000.0));
+    let (lo, hi) = (kelvin_to_mired(max_k).round().max(50.0), kelvin_to_mired(min_k).round().min(1000.0));
     // A device reporting absurd kelvin limits must not yield lo > hi.
     (lo.min(hi), hi.max(lo))
 }
@@ -484,25 +485,6 @@ fn is_on(s: &State) -> bool {
     }
 }
 
-/// RGB (0-255) → (hue°, saturation %).
-pub fn rgb_to_hs(r: f64, g: f64, b: f64) -> (f64, f64) {
-    let (r, g, b) = (r / 255.0, g / 255.0, b / 255.0);
-    let max = r.max(g).max(b);
-    let min = r.min(g).min(b);
-    let d = max - min;
-    let h = if d == 0.0 {
-        0.0
-    } else if max == r {
-        60.0 * (((g - b) / d).rem_euclid(6.0))
-    } else if max == g {
-        60.0 * ((b - r) / d + 2.0)
-    } else {
-        60.0 * ((r - g) / d + 4.0)
-    };
-    let s = if max == 0.0 { 0.0 } else { d / max * 100.0 };
-    (h, s)
-}
-
 fn hs(s: &State) -> Option<(f64, f64)> {
     if let Some(a) = s.attributes.get("hs_color").and_then(Value::as_array) {
         if let (Some(h), Some(sat)) = (a.first().and_then(Value::as_f64), a.get(1).and_then(Value::as_f64)) {
@@ -511,7 +493,7 @@ fn hs(s: &State) -> Option<(f64, f64)> {
     }
     let a = s.attributes.get("rgb_color").and_then(Value::as_array)?;
     let v: Vec<f64> = a.iter().filter_map(Value::as_f64).collect();
-    (v.len() >= 3).then(|| rgb_to_hs(v[0], v[1], v[2]))
+    (v.len() >= 3).then(|| rgb_to_hs_exact([v[0], v[1], v[2]]))
 }
 
 fn alarm_index(state: &str) -> Option<u8> {
@@ -540,7 +522,7 @@ pub fn read(acc: &Accessory, role: &str, s: &State) -> Value {
         "saturation" => json!(hs(s).map_or(0.0, |x| x.1)),
         "color_temp" => {
             let (lo, hi) = mired_range(s);
-            json!(s.attr_f64("color_temp_kelvin").filter(|k| *k > 0.0).map_or(lo, |k| crate::integrations::clamp_between((1e6 / k).round(), lo, hi)))
+            json!(s.attr_f64("color_temp_kelvin").filter(|k| *k > 0.0).map_or(lo, |k| crate::integrations::clamp_between(kelvin_to_mired(k).round(), lo, hi)))
         }
         "speed" => json!(if is_on(s) { s.attr_f64("percentage").unwrap_or(100.0) } else { 0.0 }),
         "direction" => json!(i32::from(s.attributes.get("direction").and_then(Value::as_str) == Some("reverse"))),
@@ -700,7 +682,7 @@ pub fn write(acc: &Accessory, s: &State, writes: &[(&str, Value)], cur: &dyn Fn(
                 let sv = sat.or_else(|| cur("saturation")).map_or(0.0, |v| num(&v));
                 data.insert("hs_color".into(), json!([h, sv]));
             } else if let Some(m) = ct.map(|v| num(&v)).filter(|m| *m > 0.0) {
-                data.insert("color_temp_kelvin".into(), json!((1e6 / m).round()));
+                data.insert("color_temp_kelvin".into(), json!(mired_to_kelvin(m).round()));
             }
             if on == Some(true) || !data.is_empty() {
                 out.push(Call { domain: "light".into(), service: "turn_on".into(), entity_id: id.into(), data });

@@ -129,6 +129,23 @@ fn maps_extended_color_light() {
 }
 
 #[test]
+fn light_command_shared_parser() {
+    // Gained via LightCmd: color_temp mireds, float rgb, brightness steps.
+    let n = nodes();
+    let l = &n[&1];
+    let s = &map::discover(l)[0];
+    let ct = map::command(l, s, "turn_on", &data(json!({"color_temp": 250}))).unwrap();
+    assert_eq!(dev(&ct[0]).1["colorTemperatureMireds"], json!(250));
+    let rgb = map::command(l, s, "turn_on", &data(json!({"rgb_color": [0.0, 255.0, 0.0]}))).unwrap();
+    assert_eq!(dev(&rgb[0]).1["hue"], json!(85));
+    // Current brightness 128 (+10 → 138 → level 137).
+    let step = map::command(l, s, "turn_on", &data(json!({"brightness_step": 10}))).unwrap();
+    assert_eq!(dev(&step[0]), ("MoveToLevelWithOnOff", json!({"level": 137, "transitionTime": 0, "optionsMask": 0, "optionsOverride": 0})));
+    let off = map::command(l, s, "turn_on", &data(json!({"brightness_step_pct": -100}))).unwrap();
+    assert_eq!(dev(&off[0]), ("Off", json!({})));
+}
+
+#[test]
 fn maps_plug_with_energy() {
     let n = nodes();
     let p = &n[&2];

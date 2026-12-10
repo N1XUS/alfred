@@ -5,7 +5,7 @@
 //! "Scan network" button (never periodic).
 
 use crate::core::{features, Attributes, Context, Hub, STATE_UNAVAILABLE};
-use crate::integrations::mqtt::discovery::{hs_to_rgb, rgb_to_hs, xy_to_rgb};
+use crate::integrations::light::color::{hs_to_rgb, kelvin_to_mired, rgb_to_hs};
 use anyhow::{bail, Result};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
@@ -49,90 +49,7 @@ impl ScanFound {
 
 // ---------------------------------------------------------------- light commands
 
-/// A parsed `light.turn_on` / `light.turn_off` call (HA field names).
-#[derive(Debug, Default, Clone, PartialEq)]
-pub struct LightCmd {
-    /// false for `turn_off` (and `turn_on` with brightness 0).
-    pub on: bool,
-    /// Absolute brightness 1..=255 (steps applied to the current value).
-    pub brightness: Option<u8>,
-    /// Hue 0-360, saturation 0-100.
-    pub hs: Option<(f64, f64)>,
-    /// RGB at full value (from `rgb_color`, or derived from hs / xy).
-    pub rgb: Option<[u8; 3]>,
-    pub kelvin: Option<u32>,
-    pub effect: Option<String>,
-    /// Seconds.
-    pub transition: Option<f64>,
-    /// `short` | `long`.
-    pub flash: Option<String>,
-}
-
-fn num(data: &Map<String, Value>, k: &str) -> Option<f64> {
-    data.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str()?.trim().parse().ok())).filter(|f| f.is_finite())
-}
-
-fn pair(data: &Map<String, Value>, k: &str) -> Option<(f64, f64)> {
-    let a = data.get(k)?.as_array()?;
-    Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?))
-}
-
-impl LightCmd {
-    /// Parse `turn_on` / `turn_off` data. `current` is the light's current
-    /// brightness (for `brightness_step*`).
-    pub fn parse(service: &str, data: &Map<String, Value>, current: Option<u8>) -> Result<Self> {
-        let mut c = LightCmd { transition: num(data, "transition").map(|t| t.max(0.0)), ..Default::default() };
-        match service {
-            "turn_off" => return Ok(c),
-            "turn_on" => c.on = true,
-            other => bail!("light.{other} is not supported"),
-        }
-        let cur = current.unwrap_or(255) as f64;
-        let bri = num(data, "brightness")
-            .or_else(|| num(data, "brightness_pct").map(|p| p * 255.0 / 100.0))
-            .or_else(|| num(data, "brightness_step").map(|s| cur + s))
-            .or_else(|| num(data, "brightness_step_pct").map(|s| cur + s * 255.0 / 100.0));
-        if let Some(b) = bri {
-            let b = b.round().clamp(0.0, 255.0) as u8;
-            if b == 0 {
-                c.on = false;
-                return Ok(c);
-            }
-            c.brightness = Some(b);
-        }
-        if let Some(rgb) = data.get("rgb_color").and_then(Value::as_array).filter(|a| a.len() >= 3) {
-            let v: Vec<i64> = rgb.iter().take(3).map(|x| x.as_f64().unwrap_or(0.0).round().clamp(0.0, 255.0) as i64).collect();
-            let (h, s) = rgb_to_hs([v[0], v[1], v[2]]);
-            c.hs = Some((h, s));
-            c.rgb = Some([v[0] as u8, v[1] as u8, v[2] as u8]);
-        } else if let Some((h, s)) = pair(data, "hs_color") {
-            let (h, s) = (h.rem_euclid(360.0), s.clamp(0.0, 100.0));
-            c.hs = Some((h, s));
-            c.rgb = Some(hs_to_rgb(h, s).map(|x| x as u8));
-        } else if let Some((x, y)) = pair(data, "xy_color") {
-            let rgb = xy_to_rgb(x, y);
-            c.hs = Some(rgb_to_hs(rgb));
-            c.rgb = Some(rgb.map(|x| x as u8));
-        }
-        let kelvin = num(data, "color_temp_kelvin").or_else(|| num(data, "kelvin")).or_else(|| num(data, "color_temp").filter(|m| *m > 0.0).map(|m| 1e6 / m));
-        if let (Some(k), None) = (kelvin, c.hs) {
-            c.kelvin = Some(k.round().clamp(1000.0, 12000.0) as u32);
-        }
-        c.effect = data.get("effect").and_then(Value::as_str).map(str::to_owned).filter(|s| !s.is_empty());
-        c.flash = data.get("flash").and_then(Value::as_str).map(str::to_owned);
-        Ok(c)
-    }
-
-    /// Brightness as a percentage (1-100).
-    pub fn brightness_pct(&self) -> Option<u8> {
-        self.brightness.map(|b| ((b as f64) * 100.0 / 255.0).round().clamp(1.0, 100.0) as u8)
-    }
-
-    /// Only an on/off change (no brightness, color or effect).
-    pub fn is_plain_on(&self) -> bool {
-        self.brightness.is_none() && self.hs.is_none() && self.kelvin.is_none() && self.effect.is_none()
-    }
-}
+pub use super::light::LightCmd;
 
 /// 0-255 brightness from a percentage.
 pub fn pct_to_255(p: f64) -> u8 {
@@ -208,8 +125,8 @@ pub fn light_attrs(caps: &LightCaps, st: &LightState) -> Attributes {
     if modes.contains(&"color_temp") {
         a.insert("min_color_temp_kelvin".into(), json!(caps.min_kelvin));
         a.insert("max_color_temp_kelvin".into(), json!(caps.max_kelvin));
-        a.insert("min_mireds".into(), json!((1e6 / caps.max_kelvin.max(1) as f64).round() as i64));
-        a.insert("max_mireds".into(), json!((1e6 / caps.min_kelvin.max(1) as f64).round() as i64));
+        a.insert("min_mireds".into(), json!(kelvin_to_mired(caps.max_kelvin.max(1) as f64).round() as i64));
+        a.insert("max_mireds".into(), json!(kelvin_to_mired(caps.min_kelvin.max(1) as f64).round() as i64));
     }
     if !st.on {
         return a;
@@ -234,7 +151,7 @@ pub fn light_attrs(caps: &LightCaps, st: &LightState) -> Attributes {
             if let Some(k) = st.kelvin {
                 let k = k.clamp(caps.min_kelvin.min(caps.max_kelvin), caps.max_kelvin.max(caps.min_kelvin));
                 a.insert("color_temp_kelvin".into(), json!(k));
-                a.insert("color_temp".into(), json!((1e6 / k.max(1) as f64).round() as i64));
+                a.insert("color_temp".into(), json!(kelvin_to_mired(k.max(1) as f64).round() as i64));
                 // Like HA: the equivalent color too (renderers / glow need it).
                 let rgb = kelvin_to_rgb(k);
                 let (h, s) = rgb_to_hs(rgb.map(i64::from));
@@ -461,31 +378,6 @@ pub fn aes128_cbc_decrypt(key: &[u8; 16], iv: &[u8; 16], data: &[u8]) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn d(v: Value) -> Map<String, Value> {
-        v.as_object().cloned().unwrap()
-    }
-
-    #[test]
-    fn parse_light_commands() {
-        let c = LightCmd::parse("turn_on", &d(json!({"brightness_pct": 50, "transition": 2})), None).unwrap();
-        assert_eq!((c.on, c.brightness, c.transition, c.brightness_pct()), (true, Some(128), Some(2.0), Some(50)));
-        let c = LightCmd::parse("turn_on", &d(json!({"rgb_color": [255, 0, 0]})), None).unwrap();
-        assert_eq!((c.hs, c.rgb), (Some((0.0, 100.0)), Some([255, 0, 0])));
-        let c = LightCmd::parse("turn_on", &d(json!({"hs_color": [120, 100]})), None).unwrap();
-        assert_eq!(c.rgb, Some([0, 255, 0]));
-        let c = LightCmd::parse("turn_on", &d(json!({"color_temp": 250})), None).unwrap();
-        assert_eq!(c.kelvin, Some(4000));
-        let c = LightCmd::parse("turn_on", &d(json!({"brightness_step_pct": -10})), Some(100)).unwrap();
-        assert_eq!(c.brightness, Some(75));
-        assert!(!LightCmd::parse("turn_on", &d(json!({"brightness": 0})), None).unwrap().on);
-        assert!(!LightCmd::parse("turn_off", &Map::new(), None).unwrap().on);
-        assert!(LightCmd::parse("turn_on", &Map::new(), None).unwrap().is_plain_on());
-        assert!(LightCmd::parse("blink", &Map::new(), None).is_err());
-        let c = LightCmd::parse("turn_on", &d(json!({"effect": "Rainbow", "xy_color": [0.7, 0.3]})), None).unwrap();
-        assert_eq!(c.effect.as_deref(), Some("Rainbow"));
-        assert!(c.hs.is_some());
-    }
 
     #[test]
     fn light_attributes() {

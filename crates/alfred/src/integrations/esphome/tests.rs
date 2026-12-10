@@ -347,6 +347,23 @@ fn light_modes_and_color_temp() {
 }
 
 #[test]
+fn light_command_shared_parser() {
+    // Gained via LightCmd: kelvin / mireds, hs / xy colours, brightness steps.
+    let info = Info::Light(ListEntitiesLightResponse { key: 2, ..Default::default() });
+    let c: LightCommandRequest = cmd(&info, "turn_on", json!({"color_temp": 250}), id::LIGHT_COMMAND);
+    assert!(c.has_color_temperature && (c.color_temperature - 250.0).abs() < 1e-3);
+    let c: LightCommandRequest = cmd(&info, "turn_on", json!({"kelvin": 2000}), id::LIGHT_COMMAND);
+    assert!(c.has_color_temperature && (c.color_temperature - 500.0).abs() < 1e-3);
+    let c: LightCommandRequest = cmd(&info, "turn_on", json!({"hs_color": [120, 100]}), id::LIGHT_COMMAND);
+    assert!(c.has_rgb && c.red == 0.0 && c.green == 1.0 && c.blue == 0.0);
+    let now = chrono::Utc::now();
+    let cur = State { entity_id: "light.l".into(), state: "on".into(), attributes: data(json!({"brightness": 100})), last_changed: now, last_updated: now, context: Context::new() };
+    let (_, b) = build_command(&info, "turn_on", &data(json!({"brightness_step": 2})), Some(&cur)).unwrap();
+    let c = decode::<LightCommandRequest>(&b).unwrap();
+    assert!(c.has_brightness && (c.brightness - 102.0 / 255.0).abs() < 1e-6);
+}
+
+#[test]
 fn fan_mapping() {
     let info = Info::Fan(ListEntitiesFanResponse { key: 4, supports_speed: true, supported_speed_count: 3, supports_oscillation: true, supports_direction: true, ..Default::default() });
     {

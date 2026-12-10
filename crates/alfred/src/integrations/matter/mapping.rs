@@ -4,7 +4,8 @@
 
 use super::model::*;
 use crate::core::Attributes;
-use crate::integrations::mqtt::discovery::{hs_to_rgb, rgb_to_hs, rgb_to_xy, xy_to_rgb};
+use crate::integrations::light::color::{hs_to_rgb, kelvin_to_mired, mired_to_kelvin, rgb_to_hs, rgb_to_xy, xy_to_rgb};
+use crate::integrations::light::LightCmd;
 use crate::integrations::zwave_js::discovery::fmt_num;
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Map, Value};
@@ -213,7 +214,7 @@ pub fn color_modes(node: &MNode, ep: u16) -> Vec<&'static str> {
 }
 
 fn mireds_to_k(m: f64) -> i64 {
-    (1e6 / m.max(1.0)).round() as i64
+    mired_to_kelvin(m.max(1.0)).round() as i64
 }
 
 pub fn system_mode(raw: i64) -> Option<&'static str> {
@@ -493,11 +494,6 @@ fn num(d: &Map<String, Value>, k: &str) -> Option<f64> {
     d.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()))
 }
 
-fn pair(d: &Map<String, Value>, k: &str) -> Option<(f64, f64)> {
-    let a: Vec<f64> = d.get(k)?.as_array()?.iter().filter_map(Value::as_f64).collect();
-    (a.len() == 2).then(|| (a[0], a[1]))
-}
-
 fn dc(endpoint: u16, cluster: u32, command: &'static str, payload: Value) -> Cmd {
     Cmd::Device { endpoint, cluster, command, payload, timed_ms: None }
 }
@@ -517,34 +513,35 @@ pub fn command(node: &MNode, spec: &MSpec, service: &str, data: &Map<String, Val
         (MKind::Light, "turn_on") => {
             let modes = color_modes(node, ep);
             let mut v = vec![];
-            let rgb = data.get("rgb_color").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_i64).collect::<Vec<_>>()).filter(|a| a.len() == 3).map(|a| [a[0], a[1], a[2]]);
-            let hs = pair(data, "hs_color").or_else(|| rgb.map(rgb_to_hs));
-            let xy = pair(data, "xy_color");
-            if let Some((x, y)) = xy.filter(|_| modes.contains(&"xy")) {
-                v.push(dc(ep, CL_COLOR, "MoveToColor", opts(json!({ "colorX": (x * 65536.0).round() as i64, "colorY": (y * 65536.0).round() as i64 }))));
-            } else if let Some((h, s)) = hs.or_else(|| xy.map(|(x, y)| rgb_to_hs(xy_to_rgb(x, y)))) {
+            let on = node.attr(ep, CL_ON_OFF, 0).and_then(Value::as_bool) == Some(true);
+            let cur = node.num(ep, CL_LEVEL, 0).filter(|_| on).map(|l| (l.clamp(1.0, 254.0) * 255.0 / 254.0).round() as u8);
+            let c = LightCmd::parse(service, data, cur)?;
+            if !c.on {
+                return Ok(vec![dc(ep, CL_ON_OFF, "Off", json!({}))]);
+            }
+            let move_xy = |(x, y): (f64, f64)| dc(ep, CL_COLOR, "MoveToColor", opts(json!({ "colorX": (x * 65536.0).round() as i64, "colorY": (y * 65536.0).round() as i64 })));
+            if let Some(xy) = c.xy.filter(|_| modes.contains(&"xy")) {
+                v.push(move_xy(xy));
+            } else if let Some((h, s)) = c.hs {
                 if modes.contains(&"hs") {
                     v.push(dc(ep, CL_COLOR, "MoveToHueAndSaturation", opts(json!({ "hue": (h / 360.0 * 254.0).round().clamp(0.0, 254.0) as i64, "saturation": (s / 100.0 * 254.0).round().clamp(0.0, 254.0) as i64 }))));
                 } else if modes.contains(&"xy") {
-                    let (x, y) = rgb_to_xy(hs_to_rgb(h, s));
-                    v.push(dc(ep, CL_COLOR, "MoveToColor", opts(json!({ "colorX": (x * 65536.0).round() as i64, "colorY": (y * 65536.0).round() as i64 }))));
+                    v.push(move_xy(rgb_to_xy(hs_to_rgb(h, s))));
                 } else {
                     bail!("{} does not support color", spec.name);
                 }
-            } else if let Some(k) = num(data, "color_temp_kelvin").or_else(|| num(data, "kelvin")).or_else(|| num(data, "color_temp").map(|m| 1e6 / m.max(1.0))) {
+            } else if let Some(k) = c.kelvin {
                 if !modes.contains(&"color_temp") {
                     bail!("{} does not support color temperature", spec.name);
                 }
                 let lo = node.num(ep, CL_COLOR, 16395).filter(|v| *v > 0.0).unwrap_or(153.0);
                 let hi = node.num(ep, CL_COLOR, 16396).filter(|v| *v > 0.0).unwrap_or(500.0);
-                let m = crate::integrations::clamp_between((1e6 / k.max(1.0)).round(), lo, hi) as i64;
+                let m = crate::integrations::clamp_between(kelvin_to_mired(f64::from(k.max(1))).round(), lo, hi) as i64;
                 v.push(dc(ep, CL_COLOR, "MoveToColorTemperature", opts(json!({ "colorTemperatureMireds": m }))));
             }
-            let bri = num(data, "brightness").or_else(|| num(data, "brightness_pct").map(|p| p * 2.55));
-            match bri {
-                Some(b) if b <= 0.0 => v.push(dc(ep, CL_ON_OFF, "Off", json!({}))),
+            match c.level {
                 Some(b) if node.has_cluster(ep, CL_LEVEL) => {
-                    let level = (b.min(255.0) * 254.0 / 255.0).round().clamp(1.0, 254.0) as i64;
+                    let level = (b * 254.0).round().clamp(1.0, 254.0) as i64;
                     v.push(dc(ep, CL_LEVEL, "MoveToLevelWithOnOff", opts(json!({ "level": level }))));
                 }
                 _ => v.push(dc(ep, CL_ON_OFF, "On", json!({}))),
