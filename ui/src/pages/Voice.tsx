@@ -6,7 +6,6 @@ import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
-import { Modal } from "@rivetjs/ui/modal";
 import { Pick } from "../components/Pick.tsx";
 import { Spinner } from "@rivetjs/ui/spinner";
 import { TextField } from "@rivetjs/ui/textfield";
@@ -53,7 +52,7 @@ import {
   type VoicePreset,
 } from "../api/voice.ts";
 import { confirm } from "../components/confirm.tsx";
-import { Empty, FIELD, LoadError, Loading, Panel, SectionTitle } from "../components/common.tsx";
+import { Empty, FIELD, LoadError, Loading, Panel, SectionTitle, FormDialog } from "../components/common.tsx";
 import { bytes, dateTime } from "../lib/format.ts";
 import { playTts, startVoiceRun, stopPlayback, type PipelineEvent, type VoiceRun, type VoiceRunResult } from "../lib/voice.ts";
 import { Tip } from "../components/Tip.tsx";
@@ -857,174 +856,161 @@ function PipelineEditor(props: {
   };
 
   return (
-    <Modal.Content isOpen={props.isOpen} size="lg" scroll="inside">
-      <Modal.Header>
-        <Modal.Heading>{props.pipeline ? `Edit “${props.pipeline.name}”` : "New voice pipeline"}</Modal.Heading>
-      </Modal.Header>
-      <Modal.Body>
-        <div class="flex flex-col gap-5">
-          <div class="grid gap-4 sm:grid-cols-2">
-            <TextField variant={FIELD} label="Name" value={name} isRequired />
-            <TextField
-              variant={FIELD}
-              label="Language"
-              value={language}
-              placeholder="en"
-              description={
-                languages().length ? `Providers offer: ${languages().slice(0, 12).join(", ")}${languages().length > 12 ? "…" : ""}` : "e.g. en, de, en-US"
-              }
-            />
-          </div>
+    <FormDialog open={props.isOpen} title={props.pipeline ? `Edit “${props.pipeline.name}”` : "New voice pipeline"} size="lg" scroll="inside" pending={saving()} onSave={() => void save()}>
+      <div class="flex flex-col gap-5">
+        <div class="grid gap-4 sm:grid-cols-2">
+          <TextField variant={FIELD} label="Name" value={name} isRequired />
+          <TextField
+            variant={FIELD}
+            label="Language"
+            value={language}
+            placeholder="en"
+            description={
+              languages().length ? `Providers offer: ${languages().slice(0, 12).join(", ")}${languages().length > 12 ? "…" : ""}` : "e.g. en, de, en-US"
+            }
+          />
+        </div>
 
-          <div>
-            <p class="mb-1 text-sm font-medium">Speech-to-text engines</p>
-            <p class="mb-2 text-xs text-muted">
-              Tried in order: a later engine is used when an earlier one is unavailable or below the confidence threshold. Empty = automatic.
+        <div>
+          <p class="mb-1 text-sm font-medium">Speech-to-text engines</p>
+          <p class="mb-2 text-xs text-muted">
+            Tried in order: a later engine is used when an earlier one is unavailable or below the confidence threshold. Empty = automatic.
+          </p>
+          {stt().length ? (
+            <ol class="mb-2 flex flex-col gap-1.5">
+              {stt().map((id, i) => (
+                <li class="flex items-center gap-2 rounded-lg border border-separator px-2 py-1.5 text-sm">
+                  <span class="w-5 text-center text-xs text-muted tabular-nums">{i + 1}</span>
+                  <span class="min-w-0 flex-1 truncate">
+                    {providerName(props.providers, id)}
+                    {sttProviders().find((p) => p.entity_id === id)?.closed_vocabulary && <span class="ml-1.5 text-xs text-muted">(closed vocabulary)</span>}
+                    {sttProviders().find((p) => p.entity_id === id)?.available === false && <span class="ml-1.5 text-xs text-warning">(unavailable)</span>}
+                  </span>
+                  <Tip label="Move up">
+                    <Button size="sm" variant="ghost" isIconOnly aria-label="Move up" isDisabled={i === 0} onPress={() => move(i, -1)}>
+                      <Icon icon={ArrowUp} size={14} />
+                    </Button>
+                  </Tip>
+                  <Tip label="Move down">
+                    <Button size="sm" variant="ghost" isIconOnly aria-label="Move down" isDisabled={i === stt().length - 1} onPress={() => move(i, 1)}>
+                      <Icon icon={ArrowDown} size={14} />
+                    </Button>
+                  </Tip>
+                  <Tip label="Remove">
+                    <Button size="sm" variant="ghost" isIconOnly aria-label="Remove" onPress={() => stt.set(stt().filter((x) => x !== id))}>
+                      <Icon icon={X} size={14} />
+                    </Button>
+                  </Tip>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p class="mb-2 rounded-lg border border-dashed border-separator px-3 py-2 text-xs text-muted">
+              Automatic (first available engine for the language)
             </p>
-            {stt().length ? (
-              <ol class="mb-2 flex flex-col gap-1.5">
-                {stt().map((id, i) => (
-                  <li class="flex items-center gap-2 rounded-lg border border-separator px-2 py-1.5 text-sm">
-                    <span class="w-5 text-center text-xs text-muted tabular-nums">{i + 1}</span>
-                    <span class="min-w-0 flex-1 truncate">
-                      {providerName(props.providers, id)}
-                      {sttProviders().find((p) => p.entity_id === id)?.closed_vocabulary && <span class="ml-1.5 text-xs text-muted">(closed vocabulary)</span>}
-                      {sttProviders().find((p) => p.entity_id === id)?.available === false && <span class="ml-1.5 text-xs text-warning">(unavailable)</span>}
-                    </span>
-                    <Tip label="Move up">
-                      <Button size="sm" variant="ghost" isIconOnly aria-label="Move up" isDisabled={i === 0} onPress={() => move(i, -1)}>
-                        <Icon icon={ArrowUp} size={14} />
-                      </Button>
-                    </Tip>
-                    <Tip label="Move down">
-                      <Button size="sm" variant="ghost" isIconOnly aria-label="Move down" isDisabled={i === stt().length - 1} onPress={() => move(i, 1)}>
-                        <Icon icon={ArrowDown} size={14} />
-                      </Button>
-                    </Tip>
-                    <Tip label="Remove">
-                      <Button size="sm" variant="ghost" isIconOnly aria-label="Remove" onPress={() => stt.set(stt().filter((x) => x !== id))}>
-                        <Icon icon={X} size={14} />
-                      </Button>
-                    </Tip>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p class="mb-2 rounded-lg border border-dashed border-separator px-3 py-2 text-xs text-muted">
-                Automatic (first available engine for the language)
-              </p>
-            )}
-            <div class="flex items-end gap-2">
-              <div class="min-w-0 flex-1">
-                <Pick
-                  variant={FIELD}
-                  fullWidth
-                  aria-label="Add a speech-to-text engine"
-                  items={[
-                    { value: NONE, label: sttProviders().length ? "Add an engine…" : "No speech-to-text providers configured" },
-                    ...sttProviders()
-                      .filter((p) => !stt().includes(p.entity_id))
-                      .map((p) => ({
-                        value: p.entity_id,
-                        label: `${p.name}${p.closed_vocabulary ? " (closed vocabulary)" : ""}${p.available ? "" : " (unavailable)"}`,
-                      })),
-                  ]}
-                  value={sttToAdd}
-                />
-              </div>
-              <Button variant="secondary" isDisabled={!sttToAdd()} onPress={addStt}>
-                <Icon icon={Plus} size={14} />
-                Add
-              </Button>
-            </div>
-            <div class="mt-3 max-w-xs">
-              <TextField
+          )}
+          <div class="flex items-end gap-2">
+            <div class="min-w-0 flex-1">
+              <Pick
                 variant={FIELD}
-                label="Minimum confidence"
-                value={minConfidence}
-                inputMode="decimal"
-                description="0–1; below it the next engine is tried. 0 = off."
+                fullWidth
+                aria-label="Add a speech-to-text engine"
+                items={[
+                  { value: NONE, label: sttProviders().length ? "Add an engine…" : "No speech-to-text providers configured" },
+                  ...sttProviders()
+                    .filter((p) => !stt().includes(p.entity_id))
+                    .map((p) => ({
+                      value: p.entity_id,
+                      label: `${p.name}${p.closed_vocabulary ? " (closed vocabulary)" : ""}${p.available ? "" : " (unavailable)"}`,
+                    })),
+                ]}
+                value={sttToAdd}
               />
             </div>
+            <Button variant="secondary" isDisabled={!sttToAdd()} onPress={addStt}>
+              <Icon icon={Plus} size={14} />
+              Add
+            </Button>
           </div>
+          <div class="mt-3 max-w-xs">
+            <TextField
+              variant={FIELD}
+              label="Minimum confidence"
+              value={minConfidence}
+              inputMode="decimal"
+              description="0–1; below it the next engine is tried. 0 = off."
+            />
+          </div>
+        </div>
 
+        <Pick
+          variant={FIELD}
+          fullWidth
+          label="Conversation"
+          items={[
+            { value: "assistant", label: ENGINE_LABEL.assistant },
+            { value: "intents", label: ENGINE_LABEL.intents },
+          ]}
+          value={conversation}
+        />
+
+        <div class="grid gap-4 sm:grid-cols-2">
           <Pick
             variant={FIELD}
             fullWidth
-            label="Conversation"
-            items={[
-              { value: "assistant", label: ENGINE_LABEL.assistant },
-              { value: "intents", label: ENGINE_LABEL.intents },
-            ]}
-            value={conversation}
+            label="Text-to-speech"
+            items={[{ value: NONE, label: "None (no spoken reply)" }, ...(props.providers?.tts ?? []).map((p) => ({ value: p.entity_id, label: p.name }))]}
+            value={ttsEngine}
+            onChange={() => {
+              ttsVoice.set(NONE);
+              ttsSpeaker.set(NONE);
+            }}
           />
-
-          <div class="grid gap-4 sm:grid-cols-2">
+          {ttsEngine() && (
             <Pick
               variant={FIELD}
               fullWidth
-              label="Text-to-speech"
-              items={[{ value: NONE, label: "None (no spoken reply)" }, ...(props.providers?.tts ?? []).map((p) => ({ value: p.entity_id, label: p.name }))]}
-              value={ttsEngine}
-              onChange={() => {
-                ttsVoice.set(NONE);
-                ttsSpeaker.set(NONE);
-              }}
+              label="Voice"
+              items={[{ value: NONE, label: "Default for the language" }, ...voices().map((v) => ({ value: v.name, label: v.name }))]}
+              value={ttsVoice}
+              onChange={() => ttsSpeaker.set(NONE)}
             />
-            {ttsEngine() && (
-              <Pick
-                variant={FIELD}
-                fullWidth
-                label="Voice"
-                items={[{ value: NONE, label: "Default for the language" }, ...voices().map((v) => ({ value: v.name, label: v.name }))]}
-                value={ttsVoice}
-                onChange={() => ttsSpeaker.set(NONE)}
-              />
-            )}
-            {ttsEngine() && speakers().length > 0 && (
-              <Pick
-                variant={FIELD}
-                fullWidth
-                label="Speaker"
-                items={[{ value: NONE, label: "Default" }, ...speakers().map((s) => ({ value: s, label: s }))]}
-                value={ttsSpeaker}
-              />
-            )}
-          </div>
-
-          <div class="grid gap-4 sm:grid-cols-2">
+          )}
+          {ttsEngine() && speakers().length > 0 && (
             <Pick
               variant={FIELD}
               fullWidth
-              label="Wake word engine"
-              items={[{ value: NONE, label: "None" }, ...(props.providers?.wake ?? []).map((p) => ({ value: p.entity_id, label: p.name }))]}
-              value={wakeEngine}
-              onChange={() => wakeWord.set(NONE)}
+              label="Speaker"
+              items={[{ value: NONE, label: "Default" }, ...speakers().map((s) => ({ value: s, label: s }))]}
+              value={ttsSpeaker}
             />
-            {wakeEngine() && (
-              <Pick
-                variant={FIELD}
-                fullWidth
-                label="Wake word"
-                items={[
-                  { value: NONE, label: "Default" },
-                  ...wakeModels().map((m) => ({ value: m.name, label: m.phrase ? `${m.phrase} (${m.name})` : m.name })),
-                ]}
-                value={wakeWord}
-              />
-            )}
-          </div>
+          )}
         </div>
-      </Modal.Body>
-      <Modal.Footer>
-        <Button slot="close" variant="secondary">
-          Cancel
-        </Button>
-        <Button variant="primary" isPending={saving()} onPress={() => void save()}>
-          Save
-        </Button>
-      </Modal.Footer>
-    </Modal.Content>
+
+        <div class="grid gap-4 sm:grid-cols-2">
+          <Pick
+            variant={FIELD}
+            fullWidth
+            label="Wake word engine"
+            items={[{ value: NONE, label: "None" }, ...(props.providers?.wake ?? []).map((p) => ({ value: p.entity_id, label: p.name }))]}
+            value={wakeEngine}
+            onChange={() => wakeWord.set(NONE)}
+          />
+          {wakeEngine() && (
+            <Pick
+              variant={FIELD}
+              fullWidth
+              label="Wake word"
+              items={[
+                { value: NONE, label: "Default" },
+                ...wakeModels().map((m) => ({ value: m.name, label: m.phrase ? `${m.phrase} (${m.name})` : m.name })),
+              ]}
+              value={wakeWord}
+            />
+          )}
+        </div>
+      </div>
+    </FormDialog>
   );
 }
 

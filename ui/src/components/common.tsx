@@ -9,6 +9,7 @@ import { Icon } from "@rivetjs/kit/icon";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
 import { Button } from "@rivetjs/ui/button";
 import { EmptyState } from "@rivetjs/ui/empty-state";
+import { Modal, type ModalContentProps } from "@rivetjs/ui/modal";
 import { Spinner } from "@rivetjs/ui/spinner";
 import { CircleAlert, RefreshCw } from "lucide";
 import { clientEffect } from "@rivetjs/runtime/dom";
@@ -191,5 +192,45 @@ export function Loaded<T>(props: {
         );
       }}
     </>
+  );
+}
+
+/**
+ * A modal form: heading, `children` as the body, and a Cancel + primary footer. `open` is the two-way signal;
+ * the primary button shows `pending`, says `saveLabel` (default "Save") and calls `onSave`.
+ */
+export function FormDialog(props: {
+  open: Signal<boolean>;
+  title: Content;
+  size?: ModalContentProps["size"];
+  placement?: ModalContentProps["placement"];
+  scroll?: ModalContentProps["scroll"];
+  saveLabel?: Content;
+  /** Icon before the save label. */
+  saveIcon?: IconData;
+  pending?: boolean;
+  isDisabled?: boolean;
+  /** Danger-styled primary button (destructive confirmations). */
+  danger?: boolean;
+  cancelVariant?: "secondary" | "tertiary";
+  onSave: () => void;
+  children?: Content;
+}) {
+  return (
+    <Modal.Content isOpen={props.open} size={props.size} placement={props.placement} scroll={props.scroll}>
+      <Modal.Header>
+        <Modal.Heading>{props.title}</Modal.Heading>
+      </Modal.Header>
+      <Modal.Body>{props.children}</Modal.Body>
+      <Modal.Footer>
+        <Button slot="close" variant={props.cancelVariant ?? "secondary"}>
+          Cancel
+        </Button>
+        <Button variant={props.danger ? "danger" : "primary"} isPending={props.pending} isDisabled={props.isDisabled} onPress={() => props.onSave()}>
+          {props.saveIcon && <Icon icon={props.saveIcon} size={14} />}
+          {props.saveLabel ?? "Save"}
+        </Button>
+      </Modal.Footer>
+    </Modal.Content>
   );
 }

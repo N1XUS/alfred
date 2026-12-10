@@ -6,7 +6,6 @@ import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
-import { Modal } from "@rivetjs/ui/modal";
 import { SearchField } from "@rivetjs/ui/search-field";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
@@ -14,7 +13,7 @@ import { ArrowLeft, Check, Download, ExternalLink, Info, Library, PackageSearch,
 import { api, errorMessage } from "../api/client.ts";
 import { attempt, isAdmin } from "../api/store.ts";
 import type { Plugin, PluginRegistryResponse, RegistryPlugin } from "../api/types.ts";
-import { Empty, LoadError, Loading, FIELD_CLASS, FIELD } from "../components/common.tsx";
+import { Empty, LoadError, Loading, FIELD_CLASS, FIELD, FormDialog } from "../components/common.tsx";
 import { Tip } from "../components/Tip.tsx";
 
 const BUNDLED = "bundled";
@@ -307,68 +306,55 @@ function RegistriesModal(props: { open: ReturnType<typeof signal<boolean>>; regi
   };
 
   return (
-    <Modal.Content isOpen={props.open} size="md">
-      <Modal.Header>
-        <Modal.Heading>Plugin registries</Modal.Heading>
-      </Modal.Header>
-      <Modal.Body>
-        <div class="flex flex-col gap-4">
-          <p class="text-sm text-muted">
-            A registry is a JSON index of plugins hosted at a URL. The bundled example plugins are always available and are not listed here.
-          </p>
-          {() =>
-            list().length ? (
-              <ul class="flex flex-col divide-y divide-separator rounded-xl border border-separator">
-                {list().map((url) => (
-                  <li class="flex items-center gap-2 px-3 py-2">
-                    <span class="min-w-0 flex-1 truncate font-mono text-xs" title={url}>
-                      {url}
-                    </span>
-                    <Tip label="Remove">
-                      <Button size="sm" variant="ghost" isIconOnly aria-label={`Remove ${url}`} onPress={() => list.set(list().filter((x) => x !== url))}>
-                        <Icon icon={Trash2} size={14} />
-                      </Button>
-                    </Tip>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p class="rounded-xl bg-surface-secondary px-3 py-4 text-center text-sm text-muted">No registries yet. Only the bundled examples are shown.</p>
-            )
-          }
-          <form
-            class="flex items-end gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              add();
-            }}
-          >
-            <TextField
-              variant={FIELD}
-              class="flex-1"
-              label="Registry URL"
-              value={adding}
-              placeholder="https://example.org/alfred-registry.json"
-              inputMode="url"
-              isInvalid={!!addError()}
-              errorMessage={addError()}
-              onChange={() => addError.set("")}
-            />
-            <Button type="submit" variant="secondary">
-              <Icon icon={Plus} size={14} />
-              Add
-            </Button>
-          </form>
-        </div>
-      </Modal.Body>
-      <Modal.Footer>
-        <Button slot="close" variant="secondary">
-          Cancel
-        </Button>
-        <Button variant="primary" isPending={saving()} onPress={save}>
-          Save
-        </Button>
-      </Modal.Footer>
-    </Modal.Content>
+    <FormDialog open={props.open} title="Plugin registries" size="md" pending={saving()} onSave={save}>
+      <div class="flex flex-col gap-4">
+        <p class="text-sm text-muted">
+          A registry is a JSON index of plugins hosted at a URL. The bundled example plugins are always available and are not listed here.
+        </p>
+        {() =>
+          list().length ? (
+            <ul class="flex flex-col divide-y divide-separator rounded-xl border border-separator">
+              {list().map((url) => (
+                <li class="flex items-center gap-2 px-3 py-2">
+                  <span class="min-w-0 flex-1 truncate font-mono text-xs" title={url}>
+                    {url}
+                  </span>
+                  <Tip label="Remove">
+                    <Button size="sm" variant="ghost" isIconOnly aria-label={`Remove ${url}`} onPress={() => list.set(list().filter((x) => x !== url))}>
+                      <Icon icon={Trash2} size={14} />
+                    </Button>
+                  </Tip>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p class="rounded-xl bg-surface-secondary px-3 py-4 text-center text-sm text-muted">No registries yet. Only the bundled examples are shown.</p>
+          )
+        }
+        <form
+          class="flex items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            add();
+          }}
+        >
+          <TextField
+            variant={FIELD}
+            class="flex-1"
+            label="Registry URL"
+            value={adding}
+            placeholder="https://example.org/alfred-registry.json"
+            inputMode="url"
+            isInvalid={!!addError()}
+            errorMessage={addError()}
+            onChange={() => addError.set("")}
+          />
+          <Button type="submit" variant="secondary">
+            <Icon icon={Plus} size={14} />
+            Add
+          </Button>
+        </form>
+      </div>
+    </FormDialog>
   );
 }

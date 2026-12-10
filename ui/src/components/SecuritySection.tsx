@@ -13,7 +13,7 @@ import { Copy, Download, House, KeyRound, Plus, RefreshCw, ShieldCheck, ShieldOf
 import { api } from "../api/client.ts";
 import { attempt, isAdmin, user } from "../api/store.ts";
 import type { BlockedLogin } from "../api/types.ts";
-import { FIELD, Panel, Loaded, useLoad } from "./common.tsx";
+import { FIELD, Panel, Loaded, useLoad, FormDialog } from "./common.tsx";
 import { OtpField } from "./OtpField.tsx";
 import { relativeTime } from "../lib/format.ts";
 
@@ -160,39 +160,26 @@ function TwoFactorPanel() {
         )}
       </Loaded>
 
-      <Modal.Content isOpen={setupOpen} size="sm" placement="center">
-        <Modal.Header>
-          <Modal.Heading>Set up your authenticator</Modal.Heading>
-        </Modal.Header>
-        <Modal.Body>
-          <form
-            class="flex flex-col items-center gap-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void finishSetup();
-            }}
-          >
-            <p class="text-center text-sm text-muted">Scan this with your authenticator app, then enter the 6-digit code it shows.</p>
-            <div class="rounded-2xl bg-white p-3">
-              <QRCode value={() => uri()} size={200} aria-label="Authenticator setup QR code" />
-            </div>
-            <details class="w-full text-center text-xs text-muted">
-              <summary class="cursor-pointer">Can't scan? Enter the key</summary>
-              <p class="mt-2 break-all font-mono text-sm text-foreground select-all">{secret().replace(/(.{4})/g, "$1 ").trim()}</p>
-            </details>
-            <OtpField label="Code from the app" value={code} isDisabled={busy()} onComplete={() => void finishSetup()} />
-            <button type="submit" class="hidden" />
-          </form>
-        </Modal.Body>
-        <Modal.Footer>
-          <Button slot="close" variant="secondary">
-            Cancel
-          </Button>
-          <Button variant="primary" isPending={busy()} onPress={finishSetup}>
-            Turn on
-          </Button>
-        </Modal.Footer>
-      </Modal.Content>
+      <FormDialog open={setupOpen} title="Set up your authenticator" size="sm" placement="center" saveLabel="Turn on" pending={busy()} onSave={finishSetup}>
+        <form
+          class="flex flex-col items-center gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void finishSetup();
+          }}
+        >
+          <p class="text-center text-sm text-muted">Scan this with your authenticator app, then enter the 6-digit code it shows.</p>
+          <div class="rounded-2xl bg-white p-3">
+            <QRCode value={() => uri()} size={200} aria-label="Authenticator setup QR code" />
+          </div>
+          <details class="w-full text-center text-xs text-muted">
+            <summary class="cursor-pointer">Can't scan? Enter the key</summary>
+            <p class="mt-2 break-all font-mono text-sm text-foreground select-all">{secret().replace(/(.{4})/g, "$1 ").trim()}</p>
+          </details>
+          <OtpField label="Code from the app" value={code} isDisabled={busy()} onComplete={() => void finishSetup()} />
+          <button type="submit" class="hidden" />
+        </form>
+      </FormDialog>
 
       <Modal.Content isOpen={codesOpen} size="sm" placement="center" isDismissable={false}>
         <Modal.Header>
@@ -230,60 +217,33 @@ function TwoFactorPanel() {
         </Modal.Footer>
       </Modal.Content>
 
-      <Modal.Content isOpen={regenOpen} size="sm">
-        <Modal.Header>
-          <Modal.Heading>New recovery codes</Modal.Heading>
-        </Modal.Header>
-        <Modal.Body>
-          <form
-            class="flex flex-col gap-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void regenerate();
-            }}
-          >
-            <p class="text-sm text-muted">Your old recovery codes stop working.</p>
-            <OtpField label="Code from your app" value={regenCode} autoFocus isDisabled={busy()} onComplete={() => void regenerate()} />
-            <button type="submit" class="hidden" />
-          </form>
-        </Modal.Body>
-        <Modal.Footer>
-          <Button slot="close" variant="secondary">
-            Cancel
-          </Button>
-          <Button variant="primary" isPending={busy()} onPress={regenerate}>
-            <Icon icon={KeyRound} size={14} />
-            Make new codes
-          </Button>
-        </Modal.Footer>
-      </Modal.Content>
+      <FormDialog open={regenOpen} title="New recovery codes" size="sm" saveIcon={KeyRound} saveLabel="Make new codes" pending={busy()} onSave={regenerate}>
+        <form
+          class="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void regenerate();
+          }}
+        >
+          <p class="text-sm text-muted">Your old recovery codes stop working.</p>
+          <OtpField label="Code from your app" value={regenCode} autoFocus isDisabled={busy()} onComplete={() => void regenerate()} />
+          <button type="submit" class="hidden" />
+        </form>
+      </FormDialog>
 
-      <Modal.Content isOpen={offOpen} size="sm">
-        <Modal.Header>
-          <Modal.Heading>Turn off two-factor sign-in?</Modal.Heading>
-        </Modal.Header>
-        <Modal.Body>
-          <form
-            class="flex flex-col gap-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void turnOff();
-            }}
-          >
-            <p class="text-sm text-muted">Signing in will only need your password. Your recovery codes stop working.</p>
-            <TextField variant={FIELD} label="Your password" type="password" value={password} autoComplete="current-password" isRequired />
-            <button type="submit" class="hidden" />
-          </form>
-        </Modal.Body>
-        <Modal.Footer>
-          <Button slot="close" variant="secondary">
-            Cancel
-          </Button>
-          <Button variant="danger" isPending={busy()} onPress={turnOff}>
-            Turn off
-          </Button>
-        </Modal.Footer>
-      </Modal.Content>
+      <FormDialog open={offOpen} title="Turn off two-factor sign-in?" size="sm" saveLabel="Turn off" danger pending={busy()} onSave={turnOff}>
+        <form
+          class="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void turnOff();
+          }}
+        >
+          <p class="text-sm text-muted">Signing in will only need your password. Your recovery codes stop working.</p>
+          <TextField variant={FIELD} label="Your password" type="password" value={password} autoComplete="current-password" isRequired />
+          <button type="submit" class="hidden" />
+        </form>
+      </FormDialog>
     </Panel>
   );
 }

@@ -17,7 +17,7 @@ import { api, errorMessage } from "../api/client.ts";
 import { attempt, isAdmin } from "../api/store.ts";
 import type { Blueprint, BlueprintSummary, Dict } from "../api/types.ts";
 import { BlueprintForm, cleanInputs, validateInputs } from "../components/BlueprintForm.tsx";
-import { Empty, FIELD, PageHeader, SectionTitle, Loaded, useLoad } from "../components/common.tsx";
+import { Empty, FIELD, PageHeader, SectionTitle, Loaded, useLoad, FormDialog } from "../components/common.tsx";
 import { confirm } from "../components/confirm.tsx";
 import { StepDatalists } from "../components/StepEditor.tsx";
 import { navigate } from "../router.ts";
@@ -397,29 +397,16 @@ function ScriptFromBlueprint(props: { open: Signal<boolean>; blueprint: () => Bl
     }
   };
   return (
-    <Modal.Content isOpen={props.open} size="lg" scroll="inside">
-      <Modal.Header>
-        <Modal.Heading>New script from “{props.blueprint()?.name ?? ""}”</Modal.Heading>
-      </Modal.Header>
-      <Modal.Body>
-        {() => {
-          const bp = props.blueprint();
-          return bp ? (
-            <div class="flex flex-col gap-5">
-              <TextField variant={FIELD} label="Name" value={alias} isRequired />
-              <BlueprintForm blueprint={bp} values={values} errors={errors} idPrefix="script-bp" />
-            </div>
-          ) : null;
-        }}
-      </Modal.Body>
-      <Modal.Footer>
-        <Button slot="close" variant="secondary">
-          Cancel
-        </Button>
-        <Button variant="primary" isPending={saving()} onPress={save}>
-          Create script
-        </Button>
-      </Modal.Footer>
-    </Modal.Content>
+    <FormDialog open={props.open} title={`New script from “${props.blueprint()?.name ?? ""}”`} size="lg" scroll="inside" saveLabel="Create script" pending={saving()} onSave={save}>
+      {() => {
+        const bp = props.blueprint();
+        return bp ? (
+          <div class="flex flex-col gap-5">
+            <TextField variant={FIELD} label="Name" value={alias} isRequired />
+            <BlueprintForm blueprint={bp} values={values} errors={errors} idPrefix="script-bp" />
+          </div>
+        ) : null;
+      }}
+    </FormDialog>
   );
 }

@@ -5,7 +5,6 @@ import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { BarChart } from "@rivetjs/ui/chart";
-import { Modal } from "@rivetjs/ui/modal";
 import { Pick } from "../components/Pick.tsx";
 import { Segment } from "@rivetjs/ui/segment";
 import { Skeleton } from "@rivetjs/ui/skeleton";
@@ -15,7 +14,7 @@ import { ChevronLeft, ChevronRight, Droplet, Flame, PlugZap, Settings2, SolarPan
 import { api, errorMessage } from "../api/client.ts";
 import { attempt, entityName, isAdmin } from "../api/store.ts";
 import { ENERGY_KEYS, type EnergyConfig, type EnergyKey, type EnergyPeriod, type EnergySummary, type StatMeta } from "../api/types.ts";
-import { Empty, LoadError, PageHeader, Panel, SectionTitle, FIELD } from "../components/common.tsx";
+import { Empty, LoadError, PageHeader, Panel, SectionTitle, FIELD, FormDialog } from "../components/common.tsx";
 import { periodLabel, statisticsMeta } from "../components/StatisticsChart.tsx";
 import { formatNumber } from "../lib/format.ts";
 import type { IconData } from "../lib/icons.ts";
@@ -443,41 +442,28 @@ function EnergyConfigModal(props: { open: ReturnType<typeof signal<boolean>>; co
   const priceOpen = signal(true);
 
   return (
-    <Modal.Content isOpen={props.open} size="lg">
-      <Modal.Header>
-        <Modal.Heading>Energy settings</Modal.Heading>
-      </Modal.Header>
-      <Modal.Body>
-        <div class="flex flex-col gap-3">
-          <Section title="Electricity price" hint={tariffSummary(tariff)} open={priceOpen}>
-            <TariffEditor draft={tariff} />
-            <TextField variant={FIELD} class="max-w-56" label="Currency" value={currency} placeholder="EUR" />
-          </Section>
-          <Section title="Meters" hint={meterSummary()} open={metersOpen}>
-            <p class="text-sm text-muted">
-              Pick meters that keep a running total (energy in kWh, gas in m³, water in L). Only sensors with long-term statistics are listed.
-            </p>
-            {metaError() && <p class="text-sm text-danger">Could not load sensors: {metaError()}</p>}
-            {keys.map((k) => (
-              <SourcePicker
-                label={SOURCE_LABELS[k]}
-                value={() => draft()[k] ?? []}
-                options={() => meta() ?? []}
-                onChange={(ids) => draft.set({ ...draft(), [k]: ids })}
-              />
-            ))}
-          </Section>
-        </div>
-      </Modal.Body>
-      <Modal.Footer>
-        <Button slot="close" variant="secondary">
-          Cancel
-        </Button>
-        <Button variant="primary" isPending={saving()} onPress={save}>
-          Save
-        </Button>
-      </Modal.Footer>
-    </Modal.Content>
+    <FormDialog open={props.open} title="Energy settings" size="lg" pending={saving()} onSave={save}>
+      <div class="flex flex-col gap-3">
+        <Section title="Electricity price" hint={tariffSummary(tariff)} open={priceOpen}>
+          <TariffEditor draft={tariff} />
+          <TextField variant={FIELD} class="max-w-56" label="Currency" value={currency} placeholder="EUR" />
+        </Section>
+        <Section title="Meters" hint={meterSummary()} open={metersOpen}>
+          <p class="text-sm text-muted">
+            Pick meters that keep a running total (energy in kWh, gas in m³, water in L). Only sensors with long-term statistics are listed.
+          </p>
+          {metaError() && <p class="text-sm text-danger">Could not load sensors: {metaError()}</p>}
+          {keys.map((k) => (
+            <SourcePicker
+              label={SOURCE_LABELS[k]}
+              value={() => draft()[k] ?? []}
+              options={() => meta() ?? []}
+              onChange={(ids) => draft.set({ ...draft(), [k]: ids })}
+            />
+          ))}
+        </Section>
+      </div>
+    </FormDialog>
   );
 }
 

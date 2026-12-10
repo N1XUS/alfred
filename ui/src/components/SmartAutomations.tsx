@@ -5,7 +5,6 @@ import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
-import { Modal } from "@rivetjs/ui/modal";
 import { Switch } from "@rivetjs/ui/switch";
 import { toast } from "@rivetjs/ui/toast";
 import { CircleAlert, Flame, MessageCircle, SquarePen } from "lucide";
@@ -15,6 +14,7 @@ import { attempt, isAdmin } from "../api/store.ts";
 import { ask } from "../lib/chat.ts";
 import { navigate } from "../router.ts";
 import { Tip } from "./Tip.tsx";
+import { FormDialog } from "./common.tsx";
 
 function SmartRow(props: { item: SmartAutomation; onTakeControl: (item: SmartAutomation) => void }) {
   const on = signal(props.item.enabled);
@@ -134,51 +134,38 @@ export function SmartAutomations(props: { onCreated?: () => void } = {}) {
           </section>
         )
       }
-      <Modal.Content isOpen={open} size="sm">
-        <Modal.Header>
-          <Modal.Heading>Take control of “{target()?.name ?? ""}”?</Modal.Heading>
-        </Modal.Header>
-        <Modal.Body>
-          {() =>
-            planError() ? (
-              <p class="text-sm text-danger">{planError()}</p>
-            ) : !plan() ? (
-              <p class="text-sm text-muted">Working out the automations…</p>
-            ) : (
-              <div class="flex flex-col gap-3 text-sm">
-                <p class="text-muted">Alfred turns the built-in behaviour off and creates these automations, which you can edit like any other:</p>
-                <ul class="flex flex-col gap-1">
-                  {plan()!.automations.map((a) => (
-                    <li class="rounded-xl bg-default px-3 py-2 font-medium">{a.alias}</li>
-                  ))}
-                </ul>
-                {plan()!.lost.length > 0 && (
-                  <div>
-                    <p class="mb-1 flex items-center gap-1.5 font-medium text-warning">
-                      <Icon icon={CircleAlert} size={14} />
-                      The automations can't do this
-                    </p>
-                    <ul class="list-disc pl-5 text-muted">
-                      {plan()!.lost.map((l) => (
-                        <li>{l}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                <p class="text-xs text-muted">To undo, delete the automations and switch the built-in one back on.</p>
-              </div>
-            )
-          }
-        </Modal.Body>
-        <Modal.Footer>
-          <Button slot="close" variant="secondary">
-            Cancel
-          </Button>
-          <Button variant="primary" isPending={busy()} isDisabled={!plan()} onPress={confirm}>
-            Take control
-          </Button>
-        </Modal.Footer>
-      </Modal.Content>
+      <FormDialog open={open} title={`Take control of “${target()?.name ?? ""}”?`} size="sm" saveLabel="Take control" pending={busy()} isDisabled={!plan()} onSave={confirm}>
+        {() =>
+          planError() ? (
+            <p class="text-sm text-danger">{planError()}</p>
+          ) : !plan() ? (
+            <p class="text-sm text-muted">Working out the automations…</p>
+          ) : (
+            <div class="flex flex-col gap-3 text-sm">
+              <p class="text-muted">Alfred turns the built-in behaviour off and creates these automations, which you can edit like any other:</p>
+              <ul class="flex flex-col gap-1">
+                {plan()!.automations.map((a) => (
+                  <li class="rounded-xl bg-default px-3 py-2 font-medium">{a.alias}</li>
+                ))}
+              </ul>
+              {plan()!.lost.length > 0 && (
+                <div>
+                  <p class="mb-1 flex items-center gap-1.5 font-medium text-warning">
+                    <Icon icon={CircleAlert} size={14} />
+                    The automations can't do this
+                  </p>
+                  <ul class="list-disc pl-5 text-muted">
+                    {plan()!.lost.map((l) => (
+                      <li>{l}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <p class="text-xs text-muted">To undo, delete the automations and switch the built-in one back on.</p>
+            </div>
+          )
+        }
+      </FormDialog>
     </>
   );
 }

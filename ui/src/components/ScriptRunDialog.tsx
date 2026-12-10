@@ -1,10 +1,9 @@
 // Run dialog for scripts with `fields:`: one input per field (from its HA-style selector), then
 // `script.turn_on` with the values as `variables`. Scripts without fields run straight away.
 import { signal, type Signal } from "@rivetjs/reactivity";
-import { Button } from "@rivetjs/ui/button";
-import { Modal } from "@rivetjs/ui/modal";
 import type { Dict, JSONSchema, Script } from "../api/types.ts";
 import { cleanValues, SchemaForm, schemaDefaults, validateSchema } from "./SchemaForm.tsx";
+import { FormDialog } from "./common.tsx";
 
 type Field = { name?: string; description?: string; required?: boolean; default?: unknown; example?: unknown; selector?: Dict };
 
@@ -55,31 +54,18 @@ export function ScriptRunDialog(props: { script: Script; isOpen: Signal<boolean>
     if (ok) props.isOpen.set(false);
   };
   return (
-    <Modal.Content isOpen={props.isOpen} size="md" scroll="inside">
-      <Modal.Header>
-        <Modal.Heading>Run “{props.script.alias}”</Modal.Heading>
-      </Modal.Header>
-      <Modal.Body>
-        <form
-          class="flex flex-col gap-4"
-          onSubmit={(e: Event) => {
-            e.preventDefault();
-            void run();
-          }}
-        >
-          {props.script.description && <p class="text-sm text-muted">{props.script.description}</p>}
-          {() => <SchemaForm schema={schema} values={values} errors={errors()} idPrefix={`run-${props.script.id}`} />}
-          <button type="submit" class="hidden" />
-        </form>
-      </Modal.Body>
-      <Modal.Footer>
-        <Button slot="close" variant="secondary">
-          Cancel
-        </Button>
-        <Button variant="primary" isPending={busy()} onPress={() => void run()}>
-          Run
-        </Button>
-      </Modal.Footer>
-    </Modal.Content>
+    <FormDialog open={props.isOpen} title={`Run “${props.script.alias}”`} size="md" scroll="inside" saveLabel="Run" pending={busy()} onSave={() => void run()}>
+      <form
+        class="flex flex-col gap-4"
+        onSubmit={(e: Event) => {
+          e.preventDefault();
+          void run();
+        }}
+      >
+        {props.script.description && <p class="text-sm text-muted">{props.script.description}</p>}
+        {() => <SchemaForm schema={schema} values={values} errors={errors()} idPrefix={`run-${props.script.id}`} />}
+        <button type="submit" class="hidden" />
+      </form>
+    </FormDialog>
   );
 }

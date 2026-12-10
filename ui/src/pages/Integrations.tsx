@@ -40,7 +40,7 @@ import { navigate } from "../router.ts";
 import { api, errorMessage } from "../api/client.ts";
 import { attempt, isAdmin } from "../api/store.ts";
 import type { ConfigEntry, Dict, Integration, Plugin, PluginLogLine } from "../api/types.ts";
-import { Empty, lazyOptions, LoadError, Loading, PageHeader, FIELD_CLASS, FIELD, Loaded, useLoad } from "../components/common.tsx";
+import { Empty, lazyOptions, LoadError, Loading, PageHeader, FIELD_CLASS, FIELD, Loaded, useLoad, FormDialog } from "../components/common.tsx";
 import { chunkLoaded } from "../lib/chunks.ts";
 import { confirm } from "../components/confirm.tsx";
 import { cleanValues, SchemaForm, schemaDefaults, validateSchema } from "../components/SchemaForm.tsx";
@@ -605,36 +605,23 @@ function InstalledPlugins(props: { onBrowse: () => void }) {
       </Loaded>
 
 
-      <Modal.Content isOpen={installOpen} size="md">
-        <Modal.Header>
-          <Modal.Heading>Install plugin</Modal.Heading>
-        </Modal.Header>
-        <Modal.Body>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void install();
-            }}
-          >
-            <TextField
-              variant={FIELD}
-              label="Source"
-              value={source}
-              placeholder="https://github.com/user/alfred-plugin-foo.git"
-              description="A git URL or a path on the hub's machine. Only install plugins you trust: they run with the hub's permissions."
-              autoComplete="off"
-            />
-          </form>
-        </Modal.Body>
-        <Modal.Footer>
-          <Button slot="close" variant="secondary">
-            Cancel
-          </Button>
-          <Button variant="primary" isPending={installing()} isDisabled={!source().trim()} onPress={install}>
-            Install
-          </Button>
-        </Modal.Footer>
-      </Modal.Content>
+      <FormDialog open={installOpen} title="Install plugin" size="md" saveLabel="Install" pending={installing()} isDisabled={!source().trim()} onSave={install}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void install();
+          }}
+        >
+          <TextField
+            variant={FIELD}
+            label="Source"
+            value={source}
+            placeholder="https://github.com/user/alfred-plugin-foo.git"
+            description="A git URL or a path on the hub's machine. Only install plugins you trust: they run with the hub's permissions."
+            autoComplete="off"
+          />
+        </form>
+      </FormDialog>
 
       <Modal.Content isOpen={logsOpen} size="lg" scroll="inside">
         <Modal.Header>

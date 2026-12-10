@@ -55,7 +55,7 @@ import {
   user,
 } from "../api/store.ts";
 import type { AiModel, AiProvider, Area, RemoteStatus, SafeMode, TokenInfo, User } from "../api/types.ts";
-import { Empty, lazyOptions, LoadError, Loading, PageHeader, Panel, FIELD, Loaded, useLoad } from "../components/common.tsx";
+import { Empty, lazyOptions, LoadError, Loading, PageHeader, Panel, FIELD, Loaded, useLoad, FormDialog } from "../components/common.tsx";
 import { chunkLoaded } from "../lib/chunks.ts";
 import { confirm } from "../components/confirm.tsx";
 import { HttpsPanel } from "../components/HttpsPanel.tsx";
@@ -619,50 +619,37 @@ function AreasSection() {
           </div>
         )
       }
-      <Modal.Content isOpen={open} size="sm">
-        <Modal.Header>
-          <Modal.Heading>{editing() ? "Edit area" : "New area"}</Modal.Heading>
-        </Modal.Header>
-        <Modal.Body>
-          <form
-            class="flex flex-col gap-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void save();
-            }}
-          >
-            <TextField
-              variant={FIELD}
-              label="Name"
-              value={name}
-              isRequired
-              placeholder="Kitchen"
-            />
-            <TextField
-              variant={FIELD}
-              label="Icon (optional)"
-              value={icon}
-              placeholder="cooking-pot"
-              description="A lucide icon name."
-            />
-            <TextField
-              variant={FIELD}
-              label="Floor (optional)"
-              value={floor}
-              placeholder="0"
-            />
-            <button type="submit" class="hidden" />
-          </form>
-        </Modal.Body>
-        <Modal.Footer>
-          <Button slot="close" variant="secondary">
-            Cancel
-          </Button>
-          <Button variant="primary" isPending={saving()} onPress={save}>
-            Save
-          </Button>
-        </Modal.Footer>
-      </Modal.Content>
+      <FormDialog open={open} title={editing() ? "Edit area" : "New area"} size="sm" pending={saving()} onSave={save}>
+        <form
+          class="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <TextField
+            variant={FIELD}
+            label="Name"
+            value={name}
+            isRequired
+            placeholder="Kitchen"
+          />
+          <TextField
+            variant={FIELD}
+            label="Icon (optional)"
+            value={icon}
+            placeholder="cooking-pot"
+            description="A lucide icon name."
+          />
+          <TextField
+            variant={FIELD}
+            label="Floor (optional)"
+            value={floor}
+            placeholder="0"
+          />
+          <button type="submit" class="hidden" />
+        </form>
+      </FormDialog>
     </div>
   );
 }
@@ -864,110 +851,84 @@ function UsersSection() {
           </ul>
         )}
       </Loaded>
-      <Modal.Content isOpen={editOpen} size="sm">
-        <Modal.Header>
-          <Modal.Heading>Edit @{editing()?.username ?? ""}</Modal.Heading>
-        </Modal.Header>
-        <Modal.Body>
-          <form
-            class="flex flex-col gap-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void saveEdit();
-            }}
-          >
-            <TextField
-              variant={FIELD}
-              label="Display name"
-              value={editName}
-              autoComplete="off"
-            />
-            <Switch isSelected={editAdmin} label="Administrator" />
-            {editing()?.id === user()?.id &&
-              editing()?.is_admin &&
-              !editAdmin() && (
-                <p class="-mt-2 text-xs text-warning">
-                  You will lose access to admin settings. The hub refuses this
-                  if you are the last admin.
-                </p>
-              )}
-            <TextField
-              variant={FIELD}
-              label="New password"
-              type="password"
-              value={editPassword}
-              autoComplete="new-password"
-              placeholder="Leave empty to keep the current one"
-              description="At least 8 characters. Changing it signs this user out on every other device and revokes their long-lived tokens."
-            />
-            {editing()?.mfa && (
-              <div class="flex items-center justify-between gap-3 rounded-xl bg-default px-3 py-2">
-                <p class="text-sm">Two-factor sign-in is on</p>
-                <Button size="sm" variant="danger-soft" onPress={resetMfa}>
-                  <Icon icon={ShieldOff} size={14} />
-                  Turn off
-                </Button>
-              </div>
+      <FormDialog open={editOpen} title={`Edit @${editing()?.username ?? ""}`} size="sm" pending={editSaving()} onSave={saveEdit}>
+        <form
+          class="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void saveEdit();
+          }}
+        >
+          <TextField
+            variant={FIELD}
+            label="Display name"
+            value={editName}
+            autoComplete="off"
+          />
+          <Switch isSelected={editAdmin} label="Administrator" />
+          {editing()?.id === user()?.id &&
+            editing()?.is_admin &&
+            !editAdmin() && (
+              <p class="-mt-2 text-xs text-warning">
+                You will lose access to admin settings. The hub refuses this
+                if you are the last admin.
+              </p>
             )}
-            <button type="submit" class="hidden" />
-          </form>
-        </Modal.Body>
-        <Modal.Footer>
-          <Button slot="close" variant="secondary">
-            Cancel
-          </Button>
-          <Button variant="primary" isPending={editSaving()} onPress={saveEdit}>
-            Save
-          </Button>
-        </Modal.Footer>
-      </Modal.Content>
-      <Modal.Content isOpen={open} size="sm">
-        <Modal.Header>
-          <Modal.Heading>New user</Modal.Heading>
-        </Modal.Header>
-        <Modal.Body>
-          <form
-            class="flex flex-col gap-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void create();
-            }}
-          >
-            <TextField
-              variant={FIELD}
-              label="Display name"
-              value={name}
-              autoComplete="off"
-            />
-            <TextField
-              variant={FIELD}
-              label="Username"
-              value={username}
-              isRequired
-              autoComplete="off"
-            />
-            <TextField
-              variant={FIELD}
-              label="Password"
-              type="password"
-              value={password}
-              isRequired
-              autoComplete="new-password"
-              description="At least 8 characters."
-            />
-            <Switch isSelected={admin} label="Administrator" />
-            <button type="submit" class="hidden" />
-          </form>
-        </Modal.Body>
-        <Modal.Footer>
-          <Button slot="close" variant="secondary">
-            Cancel
-          </Button>
-          <Button variant="primary" isPending={saving()} onPress={create}>
-            Create
-          </Button>
-        </Modal.Footer>
-      </Modal.Content>
+          <TextField
+            variant={FIELD}
+            label="New password"
+            type="password"
+            value={editPassword}
+            autoComplete="new-password"
+            placeholder="Leave empty to keep the current one"
+            description="At least 8 characters. Changing it signs this user out on every other device and revokes their long-lived tokens."
+          />
+          {editing()?.mfa && (
+            <div class="flex items-center justify-between gap-3 rounded-xl bg-default px-3 py-2">
+              <p class="text-sm">Two-factor sign-in is on</p>
+              <Button size="sm" variant="danger-soft" onPress={resetMfa}>
+                <Icon icon={ShieldOff} size={14} />
+                Turn off
+              </Button>
+            </div>
+          )}
+          <button type="submit" class="hidden" />
+        </form>
+      </FormDialog>
+      <FormDialog open={open} title="New user" size="sm" saveLabel="Create" pending={saving()} onSave={create}>
+        <form
+          class="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void create();
+          }}
+        >
+          <TextField
+            variant={FIELD}
+            label="Display name"
+            value={name}
+            autoComplete="off"
+          />
+          <TextField
+            variant={FIELD}
+            label="Username"
+            value={username}
+            isRequired
+            autoComplete="off"
+          />
+          <TextField
+            variant={FIELD}
+            label="Password"
+            type="password"
+            value={password}
+            isRequired
+            autoComplete="new-password"
+            description="At least 8 characters."
+          />
+          <Switch isSelected={admin} label="Administrator" />
+          <button type="submit" class="hidden" />
+        </form>
+      </FormDialog>
     </div>
   );
 }
