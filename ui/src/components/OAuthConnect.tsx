@@ -41,7 +41,9 @@ export function OAuthConnect(props: ConnectProps) {
   const busy = signal(false);
 
   clientEffect(() => {
-    redirect.set(new URL("api/oauth2/callback", location.href).toString());
+    // Spotify apps were registered with the older Spotify-only address, which the hub still accepts.
+    const path = domain === "spotify" ? "api/spotify/callback" : "api/oauth2/callback";
+    redirect.set(new URL(path, location.href).toString());
   });
 
   const saveCreds = async () => {
