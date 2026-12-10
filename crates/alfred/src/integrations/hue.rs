@@ -577,7 +577,7 @@ async fn register_user(host: &str) -> std::result::Result<String, LinkError> {
 fn link_form() -> FlowResult {
     FlowResult::form("link", json!({ "type": "object", "properties": {} }))
         .last_step()
-        .with_description("Press the round link button on top of the Hue bridge, then press Submit within 30 seconds.")
+        .with_description("Press the round link button on top of the Hue bridge, then press Add within 30 seconds.")
 }
 
 #[async_trait]

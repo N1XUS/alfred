@@ -149,7 +149,7 @@ export function SetupFlow(props: {
                     </Alert.Content>
                   </Alert>
                 )}
-                <SchemaForm schema={s.schema} values={values} errors={fieldErrors()} idPrefix={`flow-${s.flow_id}-${s.step_id}`} />
+                <SchemaForm schema={s.schema} values={values} errors={fieldErrors()} idPrefix={`flow-${s.flow_id}-${s.step_id}`} emptyText={null} />
                 <button type="submit" class="hidden" />
               </form>
             ));

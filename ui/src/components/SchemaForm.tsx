@@ -73,12 +73,16 @@ export function cleanValues(values: Dict): Dict {
   return out;
 }
 
-export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Dict>; errors?: Record<string, string>; idPrefix: string }) {
+export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Dict>; errors?: Record<string, string>; idPrefix: string; emptyText?: string | null }) {
   const entries = Object.entries(props.schema?.properties ?? {});
   const required = new Set(props.schema?.required ?? []);
   const set = (k: string, v: unknown) => props.values.update((o) => ({ ...o, [k]: v }));
 
-  if (!entries.length) return <p class="text-sm text-muted">This integration has no options.</p>;
+  if (!entries.length) {
+    // Setup-flow steps with no fields (e.g. "press the link button") pass null: their description says it all.
+    const text = props.emptyText === undefined ? "This integration has no options." : props.emptyText;
+    return text ? <p class="text-sm text-muted">{text}</p> : null;
+  }
 
   return (
     <div class="flex flex-col gap-4">
