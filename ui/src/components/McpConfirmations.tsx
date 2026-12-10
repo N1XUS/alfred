@@ -15,6 +15,7 @@ import { Check, ShieldAlert, X } from "lucide";
 import type { McpConfirmation } from "../api/mcp.ts";
 import { connection } from "../api/ws.ts";
 import { approvals, clock, decideConfirmation, isSettling, pending, refreshConfirmations } from "../lib/approvals.ts";
+import { inboxOpen } from "../lib/inbox.ts";
 import { onHubEvent, poll } from "./live.tsx";
 
 /** Fallback poll while the websocket is not connected. */
@@ -120,8 +121,9 @@ export function McpConfirmations(props: { placement?: ApprovalPlacement; class?:
   const placement = () => PLACEMENT[props.placement ?? "auto"];
   const below = () => (props.placement ?? "auto") === "top";
 
+  // The open inbox lists the same requests under "Needs you": no second card over it.
   return (
-    <Show when={top() !== null}>
+    <Show when={top() !== null && !inboxOpen()}>
       {() => (
         <Portal>
           <div

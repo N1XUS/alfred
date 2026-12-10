@@ -1143,3 +1143,12 @@ html {
 .search-instant [data-entering="true"] {
   animation: none !important;
 }
+
+/* Inbox bottom sheet (phones): short, ease-out open / close; drag physics stay the cdk's. Reduced motion: the kit
+   drops the transitions and the gesture jumps. */
+.inbox-sheet {
+  --overlay-duration: 240ms;
+  --overlay-fade-duration: 200ms;
+  --overlay-exit-duration: 180ms;
+  --overlay-ease: cubic-bezier(0.2, 0, 0, 1);
+}

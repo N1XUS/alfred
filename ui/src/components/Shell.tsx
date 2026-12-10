@@ -19,7 +19,7 @@ import { connection } from "../api/ws.ts";
 import { activeId, conversations, loadConversations, newChat } from "../lib/chat.ts";
 import { chunkLoaded } from "../lib/chunks.ts";
 import type { IconData } from "../lib/icons.ts";
-import { inboxCount, inboxOpen, refreshNotifications } from "../lib/inbox.ts";
+import { inboxCount, inboxMounted, openInbox, refreshNotifications } from "../lib/inbox.ts";
 import { ADVANCED, ADVANCED_GROUPS } from "../lib/nav.ts";
 import { refreshRepairs } from "../lib/repairs.ts";
 import { searchInstant, searchOpen } from "../lib/search.ts";
@@ -410,7 +410,7 @@ function TopBarActions() {
           variant="ghost"
           class="relative"
           aria-label={inboxCount() ? `Inbox, ${inboxCount()} need attention` : "Inbox"}
-          onPress={() => inboxOpen.set(true)}
+          onPress={() => openInbox("shell-inbox")}
         >
           <Icon icon={Bell} size={16} />
           {inboxCount() > 0 && <span class="shell-badge" aria-hidden="true">{inboxCount() > 99 ? "99+" : inboxCount()}</span>}
@@ -461,7 +461,7 @@ export function Shell() {
       <ConfirmHost />
       <DiscoveryLive />
       <McpConfirmations placement="auto" />
-      {() => (inboxOpen() ? <InboxSheet /> : null)}
+      {() => (inboxMounted() ? <InboxSheet /> : null)}
       {() => (searchOpen() ? <SearchPalette /> : null)}
     </AppLayout>
   );
