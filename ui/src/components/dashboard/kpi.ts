@@ -1,4 +1,6 @@
+// i18n: strict
 // KPI card math (pure; unit-tested in kpi.test.ts): this period so far vs the same stretch of the previous one.
+// Captions (`dashboards.kpi.*`) are picked in DashboardCards.tsx.
 // Counters (statistics with `change`, e.g. kWh, litres) compare the amount added; measurements compare the mean.
 import type { StatPeriod, StatRow } from "../../api/types.ts";
 
@@ -78,17 +80,3 @@ export function trendOf(delta: number | null): "up" | "down" | "neutral" {
   if (delta === null || Math.abs(delta) < 0.005) return "neutral";
   return delta > 0 ? "up" : "down";
 }
-
-export const COMPARE_LABEL: Record<StatPeriod, string> = {
-  hour: "vs last hour",
-  day: "vs this time yesterday",
-  week: "vs this point last week",
-  month: "vs this point last month",
-};
-
-export const PERIOD_NOUN: Record<StatPeriod, string> = {
-  hour: "This hour",
-  day: "Today",
-  week: "This week",
-  month: "This month",
-};

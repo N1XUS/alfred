@@ -1,11 +1,14 @@
+// i18n: strict
 // Recent history of one entity: an area chart for numeric states, a coloured state timeline otherwise.
+// Both draw left→right (time axis) in every language, RTL included.
 import { computed, signal } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { AreaChart } from "@rivetjs/ui/chart";
 import { Skeleton } from "@rivetjs/ui/skeleton";
 import { api, errorMessage } from "../api/client.ts";
 import type { HistoryPoint } from "../api/types.ts";
-import { cap, formatNumber, isNumeric, timeOnly } from "../lib/format.ts";
+import { formatNumber, isNumeric, stateWord, timeOnly } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 
 interface HistoryChartProps {
   entityId: string;
@@ -138,9 +141,9 @@ export function HistoryChart(props: HistoryChartProps) {
             }}
           />
         ) : error() ? (
-          <p class="py-6 text-center text-sm text-muted">History unavailable: {error()}</p>
+          <p class="py-6 text-center text-sm text-muted">{t("dashboards.history.unavailable", { error: error() })}</p>
         ) : !points()!.length ? (
-          <p class="py-6 text-center text-sm text-muted">No history in this period.</p>
+          <p class="py-6 text-center text-sm text-muted">{t("dashboards.history.empty")}</p>
         ) : numeric() ? (
           <AreaChart
             data={chartData()}
@@ -148,7 +151,7 @@ export function HistoryChart(props: HistoryChartProps) {
             series={[
               {
                 key: "value",
-                label: props.unit ? `Value (${props.unit})` : "Value",
+                label: props.unit ? t("dashboards.history.value_unit", { unit: props.unit }) : t("dashboards.history.value"),
               },
             ]}
             height={props.compact ? 64 : (props.height ?? 160)}
@@ -157,15 +160,15 @@ export function HistoryChart(props: HistoryChartProps) {
             showXAxis={!props.compact}
             showYAxis={!props.compact}
             minValue={yMin()}
-            valueFormatter={(v: number) => `${formatNumber(v, 2)}${props.unit ? " " + props.unit : ""}`}
-            aria-label="History"
+            valueFormatter={(v: number) => (props.unit ? t("dashboards.card.value_unit", { value: formatNumber(v, 2), unit: props.unit }) : formatNumber(v, 2))}
+            aria-label={t("dashboards.history.label")}
           />
         ) : (
           <div>
             <div class="relative h-8 w-full overflow-hidden rounded-lg bg-surface-secondary">
               <For each={segments()} by={(s) => s.key}>
                 {(seg) => (
-                  <div class={["absolute inset-y-0", seg().color]} style={{ left: `${seg().left}%`, width: `${seg().width}%` }} title={`${cap(seg().state)}`} />
+                  <div class={["absolute inset-y-0", seg().color]} style={{ left: `${seg().left}%`, width: `${seg().width}%` }} title={stateWord(seg().state)} />
                 )}
               </For>
             </div>
@@ -174,7 +177,7 @@ export function HistoryChart(props: HistoryChartProps) {
                 {(s) => (
                   <span class="flex items-center gap-1.5">
                     <span class={["size-2.5 rounded-sm", s().color]} />
-                    {cap(s().state.replace(/_/g, " "))}
+                    {stateWord(s().state)}
                   </span>
                 )}
               </For>

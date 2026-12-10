@@ -1,4 +1,6 @@
-// Domain-specific entity controls, shared by dashboard tiles and the entity detail dialog.
+// i18n: strict
+// Domain-specific entity controls, shared by dashboard tiles and the entity detail dialog. Sliders run left→right in
+// every language (RTL included).
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
@@ -10,6 +12,7 @@ import { ArrowDown, ArrowUp, Lock, LockOpen, Minus, Pause, Play, Plus, SkipBack,
 import { callService, domainOf, isUnavailable } from "../api/store.ts";
 import type { State } from "../api/types.ts";
 import { formatNumber } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import { climateTarget, lightHasBrightness } from "../widgets/caps.ts";
 import { FIELD } from "./common.tsx";
 import { Tip } from "./Tip.tsx";
@@ -47,7 +50,7 @@ export function hasBrightness(st: State | undefined): boolean {
 export function EntityToggle(props: { state: StateGetter; label: string; size?: "sm" | "md" | "lg" }) {
   return (
     <Switch
-      aria-label={`Toggle ${props.label}`}
+      aria-label={t("dashboards.widget.parts.toggle", { name: props.label })}
       size={props.size ?? "md"}
       isSelected={() => props.state()?.state === "on"}
       isDisabled={() => isUnavailable(props.state())}
@@ -116,12 +119,12 @@ export function BrightnessSlider(props: { state: StateGetter; showOutput?: boole
   });
   return (
     <EntitySlider
-      label="Brightness"
+      label={t("dashboards.controls.brightness")}
       value={pct}
       min={0}
       max={100}
       showOutput={props.showOutput}
-      format={(n) => `${n}%`}
+      format={(n) => t("dashboards.widget.percent", { pct: n })}
       disabled={() => isUnavailable(props.state())}
       onCommit={(v) => {
         const st = props.state();
@@ -144,10 +147,10 @@ export function FanSpeedSlider(props: { state: StateGetter; showOutput?: boolean
   });
   return (
     <EntitySlider
-      label="Speed"
+      label={t("dashboards.controls.speed")}
       value={pct}
       showOutput={props.showOutput}
-      format={(n) => `${n}%`}
+      format={(n) => t("dashboards.widget.percent", { pct: n })}
       disabled={() => isUnavailable(props.state())}
       onCommit={(v) => {
         const st = props.state();
@@ -171,18 +174,18 @@ export function CoverButtons(props: { state: StateGetter; size?: "sm" | "md" }) 
   const disabled = () => isUnavailable(props.state());
   return (
     <div class="flex items-center gap-1.5">
-      <Tip label="Open">
-        <Button isIconOnly size={props.size ?? "sm"} variant="secondary" aria-label="Open" isDisabled={disabled()} onPress={() => call("open_cover")}>
+      <Tip label={t("dashboards.widget.control.open")}>
+        <Button isIconOnly size={props.size ?? "sm"} variant="secondary" aria-label={t("dashboards.widget.control.open")} isDisabled={disabled()} onPress={() => call("open_cover")}>
           <Icon icon={ArrowUp} size={16} />
         </Button>
       </Tip>
-      <Tip label="Stop">
-        <Button isIconOnly size={props.size ?? "sm"} variant="secondary" aria-label="Stop" isDisabled={disabled()} onPress={() => call("stop_cover")}>
+      <Tip label={t("dashboards.widget.control.stop")}>
+        <Button isIconOnly size={props.size ?? "sm"} variant="secondary" aria-label={t("dashboards.widget.control.stop")} isDisabled={disabled()} onPress={() => call("stop_cover")}>
           <Icon icon={Square} size={14} />
         </Button>
       </Tip>
-      <Tip label="Close">
-        <Button isIconOnly size={props.size ?? "sm"} variant="secondary" aria-label="Close" isDisabled={disabled()} onPress={() => call("close_cover")}>
+      <Tip label={t("dashboards.widget.control.close")}>
+        <Button isIconOnly size={props.size ?? "sm"} variant="secondary" aria-label={t("dashboards.widget.control.close")} isDisabled={disabled()} onPress={() => call("close_cover")}>
           <Icon icon={ArrowDown} size={16} />
         </Button>
       </Tip>
@@ -194,10 +197,10 @@ export function CoverPositionSlider(props: { state: StateGetter }) {
   const pos = computed(() => Number(props.state()?.attributes.current_position ?? (props.state()?.state === "open" ? 100 : 0)));
   return (
     <EntitySlider
-      label="Position"
+      label={t("dashboards.widget.control.position")}
       value={pos}
       showOutput
-      format={(n) => `${n}%`}
+      format={(n) => t("dashboards.widget.percent", { pct: n })}
       disabled={() => isUnavailable(props.state())}
       onCommit={(v) => {
         const st = props.state();
@@ -228,12 +231,12 @@ export function ClimateStepper(props: { state: StateGetter; size?: "sm" | "md" }
   const disabled = () => isUnavailable(props.state()) || climateTarget(props.state()) === undefined;
   return (
     <div class="flex items-center gap-2">
-      <Tip label="Lower target temperature">
+      <Tip label={t("dashboards.widget.climate.lower")}>
         <Button
           isIconOnly
           size={props.size ?? "sm"}
           variant="secondary"
-          aria-label="Lower target temperature"
+          aria-label={t("dashboards.widget.climate.lower")}
           isDisabled={disabled()}
           onPress={() => set(-step())}
         >
@@ -241,14 +244,14 @@ export function ClimateStepper(props: { state: StateGetter; size?: "sm" | "md" }
         </Button>
       </Tip>
       <span class="min-w-[2.75rem] text-center text-base font-semibold tabular-nums">
-        {climateTarget(props.state()) !== undefined ? `${formatNumber(climateTarget(props.state())!)}°` : "–"}
+        {climateTarget(props.state()) !== undefined ? t("dashboards.controls.degrees", { temp: formatNumber(climateTarget(props.state())!) }) : "–"}
       </span>
-      <Tip label="Raise target temperature">
+      <Tip label={t("dashboards.widget.climate.raise")}>
         <Button
           isIconOnly
           size={props.size ?? "sm"}
           variant="secondary"
-          aria-label="Raise target temperature"
+          aria-label={t("dashboards.widget.climate.raise")}
           isDisabled={disabled()}
           onPress={() => set(step())}
         >
@@ -275,7 +278,7 @@ export function LockButton(props: { state: StateGetter; size?: "sm" | "md" }) {
       }}
     >
       <Icon icon={locked() ? LockOpen : Lock} size={14} />
-      {locked() ? "Unlock" : "Lock"}
+      {locked() ? t("dashboards.widget.lock.unlock") : t("dashboards.widget.lock.lock")}
     </Button>
   );
 }
@@ -290,12 +293,12 @@ export function MediaButtons(props: { state: StateGetter; size?: "sm" | "md"; fu
   return (
     <div class="flex items-center gap-1.5">
       {props.full && (
-        <Tip label="Previous track">
+        <Tip label={t("dashboards.widget.media.previous")}>
           <Button
             isIconOnly
             size={props.size ?? "sm"}
             variant="ghost"
-            aria-label="Previous track"
+            aria-label={t("dashboards.widget.media.previous")}
             isDisabled={disabled()}
             onPress={() => call("media_previous_track")}
           >
@@ -303,12 +306,12 @@ export function MediaButtons(props: { state: StateGetter; size?: "sm" | "md"; fu
           </Button>
         </Tip>
       )}
-      <Tip label={playing() ? "Pause" : "Play"}>
+      <Tip label={playing() ? t("dashboards.widget.control.pause") : t("dashboards.widget.media.play")}>
         <Button
           isIconOnly
           size={props.size ?? "sm"}
           variant="secondary"
-          aria-label={playing() ? "Pause" : "Play"}
+          aria-label={playing() ? t("dashboards.widget.control.pause") : t("dashboards.widget.media.play")}
           isDisabled={disabled()}
           onPress={() => call("media_play_pause")}
         >
@@ -316,8 +319,8 @@ export function MediaButtons(props: { state: StateGetter; size?: "sm" | "md"; fu
         </Button>
       </Tip>
       {props.full && (
-        <Tip label="Next track">
-          <Button isIconOnly size={props.size ?? "sm"} variant="ghost" aria-label="Next track" isDisabled={disabled()} onPress={() => call("media_next_track")}>
+        <Tip label={t("dashboards.widget.media.next")}>
+          <Button isIconOnly size={props.size ?? "sm"} variant="ghost" aria-label={t("dashboards.widget.media.next")} isDisabled={disabled()} onPress={() => call("media_next_track")}>
             <Icon icon={SkipForward} size={16} />
           </Button>
         </Tip>
@@ -332,7 +335,7 @@ export function VolumeSlider(props: { state: StateGetter }) {
     <div class="flex items-center gap-3">
       <Icon icon={Volume2} size={18} class="shrink-0 text-muted" />
       <EntitySlider
-        label="Volume"
+        label={t("dashboards.widget.media.volume")}
         value={vol}
         disabled={() => isUnavailable(props.state()) || props.state()?.state === "off"}
         onCommit={(v) => {
@@ -351,8 +354,8 @@ export function VolumeSlider(props: { state: StateGetter }) {
 /** "home" → "Home", "eco_mode" → "Eco mode"; labels that already carry capitals stay as they are. */
 function optionLabel(o: string): string {
   if (/[A-Z]/.test(o)) return o;
-  const t = o.replace(/[_-]+/g, " ").trim();
-  return t.charAt(0).toUpperCase() + t.slice(1);
+  const words = o.replace(/[_-]+/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 export function SelectControl(props: { state: StateGetter; label?: string; class?: string }) {
@@ -366,7 +369,7 @@ export function SelectControl(props: { state: StateGetter; label?: string; class
     <Pick
       variant={FIELD}
       class={props.class ?? "w-full"}
-      aria-label={props.label ?? "Option"}
+      aria-label={props.label ?? t("dashboards.controls.option")}
       label={props.label}
       items={items()}
       value={props.state()?.state ?? ""}
@@ -388,13 +391,13 @@ export function NumberControl(props: { state: StateGetter; showOutput?: boolean 
   const value = computed(() => Number(props.state()?.state ?? 0) || 0);
   return (
     <EntitySlider
-      label="Value"
+      label={t("dashboards.widget.number.value")}
       value={value}
       min={Number(a()?.min ?? 0)}
       max={Number(a()?.max ?? 100)}
       step={Number(a()?.step ?? 1)}
       showOutput={props.showOutput}
-      format={(n) => `${formatNumber(n, 2)}${a()?.unit_of_measurement ? " " + a()!.unit_of_measurement : ""}`}
+      format={(n) => (a()?.unit_of_measurement ? t("dashboards.card.value_unit", { value: formatNumber(n, 2), unit: a()!.unit_of_measurement }) : formatNumber(n, 2))}
       disabled={() => isUnavailable(props.state())}
       onCommit={(v) => {
         const st = props.state();
@@ -411,7 +414,7 @@ export function NumberControl(props: { state: StateGetter; showOutput?: boolean 
 export function RunButton(props: { state: StateGetter; size?: "sm" | "md" }) {
   const label = () => {
     const d = domainOf(props.state()?.entity_id ?? "");
-    return d === "button" || d === "input_button" ? "Press" : d === "scene" ? "Activate" : "Run";
+    return d === "button" || d === "input_button" ? t("dashboards.controls.press") : d === "scene" ? t("dashboards.controls.activate") : t("dashboards.controls.run");
   };
   return (
     <Button
@@ -440,7 +443,7 @@ export function TriggerAutomationButton(props: { state: StateGetter }) {
       }}
     >
       <Icon icon={Play} size={14} />
-      Run now
+      {t("dashboards.controls.run_now")}
     </Button>
   );
 }

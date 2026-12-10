@@ -1,3 +1,4 @@
+// i18n: strict
 // Calendar (#/calendar): month / week / day / list over every calendar the user can see (the hub filters by
 // permission), one colour per calendar, toggles to hide some, event details, and create / edit / delete on calendars
 // that take writes (local, Google, CalDAV). Times are the house's (config.time_zone), not the browser's.
@@ -36,13 +37,13 @@ import {
   type Draft,
 } from "../lib/calendar.ts";
 import { houseDay, houseTimeZone } from "../lib/format.ts";
+import { locale, t } from "../lib/i18n.ts";
 import { draft as chatDraft } from "../lib/chat.ts";
 import { navigate } from "../router.ts";
 
-const LOCALE = new Intl.DateTimeFormat().resolvedOptions().locale;
-
 export function Calendar() {
-  const firstDay = localeFirstDay(LOCALE);
+  // Week start follows the browser's region (en-GB → Monday), not the UI language.
+  const firstDay = localeFirstDay();
   const view = signal<CalView>("month");
   /** Anchor day (`YYYY-MM-DD`, house zone); "" until the browser sets today. */
   const anchor = signal("");
@@ -126,7 +127,7 @@ export function Calendar() {
   };
   const askAlfred = () => {
     const first = writable()[0]?.name;
-    chatDraft.set(first ? `Add to the ${first} calendar: ` : "Add a calendar event: ");
+    chatDraft.set(`${first ? t("calendar.chat.add_to", { name: first }) : t("calendar.chat.add_event")} `);
     navigate("/");
   };
 
@@ -136,19 +137,19 @@ export function Calendar() {
   return (
     <div>
       <PageHeader
-        title="Calendar"
-        subtitle="Everything planned at home, in the house's time zone."
+        title={t("calendar.page.title")}
+        subtitle={t("calendar.page.subtitle")}
         actions={
           <>
             <Button variant="tertiary" onPress={askAlfred}>
               <Icon icon={Sparkles} size={14} />
-              Ask Alfred
+              {t("calendar.page.ask_alfred")}
             </Button>
             {() =>
               writable().length > 0 && (
                 <Button variant="primary" onPress={() => create(anchor() || houseDay(Date.now()), false)}>
                   <Icon icon={CalendarPlus} size={14} />
-                  New event
+                  {t("calendar.page.new_event")}
                 </Button>
               )
             }
@@ -158,16 +159,16 @@ export function Calendar() {
 
       {() => {
         if (error() && !cals()) return <LoadError message={error()} onRetry={() => void load()} />;
-        if (!cals()) return <Loading label="Loading calendars…" />;
+        if (!cals()) return <Loading label={t("calendar.page.loading")} />;
         if (!cals()!.length)
           return (
             <Empty
               icon={CalendarDays}
-              title="No calendars yet"
-              description="Add a local calendar, an iCal feed, CalDAV or Google Calendar under Integrations, or ask Alfred to set one up."
+              title={t("calendar.empty.title")}
+              description={t("calendar.empty.description")}
               action={
                 <Button variant="secondary" onPress={() => navigate("/integrations")}>
-                  Open integrations
+                  {t("calendar.empty.open_integrations")}
                 </Button>
               }
             />
@@ -176,33 +177,33 @@ export function Calendar() {
           <Panel class="flex flex-col gap-4">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
               <ButtonGroup size="sm" variant="tertiary">
-                <Button isIconOnly aria-label="Previous" onPress={() => go(-1)}>
-                  <Icon icon={ChevronLeft} />
+                <Button isIconOnly aria-label={t("calendar.nav.previous")} onPress={() => go(-1)}>
+                  <Icon icon={ChevronLeft} class="rtl:-scale-x-100" />
                 </Button>
-                <Button isIconOnly aria-label="Next" onPress={() => go(1)}>
-                  <Icon icon={ChevronRight} />
+                <Button isIconOnly aria-label={t("calendar.nav.next")} onPress={() => go(1)}>
+                  <Icon icon={ChevronRight} class="rtl:-scale-x-100" />
                 </Button>
               </ButtonGroup>
               <Button size="sm" variant="secondary" onPress={() => anchor.set(houseDay(Date.now()))}>
-                Today
+                {t("common.time.today")}
               </Button>
               <h2 class="min-w-0 flex-1 truncate text-lg font-semibold text-foreground" aria-live="polite">
-                {anchor() ? periodTitle(view(), anchor(), firstDay, LOCALE) : ""}
+                {anchor() ? periodTitle(view(), anchor(), firstDay) : ""}
               </h2>
-              <Segment aria-label="View" size="sm" selectedKey={view()} onSelectionChange={(k: string | number | null) => k && view.set(k as CalView)}>
+              <Segment aria-label={t("calendar.nav.view")} size="sm" selectedKey={view()} onSelectionChange={(k: string | number | null) => k && view.set(k as CalView)}>
                 {VIEWS.map((v) => (
                   <Segment.Item id={v.id}>{v.label}</Segment.Item>
                 ))}
               </Segment>
             </div>
 
-            <div class="flex flex-wrap gap-2" role="group" aria-label="Calendars shown">
+            <div class="flex flex-wrap gap-2" role="group" aria-label={t("calendar.chips.label")}>
               <For each={cals() ?? []} by={(c) => c.entity_id}>
                 {(c) => (
                   <button
                     type="button"
                     aria-pressed={!hiddenSet().has(c().entity_id)}
-                    title={c().error ? `Couldn't load: ${c().error}` : c().writable ? undefined : "Read-only"}
+                    title={c().error ? t("calendar.chips.load_failed", { error: c().error }) : c().writable ? undefined : t("calendar.chips.read_only")}
                     class={[
                       "inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-focus",
                       hiddenSet().has(c().entity_id) ? "border-separator text-muted" : "border-transparent bg-default text-foreground",
@@ -225,7 +226,7 @@ export function Calendar() {
               failed().length > 0 && (
                 <p class="flex items-center gap-2 text-sm text-warning">
                   <Icon icon={CircleAlert} size={14} />
-                  Couldn't load {failed().map((c) => c.name).join(", ")}. Showing the rest.
+                  {t("calendar.chips.failed", { names: failed().map((c) => c.name).join(", ") })}
                 </p>
               )
             }
@@ -239,7 +240,7 @@ export function Calendar() {
                 untrack(() => (
                   <div class="max-h-[calc(100dvh-16rem)] min-h-[28rem] overflow-auto">
                     <Scheduler<CalEvent>
-                      aria-label="Calendar"
+                      aria-label={t("calendar.page.title")}
                       toolbar={false}
                       view={() => (view() === "agenda" ? "month" : (view() as "month" | "week" | "day"))}
                       date={() => anchor()}
@@ -247,7 +248,7 @@ export function Calendar() {
                       onViewChange={(v) => view.set(v)}
                       events={() => schedEvents()}
                       timeZone={() => houseTimeZone()}
-                      locale={LOCALE}
+                      locale={() => locale()}
                       firstDayOfWeek={DAY_NAMES[firstDay]}
                       isReadOnly
                       allowsRangeSelection={() => writable().length > 0}
@@ -263,7 +264,7 @@ export function Calendar() {
 
             {() =>
               !writable().length && (
-                <p class="text-xs text-muted">These calendars are read-only for you. To add events, ask Alfred or connect a calendar that takes writes.</p>
+                <p class="text-xs text-muted">{t("calendar.page.read_only_hint")}</p>
               )
             }
           </Panel>

@@ -1,16 +1,20 @@
+// i18n: strict
 // Calendar page logic (pure, unit-tested in calendar.test.ts): periods and fetch windows, hub events → scheduler
 // events on the house wall clock, colours, the agenda list, and the event form ↔ calendar service data.
 // Every function that touches time takes the time zone explicitly (the page passes the house zone).
 import type { SchedulerEvent } from "@rivetjs/ui/scheduler";
 import type { CalendarEventWire, CalendarInfo } from "../api/types.ts";
+import { formatCalendarDate, formatInstant, timeOnly } from "./format.ts";
+import { t } from "./i18n.ts";
 
 export type CalView = "month" | "week" | "day" | "agenda";
-export const VIEWS: { id: CalView; label: string }[] = [
-  { id: "month", label: "Month" },
-  { id: "week", label: "Week" },
-  { id: "day", label: "Day" },
-  { id: "agenda", label: "List" },
-];
+/** The views; `label` is translated when read (`calendar.view.<id>`): read it while rendering. */
+export const VIEWS: { id: CalView; label: string }[] = (["month", "week", "day", "agenda"] as const).map((id) => ({
+  id,
+  get label() {
+    return t(`calendar.view.${id}`);
+  },
+}));
 
 // ------------------------------------------------------------------ days ("YYYY-MM-DD", calendar arithmetic in UTC)
 
@@ -21,6 +25,11 @@ export const isDateOnly = (s: string): boolean => ISO_DAY.test(s);
 const DAY_MS = 86_400_000;
 const dayMs = (day: string): number => Date.parse(`${day}T00:00:00Z`);
 const fromMs = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+/** A `YYYY-MM-DD` day as a local calendar date (for `formatCalendarDate`, no zone shift). */
+function localDate(day: string): Date {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
 
 export function addDays(day: string, n: number): string {
   return fromMs(dayMs(day) + n * DAY_MS);
@@ -89,15 +98,17 @@ export function shiftAnchor(view: CalView, anchor: string, dir: 1 | -1): string 
   return addMonths(anchor, dir);
 }
 
-/** "December 2026", "7 – 13 Dec 2026", "Thursday 10 December 2026" (locale order). */
-export function periodTitle(view: CalView, anchor: string, firstDay: number, locale?: string): string {
-  const utc = (opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { ...opts, timeZone: "UTC" });
-  if (view === "day") return utc({ weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(dayMs(anchor));
+/** "December 2026", "Dec 7 – Dec 13, 2026", "Thursday, December 10, 2026" (active UI language). */
+export function periodTitle(view: CalView, anchor: string, firstDay: number): string {
+  if (view === "day") return formatCalendarDate(localDate(anchor), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   if (view === "week") {
     const { start, end } = viewRange("week", anchor, firstDay);
-    return utc({ day: "numeric", month: "short", year: "numeric" }).formatRange(dayMs(start), dayMs(addDays(end, -1)));
+    const last = addDays(end, -1);
+    const full: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
+    const from = formatCalendarDate(localDate(start), start.slice(0, 4) === last.slice(0, 4) ? { day: "numeric", month: "short" } : full);
+    return t("calendar.period.week", { start: from, end: formatCalendarDate(localDate(last), full) });
   }
-  return utc({ month: "long", year: "numeric" }).format(dayMs(anchor));
+  return formatCalendarDate(localDate(anchor), { month: "long", year: "numeric" });
 }
 
 // ------------------------------------------------------------------ wall clock of the house
@@ -200,6 +211,8 @@ export interface CalEvent {
   description?: string;
   location?: string;
   rrule?: string;
+  /** The hub event has no summary (`summary` holds the "(no title)" text). */
+  untitled?: boolean;
 }
 
 /** Events of the shown calendars, sorted by start (all-day first on a day). */
@@ -222,7 +235,8 @@ function toCalEvent(ev: CalendarEventWire, cal: CalendarInfo, color: string): Ca
     color,
     writable: cal.writable,
     uid: ev.uid,
-    summary: ev.summary || "(no title)",
+    summary: ev.summary || t("calendar.event.no_title"),
+    untitled: !ev.summary || undefined,
     start: ev.start,
     end: ev.end,
     allDay: isDateOnly(ev.start),
@@ -272,27 +286,25 @@ export function isLive(e: CalEvent, now: number): boolean {
   return !e.allDay && Date.parse(e.start) <= now && Date.parse(e.end) > now;
 }
 
-/** When an event happens, in the house zone: "Thu 10 Dec · 09:00 – 10:00", "All day · Thu 10 Dec", "10 – 12 Dec · all day". */
-export function eventWhen(e: Pick<CalEvent, "start" | "end" | "allDay">, tz: string | undefined, locale?: string): string {
+const SHORT_DAY: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" };
+
+/**
+ * When an event happens ("Thu 10 Dec · 09:00 – 10:00", "All day · Thu 10 Dec", "Wed 9 Dec – Fri 11 Dec · all day"),
+ * in the active UI language. Times are formatted in the house zone (`lib/format.ts`); `tz` decides whether a timed
+ * event stays within one day (the page passes the house zone, so both agree).
+ */
+export function eventWhen(e: Pick<CalEvent, "start" | "end" | "allDay">, tz: string | undefined): string {
   if (e.allDay) {
-    const fmt = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
     const last = addDays(e.end, -1);
-    if (last <= e.start) return `All day · ${fmt.format(dayMs(e.start))}`;
-    return `${fmt.formatRange(dayMs(e.start), dayMs(last))} · all day`;
+    const first = formatCalendarDate(localDate(e.start), SHORT_DAY);
+    if (last <= e.start) return t("calendar.when.all_day", { day: first });
+    return t("calendar.when.all_day_range", { start: first, end: formatCalendarDate(localDate(last), SHORT_DAY) });
   }
-  const zone = (opts: Intl.DateTimeFormatOptions) => {
-    try {
-      return new Intl.DateTimeFormat(locale, { ...opts, timeZone: tz });
-    } catch {
-      return new Intl.DateTimeFormat(locale, opts);
-    }
-  };
   const s = Date.parse(e.start);
   const en = Date.parse(e.end);
-  const time = zone({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  const date = zone({ weekday: "short", day: "numeric", month: "short" });
-  if (wallDay(s, tz) === wallDay(en - 1, tz)) return `${date.format(s)} · ${time.format(s)} – ${time.format(en)}`;
-  return `${date.format(s)} ${time.format(s)} – ${date.format(en)} ${time.format(en)}`;
+  if (wallDay(s, tz) === wallDay(en - 1, tz)) return t("calendar.when.same_day", { day: formatInstant(s, SHORT_DAY), start: timeOnly(s), end: timeOnly(en) });
+  const full: Intl.DateTimeFormatOptions = { ...SHORT_DAY, hour: "2-digit", minute: "2-digit" };
+  return t("calendar.when.span", { start: formatInstant(s, full), end: formatInstant(en, full) });
 }
 
 /** "Every week" style summary of an RRULE (the common cases; else "Repeats"). */
@@ -300,9 +312,18 @@ export function repeatText(rrule: string | undefined): string {
   if (!rrule) return "";
   const f = /FREQ=(\w+)/.exec(rrule)?.[1];
   const n = Number(/INTERVAL=(\d+)/.exec(rrule)?.[1] ?? 1);
-  const unit = { DAILY: "day", WEEKLY: "week", MONTHLY: "month", YEARLY: "year" }[f ?? ""];
-  if (!unit) return "Repeats";
-  return n > 1 ? `Every ${n} ${unit}s` : `Every ${unit}`;
+  switch (f) {
+    case "DAILY":
+      return t("calendar.repeat.daily", { n });
+    case "WEEKLY":
+      return t("calendar.repeat.weekly", { n });
+    case "MONTHLY":
+      return t("calendar.repeat.monthly", { n });
+    case "YEARLY":
+      return t("calendar.repeat.yearly", { n });
+    default:
+      return t("calendar.repeat.custom");
+  }
 }
 
 // ------------------------------------------------------------------ event form
@@ -348,7 +369,7 @@ export function newDraft(entityId: string, at: string, allDay: boolean, endAt?: 
 
 /** The form for an existing event, times on the house wall clock. */
 export function draftFromEvent(e: CalEvent, tz: string | undefined): Draft {
-  const base = { entityId: e.entityId, uid: e.uid, recurring: !!e.rrule, summary: e.summary === "(no title)" ? "" : e.summary, location: e.location ?? "", description: e.description ?? "" };
+  const base = { entityId: e.entityId, uid: e.uid, recurring: !!e.rrule, summary: e.untitled ? "" : e.summary, location: e.location ?? "", description: e.description ?? "" };
   if (e.allDay) return { ...base, allDay: true, startDate: e.start, startTime: "09:00", endDate: addDays(e.end, -1), endTime: "10:00" };
   const s = wallClock(e.start, tz);
   const en = wallClock(e.end, tz);
@@ -357,13 +378,13 @@ export function draftFromEvent(e: CalEvent, tz: string | undefined): Draft {
 
 /** What is wrong with the form ("" when it can be saved). */
 export function validateDraft(d: Draft): string {
-  if (!d.entityId) return "Choose a calendar.";
-  if (!d.summary.trim()) return "Give the event a title.";
+  if (!d.entityId) return t("calendar.form.err_calendar");
+  if (!d.summary.trim()) return t("calendar.form.err_title");
   if (d.recurring && d.uid) return "";
-  if (!ISO_DAY.test(d.startDate) || !ISO_DAY.test(d.endDate)) return "Pick the dates.";
-  if (d.allDay) return d.endDate < d.startDate ? "The last day can't be before the first." : "";
-  if (!/^\d{2}:\d{2}$/.test(d.startTime) || !/^\d{2}:\d{2}$/.test(d.endTime)) return "Pick the times.";
-  if (`${d.endDate}T${d.endTime}` <= `${d.startDate}T${d.startTime}`) return "The end must be after the start.";
+  if (!ISO_DAY.test(d.startDate) || !ISO_DAY.test(d.endDate)) return t("calendar.form.err_dates");
+  if (d.allDay) return d.endDate < d.startDate ? t("calendar.form.err_last_day") : "";
+  if (!/^\d{2}:\d{2}$/.test(d.startTime) || !/^\d{2}:\d{2}$/.test(d.endTime)) return t("calendar.form.err_times");
+  if (`${d.endDate}T${d.endTime}` <= `${d.startDate}T${d.startTime}`) return t("calendar.form.err_end");
   return "";
 }
 

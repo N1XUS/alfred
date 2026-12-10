@@ -1,10 +1,12 @@
+// i18n: strict
 // Dashboard visibility conditions (docs/design/ui-polish.md §1b): when a card, badge or view shows. Pure (no app state;
-// unit-tested in visibility.test.ts): the Overview passes live accessors in a VisibilityContext and evaluates inside a
+// unit-tested in visibility.test.ts; descriptions read the `dashboards.visibility.*` catalog): the Overview passes live accessors in a VisibilityContext and evaluates inside a
 // computed, so cards appear / disappear as states change. Shape = Home Assistant's `visibility` list (plus `role` and
 // screen `min_width` / `max_width`), so HA dashboards import 1:1; HA's old `conditional` card maps to its inner card.
 // Visibility is presentation only: what a user may see is enforced by the hub (entities outside a user's scope never
 // reach the browser), and `visibleIds` hides cards / chips for entities the hub withheld.
 import type { Dashboard, DashboardBadge, DashboardCard, DashboardView, Role, VisibilityCondition } from "../api/types.ts";
+import { t, tOr } from "./i18n.ts";
 
 /** What conditions read. Accessors, so an evaluation inside a computed tracks them. */
 export interface VisibilityContext {
@@ -169,24 +171,31 @@ export interface DescribeNames {
   state?: (entityId: string, state: string) => string;
 }
 
-const ROLE_WORD: Record<string, string> = { owner: "the owner", admin: "an admin", member: "a member", restricted: "a restricted user", guest: "a guest" };
+/** A role as the object of "the viewer is …" (`dashboards.visibility.role.<role>`); unknown roles as stored. */
+const roleWord = (r: string): string => tOr(`dashboards.visibility.role.${r}`, r);
 
-const or = (xs: string[]): string => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`);
+/** "a, b or c" / "a and b and c" from catalog connectors. */
+const or = (xs: string[]): string => {
+  if (xs.length <= 1) return xs[0] ?? "";
+  const head = xs.slice(0, -1).reduce((a, b) => t("dashboards.visibility.comma", { a, b }));
+  return t("dashboards.visibility.or", { a: head, b: xs[xs.length - 1] });
+};
+const joinWith = (xs: string[], key: "and" | "or"): string => xs.reduce((a, b) => t(`dashboards.visibility.${key}`, { a, b }));
 
 function describeScreen(q: string): string {
   const min = /^\(min-width:\s*(\d+(?:\.\d+)?)px\)$/i.exec(q);
   const max = /^\(max-width:\s*(\d+(?:\.\d+)?)px\)$/i.exec(q);
   const both = /^\(min-width:\s*(\d+(?:\.\d+)?)px\)\s+and\s+\(max-width:\s*(\d+(?:\.\d+)?)px\)$/i.exec(q);
-  if (both) return `the screen is ${both[1]}–${both[2]} px wide`;
-  if (min) return `the screen is at least ${min[1]} px wide`;
-  if (max) return `the screen is at most ${max[1]} px wide`;
-  return `the screen matches ${q}`;
+  if (both) return t("dashboards.visibility.screen_between", { min: Number(both[1]), max: Number(both[2]) });
+  if (min) return t("dashboards.visibility.screen_at_least", { px: Number(min[1]) });
+  if (max) return t("dashboards.visibility.screen_at_most", { px: Number(max[1]) });
+  return t("dashboards.visibility.screen_matches", { query: q });
 }
 
 /** One condition in words ("Doorbell is On", "the screen is at least 768 px wide"). */
 export function describeCondition(raw: unknown, names: DescribeNames): string {
   const c = normalizeCondition(raw);
-  if (!c) return "an unknown condition (hidden)";
+  if (!c) return t("dashboards.visibility.unknown");
   const word = (id: string, s: string) => (names.state ? names.state(id, s) : s);
   switch (c.condition) {
     case "state": {
@@ -194,47 +203,47 @@ export function describeCondition(raw: unknown, names: DescribeNames): string {
       const is = list(c.state);
       const not = list(c.state_not);
       const parts: string[] = [];
-      if (is.length) parts.push(`${n} is ${or(is.map((s) => word(String(c.entity), s)))}`);
-      if (not.length) parts.push(`${n} is not ${or(not.map((s) => word(String(c.entity), s)))}`);
-      return parts.length ? parts.join(" and ") : `${n} has a state condition with no state (hidden)`;
+      if (is.length) parts.push(t("dashboards.visibility.state_is", { entity: n, states: or(is.map((s) => word(String(c.entity), s))) }));
+      if (not.length) parts.push(t("dashboards.visibility.state_is_not", { entity: n, states: or(not.map((s) => word(String(c.entity), s))) }));
+      return parts.length ? joinWith(parts, "and") : t("dashboards.visibility.state_empty", { entity: n });
     }
     case "numeric_state": {
       const n = names.entity(String(c.entity));
       const above = num(c.above);
       const below = num(c.below);
-      if (above !== null && below !== null) return `${n} is between ${above} and ${below}`;
-      if (above !== null) return `${n} is above ${above}`;
-      if (below !== null) return `${n} is below ${below}`;
-      return `${n} has a number condition with no limits (hidden)`;
+      if (above !== null && below !== null) return t("dashboards.visibility.between", { entity: n, above, below });
+      if (above !== null) return t("dashboards.visibility.above", { entity: n, above });
+      if (below !== null) return t("dashboards.visibility.below", { entity: n, below });
+      return t("dashboards.visibility.numeric_empty", { entity: n });
     }
     case "screen": {
       const q = screenQuery(c);
-      return q ? describeScreen(q) : "a screen condition with no size (hidden)";
+      return q ? describeScreen(q) : t("dashboards.visibility.screen_empty");
     }
     case "user": {
-      const who = [...list(c.users).map(names.user), ...list(c.roles).map((r) => ROLE_WORD[r] ?? r)];
-      return who.length ? `the viewer is ${or(who)}` : "a user condition with nobody listed (hidden)";
+      const who = [...list(c.users).map(names.user), ...list(c.roles).map(roleWord)];
+      return who.length ? t("dashboards.visibility.viewer_is", { who: or(who) }) : t("dashboards.visibility.user_empty");
     }
     case "role": {
-      const roles = list(c.roles).map((r) => ROLE_WORD[r] ?? r);
-      return roles.length ? `the viewer is ${or(roles)}` : "a role condition with no roles (hidden)";
+      const roles = list(c.roles).map(roleWord);
+      return roles.length ? t("dashboards.visibility.viewer_is", { who: or(roles) }) : t("dashboards.visibility.role_empty");
     }
     case "and":
     case "or": {
       const inner = Array.isArray(c.conditions) ? c.conditions.map((x) => describeCondition(x, names)) : [];
-      if (!inner.length) return `an empty "${c.condition}" (hidden)`;
-      return inner.length === 1 ? inner[0] : `(${inner.join(c.condition === "and" ? " and " : " or ")})`;
+      if (!inner.length) return t("dashboards.visibility.group_empty", { kind: c.condition });
+      return inner.length === 1 ? inner[0] : t("dashboards.visibility.group", { inner: joinWith(inner, c.condition) });
     }
     default:
-      return `an unknown condition "${String((c as { condition: unknown }).condition)}" (hidden)`;
+      return t("dashboards.visibility.unknown_named", { kind: String((c as { condition: unknown }).condition) });
   }
 }
 
 /** A whole `visibility` list in words: "Always shown" or "Shown when … and …". */
 export function describeVisibility(conditions: unknown, names: DescribeNames): string {
-  if (conditions === undefined || conditions === null || (Array.isArray(conditions) && !conditions.length)) return "Always shown";
-  if (!Array.isArray(conditions)) return "Hidden: the visibility setting is not a list";
-  return `Shown when ${conditions.map((c) => describeCondition(c, names)).join(" and ")}`;
+  if (conditions === undefined || conditions === null || (Array.isArray(conditions) && !conditions.length)) return t("dashboards.visibility.always");
+  if (!Array.isArray(conditions)) return t("dashboards.visibility.not_list");
+  return t("dashboards.visibility.shown_when", { conditions: joinWith(conditions.map((c) => describeCondition(c, names)), "and") });
 }
 
 /** Whether a card has any visibility condition. */

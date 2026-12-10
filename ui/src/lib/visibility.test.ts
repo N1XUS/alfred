@@ -1,7 +1,9 @@
 // Unit tests for dashboard visibility conditions (`npm test`).
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { Dashboard, DashboardCard, Role } from "../api/types.ts";
+import { setCatalog } from "./i18n.ts";
 import {
   badgeIds,
   badgesFromIds,
@@ -16,6 +18,10 @@ import {
   visibleIds,
   type VisibilityContext,
 } from "./visibility.ts";
+
+// describeVisibility renders `dashboards.visibility.*` messages: load the English catalog.
+const dashboardsEn = JSON.parse(readFileSync(new URL("../locales/en/dashboards.json", import.meta.url), "utf8")) as Record<string, string>;
+setCatalog("en", Object.fromEntries(Object.entries(dashboardsEn).map(([k, v]) => [`dashboards.${k}`, v])));
 
 const STATES: Record<string, string> = {
   "binary_sensor.doorbell": "on",

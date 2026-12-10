@@ -1,3 +1,4 @@
+// i18n: strict
 // Dashboard building blocks shared by the Overview and the heading card: the visibility gate (live conditions, see
 // lib/visibility.ts), the entity chip (icon + name + state, tap → entity dialog) and the badges row.
 import { Icon } from "@rivetjs/kit/icon";
@@ -8,6 +9,7 @@ import { Chip } from "@rivetjs/ui/chip";
 import { entityName, isAdmin, registryById, role, user } from "../../api/store.ts";
 import { entity, entitiesLoaded } from "../../api/ws.ts";
 import { formatState, isActive } from "../../lib/format.ts";
+import { t } from "../../lib/i18n.ts";
 import { entityIcon } from "../../lib/icons.ts";
 import { isVisible, normalizeBadge, visibleIds, type Badge, type VisibilityContext } from "../../lib/visibility.ts";
 import { openEntity } from "../entityDialog.ts";
@@ -47,7 +49,7 @@ export function EntityChip(props: { badge: Badge }) {
     <button
       type="button"
       class="shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-focus"
-      aria-label={`${name()}: ${formatState(st())}`}
+      aria-label={t("dashboards.chip.aria", { name: name(), state: formatState(st()) })}
       onClick={() => openEntity(props.badge.entity)}
     >
       <Chip size="lg" variant="soft" color={isActive(st()) ? "accent" : "default"} class="gap-1.5 hover:brightness-95">
@@ -68,7 +70,7 @@ export function BadgeRow(props: { badges: unknown; class?: string }) {
   });
   return (
     <Show when={items().length > 0}>
-      <div class={`flex flex-wrap items-center gap-2 ${props.class ?? ""}`} role="list" aria-label="Badges">
+      <div class={`flex flex-wrap items-center gap-2 ${props.class ?? ""}`} role="list" aria-label={t("dashboards.chip.badges")}>
         <For each={items()} by={(b) => b.entity}>
           {(b) => (
             <div role="listitem">

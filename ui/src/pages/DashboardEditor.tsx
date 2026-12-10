@@ -1,3 +1,4 @@
+// i18n: strict
 // Dashboard edit mode: title, views (add / rename / reorder / remove, badges) and cards per view
 // (add / configure / reorder / remove). Unknown fields on the dashboard, views and cards are kept.
 import { Icon } from "@rivetjs/kit/icon";
@@ -17,6 +18,7 @@ import { CardModal, cardSummary, cardTypeLabel, visibilityText } from "../compon
 import { EntityField } from "../components/EntityField.tsx";
 import { Tip } from "../components/Tip.tsx";
 import { draft as chatDraft } from "../lib/chat.ts";
+import { t } from "../lib/i18n.ts";
 import { badgeIds, badgesFromIds, dashboardViews, hasVisibility, normalizeCard } from "../lib/visibility.ts";
 import { navigate } from "../router.ts";
 
@@ -71,7 +73,7 @@ export function DashboardEditor(props: { dashboard: Dashboard; onSaved: (d: Dash
   const setCards = (cards: DashboardCard[]) => setView({ cards });
 
   const addView = () => {
-    setViews([...draft().views, { title: `View ${draft().views.length + 1}`, cards: [] }]);
+    setViews([...draft().views, { title: t("dashboards.editor.new_view", { n: draft().views.length + 1 }), cards: [] }]);
     viewKeys.set([...viewKeys(), ++seq]);
     cardKeys.set([...cardKeys(), []]);
     viewIndex.set(draft().views.length - 1);
@@ -87,7 +89,7 @@ export function DashboardEditor(props: { dashboard: Dashboard; onSaved: (d: Dash
   };
   const removeView = () => {
     if (draft().views.length <= 1) {
-      toast.warning("A dashboard needs at least one view");
+      toast.warning(t("dashboards.editor.one_view_needed"));
       return;
     }
     const i = viewIndex();
@@ -136,13 +138,15 @@ export function DashboardEditor(props: { dashboard: Dashboard; onSaved: (d: Dash
   const askAlfred = () => {
     const i = cardIndex();
     if (i < 0 || dirty()) {
-      toast.warning("Save the dashboard first", { description: "Alfred changes the saved dashboard, so save (or cancel) your edits, then ask again." });
+      toast.warning(t("dashboards.editor.save_first"), { description: t("dashboards.editor.save_first_body") });
       return;
     }
     const c = view()?.cards[i];
     if (!c) return;
-    const what = c.title ? `"${c.title}" (${cardTypeLabel(c.type).toLowerCase()} card)` : `the ${cardTypeLabel(c.type).toLowerCase()} card`;
-    const prompt = `On my "${start.title}" dashboard (id ${start.id}), view "${view()?.title ?? ""}", card ${i + 1} ${what}: show it only when `;
+    const type = cardTypeLabel(c.type).toLowerCase();
+    const what = c.title ? t("dashboards.editor.ask_card_titled", { title: c.title, type }) : t("dashboards.editor.ask_card", { type });
+    // Ends with a space: the user finishes the sentence in the composer.
+    const prompt = `${t("dashboards.editor.ask_prompt", { dashboard: start.title, id: start.id, view: view()?.title ?? "", n: i + 1, what })} `;
     cardOpen.set(false);
     props.onCancel();
     // The home composer shows the shared chat draft; focus it once the home page is up.
@@ -162,16 +166,16 @@ export function DashboardEditor(props: { dashboard: Dashboard; onSaved: (d: Dash
   const save = async () => {
     const d = { ...draft(), title: title() };
     if (!d.title.trim()) {
-      toast.danger("Give the dashboard a title");
+      toast.danger(t("dashboards.editor.title_needed"));
       return;
     }
     await attempt(
       async () => {
         const saved = await api.saveDashboard({ ...d, title: d.title.trim() });
-        toast.success("Dashboard saved");
+        toast.success(t("dashboards.editor.saved"));
         props.onSaved(saved);
       },
-      "Could not save the dashboard",
+      t("dashboards.editor.save_failed"),
       undefined,
       saving,
     );
@@ -189,62 +193,62 @@ export function DashboardEditor(props: { dashboard: Dashboard; onSaved: (d: Dash
     <div class="flex flex-col gap-4">
       <Panel class="flex flex-col gap-4">
         <div class="flex flex-wrap items-end gap-3">
-          <TextField variant={FIELD} class="min-w-[12rem] flex-1" label="Dashboard title" value={title} />
+          <TextField variant={FIELD} class="min-w-[12rem] flex-1" label={t("dashboards.editor.title_label")} value={title} />
           <div class="flex gap-2">
             <Button variant="secondary" onPress={() => props.onCancel()}>
-              Cancel
+              {t("common.action.cancel")}
             </Button>
             <Button variant="primary" isPending={saving()} onPress={save}>
               <Icon icon={Save} size={16} />
-              Save
+              {t("common.action.save")}
             </Button>
           </div>
         </div>
         <div class="flex flex-col gap-2">
-          <span class="text-sm font-medium">Views</span>
+          <span class="text-sm font-medium">{t("dashboards.editor.views")}</span>
           <div class="flex flex-wrap items-center gap-1.5">
             <For each={draft().views.map((v, i) => ({ v, i, key: viewKeys()[i] }))} by={(x) => x.key}>
               {(x) => (
                 <Button size="sm" variant={viewIndex() === x().i ? "primary" : "secondary"} onPress={() => viewIndex.set(x().i)}>
-                  {x().v.title || "Untitled"}
+                  {x().v.title || t("dashboards.heading.untitled")}
                 </Button>
               )}
             </For>
             <Button size="sm" variant="ghost" onPress={addView}>
               <Icon icon={Plus} size={14} />
-              Add view
+              {t("dashboards.editor.add_view")}
             </Button>
           </div>
           <div class="flex flex-wrap gap-1">
             <Button size="sm" variant="ghost" onPress={renameView}>
               <Icon icon={Pencil} size={14} />
-              Rename
+              {t("dashboards.editor.rename")}
             </Button>
             <Button size="sm" variant="ghost" isDisabled={viewIndex() === 0} onPress={() => moveView(-1)}>
-              <Icon icon={ArrowLeft} size={14} />
-              Move left
+              <Icon icon={ArrowLeft} size={14} class="rtl:-scale-x-100" />
+              {t("dashboards.editor.view_earlier")}
             </Button>
             <Button size="sm" variant="ghost" isDisabled={viewIndex() >= draft().views.length - 1} onPress={() => moveView(1)}>
-              <Icon icon={ArrowRight} size={14} />
-              Move right
+              <Icon icon={ArrowRight} size={14} class="rtl:-scale-x-100" />
+              {t("dashboards.editor.view_later")}
             </Button>
             <Button size="sm" variant="ghost" class="text-danger" isDisabled={draft().views.length <= 1} onPress={removeView}>
               <Icon icon={Trash2} size={14} />
-              Remove view
+              {t("dashboards.editor.remove_view")}
             </Button>
           </div>
           {() =>
             hasVisibility(view() ?? {}) ? (
               <p class="flex items-center gap-1.5 text-xs text-muted">
                 <Icon icon={Eye} size={12} class="shrink-0" />
-                This view: {visibilityText(view()?.visibility, userName)}
+                {t("dashboards.editor.this_view", { when: visibilityText(view()?.visibility, userName) })}
               </p>
             ) : null
           }
         </div>
         <div class="flex flex-col gap-2">
-          <span class="text-sm font-medium">Badges</span>
-          <p class="-mt-1 text-xs text-muted">Entity chips shown above this view's cards; tap one to open it.</p>
+          <span class="text-sm font-medium">{t("dashboards.chip.badges")}</span>
+          <p class="-mt-1 text-xs text-muted">{t("dashboards.editor.badges_hint")}</p>
           {() => {
             viewIndex();
             return untrack(() => (
@@ -252,8 +256,8 @@ export function DashboardEditor(props: { dashboard: Dashboard; onSaved: (d: Dash
                 multiple
                 variant="chips"
                 strict
-                emptyText="No badges."
-                placeholder="Type to search, e.g. lock.front_door"
+                emptyText={t("dashboards.editor.no_badges")}
+                placeholder={t("dashboards.editor.badges_placeholder")}
                 value={() => badgeIds(view()?.badges)}
                 onChange={(v) => setBadges(Array.isArray(v) ? v : [])}
               />
@@ -265,51 +269,51 @@ export function DashboardEditor(props: { dashboard: Dashboard; onSaved: (d: Dash
       <div class="flex flex-col gap-2">
         {() =>
           !rows().length ? (
-            <p class="rounded-2xl border border-dashed border-separator py-10 text-center text-sm text-muted">This view has no cards yet.</p>
+            <p class="rounded-2xl border border-dashed border-separator py-10 text-center text-sm text-muted">{t("dashboards.editor.no_cards")}</p>
           ) : null
         }
         <For each={rows()} by={(r) => r.key}>
           {(r) => (
             <div class="flex items-center gap-3 rounded-2xl border border-separator bg-surface p-3 shadow-xs">
               <span class="flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-secondary text-xs font-medium text-muted">{r().i + 1}</span>
-              <button type="button" class="min-w-0 flex-1 text-left" onClick={() => openCard(r().i)}>
+              <button type="button" class="min-w-0 flex-1 text-start" onClick={() => openCard(r().i)}>
                 <p class="flex min-w-0 items-center gap-2 text-sm font-medium">
                   <span class="truncate">{r().card.title || cardTypeLabel(r().card.type)}</span>
                   {r().card.title ? <span class="shrink-0 text-xs font-normal text-muted">{cardTypeLabel(r().card.type)}</span> : null}
                   {hasVisibility(r().card) ? (
                     <Chip size="sm" variant="soft" color="accent" class="shrink-0" title={visibilityText(r().card.visibility, userName)}>
                       <Icon icon={Eye} size={11} />
-                      Conditional
+                      {t("dashboards.editor.conditional")}
                     </Chip>
                   ) : null}
                 </p>
                 <p class="truncate text-xs text-muted">{cardSummary(r().card)}</p>
               </button>
               <div class="flex shrink-0 items-center">
-                <Tip label="Move card up">
-                  <Button size="sm" variant="ghost" isIconOnly aria-label="Move card up" isDisabled={r().i === 0} onPress={() => moveCard(r().i, -1)}>
+                <Tip label={t("dashboards.editor.card_up")}>
+                  <Button size="sm" variant="ghost" isIconOnly aria-label={t("dashboards.editor.card_up")} isDisabled={r().i === 0} onPress={() => moveCard(r().i, -1)}>
                     <Icon icon={ArrowUp} size={14} />
                   </Button>
                 </Tip>
-                <Tip label="Move card down">
+                <Tip label={t("dashboards.editor.card_down")}>
                   <Button
                     size="sm"
                     variant="ghost"
                     isIconOnly
-                    aria-label="Move card down"
+                    aria-label={t("dashboards.editor.card_down")}
                     isDisabled={r().i >= rows().length - 1}
                     onPress={() => moveCard(r().i, 1)}
                   >
                     <Icon icon={ArrowDown} size={14} />
                   </Button>
                 </Tip>
-                <Tip label="Edit card">
-                  <Button size="sm" variant="ghost" isIconOnly aria-label="Edit card" onPress={() => openCard(r().i)}>
+                <Tip label={t("dashboards.editor.card_edit")}>
+                  <Button size="sm" variant="ghost" isIconOnly aria-label={t("dashboards.editor.card_edit")} onPress={() => openCard(r().i)}>
                     <Icon icon={Pencil} size={14} />
                   </Button>
                 </Tip>
-                <Tip label="Remove card">
-                  <Button size="sm" variant="ghost" isIconOnly aria-label="Remove card" onPress={() => removeCard(r().i)}>
+                <Tip label={t("dashboards.editor.card_remove")}>
+                  <Button size="sm" variant="ghost" isIconOnly aria-label={t("dashboards.editor.card_remove")} onPress={() => removeCard(r().i)}>
                     <Icon icon={Trash2} size={14} />
                   </Button>
                 </Tip>
@@ -320,7 +324,7 @@ export function DashboardEditor(props: { dashboard: Dashboard; onSaved: (d: Dash
         <div>
           <Button variant="secondary" onPress={() => openCard(-1)}>
             <Icon icon={Plus} size={16} />
-            Add card
+            {t("dashboards.editor.add_card")}
           </Button>
         </div>
       </div>
@@ -341,25 +345,25 @@ export function DashboardEditor(props: { dashboard: Dashboard; onSaved: (d: Dash
 
       <Modal.Content isOpen={viewOpen} size="sm">
         <Modal.Header>
-          <Modal.Heading>Rename view</Modal.Heading>
+          <Modal.Heading>{t("dashboards.editor.rename_view")}</Modal.Heading>
         </Modal.Header>
         <Modal.Body>
-          <TextField variant={FIELD} label="View title" value={viewTitle} autoFocus />
+          <TextField variant={FIELD} label={t("dashboards.editor.view_title")} value={viewTitle} autoFocus />
         </Modal.Body>
         <Modal.Footer>
           <Button slot="close" variant="secondary">
-            Cancel
+            {t("common.action.cancel")}
           </Button>
           <Button
             variant="primary"
             onPress={() => {
-              const t = viewTitle().trim();
-              if (!t) return;
-              setView({ title: t });
+              const name = viewTitle().trim();
+              if (!name) return;
+              setView({ title: name });
               viewOpen.set(false);
             }}
           >
-            Rename
+            {t("dashboards.editor.rename")}
           </Button>
         </Modal.Footer>
       </Modal.Content>

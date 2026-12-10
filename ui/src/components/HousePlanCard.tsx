@@ -1,5 +1,7 @@
+// i18n: strict
 // Chat card for the assistant's `house_plan` hint: a live preview of a drafted (unsaved) floor plan, or of the saved one
 // after an edit. Uses the light SVG scene (2.5D or top-down), never WebGL: chats can hold several of these.
+// The scene itself is drawn in pixels (physical left/right, compass top-right) in every language.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
 import { clientEffect, lazyComponent } from "@rivetjs/runtime/dom";
@@ -10,6 +12,7 @@ import { Skeleton } from "@rivetjs/ui/skeleton";
 import { Box, Building2, House, Layers, Map as MapIcon, TriangleAlert } from "lucide";
 import { errorMessage, request } from "../api/client.ts";
 import { loadHouse, type HouseResponse } from "../api/house.ts";
+import { t } from "../lib/i18n.ts";
 import { href } from "../router.ts";
 import { chunkLoaded } from "../lib/chunks.ts";
 import { lazyOptions } from "./common.tsx";
@@ -34,7 +37,10 @@ export function HousePlanCard(props: { draftId: string | null }) {
   clientEffect(() => {
     request<HouseResponse>(draft ? `house/drafts/${encodeURIComponent(draft)}` : "house")
       .then((r) => {
-        if (!r.plan) throw new Error("No plan saved yet");
+        if (!r.plan) {
+          error.set(t("dashboards.plan.no_plan"));
+          return;
+        }
         data.set(r);
         const fs = [...r.plan.floors].sort((a, b) => a.level - b.level);
         floorKey.set(fs[0]?.id ?? null);
@@ -58,20 +64,20 @@ export function HousePlanCard(props: { draftId: string | null }) {
       <div class="flex flex-wrap items-center justify-between gap-2 px-3 pt-2.5">
         <div class="flex min-w-0 items-center gap-2">
           <Icon icon={House} size={15} class="shrink-0 text-accent" />
-          <span class="truncate text-sm font-medium">{draft ? "Draft plan" : "House plan"}</span>
+          <span class="truncate text-sm font-medium">{draft ? t("dashboards.plan.draft_title") : t("dashboards.plan.title")}</span>
           <Chip size="sm" variant="soft" color={draft ? "warning" : "success"}>
-            {draft ? "Not saved" : "Saved"}
+            {draft ? t("dashboards.plan.not_saved") : t("dashboards.plan.saved")}
           </Chip>
           {data() && (
             <span class="hidden text-xs text-muted sm:inline">
-              {area()} m² · {floors().length} floor{floors().length === 1 ? "" : "s"} · {rooms()} room{rooms() === 1 ? "" : "s"}
+              {t("dashboards.plan.summary", { area: area(), floors: floors().length, rooms: rooms() })}
             </span>
           )}
         </div>
         {data() && (
           <div class="flex items-center gap-1.5">
             {floors().length > 1 && (
-              <Segment aria-label="Floor" size="sm" selectedKey={floorKey}>
+              <Segment aria-label={t("dashboards.plan.floor")} size="sm" selectedKey={floorKey}>
                 {floors().map((f) => (
                   <Segment.Item id={f.id}>
                     <Icon icon={Layers} size={13} class="hidden sm:inline" />
@@ -80,11 +86,11 @@ export function HousePlanCard(props: { draftId: string | null }) {
                 ))}
               </Segment>
             )}
-            <Segment aria-label="View" size="sm" selectedKey={modeKey}>
-              <Segment.Item id="iso" aria-label="3D view">
+            <Segment aria-label={t("dashboards.plan.view")} size="sm" selectedKey={modeKey}>
+              <Segment.Item id="iso" aria-label={t("dashboards.plan.view_3d")}>
                 <Icon icon={Box} size={13} />
               </Segment.Item>
-              <Segment.Item id="plan" aria-label="Floor plan">
+              <Segment.Item id="plan" aria-label={t("dashboards.plan.view_plan")}>
                 <Icon icon={MapIcon} size={13} />
               </Segment.Item>
             </Segment>
@@ -95,7 +101,7 @@ export function HousePlanCard(props: { draftId: string | null }) {
         error() ? (
           <p class="flex items-center gap-2 px-3 py-4 text-sm text-muted">
             <Icon icon={TriangleAlert} size={14} class="shrink-0" />
-            {draft ? `This draft is no longer available (${error()}).` : error()}
+            {draft ? t("dashboards.plan.draft_gone", { error: error() }) : error()}
           </p>
         ) : !data() ? (
           <Skeleton class="m-3 h-56 rounded-xl" />
@@ -115,15 +121,15 @@ export function HousePlanCard(props: { draftId: string | null }) {
       <div class="flex flex-wrap items-center justify-between gap-2 border-t border-separator/60 px-3 py-2 text-xs text-muted">
         <span>
           {draft
-            ? "Preview only. Ask Alfred to save it, or to change rooms and sizes first."
+            ? t("dashboards.plan.preview_hint")
             : problems() > 0
-              ? `${problems()} problem${problems() === 1 ? "" : "s"} to fix: ask Alfred to check the plan.`
-              : "Shown on the Home screen. Drag devices onto it there."}
+              ? t("dashboards.plan.problems", { n: problems() })
+              : t("dashboards.plan.saved_hint")}
         </span>
         {!draft && data() && (
           <Button size="sm" variant="secondary" class="h-7" onPress={() => (location.href = href("/"))}>
             <Icon icon={Building2} size={13} />
-            Open on Home
+            {t("dashboards.plan.open_home")}
           </Button>
         )}
       </div>

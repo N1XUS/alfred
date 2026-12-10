@@ -1,5 +1,6 @@
+// i18n: strict
 // Long-term statistics chart (GET /api/statistics): mean line inside a dashed min/max envelope for measurements,
-// bars of the per-period change for totals (energy, gas, water meters).
+// bars of the per-period change for totals (energy, gas, water meters). Charts draw left→right in every language.
 import { computed, signal } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
 import { BarChart } from "@rivetjs/ui/chart";
@@ -8,6 +9,7 @@ import { Skeleton } from "@rivetjs/ui/skeleton";
 import { api, errorMessage } from "../api/client.ts";
 import type { StatMeta, StatPeriod, StatRow } from "../api/types.ts";
 import { formatInstant, formatNumber } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 
 /** Cached `statistics/meta` (one request per session). */
 let metaPromise: Promise<StatMeta[]> | null = null;
@@ -83,7 +85,7 @@ export function StatisticsChart(props: { entityId: string; start: number; end: n
     })),
   );
   const yMin = computed(() => niceMin(data().flatMap((d) => [d.min, d.max].filter((v): v is number => v != null))));
-  const fmt = (v: number) => `${formatNumber(v, 2)}${props.unit ? " " + props.unit : ""}`;
+  const fmt = (v: number) => (props.unit ? t("dashboards.card.value_unit", { value: formatNumber(v, 2), unit: props.unit }) : formatNumber(v, 2));
   const height = () => props.height ?? 180;
 
   return (
@@ -92,9 +94,9 @@ export function StatisticsChart(props: { entityId: string; start: number; end: n
         rows() === null ? (
           <Skeleton class="w-full rounded-xl" style={{ height: `${height()}px` }} />
         ) : error() ? (
-          <p class="py-6 text-center text-sm text-muted">Statistics unavailable: {error()}</p>
+          <p class="py-6 text-center text-sm text-muted">{t("dashboards.stats.unavailable", { error: error() })}</p>
         ) : kind() === null ? (
-          <p class="py-6 text-center text-sm text-muted">No statistics in this period.</p>
+          <p class="py-6 text-center text-sm text-muted">{t("dashboards.stats.empty")}</p>
         ) : kind() === "change" ? (
           <BarChart
             data={data()}
@@ -102,14 +104,14 @@ export function StatisticsChart(props: { entityId: string; start: number; end: n
             series={[
               {
                 key: "change",
-                label: props.unit ? `Change (${props.unit})` : "Change",
+                label: props.unit ? t("dashboards.stats.change_unit", { unit: props.unit }) : t("dashboards.stats.change"),
                 color: "var(--chart-1)",
               },
             ]}
             height={height()}
             showLegend={false}
             valueFormatter={fmt}
-            aria-label="Statistics"
+            aria-label={t("dashboards.stats.label")}
           />
         ) : (
           <ComposedChart
@@ -120,20 +122,20 @@ export function StatisticsChart(props: { entityId: string; start: number; end: n
               // masked band would leak the colour below the minimum).
               {
                 key: "max",
-                label: "Max",
+                label: t("dashboards.widget.graph.max"),
                 type: "line",
                 dashed: true,
                 color: "var(--warning)",
               },
               {
                 key: "mean",
-                label: "Mean",
+                label: t("dashboards.widget.graph.mean"),
                 type: "line",
                 color: "var(--accent)",
               },
               {
                 key: "min",
-                label: "Min",
+                label: t("dashboards.widget.graph.min"),
                 type: "line",
                 dashed: true,
                 color: "var(--chart-3)",
@@ -143,7 +145,7 @@ export function StatisticsChart(props: { entityId: string; start: number; end: n
             showLegend={false}
             minValue={yMin()}
             valueFormatter={fmt}
-            aria-label="Statistics"
+            aria-label={t("dashboards.stats.label")}
           />
         )
       }
