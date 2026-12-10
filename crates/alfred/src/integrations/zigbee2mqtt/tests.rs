@@ -151,6 +151,11 @@ async fn bridge_entities_devices_and_registry() {
     assert_eq!((c.state.as_str(), c.attributes["revision"].as_str(), c.attributes["channel"].clone()), ("EmberZNet", Some("7.4.1 [GA]"), json!(15)));
     assert_eq!(s("sensor.zigbee2mqtt_version").state, "2.1.3");
     assert_eq!(s("switch.zigbee2mqtt_permit_join").state, "off");
+    let diag = b.diagnostics();
+    assert_eq!(diag["bridge"]["version"], "2.1.3");
+    let n = diag["devices"].as_array().unwrap().len();
+    assert!(n > 0 && diag["summary"]["devices"] == json!(n), "{}", diag["summary"]);
+    assert_eq!(diag["summary"]["pending_requests"], 0);
 
     // permit join with countdown end (2.x: permit_join_end)
     let end = Utc::now().timestamp_millis() + 200_000;
