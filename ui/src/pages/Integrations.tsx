@@ -1,4 +1,5 @@
 // Integrations (config entries via JSON-Schema forms) and Plugins (process status, lifecycle, logs, install).
+// i18n: strict
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For, lazyComponent } from "@rivetjs/runtime/dom";
@@ -45,7 +46,8 @@ import { Empty, lazyOptions, LoadError, Loading, PageHeader, FIELD_CLASS, FIELD,
 import { chunkLoaded } from "../lib/chunks.ts";
 import { confirm } from "../components/confirm.tsx";
 import { cleanValues, SchemaForm, schemaDefaults, validateSchema } from "../components/SchemaForm.tsx";
-import { timeOnly } from "../lib/format.ts";
+import { formatNumber, timeOnly } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import { DiscoveredSection } from "../components/Discovered.tsx";
 import { BindkeyNotice } from "../components/DiscoveryFlow.tsx";
 import { discoveryApi, refreshDiscovered, type Discovered } from "../api/discovery.ts";
@@ -59,20 +61,20 @@ export function Integrations(props: { tab: "integrations" | "plugins" }) {
   const tab = signal<string | number | null>(untrack(() => props.tab));
   return (
     <div>
-      <PageHeader title="Integrations & Plugins" subtitle="Connect devices and services, and manage plugin processes." />
+      <PageHeader title={t("devices.integrations.title")} subtitle={t("devices.integrations.subtitle")} />
       {!isAdmin() && (
         <Alert status="warning" class="mb-4">
           <Alert.Indicator />
           <Alert.Content>
-            <Alert.Title>Read-only</Alert.Title>
-            <Alert.Description>Only administrators can change integrations and plugins.</Alert.Description>
+            <Alert.Title>{t("devices.integrations.read_only")}</Alert.Title>
+            <Alert.Description>{t("devices.integrations.read_only_hint")}</Alert.Description>
           </Alert.Content>
         </Alert>
       )}
       <Tabs class="w-full" selectedKey={tab}>
-        <Tabs.List aria-label="Integrations or plugins">
-          <Tabs.Tab id="integrations">Integrations</Tabs.Tab>
-          <Tabs.Tab id="plugins">Plugins</Tabs.Tab>
+        <Tabs.List aria-label={t("devices.integrations.tabs")}>
+          <Tabs.Tab id="integrations">{t("devices.integrations.tab_integrations")}</Tabs.Tab>
+          <Tabs.Tab id="plugins">{t("devices.integrations.tab_plugins")}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel id="integrations" class="pt-5">
           {() => <IntegrationsView />}
@@ -87,16 +89,15 @@ export function Integrations(props: { tab: "integrations" | "plugins" }) {
 
 // ---------------- integrations ----------------
 
-const ENTRY_STATE: Record<ConfigEntry["state"], { label: string; color: "success" | "danger" | "warning" | "default" }> = {
-  loaded: { label: "Loaded", color: "success" },
-  failed: { label: "Failed", color: "danger" },
-  not_loaded: { label: "Not loaded", color: "default" },
-  reauth_required: { label: "Sign in again", color: "warning" },
-  disabled: { label: "Disabled", color: "default" },
+/** Entry state → status colour; its label is `devices.integration.state.<state>`. */
+const ENTRY_STATE: Record<ConfigEntry["state"], "success" | "danger" | "warning" | "default"> = {
+  loaded: "success",
+  failed: "danger",
+  not_loaded: "default",
+  reauth_required: "warning",
+  disabled: "default",
 };
-
-/** Modal heading of an entry flow. */
-const FLOW_HEADING: Record<EntryFlowSource, string> = { reauth: "Reconnect", reconfigure: "Reconfigure", options: "Options" };
+const entryStateLabel = (state: string): string => (state in ENTRY_STATE ? t(`devices.integration.state.${state}`) : state);
 
 function IntegrationsView() {
   const list = signal<Integration[] | null>(null);
@@ -173,8 +174,8 @@ function IntegrationsView() {
     const source = flowFor()?.source;
     if (entry) {
       if (entry.state === "failed" || entry.state === "reauth_required")
-        toast.warning(`${entry.title} failed to load`, { description: entry.error ?? undefined, timeout: 8000 });
-      else toast.success(`${entry.title} ${source === "reauth" ? "reconnected" : source ? "saved" : "added"}`);
+        toast.warning(t("devices.integration.load_failed", { name: entry.title }), { description: entry.error ?? undefined, timeout: 8000 });
+      else toast.success(t("devices.integration.flow_done", { name: entry.title, source: source ?? "new" }));
     }
     void load();
     if (flowFor()?.prefill) void refreshDiscovered();
@@ -189,7 +190,7 @@ function IntegrationsView() {
     const integration = all.find((i) => i.entries.some((e) => e.entry_id === id));
     const entry = integration?.entries.find((e) => e.entry_id === id);
     if (!integration || !entry) {
-      toast.warning("That integration no longer exists");
+      toast.warning(t("devices.integration.gone"));
       return;
     }
     reconnect(integration, entry);
@@ -216,11 +217,11 @@ function IntegrationsView() {
 
   // Discovery → pre-filled form; nothing is created until the admin presses Add / Save.
   const configureDiscovered = async (d: Discovered) => {
-    const flow = await attempt(() => discoveryApi.flow(d.id), `Could not set up ${d.name}`);
+    const flow = await attempt(() => discoveryApi.flow(d.id), t("devices.discovery.setup_failed", { name: d.name }));
     if (!flow) return;
     const integration = list()?.find((i) => i.domain === flow.domain || i.plugin?.id === flow.domain);
     if (!integration) {
-      toast.danger(`${d.integration} is not available`);
+      toast.danger(t("devices.discovery.unavailable", { domain: d.integration }));
       return;
     }
     const entry = flow.entry_id ? (integration.entries.find((e) => e.entry_id === flow.entry_id) ?? null) : null;
@@ -244,8 +245,8 @@ function IntegrationsView() {
       if (Object.keys(errs).length) return;
       const ok = await attempt(
         () => discoveryApi.setPluginOptions(c.integration.domain, cleanValues(values())),
-        "Could not save the plugin options",
-        "Plugin options saved",
+        t("devices.plugin.options_failed"),
+        t("devices.plugin.options_saved"),
         saving,
       );
       if (!ok) return;
@@ -271,14 +272,14 @@ function IntegrationsView() {
           : c.entry
             ? api.updateEntry(c.entry.entry_id, body)
             : api.createEntry(c.integration.domain, body),
-      "Could not save the integration",
-      c.entry ? "Integration updated" : "Integration added",
+      t("devices.integration.save_failed"),
+      c.entry ? t("devices.integration.updated") : t("devices.integration.added"),
     );
     saving.set(false);
     if (!saved) return;
     open.set(false);
     if (saved.state === "failed")
-      toast.warning(`${body.title} failed to load`, {
+      toast.warning(t("devices.integration.load_failed", { name: body.title }), {
         description: saved.error ?? undefined,
         timeout: 8000,
       });
@@ -296,15 +297,15 @@ function IntegrationsView() {
 
   const remove = async (entry: ConfigEntry, integration: Integration) => {
     const yes = await confirm({
-      title: `Remove “${entry.title}”?`,
-      body: "Its entities and devices are removed too.",
-      confirmLabel: "Remove",
+      title: t("devices.integration.remove_q", { name: entry.title }),
+      body: t("devices.integration.remove_body"),
+      confirmLabel: t("common.action.remove"),
     });
     if (!yes) return;
     const ok = await attempt(
       () => (integration.multi_entry ? flowsApi.deletePluginEntry(entry.entry_id) : api.deleteEntry(entry.entry_id)),
-      "Could not remove",
-      "Integration removed",
+      t("devices.integration.remove_failed"),
+      t("devices.integration.removed"),
     );
     if (ok) void load();
   };
@@ -320,7 +321,7 @@ function IntegrationsView() {
     else if (key === "diagnostics")
       void attempt(
         () => (integration.plugin && !integration.multi_entry ? downloadDiagnostics(integration.plugin.id) : downloadEntryDiagnostics(entry)),
-        "Could not download diagnostics",
+        t("devices.integration.diagnostics_failed"),
       );
     else if (key === "remove") void remove(entry, integration);
   };
@@ -329,33 +330,33 @@ function IntegrationsView() {
     <div class="flex flex-col gap-6">
       <DiscoveredSection onConfigure={(d) => void configureDiscovered(d)} />
       <div class="flex flex-wrap items-center gap-3">
-        <SearchField value={query} aria-label="Search connected integrations" class={`${FIELD_CLASS.searchField} min-w-0 flex-1 sm:max-w-sm`}>
+        <SearchField value={query} aria-label={t("devices.integrations.search")} class={`${FIELD_CLASS.searchField} min-w-0 flex-1 sm:max-w-sm`}>
           <SearchField.Group>
             <SearchField.SearchIcon />
-            <SearchField.Input placeholder="Search…" />
+            <SearchField.Input placeholder={t("devices.integrations.search_placeholder")} />
             <SearchField.ClearButton />
           </SearchField.Group>
         </SearchField>
         {isAdmin() && (
           <Button variant="primary" class="ms-auto" onPress={() => pickerOpen.set(true)}>
             <Icon icon={Plus} size={16} />
-            Add integration
+            {t("devices.integrations.add")}
           </Button>
         )}
       </div>
       {() =>
         list() === null ? (
-          <Loading label="Loading integrations…" />
+          <Loading label={t("devices.integrations.loading")} />
         ) : error() && !list()!.length ? (
           <LoadError message={error()} onRetry={load} />
         ) : !connected().length ? (
           <Empty
             icon={Puzzle}
-            title={query() ? "Nothing matches" : "No integrations yet"}
-            description={query() ? undefined : "Add one to connect your devices and services."}
+            title={query() ? t("devices.integrations.no_match") : t("devices.integrations.none")}
+            description={query() ? undefined : t("devices.integrations.none_hint")}
           />
         ) : (
-          <section aria-label="Connected integrations" class="overflow-hidden rounded-2xl border border-separator bg-surface shadow-xs">
+          <section aria-label={t("devices.integrations.connected")} class="overflow-hidden rounded-2xl border border-separator bg-surface shadow-xs">
             <ul class="divide-y divide-separator">
               <For each={connected()} by={(r) => r.entry.entry_id}>
                 {(r) => (
@@ -376,69 +377,69 @@ function IntegrationsView() {
                     {r().entry.link_state === "reauth_required" || r().entry.state === "reauth_required" ? (
                       <span class="flex shrink-0 items-center gap-1.5 text-xs text-muted">
                         <Status color="warning" size="sm" />
-                        Sign in again
+                        {t("devices.integration.state.reauth_required")}
                       </span>
                     ) : r().entry.state !== "loaded" && (
                       <span class="flex shrink-0 items-center gap-1.5 text-xs text-muted">
-                        <Status color={ENTRY_STATE[r().entry.state]?.color ?? "default"} size="sm" />
-                        {ENTRY_STATE[r().entry.state]?.label ?? r().entry.state}
+                        <Status color={ENTRY_STATE[r().entry.state] ?? "default"} size="sm" />
+                        {entryStateLabel(r().entry.state)}
                       </span>
                     )}
                     {isAdmin() && (
                       <Dropdown>
-                        <Button isIconOnly size="sm" variant="ghost" aria-label={`Actions for ${r().entry.title}`}>
+                        <Button isIconOnly size="sm" variant="ghost" aria-label={t("devices.integration.actions_for", { name: r().entry.title })}>
                           <Icon icon={Ellipsis} size={16} />
                         </Button>
                         <Dropdown.Popover placement="bottom end">
                           <Dropdown.Menu
-                            aria-label={`${r().entry.title} actions`}
+                            aria-label={t("devices.integration.actions_for", { name: r().entry.title })}
                             onAction={(k: string | number) => entryAction(String(k), r().integration, r().entry)}
                           >
-                            <Dropdown.Item id="configure" textValue="Configure">
+                            <Dropdown.Item id="configure" textValue={t("devices.integration.configure")}>
                               <Icon icon={Pencil} size={16} />
-                              <Label>Configure</Label>
+                              <Label>{t("devices.integration.configure")}</Label>
                             </Dropdown.Item>
                             {(r().integration.oauth2 || r().integration.flows?.reauth) && (
-                              <Dropdown.Item id="reconnect" textValue="Reconnect">
-                                <Icon icon={LogIn} size={16} />
-                                <Label>Reconnect</Label>
+                              <Dropdown.Item id="reconnect" textValue={t("devices.flow.reconnect")}>
+                                <Icon icon={LogIn} size={16} class="rtl:-scale-x-100" />
+                                <Label>{t("devices.flow.reconnect")}</Label>
                               </Dropdown.Item>
                             )}
                             {r().integration.flows?.reconfigure && (
-                              <Dropdown.Item id="reconfigure" textValue="Reconfigure">
+                              <Dropdown.Item id="reconfigure" textValue={t("devices.integration.reconfigure")}>
                                 <Icon icon={RefreshCw} size={16} />
-                                <Label>Reconfigure</Label>
+                                <Label>{t("devices.integration.reconfigure")}</Label>
                               </Dropdown.Item>
                             )}
                             {r().integration.flows?.options && (
-                              <Dropdown.Item id="options" textValue="Options">
+                              <Dropdown.Item id="options" textValue={t("devices.integration.options")}>
                                 <Icon icon={Settings2} size={16} />
-                                <Label>Options</Label>
+                                <Label>{t("devices.integration.options")}</Label>
                               </Dropdown.Item>
                             )}
                             {r().entry.domain === "homekit" && r().entry.state === "loaded" && (
-                              <Dropdown.Item id="homekit" textValue="HomeKit pairing">
+                              <Dropdown.Item id="homekit" textValue={t("devices.integration.homekit_pairing")}>
                                 <Icon icon={QrCode} size={16} />
-                                <Label>HomeKit pairing</Label>
+                                <Label>{t("devices.integration.homekit_pairing")}</Label>
                               </Dropdown.Item>
                             )}
                             {(r().entry.domain === "zwave_js" || r().entry.domain === "matter") && r().entry.state === "loaded" && (
-                              <Dropdown.Item id="network" textValue="Manage network">
+                              <Dropdown.Item id="network" textValue={t("devices.integration.manage_network")}>
                                 <Icon icon={NetworkIcon} size={16} />
-                                <Label>Manage network</Label>
+                                <Label>{t("devices.integration.manage_network")}</Label>
                               </Dropdown.Item>
                             )}
-                            <Dropdown.Item id="diagnostics" textValue="Download diagnostics">
+                            <Dropdown.Item id="diagnostics" textValue={t("devices.integration.diagnostics")}>
                               <Icon icon={Stethoscope} size={16} />
-                              <Label>Download diagnostics</Label>
+                              <Label>{t("devices.integration.diagnostics")}</Label>
                             </Dropdown.Item>
-                            <Dropdown.Item id="add" textValue={`Add another ${r().integration.name}`}>
+                            <Dropdown.Item id="add" textValue={t("devices.integration.add_another_of", { name: r().integration.name })}>
                               <Icon icon={Plus} size={16} />
-                              <Label>Add another</Label>
+                              <Label>{t("devices.integration.add_another")}</Label>
                             </Dropdown.Item>
-                            <Dropdown.Item id="remove" textValue="Remove" variant="danger">
+                            <Dropdown.Item id="remove" textValue={t("common.action.remove")} variant="danger">
                               <Icon icon={Trash2} size={16} />
-                              <Label>Remove</Label>
+                              <Label>{t("common.action.remove")}</Label>
                             </Dropdown.Item>
                           </Dropdown.Menu>
                         </Dropdown.Popover>
@@ -454,19 +455,19 @@ function IntegrationsView() {
 
       <Modal.Content isOpen={pickerOpen} size="md" scroll="inside">
         <Modal.Header>
-          <Modal.Heading>Add integration</Modal.Heading>
+          <Modal.Heading>{t("devices.integrations.add")}</Modal.Heading>
         </Modal.Header>
         <Modal.Body class="flex flex-col gap-3">
-          <SearchField value={pickQuery} aria-label="Search integrations" class={FIELD_CLASS.searchField} autoFocus>
+          <SearchField value={pickQuery} aria-label={t("devices.integrations.search_all")} class={FIELD_CLASS.searchField} autoFocus>
             <SearchField.Group>
               <SearchField.SearchIcon />
-              <SearchField.Input placeholder="Hue, Shelly, Zigbee…" />
+              <SearchField.Input placeholder={t("devices.integrations.pick_placeholder")} />
               <SearchField.ClearButton />
             </SearchField.Group>
           </SearchField>
           {() =>
             !available().length ? (
-              <p class="py-6 text-center text-sm text-muted">Nothing matches “{pickQuery()}”.</p>
+              <p class="py-6 text-center text-sm text-muted">{t("devices.integrations.no_match_q", { q: pickQuery() })}</p>
             ) : (
               <ul class="-mx-2 flex flex-col">
                 <For each={available()} by={(i) => i.domain}>
@@ -474,7 +475,7 @@ function IntegrationsView() {
                     <li>
                       <button
                         type="button"
-                        class="flex w-full min-w-0 items-center gap-3 rounded-xl px-2 py-2.5 text-left transition-colors hover:bg-default focus-visible:bg-default focus-visible:outline-none"
+                        class="flex w-full min-w-0 items-center gap-3 rounded-xl px-2 py-2.5 text-start transition-colors hover:bg-default focus-visible:bg-default focus-visible:outline-none"
                         onClick={() => {
                           pickerOpen.set(false);
                           edit(i(), null);
@@ -486,11 +487,11 @@ function IntegrationsView() {
                         <div class="min-w-0 flex-1">
                           <p class="flex items-center gap-2 truncate text-sm font-medium text-foreground">
                             {i().name}
-                            {i().entries.length > 0 && <span class="text-xs font-normal text-muted">· {i().entries.length} set up</span>}
+                            {i().entries.length > 0 && <span class="text-xs font-normal text-muted">· {t("devices.integrations.set_up_count", { n: i().entries.length })}</span>}
                           </p>
                           <p class="line-clamp-1 text-xs text-muted">{i().description}</p>
                         </div>
-                        <Icon icon={ChevronRight} size={16} class="shrink-0 text-muted" />
+                        <Icon icon={ChevronRight} size={16} class="shrink-0 text-muted rtl:-scale-x-100" />
                       </button>
                     </li>
                   )}
@@ -504,7 +505,9 @@ function IntegrationsView() {
       <Modal.Content isOpen={flowOpen} size="md" scroll="inside" isDismissable={false} isKeyboardDismissDisabled closeButton={false}>
         <Modal.Header>
           <Modal.Heading>
-            {flowFor()?.source ? `${FLOW_HEADING[flowFor()!.source!]} · ${flowFor()?.entry?.title ?? ""}` : `Set up ${flowFor()?.integration.name ?? ""}`}
+            {flowFor()?.source
+              ? t("devices.integration.flow_heading", { source: flowFor()!.source!, name: flowFor()?.entry?.title ?? "" })
+              : t("devices.discovery.setup_title", { name: flowFor()?.integration.name ?? "" })}
           </Modal.Heading>
         </Modal.Header>
         {() => {
@@ -517,7 +520,7 @@ function IntegrationsView() {
 
       <Modal.Content isOpen={homekitOpen} size="md" scroll="inside">
         <Modal.Header>
-          <Modal.Heading>HomeKit · {homekitEntry()?.title ?? ""}</Modal.Heading>
+          <Modal.Heading>{`HomeKit · ${homekitEntry()?.title ?? ""}` /* i18n-ignore */}</Modal.Heading>
         </Modal.Header>
         <Modal.Body>
           {() => {
@@ -527,7 +530,7 @@ function IntegrationsView() {
         </Modal.Body>
         <Modal.Footer>
           <Button slot="close" variant="secondary">
-            Close
+            {t("common.action.close")}
           </Button>
         </Modal.Footer>
       </Modal.Content>
@@ -535,7 +538,9 @@ function IntegrationsView() {
       <Modal.Content isOpen={open} size="md" scroll="inside">
         <Modal.Header>
           <Modal.Heading>
-            {current()?.entry ? "Configure" : "Set up"} {current()?.integration.name ?? ""}
+            {current()?.entry
+              ? t("devices.discovery.configure_title", { name: current()?.integration.name ?? "" })
+              : t("devices.discovery.setup_title", { name: current()?.integration.name ?? "" })}
           </Modal.Heading>
         </Modal.Header>
         <Modal.Body>
@@ -551,12 +556,12 @@ function IntegrationsView() {
                     }}
                   >
                     <BindkeyNotice properties={c.properties} />
-                    <TextField variant={FIELD} label="Name" value={title} description="Shown in lists and the logbook." />
+                    <TextField variant={FIELD} label={t("devices.integration.name")} value={title} description={t("devices.integration.name_hint")} />
                     <SchemaForm schema={c.integration.config_schema} values={values} errors={errors()} idPrefix={`cfg-${c.integration.domain}`} />
                     {c.integration.oauth2 && c.entry && c.integration.flows?.reauth ? (
                       <div class="flex items-center gap-3 rounded-xl border border-separator p-3">
-                        <Icon icon={LogIn} size={16} class="shrink-0 text-muted" />
-                        <p class="min-w-0 flex-1 text-sm text-muted">Signed in with a {c.integration.name} account.</p>
+                        <Icon icon={LogIn} size={16} class="shrink-0 text-muted rtl:-scale-x-100" />
+                        <p class="min-w-0 flex-1 text-sm text-muted">{t("devices.integration.signed_in", { name: c.integration.name })}</p>
                         <Button
                           size="sm"
                           variant="secondary"
@@ -566,7 +571,7 @@ function IntegrationsView() {
                             reconnect(c.integration, entry);
                           }}
                         >
-                          Reconnect
+                          {t("devices.flow.reconnect")}
                         </Button>
                       </div>
                     ) : c.integration.oauth2 && (
@@ -593,11 +598,11 @@ function IntegrationsView() {
         </Modal.Body>
         <Modal.Footer>
           <Button slot="close" variant="secondary">
-            Cancel
+            {t("common.action.cancel")}
           </Button>
           {!(current()?.integration.oauth2 && !current()?.entry) && (
             <Button variant="primary" isPending={saving()} onPress={save}>
-              {current()?.entry ? "Save" : "Add"}
+              {current()?.entry ? t("common.action.save") : t("common.action.add")}
             </Button>
           )}
         </Modal.Footer>
@@ -608,18 +613,25 @@ function IntegrationsView() {
 
 // ---------------- plugins ----------------
 
+/** Plugin status chip entry; the label is a getter (read while rendering). */
+const pluginStatus = (key: string, tone: "success" | "default" | "danger" | "warning") => ({
+  get label() {
+    return t(`devices.plugin.status.${key}`);
+  },
+  tone,
+});
 const PLUGIN_STATUS: StatusMap = {
-  running: { label: "Running", tone: "success" },
-  stopped: { label: "Stopped", tone: "default" },
-  crashed: { label: "Crashed", tone: "danger" },
-  disabled: { label: "Disabled", tone: "warning" },
-  incompatible: { label: "Incompatible", tone: "danger" },
+  running: pluginStatus("running", "success"),
+  stopped: pluginStatus("stopped", "default"),
+  crashed: pluginStatus("crashed", "danger"),
+  disabled: pluginStatus("disabled", "warning"),
+  incompatible: pluginStatus("incompatible", "danger"),
 };
 
 const PluginStore = lazyComponent(
   () => import("./PluginStore.tsx"),
   (m) => chunkLoaded(m).PluginStore,
-  lazyOptions(() => <Loading label="Loading plugin store…" />, "the plugin store"),
+  lazyOptions(() => <Loading label={t("devices.store.loading_store")} />, "the plugin store"),
 );
 
 function PluginsView() {
@@ -650,9 +662,9 @@ function InstalledPlugins(props: { onBrowse: () => void }) {
   const install = async () => {
     const src = source().trim();
     if (!src) return;
-    const p = await attempt(() => api.installPlugin(src), "Install failed", undefined, installing);
+    const p = await attempt(() => api.installPlugin(src), t("devices.plugin.install_failed"), undefined, installing);
     if (!p) return;
-    toast.success(`Installed ${p.name} ${p.version}`);
+    toast.success(t("devices.store.installed", { name: p.name, version: p.version }));
     installOpen.set(false);
     source.set("");
     list.update((l) => [...(l ?? []).filter((x) => x.id !== p.id), p]);
@@ -665,7 +677,7 @@ function InstalledPlugins(props: { onBrowse: () => void }) {
     const ok = await attempt(async () => {
       logs.set(await api.pluginLogs(p.id));
       return true;
-    }, "Could not load logs");
+    }, t("devices.plugin.logs_failed"));
     if (!ok) logs.set([]);
   };
   const showLogs = (p: Plugin) => {
@@ -677,37 +689,37 @@ function InstalledPlugins(props: { onBrowse: () => void }) {
   return (
     <div class="flex flex-col gap-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <p class="text-sm text-muted">Plugins run as separate processes and talk to the hub over a local socket.</p>
+        <p class="text-sm text-muted">{t("devices.plugin.hint")}</p>
         <div class="flex gap-2">
           <Button variant="ghost" size="sm" onPress={load}>
             <Icon icon={RefreshCw} size={14} />
-            Refresh
+            {t("devices.store.refresh")}
           </Button>
           <Button variant="primary" size="sm" onPress={() => props.onBrowse()}>
             <Icon icon={Store} size={14} />
-            Browse
+            {t("devices.plugin.browse")}
           </Button>
           {isAdmin() && (
             <Button variant="secondary" size="sm" onPress={() => installOpen.set(true)}>
               <Icon icon={Download} size={14} />
-              Install from URL
+              {t("devices.plugin.install_url")}
             </Button>
           )}
         </div>
       </div>
       <Loaded
         of={loader}
-        label="Loading plugins…"
+        label={t("devices.plugin.loading")}
         keepData
         empty={() => (
           <Empty
             icon={Plug}
-            title="No plugins installed"
-            description="Browse the plugin store, or install one from a git URL or a local path."
+            title={t("devices.plugin.none")}
+            description={t("devices.plugin.none_hint")}
             action={
               <Button variant="primary" size="sm" onPress={() => props.onBrowse()}>
                 <Icon icon={Store} size={14} />
-                Browse plugins
+                {t("devices.plugin.browse_plugins")}
               </Button>
             }
           />
@@ -730,7 +742,7 @@ function InstalledPlugins(props: { onBrowse: () => void }) {
       </Loaded>
 
 
-      <FormDialog open={installOpen} title="Install plugin" size="md" saveLabel="Install" pending={installing()} isDisabled={!source().trim()} onSave={install}>
+      <FormDialog open={installOpen} title={t("devices.plugin.install_title")} size="md" saveLabel={t("devices.store.install")} pending={installing()} isDisabled={!source().trim()} onSave={install}>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -739,10 +751,10 @@ function InstalledPlugins(props: { onBrowse: () => void }) {
         >
           <TextField
             variant={FIELD}
-            label="Source"
+            label={t("devices.plugin.source")}
             value={source}
             placeholder="https://github.com/user/alfred-plugin-foo.git"
-            description="A git URL or a path on the hub's machine. Only install plugins you trust: they run with the hub's permissions."
+            description={t("devices.plugin.source_hint")}
             autoComplete="off"
           />
         </form>
@@ -750,16 +762,16 @@ function InstalledPlugins(props: { onBrowse: () => void }) {
 
       <Modal.Content isOpen={logsOpen} size="lg" scroll="inside">
         <Modal.Header>
-          <Modal.Heading>{logsFor()?.name ?? "Plugin"} logs</Modal.Heading>
+          <Modal.Heading>{t("devices.plugin.logs_title", { name: logsFor()?.name ?? t("devices.plugin.plugin") })}</Modal.Heading>
         </Modal.Header>
         <Modal.Body>
           {() =>
             logs() === null ? (
               <Loading />
             ) : !logs()!.length ? (
-              <p class="py-6 text-center text-sm text-muted">No log lines.</p>
+              <p class="py-6 text-center text-sm text-muted">{t("devices.plugin.no_logs")}</p>
             ) : (
-              <div class="overflow-x-auto rounded-xl bg-surface-secondary p-3 font-mono text-xs leading-relaxed">
+              <div class="overflow-x-auto rounded-xl bg-surface-secondary p-3 font-mono text-xs leading-relaxed" dir="ltr">
                 {logs()!.map((l) => (
                   <div class="flex gap-3 whitespace-pre">
                     <span class="shrink-0 text-muted">{timeOnly(l.time)}</span>
@@ -781,10 +793,10 @@ function InstalledPlugins(props: { onBrowse: () => void }) {
         <Modal.Footer>
           <Button variant="ghost" onPress={loadLogs}>
             <Icon icon={RefreshCw} size={14} />
-            Refresh
+            {t("devices.store.refresh")}
           </Button>
           <Button slot="close" variant="secondary">
-            Close
+            {t("common.action.close")}
           </Button>
         </Modal.Footer>
       </Modal.Content>
@@ -797,18 +809,18 @@ function PluginCard(props: { plugin: Plugin; onChanged: (p: Plugin) => void; onR
 
   const act = async (action: "start" | "stop" | "restart" | "enable" | "disable") => {
     busy.set(action);
-    const p = await attempt(() => api.pluginAction(props.plugin.id, action), `Could not ${action} ${props.plugin.name}`);
+    const p = await attempt(() => api.pluginAction(props.plugin.id, action), t("devices.plugin.action_failed", { action, name: props.plugin.name }));
     busy.set(null);
     if (p) props.onChanged(p);
   };
   const remove = async () => {
     const yes = await confirm({
-      title: `Uninstall ${props.plugin.name}?`,
-      body: "The plugin is stopped and removed with its entities.",
-      confirmLabel: "Uninstall",
+      title: t("devices.plugin.uninstall_q", { name: props.plugin.name }),
+      body: t("devices.plugin.uninstall_body"),
+      confirmLabel: t("devices.plugin.uninstall"),
     });
     if (!yes) return;
-    const ok = await attempt(() => api.deletePlugin(props.plugin.id), "Could not uninstall", "Plugin uninstalled");
+    const ok = await attempt(() => api.deletePlugin(props.plugin.id), t("devices.plugin.uninstall_failed"), t("devices.plugin.uninstalled"));
     if (ok) props.onRemoved(props.plugin.id);
   };
 
@@ -824,7 +836,7 @@ function PluginCard(props: { plugin: Plugin; onChanged: (p: Plugin) => void; onR
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2">
             <p class="truncate font-medium">{props.plugin.name}</p>
-            <span class="text-xs text-muted">v{props.plugin.version}</span>
+            <span class="text-xs text-muted">{t("devices.store.version", { version: props.plugin.version })}</span>
           </div>
           <p class="line-clamp-2 text-xs text-muted">{props.plugin.description}</p>
         </div>
@@ -834,20 +846,20 @@ function PluginCard(props: { plugin: Plugin; onChanged: (p: Plugin) => void; onR
       </div>
       <dl class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
         <div>
-          <dt class="text-muted">Author</dt>
+          <dt class="text-muted">{t("devices.plugin.author")}</dt>
           <dd class="truncate">{props.plugin.author || "–"}</dd>
         </div>
         <div>
-          <dt class="text-muted">PID</dt>
+          <dt class="text-muted">{"PID" /* i18n-ignore */}</dt>
           <dd class="tabular-nums">{props.plugin.pid ?? "–"}</dd>
         </div>
         <div>
-          <dt class="text-muted">Restarts</dt>
-          <dd class="tabular-nums">{props.plugin.restarts}</dd>
+          <dt class="text-muted">{t("devices.plugin.restarts")}</dt>
+          <dd class="tabular-nums">{formatNumber(props.plugin.restarts)}</dd>
         </div>
         <div>
-          <dt class="text-muted">Entities</dt>
-          <dd class="tabular-nums">{props.plugin.entities}</dd>
+          <dt class="text-muted">{t("devices.entities.title")}</dt>
+          <dd class="tabular-nums">{formatNumber(props.plugin.entities)}</dd>
         </div>
       </dl>
       {props.plugin.last_error && <p class="rounded-lg bg-danger-soft px-3 py-2 font-mono text-xs text-danger-soft-foreground">{props.plugin.last_error}</p>}
@@ -857,34 +869,34 @@ function PluginCard(props: { plugin: Plugin; onChanged: (p: Plugin) => void; onR
             {running() ? (
               <Button size="sm" variant="secondary" isPending={busy() === "stop"} onPress={() => act("stop")}>
                 <Icon icon={Square} size={14} />
-                Stop
+                {t("devices.plugin.stop")}
               </Button>
             ) : (
               <Button size="sm" variant="secondary" isDisabled={disabled()} isPending={busy() === "start"} onPress={() => act("start")}>
                 <Icon icon={Play} size={14} />
-                Start
+                {t("devices.plugin.start")}
               </Button>
             )}
             <Button size="sm" variant="secondary" isDisabled={disabled()} isPending={busy() === "restart"} onPress={() => act("restart")}>
               <Icon icon={RotateCw} size={14} />
-              Restart
+              {t("devices.plugin.restart")}
             </Button>
             {disabled() ? (
               <Button size="sm" variant="ghost" isPending={busy() === "enable"} onPress={() => act("enable")}>
                 <Icon icon={Power} size={14} />
-                Enable
+                {t("devices.plugin.enable")}
               </Button>
             ) : (
               <Button size="sm" variant="ghost" isPending={busy() === "disable"} onPress={() => act("disable")}>
                 <Icon icon={PowerOff} size={14} />
-                Disable
+                {t("devices.plugin.disable")}
               </Button>
             )}
           </>
         )}
         <Button size="sm" variant="ghost" onPress={props.onLogs}>
           <Icon icon={FileText} size={14} />
-          Logs
+          {t("devices.plugin.logs")}
         </Button>
         {props.plugin.homepage && (
           <a
@@ -894,12 +906,12 @@ function PluginCard(props: { plugin: Plugin; onChanged: (p: Plugin) => void; onR
             class="inline-flex items-center gap-1 px-2 text-xs text-accent hover:underline"
           >
             <Icon icon={ExternalLink} size={12} />
-            Homepage
+            {t("devices.plugin.homepage")}
           </a>
         )}
         {isAdmin() && (
-          <Tip label="Uninstall plugin">
-            <Button size="sm" variant="ghost" isIconOnly class="ml-auto" aria-label={`Uninstall ${props.plugin.name}`} onPress={remove}>
+          <Tip label={t("devices.plugin.uninstall_tip")}>
+            <Button size="sm" variant="ghost" isIconOnly class="ms-auto" aria-label={t("devices.plugin.uninstall_named", { name: props.plugin.name })} onPress={remove}>
               <Icon icon={Trash2} size={14} />
             </Button>
           </Tip>

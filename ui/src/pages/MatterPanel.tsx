@@ -1,6 +1,7 @@
 // Matter panel for one config entry (python-matter-server): fabric / server info, Thread networks, node list,
 // "Add Matter device" (paste the pairing code or read the QR from a photo), share (open commissioning window
 // with QR + manual code), re-interview, ping and remove.
+// i18n: strict
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, Match, Show, Switch } from "@rivetjs/runtime/dom";
@@ -24,6 +25,8 @@ import { confirm } from "../components/confirm.tsx";
 import { navigate } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
 import { copy } from "../lib/clipboard.ts";
+import { formatNumber } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import { poll } from "../components/live.tsx";
 
 /** Accept "MT:…" QR payloads and 11/21-digit manual codes (dashes / spaces ignored). */
@@ -34,7 +37,9 @@ function validPairingCode(raw: string): boolean {
   return /^\d{11}$/.test(d) || /^\d{21}$/.test(d);
 }
 
-const NETWORK_LABEL: Record<string, string> = { wifi: "Wi-Fi", thread: "Thread", ethernet: "Ethernet" };
+/** Node network type in words (Wi-Fi / Thread stay untranslated). */
+const networkLabel = (type: string | null | undefined): string =>
+  type === "wifi" ? "Wi-Fi" : type === "thread" ? "Thread" : type === "ethernet" ? t("devices.matter.ethernet") : (type ?? "–");
 
 function fmtManual(code: string | null): string {
   if (!code) return "–";
@@ -70,7 +75,7 @@ export function MatterPanel(props: { entryId: string }) {
     switch (key) {
       case "share": {
         shareBusy.set(n.node_id);
-        const r = await attempt(() => matterApi.share(entry, n.node_id), `Could not open the commissioning window of ${n.name}`);
+        const r = await attempt(() => matterApi.share(entry, n.node_id), t("devices.matter.share_failed", { name: n.name }));
         shareBusy.set(null);
         if (r) {
           share.set(r);
@@ -79,16 +84,16 @@ export function MatterPanel(props: { entryId: string }) {
         return;
       }
       case "interview":
-        await attempt(() => matterApi.interview(entry, n.node_id), `Interview of ${n.name} failed`, `${n.name} re-interviewed`);
+        await attempt(() => matterApi.interview(entry, n.node_id), t("devices.zigbee.interview_failed", { name: n.name }), t("devices.matter.reinterviewed", { name: n.name }));
         void refresh();
         return;
       case "ping": {
-        const r = await attempt(() => matterApi.ping(entry, n.node_id), `Ping of ${n.name} failed`);
+        const r = await attempt(() => matterApi.ping(entry, n.node_id), t("devices.matter.ping_failed", { name: n.name }));
         if (r) {
           const ok = Object.values(r).some(Boolean);
-          (ok ? toast.success : toast.danger)(ok ? `${n.name} responded` : `${n.name} did not respond`, {
+          (ok ? toast.success : toast.danger)(ok ? t("devices.matter.responded", { name: n.name }) : t("devices.matter.no_response", { name: n.name }), {
             description: Object.entries(r)
-              .map(([ip, up]) => `${ip}: ${up ? "ok" : "no answer"}`)
+              .map(([ip, up]) => `${ip}: ${up ? t("common.state.ok") : t("devices.matter.no_answer")}`)
               .join(", "),
           });
         }
@@ -96,12 +101,12 @@ export function MatterPanel(props: { entryId: string }) {
       }
       case "remove": {
         const ok = await confirm({
-          title: `Remove ${n.name}?`,
-          body: "Alfred's fabric is removed from the device and its entities are deleted. Other controllers it is shared with keep working. To add it again, factory-reset it or share it from another controller.",
-          confirmLabel: "Remove",
+          title: t("devices.zigbee.remove_q", { name: n.name }),
+          body: t("devices.matter.remove_body"),
+          confirmLabel: t("common.action.remove"),
         });
         if (!ok) return;
-        await attempt(() => matterApi.remove(entry, n.node_id), `Could not remove ${n.name}`, `${n.name} removed`);
+        await attempt(() => matterApi.remove(entry, n.node_id), t("devices.zigbee.remove_failed", { name: n.name }), t("devices.zigbee.removed", { name: n.name }));
         void refresh();
         return;
       }
@@ -116,12 +121,12 @@ export function MatterPanel(props: { entryId: string }) {
         actions={
           <div class="flex flex-wrap gap-2">
             <Button variant="ghost" onPress={() => navigate("/integrations")}>
-              <Icon icon={ArrowLeft} size={16} />
-              Integrations
+              <Icon icon={ArrowLeft} size={16} class="rtl:-scale-x-100" />
+              {t("devices.integrations.tab_integrations")}
             </Button>
             <Button variant="primary" isDisabled={!connected()} onPress={() => addOpen.set(true)}>
               <Icon icon={Plus} size={16} />
-              Add Matter device
+              {t("devices.matter.add")}
             </Button>
           </div>
         }
@@ -131,7 +136,7 @@ export function MatterPanel(props: { entryId: string }) {
           <LoadError message={error() ?? ""} onRetry={() => void refresh()} />
         </Match>
         <Match when={loadState() === "loading"}>
-          <Loading label="Loading Matter fabric…" />
+          <Loading label={t("devices.matter.loading")} />
         </Match>
       </Switch>
       <Show when={loadState() === "ok"}>
@@ -141,11 +146,11 @@ export function MatterPanel(props: { entryId: string }) {
               <Alert status="danger">
                 <Alert.Indicator />
                 <Alert.Content>
-                  <Alert.Title>Not connected to the Matter server</Alert.Title>
-                  <Alert.Description>{status()?.error ?? "Reconnecting…"}</Alert.Description>
+                  <Alert.Title>{t("devices.matter.not_connected")}</Alert.Title>
+                  <Alert.Description>{status()?.error ?? t("devices.matter.reconnecting")}</Alert.Description>
                 </Alert.Content>
                 <Button size="sm" variant="secondary" onPress={() => void matterApi.reconnect(entry).then(refresh)}>
-                  Retry now
+                  {t("devices.matter.retry_now")}
                 </Button>
               </Alert>
             ) : null
@@ -155,7 +160,7 @@ export function MatterPanel(props: { entryId: string }) {
             nodes().length ? (
               <NodeTable nodes={nodes} busy={shareBusy} onAction={(n, k) => void onAction(n, k)} />
             ) : (
-              <Empty icon={Waypoints} title="No Matter devices" description="Commission a device with its pairing code, or share one from another controller (Apple Home, Google Home, …)." />
+              <Empty icon={Waypoints} title={t("devices.matter.none")} description={t("devices.matter.none_hint")} />
             )
           }
         </div>
@@ -168,7 +173,7 @@ export function MatterPanel(props: { entryId: string }) {
           <Modal.Icon class="bg-accent-soft text-accent-soft-foreground">
             <Icon icon={Share2} size={20} />
           </Modal.Icon>
-          <Modal.Heading>Share with another controller</Modal.Heading>
+          <Modal.Heading>{t("devices.matter.share")}</Modal.Heading>
         </Modal.Header>
         <Modal.Body class="flex flex-col items-center gap-4">
           {() => {
@@ -178,16 +183,14 @@ export function MatterPanel(props: { entryId: string }) {
               <>
                 {s.setup_qr_code ? (
                   <div class="rounded-xl bg-white p-3">
-                    <QRCode value={s.setup_qr_code} size={180} aria-label="Matter pairing QR code" />
+                    <QRCode value={s.setup_qr_code} size={180} aria-label={t("devices.matter.qr")} />
                   </div>
                 ) : null}
                 <div class="text-center">
-                  <p class="text-xs uppercase tracking-wide text-muted">Manual pairing code</p>
-                  <p class="font-mono text-2xl font-semibold tracking-wider tabular-nums">{fmtManual(s.setup_manual_code)}</p>
+                  <p class="text-xs uppercase tracking-wide text-muted">{t("devices.matter.manual_code")}</p>
+                  <p class="font-mono text-2xl font-semibold tracking-wider tabular-nums" dir="ltr">{fmtManual(s.setup_manual_code)}</p>
                 </div>
-                <p class="text-center text-sm text-muted">
-                  The commissioning window is open for about 3 minutes. In the other app choose "Add device" → "Matter" and scan or type the code.
-                </p>
+                <p class="text-center text-sm text-muted">{t("devices.matter.share_hint")}</p>
               </>
             );
           }}
@@ -197,13 +200,13 @@ export function MatterPanel(props: { entryId: string }) {
             variant="tertiary"
             onPress={() => {
               const c = share()?.setup_manual_code;
-              if (c) void copy(c, "Code copied");
+              if (c) void copy(c, t("devices.oauth.code_copied"));
             }}
           >
-            Copy code
+            {t("devices.oauth.copy_code")}
           </Button>
           <Button variant="primary" slot="close">
-            Done
+            {t("common.action.done")}
           </Button>
         </Modal.Footer>
       </Modal.Content>
@@ -221,34 +224,34 @@ function ServerCard(props: { status: () => MatterStatus | null }) {
         </div>
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
-            <h2 class="text-lg font-semibold text-foreground">Matter server</h2>
+            <h2 class="text-lg font-semibold text-foreground">{t("devices.matter.server")}</h2>
             <Chip size="sm" variant="soft" color={s()?.connected ? "success" : "danger"}>
-              {s()?.connected ? "Connected" : "Disconnected"}
+              {s()?.connected ? t("common.state.connected") : t("common.state.disconnected")}
             </Chip>
           </div>
           <p class="text-sm text-muted">
-            Fabric <span class="font-mono">{s()?.server.compressed_fabric_id ?? "–"}</span>
-            {s()?.server.sdk_version ? ` · SDK ${s()?.server.sdk_version}` : ""}
-            {s()?.server.schema_version ? ` · schema ${s()?.server.schema_version}` : ""}
+            {t("devices.matter.fabric")} <span class="font-mono">{s()?.server.compressed_fabric_id ?? "–"}</span>
+            {s()?.server.sdk_version ? ` · ${t("devices.matter.sdk", { version: s()?.server.sdk_version ?? "" })}` : ""}
+            {s()?.server.schema_version ? ` · ${t("devices.matter.schema", { version: s()?.server.schema_version ?? "" })}` : ""}
           </p>
         </div>
       </div>
       <dl class="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
         <div>
-          <dt class="text-xs text-muted">Devices</dt>
-          <dd class="font-medium text-foreground">{s()?.nodes.length ?? 0}</dd>
+          <dt class="text-xs text-muted">{t("devices.zigbee.tab_devices")}</dt>
+          <dd class="font-medium text-foreground">{formatNumber(s()?.nodes.length ?? 0)}</dd>
         </div>
         <div>
-          <dt class="text-xs text-muted">Bluetooth commissioning</dt>
-          <dd class="font-medium text-foreground">{s()?.server.bluetooth_enabled ? "Enabled" : "Off"}</dd>
+          <dt class="text-xs text-muted">{t("devices.matter.ble_commissioning")}</dt>
+          <dd class="font-medium text-foreground">{s()?.server.bluetooth_enabled ? t("devices.matter.enabled") : t("common.state.off")}</dd>
         </div>
         <div>
-          <dt class="text-xs text-muted">Wi-Fi credentials</dt>
-          <dd class="font-medium text-foreground">{s()?.server.wifi_credentials_set ? "Set" : "Not set"}</dd>
+          <dt class="text-xs text-muted">{t("devices.matter.wifi_creds")}</dt>
+          <dd class="font-medium text-foreground">{s()?.server.wifi_credentials_set ? t("devices.matter.set") : t("devices.matter.not_set")}</dd>
         </div>
         <div>
-          <dt class="text-xs text-muted">Thread dataset</dt>
-          <dd class="font-medium text-foreground">{s()?.server.thread_credentials_set ? "Set" : "Not set"}</dd>
+          <dt class="text-xs text-muted">{t("devices.matter.thread_dataset")}</dt>
+          <dd class="font-medium text-foreground">{s()?.server.thread_credentials_set ? t("devices.matter.set") : t("devices.matter.not_set")}</dd>
         </div>
       </dl>
       {() => {
@@ -258,17 +261,15 @@ function ServerCard(props: { status: () => MatterStatus | null }) {
           <div class="mt-4 flex flex-col gap-2">
             <p class="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-muted">
               <Icon icon={Network} size={14} />
-              Thread networks
+              {t("devices.matter.thread_networks")}
             </p>
             {nets.map((n) => (
               <div class="flex flex-wrap gap-x-4 gap-y-1 rounded-lg bg-surface-secondary px-3 py-2 text-sm">
-                <span class="font-medium text-foreground">{n.network_name ?? "Unnamed"}</span>
-                <span class="text-muted">channel {n.channel ?? "–"}</span>
-                <span class="text-muted">PAN {n.pan_id !== null ? `0x${n.pan_id.toString(16).padStart(4, "0")}` : "–"}</span>
+                <span class="font-medium text-foreground">{n.network_name ?? t("devices.bt.unnamed")}</span>
+                <span class="text-muted">{t("devices.matter.channel", { channel: n.channel ?? "–" })}</span>
+                <span class="text-muted">{`PAN ${n.pan_id !== null ? `0x${n.pan_id.toString(16).padStart(4, "0")}` : "–"}` /* i18n-ignore */}</span>
                 <span class="font-mono text-muted">{n.ext_pan_id ?? ""}</span>
-                <span class="text-muted">
-                  {n.nodes} {n.nodes === 1 ? "device" : "devices"} · {n.routers} {n.routers === 1 ? "router" : "routers"}
-                </span>
+                <span class="text-muted">{t("devices.matter.thread_counts", { nodes: n.nodes, routers: n.routers })}</span>
               </div>
             ))}
           </div>
@@ -283,19 +284,19 @@ function NodeTable(props: { nodes: () => MatterNode[]; busy: () => number | null
   return untrack(() => (
     <Table>
       <Table.ScrollContainer>
-        <Table.Content aria-label="Matter devices" class="min-w-[820px]">
+        <Table.Content aria-label={t("devices.matter.devices_aria")} class="min-w-[820px]">
           <Table.Header>
             <Table.Column id="id" class="w-16">
-              Node
+              {t("devices.matter.node")}
             </Table.Column>
             <Table.Column isRowHeader id="name">
-              Device
+              {t("devices.device.title")}
             </Table.Column>
-            <Table.Column id="status">Status</Table.Column>
-            <Table.Column id="network">Network</Table.Column>
-            <Table.Column id="fw">Firmware</Table.Column>
+            <Table.Column id="status">{t("devices.zigbee.col_status")}</Table.Column>
+            <Table.Column id="network">{t("devices.matter.network")}</Table.Column>
+            <Table.Column id="fw">{t("devices.device.firmware")}</Table.Column>
             <Table.Column id="actions" class="w-12">
-              <span class="sr-only">Actions</span>
+              <span class="sr-only">{t("devices.zigbee.col_actions")}</span>
             </Table.Column>
           </Table.Header>
           <Table.Body items={items}>
@@ -308,27 +309,29 @@ function NodeTable(props: { nodes: () => MatterNode[]; busy: () => number | null
                   <div class="min-w-0">
                     <p class="truncate font-medium text-foreground">{n.name}</p>
                     <p class="truncate text-xs text-muted">
-                      {[n.vendor, n.product].filter(Boolean).join(" ") || "Unknown device"}
+                      {[n.vendor, n.product].filter(Boolean).join(" ") || t("devices.matter.unknown_device")}
                       {n.device_types.length ? ` · ${n.device_types.join(", ")}` : ""}
                     </p>
                     {n.is_bridge && n.bridged.length ? (
                       <p class="truncate text-xs text-muted">
-                        Bridge: {n.bridged.map((b) => `${b.name}${b.reachable === false ? " (unreachable)" : ""}`).join(", ")}
+                        {t("devices.matter.bridge", {
+                          devices: n.bridged.map((b) => (b.reachable === false ? t("devices.matter.unreachable", { name: b.name }) : b.name)).join(", "),
+                        })}
                       </p>
                     ) : null}
                   </div>
                 </Table.Cell>
                 <Table.Cell>
                   <Chip size="sm" variant="soft" color={n.available ? "success" : "danger"}>
-                    {n.available ? "Online" : "Offline"}
+                    {n.available ? t("devices.zigbee.online") : t("devices.wifi.status.offline")}
                   </Chip>
                 </Table.Cell>
                 <Table.Cell>
                   <div class="min-w-0 text-sm">
-                    <p class="text-foreground">{NETWORK_LABEL[n.network_type ?? ""] ?? n.network_type ?? "–"}</p>
+                    <p class="text-foreground">{networkLabel(n.network_type)}</p>
                     {n.thread ? (
                       <p class="truncate text-xs text-muted">
-                        {[n.thread.role, n.thread.network_name, n.thread.channel !== null ? `ch ${n.thread.channel}` : null].filter(Boolean).join(" · ")}
+                        {[n.thread.role, n.thread.network_name, n.thread.channel !== null ? t("devices.matter.ch", { channel: n.thread.channel }) : null].filter(Boolean).join(" · ")}
                       </p>
                     ) : null}
                   </div>
@@ -338,23 +341,23 @@ function NodeTable(props: { nodes: () => MatterNode[]; busy: () => number | null
                 </Table.Cell>
                 <Table.Cell>
                   <Dropdown>
-                    <Tip label="Device actions">
-                      <Button size="sm" variant="ghost" isIconOnly aria-label={`Actions for ${n.name}`} isPending={props.busy() === n.node_id}>
+                    <Tip label={t("devices.zigbee.device_actions")}>
+                      <Button size="sm" variant="ghost" isIconOnly aria-label={t("devices.integration.actions_for", { name: n.name })} isPending={props.busy() === n.node_id}>
                         <Icon icon={EllipsisVertical} size={16} />
                       </Button>
                     </Tip>
-                    <Dropdown.Menu aria-label="Device actions" onAction={(key: string | number) => props.onAction(n, String(key))}>
-                      <Dropdown.Item id="share" textValue="Share">
-                        Share with another controller
+                    <Dropdown.Menu aria-label={t("devices.zigbee.device_actions")} onAction={(key: string | number) => props.onAction(n, String(key))}>
+                      <Dropdown.Item id="share" textValue={t("devices.matter.share")}>
+                        {t("devices.matter.share")}
                       </Dropdown.Item>
-                      <Dropdown.Item id="interview" textValue="Re-interview">
-                        Re-interview
+                      <Dropdown.Item id="interview" textValue={t("devices.matter.reinterview")}>
+                        {t("devices.matter.reinterview")}
                       </Dropdown.Item>
-                      <Dropdown.Item id="ping" textValue="Ping">
-                        Ping
+                      <Dropdown.Item id="ping" textValue={t("devices.matter.ping")}>
+                        {t("devices.matter.ping")}
                       </Dropdown.Item>
-                      <Dropdown.Item id="remove" textValue="Remove" variant="danger">
-                        Remove
+                      <Dropdown.Item id="remove" textValue={t("common.action.remove")} variant="danger">
+                        {t("common.action.remove")}
                       </Dropdown.Item>
                     </Dropdown.Menu>
                   </Dropdown>
@@ -389,9 +392,9 @@ function AddDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: str
     if (!file) return;
     await attempt(async () => {
       const v = await decodeQrImage(file);
-      if (!v) toast.danger("No QR code found in the image");
+      if (!v) toast.danger(t("devices.matter.no_qr"));
       else code.set(v);
-    }, "Could not read the QR code");
+    }, t("devices.matter.qr_failed"));
   }
 
   async function commission(): Promise<void> {
@@ -415,58 +418,48 @@ function AddDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: str
         <Modal.Icon class="bg-accent-soft text-accent-soft-foreground">
           <Icon icon={Plus} size={20} />
         </Modal.Icon>
-        <Modal.Heading>Add Matter device</Modal.Heading>
+        <Modal.Heading>{t("devices.matter.add")}</Modal.Heading>
       </Modal.Header>
       <Modal.Body class="flex flex-col gap-4">
         <Switch>
           <Match when={phase() === "input"}>
-            <p class="text-sm text-muted">
-              Use the QR code or 11-digit code on the device or its box. For a device already in another ecosystem, use that app's "Share" / "Turn on pairing mode" and
-              paste the code it shows.
-            </p>
+            <p class="text-sm text-muted">{t("devices.matter.add_hint")}</p>
             <div class="flex items-end gap-2">
-              <TextField variant={FIELD} label="Pairing code" value={code} placeholder="MT:Y.K9042C00KA0648G00 or 3497-011-2332" autoFocus class="min-w-0 flex-1" />
+              <TextField variant={FIELD} label={t("devices.matter.pairing_code")} value={code} placeholder={t("devices.matter.code_placeholder")} autoFocus class="min-w-0 flex-1" />
               <label class="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium text-accent hover:bg-surface-secondary focus-within:ring-2 focus-within:ring-focus">
                 <input type="file" accept="image/*" class="sr-only" onChange={(e) => void onImage(e.currentTarget)} />
                 <Icon icon={ImageUp} size={16} />
-                QR photo
+                {t("devices.matter.qr_photo")}
               </label>
             </div>
             <Toggle
               isSelected={useBle}
               isDisabled={!bleAvailable()}
-              label="New device (pair over Bluetooth)"
+              label={t("devices.matter.use_ble")}
             />
-            <p class="-mt-2 text-xs text-muted">
-              {bleAvailable()
-                ? "Bluetooth: for a factory-new device. Off: the device is already on the network (shared from another controller)."
-                : "The Matter server runs without Bluetooth, so only devices already on the network (shared from another controller) can be added."}
-            </p>
+            <p class="-mt-2 text-xs text-muted">{bleAvailable() ? t("devices.matter.ble_hint") : t("devices.matter.no_ble_hint")}</p>
           </Match>
           <Match when={phase() === "working"}>
             <div class="flex items-center gap-3">
               <Spinner size="sm" />
-              <p class="text-sm text-muted">Commissioning… this can take up to two minutes. Keep the device powered and close by.</p>
+              <p class="text-sm text-muted">{t("devices.matter.working")}</p>
             </div>
           </Match>
           <Match when={phase() === "done"}>
             <div class="flex items-center gap-2 text-success">
               <Icon icon={CircleCheck} size={20} />
-              <span class="font-medium">Device added{added() !== null ? ` as node ${added()}` : ""}</span>
+              <span class="font-medium">{added() !== null ? t("devices.matter.added_node", { node: added()! }) : t("devices.matter.added")}</span>
             </div>
           </Match>
           <Match when={phase() === "failed"}>
             <Alert status="danger">
               <Alert.Indicator />
               <Alert.Content>
-                <Alert.Title>Commissioning failed</Alert.Title>
+                <Alert.Title>{t("devices.matter.failed")}</Alert.Title>
                 <Alert.Description>{failure()}</Alert.Description>
               </Alert.Content>
             </Alert>
-            <p class="text-sm text-muted">
-              Check that the code is current (shared codes expire after a few minutes), the device and this hub are on the same network with IPv6 enabled, and the
-              Matter server runs with host networking.
-            </p>
+            <p class="text-sm text-muted">{t("devices.matter.failed_hint")}</p>
           </Match>
         </Switch>
       </Modal.Body>
@@ -474,23 +467,23 @@ function AddDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: str
         <Switch>
           <Match when={phase() === "input"}>
             <Button variant="tertiary" slot="close">
-              Cancel
+              {t("common.action.cancel")}
             </Button>
             <Button variant="primary" isDisabled={!validPairingCode(code())} onPress={() => void commission()}>
-              Add device
+              {t("devices.zigbee.add_device")}
             </Button>
           </Match>
           <Match when={phase() === "failed"}>
             <Button variant="tertiary" slot="close">
-              Close
+              {t("common.action.close")}
             </Button>
             <Button variant="primary" onPress={() => phase.set("input")}>
-              Try again
+              {t("common.action.try_again")}
             </Button>
           </Match>
           <Match when={phase() === "done"}>
             <Button variant="primary" slot="close">
-              Done
+              {t("common.action.done")}
             </Button>
           </Match>
         </Switch>

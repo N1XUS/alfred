@@ -1,5 +1,7 @@
 // Z-Wave JS and Matter admin panels (per config entry): network status, inclusion / commissioning, node actions.
 // Backend: GET /api/{zwave_js|matter}/{entry_id}, POST /api/{zwave_js|matter}/{entry_id}/{action}.
+// i18n: strict
+import { t } from "../lib/i18n.ts";
 import { request } from "./client.ts";
 
 // ---------------------------------------------------------------- Z-Wave
@@ -78,11 +80,21 @@ export interface ZwaveConfigParam {
 
 export type ZwaveStrategy = "default" | "s2" | "s0" | "insecure";
 
-export const SECURITY_CLASSES: { id: number; label: string; description: string }[] = [
-  { id: 2, label: "S2 Access Control", description: "Door locks, garage doors, alarms" },
-  { id: 1, label: "S2 Authenticated", description: "Devices with a DSK on the label" },
-  { id: 0, label: "S2 Unauthenticated", description: "Devices without a printed DSK" },
-  { id: 7, label: "S0 Legacy", description: "Older secure devices" },
+/** Z-Wave security classes; `label` / `description` are getters (`devices.zwave.security.<key>[_hint]`), read them while rendering. */
+const securityClass = (id: number, key: string) => ({
+  id,
+  get label() {
+    return t(`devices.zwave.security.${key}`);
+  },
+  get description() {
+    return t(`devices.zwave.security.${key}_hint`);
+  },
+});
+export const SECURITY_CLASSES: { id: number; readonly label: string; readonly description: string }[] = [
+  securityClass(2, "s2_access"),
+  securityClass(1, "s2_auth"),
+  securityClass(0, "s2_unauth"),
+  securityClass(7, "s0"),
 ];
 
 const zpath = (entry: string, action = "") => `zwave_js/${encodeURIComponent(entry)}${action ? `/${action}` : ""}`;
@@ -189,7 +201,7 @@ export const matterApi = {
 export async function decodeQrImage(file: File): Promise<string | null> {
   const Detector = (globalThis as { BarcodeDetector?: new (o: { formats: string[] }) => { detect(src: ImageBitmapSource): Promise<{ rawValue: string }[]> } })
     .BarcodeDetector;
-  if (!Detector) throw new Error("This browser cannot read QR codes from images; type the 11-digit manual pairing code instead.");
+  if (!Detector) throw new Error(t("devices.matter.qr_unsupported"));
   const bitmap = await createImageBitmap(file);
   try {
     const found = await new Detector({ formats: ["qr_code"] }).detect(bitmap);

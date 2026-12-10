@@ -1,6 +1,7 @@
 // "Device" step in the automation editor: pick a device, then one of the ready-made triggers / conditions / actions it
 // offers ("Hall sensor detects motion", "Turn on Lamp"), then fill the few fields that step needs. The saved step is the
 // HA-style `{platform|condition: device, device_id, domain, entity_id, type, ...}` the hub expands itself.
+// i18n: strict
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
 import { api, errorMessage } from "../api/client.ts";
@@ -10,6 +11,7 @@ import { FIELD } from "./common.tsx";
 import { Pick } from "./Pick.tsx";
 import { Field } from "./StepEditor.tsx";
 import { durationText } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 
 type Kind = "trigger" | "condition" | "action";
 const LIST: Record<Kind, "triggers" | "conditions" | "actions"> = { trigger: "triggers", condition: "conditions", action: "actions" };
@@ -79,7 +81,7 @@ export function DeviceStep(props: { kind: Kind; value: () => Dict; replace: (v: 
     return options().findIndex((o) => deviceStepKey(o.config) === key);
   });
   const deviceItems = computed(() => [
-    { value: "", label: "Pick a device" },
+    { value: "", label: t("devices.step.pick_device") },
     ...(devices() ?? []).map((d) => ({ value: d.id, label: d.name })),
   ]);
   const head = (): Dict => {
@@ -103,19 +105,19 @@ export function DeviceStep(props: { kind: Kind; value: () => Dict; replace: (v: 
     props.replace({ ...head(), ...cfg, ...defaults });
   };
 
-  const what = props.kind === "trigger" ? "When" : props.kind === "condition" ? "Only if" : "Do";
+  const what = () => t("devices.step.kind", { kind: props.kind });
   return (
     <div class="flex flex-col gap-3">
       <div class="grid gap-3 sm:grid-cols-2">
-        <Pick variant={FIELD} label="Device" items={deviceItems()} value={deviceId()} onChange={pickDevice} />
+        <Pick variant={FIELD} label={t("devices.step.device")} items={deviceItems()} value={deviceId()} onChange={pickDevice} />
         {() =>
           deviceId() ? (
             <Pick
               variant={FIELD}
-              label={what}
+              label={what()}
               isDisabled={!catalog()}
               items={[
-                { value: "", label: "Pick one" },
+                { value: "", label: t("devices.step.pick_one") },
                 ...options().map((o, i) => ({ value: String(i), label: o.option || o.label })),
               ]}
               value={current() < 0 ? "" : String(current())}
@@ -134,14 +136,12 @@ export function DeviceStep(props: { kind: Kind; value: () => Dict; replace: (v: 
       {() => (error() ? <p class="text-xs text-danger">{error()}</p> : null)}
       {() =>
         deviceId() && catalog() && !options().length ? (
-          <p class="text-xs text-muted">This device has nothing to offer here. Try another step type, or the entity state step.</p>
+          <p class="text-xs text-muted">{t("devices.step.nothing")}</p>
         ) : null
       }
       {() =>
         deviceId() && catalog() && current() < 0 && v().type ? (
-          <p class="text-xs text-muted">
-            This step ({String(v().type)}) is not offered by the device any more. Pick another one, or remove the step.
-          </p>
+          <p class="text-xs text-muted">{t("devices.step.gone", { type: String(v().type) })}</p>
         ) : null
       }
     </div>
@@ -169,7 +169,7 @@ function StepFieldInputs(props: { fields: DeviceStepField[]; value: () => Dict; 
               <Pick
                 variant={FIELD}
                 label={f.label}
-                items={[...(f.required ? [] : [{ value: "", label: "Any" }]), ...(f.options ?? []).map((o) => ({ value: o, label: o.replace(/_/g, " ") }))]}
+                items={[...(f.required ? [] : [{ value: "", label: t("devices.step.any") }]), ...(f.options ?? []).map((o) => ({ value: o, label: o.replace(/_/g, " ") }))]}
                 value={text(f.name)() || (f.required ? (f.options?.[0] ?? "") : "")}
                 onChange={str(f.name)}
               />
@@ -178,9 +178,9 @@ function StepFieldInputs(props: { fields: DeviceStepField[]; value: () => Dict; 
           case "percent":
             return <Field id={`${base}-${f.name}`} label={label} type="number" value={text(f.name)} onChange={num(f.name)} />;
           case "duration":
-            return <Field id={`${base}-${f.name}`} label={`${f.label} (optional)`} placeholder="00:01:00" value={text(f.name)} onChange={str(f.name)} />;
+            return <Field id={`${base}-${f.name}`} label={t("devices.step.optional", { label: f.label })} placeholder="00:01:00" value={text(f.name)} onChange={str(f.name)} />;
           default:
-            return <Field id={`${base}-${f.name}`} label={f.required ? f.label : `${f.label} (optional)`} value={text(f.name)} onChange={str(f.name)} wide />;
+            return <Field id={`${base}-${f.name}`} label={f.required ? f.label : t("devices.step.optional", { label: f.label })} value={text(f.name)} onChange={str(f.name)} wide />;
         }
       })}
     </div>

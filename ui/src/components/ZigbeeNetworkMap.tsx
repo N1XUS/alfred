@@ -1,6 +1,8 @@
 // Zigbee network map: "Load map" asks the bridge for a raw map (POST api/zigbee2mqtt/networkmap) and draws it as a
 // radial layout: coordinator in the centre, routers on the first ring, end devices on the outer ring next to their
 // parent. Links are coloured by LQI. Plain inline SVG of the data (no chart dependency).
+// The drawing is geometric and stays the same in right-to-left languages; only its labels are translated.
+// i18n: strict
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
 import { Button } from "@rivetjs/ui/button";
@@ -8,7 +10,16 @@ import { Spinner } from "@rivetjs/ui/spinner";
 import { Network, RefreshCw } from "lucide";
 import { errorMessage } from "../api/client.ts";
 import { linkEnds, zigbeeApi, type Z2mNetworkMap } from "../api/zigbee.ts";
+import { t } from "../lib/i18n.ts";
 import { Empty, LoadError } from "./common.tsx";
+
+/** Z2M node type ("Coordinator" / "Router" / "EndDevice") in words. */
+export function zigbeeTypeLabel(type: string | null | undefined): string {
+  if (type === "Coordinator") return t("devices.zigbee.type.coordinator");
+  if (type === "Router") return t("devices.zigbee.type.router");
+  if (type === "EndDevice") return t("devices.zigbee.type.end_device");
+  return type ?? "";
+}
 
 const W = 880;
 const H = 640;
@@ -81,8 +92,8 @@ function layoutMap(map: Z2mNetworkMap): Layout {
     for (const p of pairs.values()) {
       const other = p.a === e.ieeeAddr ? p.b : p.b === e.ieeeAddr ? p.a : null;
       if (!other) continue;
-      const t = byId.get(other)?.type;
-      if (t !== "Router" && t !== "Coordinator") continue;
+      const kind = byId.get(other)?.type;
+      if (kind !== "Router" && kind !== "Coordinator") continue;
       if (!best || p.lqi > best.lqi) best = { id: other, lqi: p.lqi };
     }
     parentOf.set(e.ieeeAddr, best?.id ?? coord?.ieeeAddr ?? "");
@@ -148,10 +159,10 @@ export function ZigbeeNetworkMap() {
   return (
     <div>
       <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <p class="text-sm text-muted">Scanning the mesh can take up to a minute on larger networks.</p>
+        <p class="text-sm text-muted">{t("devices.zigbee.map.hint")}</p>
         <Button size="sm" variant={data() ? "secondary" : "primary"} isPending={loading()} onPress={() => void load()}>
           {loading() ? <Spinner size="sm" /> : <Icon icon={data() ? RefreshCw : Network} size={14} />}
-          {data() ? "Reload map" : "Load map"}
+          {data() ? t("devices.zigbee.map.reload") : t("devices.zigbee.map.load")}
         </Button>
       </div>
       {() => {
@@ -162,15 +173,15 @@ export function ZigbeeNetworkMap() {
           return loading() ? (
             <div class="flex items-center justify-center gap-3 py-16 text-sm text-muted">
               <Spinner size="md" />
-              <span>Asking the bridge for its network map…</span>
+              <span>{t("devices.zigbee.map.loading")}</span>
             </div>
           ) : (
-            <Empty icon={Network} title="No map loaded" description="Load the map to see how devices connect through routers to the coordinator." />
+            <Empty icon={Network} title={t("devices.zigbee.map.none")} description={t("devices.zigbee.map.none_hint")} />
           );
-        if (!l.nodes.length) return <Empty icon={Network} title="Empty map" description="The bridge returned no devices." />;
+        if (!l.nodes.length) return <Empty icon={Network} title={t("devices.zigbee.map.empty")} description={t("devices.zigbee.map.empty_hint")} />;
         return (
           <div class="overflow-x-auto rounded-xl border border-separator bg-surface-secondary/40">
-            <svg viewBox={`0 0 ${W} ${H}`} class="mx-auto block h-auto w-full min-w-[560px] max-w-[880px]" role="img" aria-label="Zigbee network map">
+            <svg viewBox={`0 0 ${W} ${H}`} class="mx-auto block h-auto w-full min-w-[560px] max-w-[880px]" role="img" aria-label={t("devices.zigbee.map.aria")} dir="ltr">
               <circle cx={CX} cy={CY} r={R1} class="fill-none stroke-separator" stroke-dasharray="4 6" />
               <circle cx={CX} cy={CY} r={R2} class="fill-none stroke-separator" stroke-dasharray="4 6" />
               {l.links.map((k) => (
@@ -183,7 +194,7 @@ export function ZigbeeNetworkMap() {
               ))}
               {l.nodes.map((n) => (
                 <g>
-                  <title>{`${n.name} (${n.type}) ${n.id}`}</title>
+                  <title>{`${n.name} (${zigbeeTypeLabel(n.type)}) ${n.id}`}</title>
                   <circle cx={n.x} cy={n.y} r={n.type === "Coordinator" ? 16 : n.type === "Router" ? 11 : 8} class={nodeClass(n.type)} stroke-width={1.5} />
                   <text x={n.x} y={n.y + (n.type === "Coordinator" ? 32 : 24)} text-anchor="middle" class="fill-foreground text-[11px] font-medium">
                     {n.name.length > 22 ? n.name.slice(0, 21) + "…" : n.name}
@@ -193,22 +204,22 @@ export function ZigbeeNetworkMap() {
             </svg>
             <div class="flex flex-wrap gap-4 border-t border-separator px-4 py-2 text-xs text-muted">
               <span class="flex items-center gap-1.5">
-                <span class="size-2.5 rounded-full bg-accent" /> Coordinator
+                <span class="size-2.5 rounded-full bg-accent" /> {t("devices.zigbee.type.coordinator")}
               </span>
               <span class="flex items-center gap-1.5">
-                <span class="size-2.5 rounded-full bg-success" /> Router
+                <span class="size-2.5 rounded-full bg-success" /> {t("devices.zigbee.type.router")}
               </span>
               <span class="flex items-center gap-1.5">
-                <span class="size-2.5 rounded-full border border-muted bg-default" /> End device
+                <span class="size-2.5 rounded-full border border-muted bg-default" /> {t("devices.zigbee.type.end_device")}
               </span>
               <span class="flex items-center gap-1.5">
-                <span class="h-0.5 w-4 bg-success" /> LQI ≥ 150
+                <span class="h-0.5 w-4 bg-success" /> {/* i18n-ignore */}LQI ≥ 150
               </span>
               <span class="flex items-center gap-1.5">
                 <span class="h-0.5 w-4 bg-warning" /> 80–149
               </span>
               <span class="flex items-center gap-1.5">
-                <span class="h-0.5 w-4 bg-danger" /> &lt; 80
+                <span class="h-0.5 w-4 bg-danger" /> {"< 80"}
               </span>
             </div>
           </div>

@@ -1,5 +1,6 @@
 // Plugin store: browse plugins from the bundled examples and the configured registry URLs,
 // install / update them, and manage the registry list (admin).
+// i18n: strict
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
@@ -15,15 +16,13 @@ import { attempt, isAdmin } from "../api/store.ts";
 import type { Plugin, PluginRegistryResponse, RegistryPlugin } from "../api/types.ts";
 import { Empty, LoadError, Loading, FIELD_CLASS, FIELD, FormDialog } from "../components/common.tsx";
 import { Tip } from "../components/Tip.tsx";
+import { t } from "../lib/i18n.ts";
 
 const BUNDLED = "bundled";
 
 function RegistryHint() {
   return (
-    <p class="text-sm text-muted">
-      More plugins appear when you add a registry: a URL to a JSON index published by a plugin author or community (for example{" "}
-      <span class="font-mono">https://example.org/alfred-registry.json</span>). Use <strong class="font-medium text-foreground">Registries</strong> to add one.
-    </p>
+    <p class="text-sm text-muted">{t("devices.store.registry_hint", { url: "https://example.org/alfred-registry.json" })}</p>
   );
 }
 
@@ -54,9 +53,9 @@ export function PluginStore(props: { onBack: () => void; onInstalled: (p: Plugin
   const tags = computed(() => [...new Set((data()?.plugins ?? []).flatMap((p) => p.tags ?? []))].sort());
   const filtered = computed(() => {
     const q = query().trim().toLowerCase();
-    const t = tag();
+    const tg = tag();
     return (data()?.plugins ?? [])
-      .filter((p) => !t || (p.tags ?? []).includes(t))
+      .filter((p) => !tg || (p.tags ?? []).includes(tg))
       .filter((p) => !q || [p.name, p.id, p.description, p.author ?? "", ...(p.tags ?? [])].some((s) => s.toLowerCase().includes(q)))
       .sort(
         (a, b) =>
@@ -70,10 +69,10 @@ export function PluginStore(props: { onBack: () => void; onInstalled: (p: Plugin
     busy.set(`${p.registry}|${p.id}`);
     await attempt(async () => {
       const res = await api.installFromRegistry(p.id, p.registry);
-      toast.success(`${p.update_available ? "Updated" : "Installed"} ${res.name} ${res.version}`);
+      toast.success(t(p.update_available ? "devices.store.updated" : "devices.store.installed", { name: res.name, version: res.version }));
       props.onInstalled(res);
       await load();
-    }, `Could not install ${p.name}`);
+    }, t("devices.store.install_failed", { name: p.name }));
     busy.set(null);
   };
 
@@ -81,47 +80,47 @@ export function PluginStore(props: { onBack: () => void; onInstalled: (p: Plugin
     <div class="flex flex-col gap-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <Button variant="ghost" size="sm" onPress={() => props.onBack()}>
-          <Icon icon={ArrowLeft} size={14} />
-          Installed plugins
+          <Icon icon={ArrowLeft} size={14} class="rtl:-scale-x-100" />
+          {t("devices.store.installed_plugins")}
         </Button>
         <div class="flex gap-2">
           {isAdmin() && (
             <Button variant="ghost" size="sm" isPending={refreshing()} onPress={() => void load(true)}>
               <Icon icon={RefreshCw} size={14} />
-              Refresh
+              {t("devices.store.refresh")}
             </Button>
           )}
           {isAdmin() && (
             <Button variant="secondary" size="sm" onPress={() => regsOpen.set(true)}>
               <Icon icon={Library} size={14} />
-              Registries
+              {t("devices.store.registries")}
             </Button>
           )}
         </div>
       </div>
 
       <div class="flex flex-col gap-3">
-        <SearchField value={query} aria-label="Search plugins" class={`${FIELD_CLASS.searchField} max-w-md`}>
+        <SearchField value={query} aria-label={t("devices.store.search")} class={`${FIELD_CLASS.searchField} max-w-md`}>
           <SearchField.Group>
             <SearchField.SearchIcon />
-            <SearchField.Input placeholder="Search plugins…" />
+            <SearchField.Input placeholder={t("devices.store.search_placeholder")} />
             <SearchField.ClearButton />
           </SearchField.Group>
         </SearchField>
         {() =>
           tags().length ? (
-            <div class="flex flex-wrap gap-1.5" role="group" aria-label="Filter by tag">
+            <div class="flex flex-wrap gap-1.5" role="group" aria-label={t("devices.store.filter_tag")}>
               <Button size="sm" variant={tag() === null ? "primary" : "secondary"} class="h-7 rounded-full px-3 text-xs" onPress={() => tag.set(null)}>
-                All
+                {t("devices.store.all")}
               </Button>
-              {tags().map((t) => (
+              {tags().map((tg) => (
                 <Button
                   size="sm"
-                  variant={tag() === t ? "primary" : "secondary"}
+                  variant={tag() === tg ? "primary" : "secondary"}
                   class="h-7 rounded-full px-3 text-xs"
-                  onPress={() => tag.set(tag() === t ? null : t)}
+                  onPress={() => tag.set(tag() === tg ? null : tg)}
                 >
-                  {t}
+                  {tg}
                 </Button>
               ))}
             </div>
@@ -134,7 +133,7 @@ export function PluginStore(props: { onBack: () => void; onInstalled: (p: Plugin
           <Alert status="warning">
             <Alert.Indicator />
             <Alert.Content>
-              <Alert.Title>Some registries could not be loaded</Alert.Title>
+              <Alert.Title>{t("devices.store.registries_failed")}</Alert.Title>
               <Alert.Description>
                 <ul class="flex flex-col gap-0.5">
                   {data()!.errors.map((e) => (
@@ -151,12 +150,12 @@ export function PluginStore(props: { onBack: () => void; onInstalled: (p: Plugin
 
       {() =>
         data() === null && !error() ? (
-          <Loading label="Loading plugin registries…" />
+          <Loading label={t("devices.store.loading")} />
         ) : error() && !data() ? (
-          <LoadError message={`Could not load the plugin store: ${error()}`} onRetry={() => void load()} />
+          <LoadError message={t("devices.store.load_failed", { error: error() })} onRetry={() => void load()} />
         ) : !filtered().length ? (
           <div class="flex flex-col gap-3">
-            <Empty icon={PackageSearch} title="No plugins match" description={query() || tag() ? "Try another search or tag." : "No plugins are available."} />
+            <Empty icon={PackageSearch} title={t("devices.store.no_match")} description={query() || tag() ? t("devices.store.no_match_hint") : t("devices.store.none")} />
             <div class="flex items-start gap-2 rounded-xl bg-surface-secondary p-3">
               <Icon icon={Info} size={16} class="mt-0.5 shrink-0 text-muted" />
               <RegistryHint />
@@ -172,7 +171,7 @@ export function PluginStore(props: { onBack: () => void; onInstalled: (p: Plugin
                     busy={busy() === `${p().registry}|${p().id}`}
                     disabled={busy() !== null}
                     onInstall={() => void install(p())}
-                    onTag={(t) => tag.set(t)}
+                    onTag={(tg) => tag.set(tg)}
                   />
                 )}
               </For>
@@ -194,7 +193,7 @@ export function PluginStore(props: { onBack: () => void; onInstalled: (p: Plugin
   );
 }
 
-function StoreCard(props: { plugin: RegistryPlugin; busy: boolean; disabled: boolean; onInstall: () => void; onTag: (t: string) => void }) {
+function StoreCard(props: { plugin: RegistryPlugin; busy: boolean; disabled: boolean; onInstall: () => void; onTag: (tag: string) => void }) {
   const p = () => props.plugin;
   const link = () => p().homepage || p().repo || null;
   return (
@@ -203,32 +202,32 @@ function StoreCard(props: { plugin: RegistryPlugin; busy: boolean; disabled: boo
         <div class="min-w-0">
           <h3 class="truncate font-semibold">{p().name}</h3>
           <p class="truncate text-xs text-muted">
-            <span class="font-mono">{p().id}</span> · v{p().version}
+            <span class="font-mono">{p().id}</span> · {t("devices.store.version", { version: p().version })}
             {p().author ? ` · ${p().author}` : ""}
           </p>
         </div>
         {p().registry === BUNDLED ? (
           <Chip size="sm" variant="soft" class="shrink-0">
-            Bundled
+            {t("devices.store.bundled")}
           </Chip>
         ) : null}
       </header>
       <p class="line-clamp-3 text-sm text-muted">{p().description}</p>
       <div class="flex flex-wrap gap-1">
-        {(p().tags ?? []).map((t) => (
+        {(p().tags ?? []).map((tg) => (
           <button
             type="button"
             class="rounded-full bg-surface-secondary px-2 py-0.5 text-[11px] text-muted hover:text-foreground"
-            onClick={() => props.onTag(t)}
+            onClick={() => props.onTag(tg)}
           >
-            #{t}
+            #{tg}
           </button>
         ))}
         {p().arch?.length ? <span class="px-1 text-[11px] text-muted">{p().arch!.join(" · ")}</span> : null}
       </div>
       <footer class="mt-auto flex flex-wrap items-center justify-between gap-2">
         <span class="min-w-0 truncate text-[11px] text-muted" title={p().registry}>
-          {p().registry === BUNDLED ? "Shipped with Alfred" : p().registry}
+          {p().registry === BUNDLED ? t("devices.store.shipped") : p().registry}
         </span>
         <div class="flex items-center gap-1.5">
           {link() && (
@@ -237,16 +236,16 @@ function StoreCard(props: { plugin: RegistryPlugin; busy: boolean; disabled: boo
               target="_blank"
               rel="noopener noreferrer"
               class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-accent hover:bg-surface-secondary"
-              aria-label={`Website of ${p().name}`}
+              aria-label={t("devices.store.website_of", { name: p().name })}
             >
               <Icon icon={ExternalLink} size={12} />
-              Website
+              {t("devices.store.website")}
             </a>
           )}
           {p().installed && !p().update_available ? (
             <Chip size="sm" variant="soft" color="success">
               <Icon icon={Check} size={12} />
-              {`Installed${p().installed_version ? ` v${p().installed_version}` : ""}`}
+              {p().installed_version ? t("devices.store.installed_v", { version: p().installed_version }) : t("devices.store.installed_chip")}
             </Chip>
           ) : (
             <Button
@@ -257,12 +256,12 @@ function StoreCard(props: { plugin: RegistryPlugin; busy: boolean; disabled: boo
               onPress={() => props.onInstall()}
             >
               <Icon icon={p().update_available ? RefreshCw : Download} size={14} />
-              {p().update_available ? `Update to v${p().version}` : "Install"}
+              {p().update_available ? t("devices.store.update_to", { version: p().version }) : t("devices.store.install")}
             </Button>
           )}
         </div>
       </footer>
-      {p().update_available && p().installed_version && <p class="-mt-1 text-[11px] text-muted">Installed: v{p().installed_version}</p>}
+      {p().update_available && p().installed_version && <p class="-mt-1 text-[11px] text-muted">{t("devices.store.installed_was", { version: p().installed_version })}</p>}
     </article>
   );
 }
@@ -277,11 +276,11 @@ function RegistriesModal(props: { open: ReturnType<typeof signal<boolean>>; regi
     const url = adding().trim();
     if (!url) return;
     if (!/^https?:\/\/\S+$/i.test(url)) {
-      addError.set("Enter an http(s) URL.");
+      addError.set(t("devices.store.url_invalid"));
       return;
     }
     if (list().includes(url)) {
-      addError.set("This registry is already in the list.");
+      addError.set(t("devices.store.url_duplicate"));
       return;
     }
     list.set([...list(), url]);
@@ -295,22 +294,20 @@ function RegistriesModal(props: { open: ReturnType<typeof signal<boolean>>; regi
     await attempt(
       async () => {
         await api.savePluginRegistries(list());
-        toast.success("Registries saved");
+        toast.success(t("devices.store.registries_saved"));
         props.open.set(false);
         props.onSaved();
       },
-      "Could not save registries",
+      t("devices.store.registries_save_failed"),
       undefined,
       saving,
     );
   };
 
   return (
-    <FormDialog open={props.open} title="Plugin registries" size="md" pending={saving()} onSave={save}>
+    <FormDialog open={props.open} title={t("devices.store.registries_title")} size="md" pending={saving()} onSave={save}>
       <div class="flex flex-col gap-4">
-        <p class="text-sm text-muted">
-          A registry is a JSON index of plugins hosted at a URL. The bundled example plugins are always available and are not listed here.
-        </p>
+        <p class="text-sm text-muted">{t("devices.store.registries_hint")}</p>
         {() =>
           list().length ? (
             <ul class="flex flex-col divide-y divide-separator rounded-xl border border-separator">
@@ -319,8 +316,8 @@ function RegistriesModal(props: { open: ReturnType<typeof signal<boolean>>; regi
                   <span class="min-w-0 flex-1 truncate font-mono text-xs" title={url}>
                     {url}
                   </span>
-                  <Tip label="Remove">
-                    <Button size="sm" variant="ghost" isIconOnly aria-label={`Remove ${url}`} onPress={() => list.set(list().filter((x) => x !== url))}>
+                  <Tip label={t("common.action.remove")}>
+                    <Button size="sm" variant="ghost" isIconOnly aria-label={t("devices.store.remove_url", { url })} onPress={() => list.set(list().filter((x) => x !== url))}>
                       <Icon icon={Trash2} size={14} />
                     </Button>
                   </Tip>
@@ -328,7 +325,7 @@ function RegistriesModal(props: { open: ReturnType<typeof signal<boolean>>; regi
               ))}
             </ul>
           ) : (
-            <p class="rounded-xl bg-surface-secondary px-3 py-4 text-center text-sm text-muted">No registries yet. Only the bundled examples are shown.</p>
+            <p class="rounded-xl bg-surface-secondary px-3 py-4 text-center text-sm text-muted">{t("devices.store.no_registries")}</p>
           )
         }
         <form
@@ -341,7 +338,7 @@ function RegistriesModal(props: { open: ReturnType<typeof signal<boolean>>; regi
           <TextField
             variant={FIELD}
             class="flex-1"
-            label="Registry URL"
+            label={t("devices.store.registry_url")}
             value={adding}
             placeholder="https://example.org/alfred-registry.json"
             inputMode="url"
@@ -351,7 +348,7 @@ function RegistriesModal(props: { open: ReturnType<typeof signal<boolean>>; regi
           />
           <Button type="submit" variant="secondary">
             <Icon icon={Plus} size={14} />
-            Add
+            {t("common.action.add")}
           </Button>
         </form>
       </div>

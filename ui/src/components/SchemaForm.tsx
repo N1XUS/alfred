@@ -2,6 +2,7 @@
 // Extensions: `format: "entity"` / `"entities"` (entity id picker; `x-domains` limits domains, `x-domain-from` takes
 // the domain from another field's value), `x-visible: { field: [values] }` (show only for those values), and string
 // arrays: `items.enum` (checkbox group) or `format: "areas"` (checkbox group of the hub's areas, by id).
+// i18n: strict
 import type { Signal } from "@rivetjs/reactivity";
 import { Pick } from "./Pick.tsx";
 import { Switch } from "@rivetjs/ui/switch";
@@ -13,8 +14,10 @@ import type { Dict, JSONSchema } from "../api/types.ts";
 import { FIELD } from "./common.tsx";
 import { EntityField } from "./EntityField.tsx";
 import { areas } from "../api/store.ts";
+import { formatNumber } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 
-const typeOf = (s: JSONSchema): string => (Array.isArray(s.type) ? (s.type.find((t) => t !== "null") ?? "string") : (s.type ?? (s.enum ? "string" : "string")));
+const typeOf = (s: JSONSchema): string => (Array.isArray(s.type) ? (s.type.find((x) => x !== "null") ?? "string") : (s.type ?? (s.enum ? "string" : "string")));
 
 /** Initial values: given options, else schema defaults. */
 export function schemaDefaults(schema: JSONSchema | null, options: Dict = {}): Dict {
@@ -47,17 +50,17 @@ export function validateSchema(schema: JSONSchema | null, values: Dict): Record<
   for (const k of schema?.required ?? []) {
     if (!fieldVisible(schema, k, values)) continue;
     const v = values[k];
-    if (v === undefined || v === null || v === "") errors[k] = "Required";
+    if (v === undefined || v === null || v === "") errors[k] = t("devices.form.required");
   }
   for (const [k, p] of Object.entries(props)) {
     const v = values[k];
     if (v === undefined || v === "" || errors[k] || !fieldVisible(schema, k, values)) continue;
-    const t = typeOf(p);
-    if (t === "integer" || t === "number") {
-      if (typeof v !== "number" || Number.isNaN(v)) errors[k] = "Must be a number";
-      else if (t === "integer" && !Number.isInteger(v)) errors[k] = "Must be a whole number";
-      else if (p.minimum !== undefined && v < p.minimum) errors[k] = `Minimum ${p.minimum}`;
-      else if (p.maximum !== undefined && v > p.maximum) errors[k] = `Maximum ${p.maximum}`;
+    const kind = typeOf(p);
+    if (kind === "integer" || kind === "number") {
+      if (typeof v !== "number" || Number.isNaN(v)) errors[k] = t("devices.form.not_number");
+      else if (kind === "integer" && !Number.isInteger(v)) errors[k] = t("devices.form.not_integer");
+      else if (p.minimum !== undefined && v < p.minimum) errors[k] = t("devices.form.minimum", { min: formatNumber(p.minimum, 6) });
+      else if (p.maximum !== undefined && v > p.maximum) errors[k] = t("devices.form.maximum", { max: formatNumber(p.maximum, 6) });
     }
   }
   return errors;
@@ -80,7 +83,7 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
 
   if (!entries.length) {
     // Setup-flow steps with no fields (e.g. "press the link button") pass null: their description says it all.
-    const text = props.emptyText === undefined ? "This integration has no options." : props.emptyText;
+    const text = props.emptyText === undefined ? t("devices.form.no_options") : props.emptyText;
     return text ? <p class="text-sm text-muted">{text}</p> : null;
   }
 
@@ -94,7 +97,7 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
   );
 
   function renderField(key: string, p: JSONSchema) {
-    const t = typeOf(p);
+    const kind = typeOf(p);
     const label = p.title ?? key;
     const id = `${props.idPrefix}-${key}`;
     const err = () => props.errors?.[key];
@@ -121,7 +124,7 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
         </div>
       );
     }
-    if (t === "array" && (p.format === "areas" || Array.isArray(p.items?.enum))) {
+    if (kind === "array" && (p.format === "areas" || Array.isArray(p.items?.enum))) {
       const items = () =>
         p.format === "areas"
           ? areas().map((a) => ({ value: a.id, label: a.name }))
@@ -139,14 +142,14 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
           {err() ? (
             <p class="text-xs text-danger">{err()}</p>
           ) : p.format === "areas" && !areas().length ? (
-            <p class="text-xs text-muted">No areas defined yet.</p>
+            <p class="text-xs text-muted">{t("devices.form.no_areas")}</p>
           ) : p.description ? (
             <p class="text-xs text-muted">{p.description}</p>
           ) : null}
         </div>
       );
     }
-    if (t === "boolean") {
+    if (kind === "boolean") {
       return (
         <div class="flex flex-col gap-1">
           <Switch isSelected={() => !!props.values()[key]} onChange={(v: boolean) => set(key, v)} label={label} />
@@ -172,7 +175,7 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
         </div>
       );
     }
-    const numeric = t === "integer" || t === "number";
+    const numeric = kind === "integer" || kind === "number";
     const example = Array.isArray(p.examples) && p.examples.length ? String(p.examples[0]) : undefined;
     if (p.format === "template" || p.format === "textarea") {
       return (
@@ -203,12 +206,12 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
           id={id}
           type={p.format === "password" ? "password" : numeric ? "number" : p.format === "uri" ? "url" : "text"}
           autoComplete={p.format === "password" ? "new-password" : "off"}
-          inputMode={numeric ? (t === "integer" ? "numeric" : "decimal") : undefined}
+          inputMode={numeric ? (kind === "integer" ? "numeric" : "decimal") : undefined}
           min={p.minimum}
           max={p.maximum}
-          step={t === "integer" ? 1 : "any"}
+          step={kind === "integer" ? 1 : "any"}
           placeholder={
-            props.values()[key] === REDACTED ? "•••••••• (saved, leave empty to keep)" : p.default !== undefined ? String(p.default) : (example ?? "")
+            props.values()[key] === REDACTED ? t("devices.form.secret_saved") : p.default !== undefined ? String(p.default) : (example ?? "")
           }
           value={() =>
             props.values()[key] === undefined || props.values()[key] === null || props.values()[key] === REDACTED ? "" : String(props.values()[key])

@@ -2,6 +2,7 @@
 // the redirect URI to register, "Sign in" (provider consent in a new tab) and the paste-URL fallback for hubs
 // the provider can't redirect to (Google allows only https or loopback redirect URIs).
 // Device-code integrations (tado°) instead show the provider's link + code while the hub polls for approval.
+// i18n: strict
 import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
@@ -17,6 +18,7 @@ import { attempt } from "../api/store.ts";
 import type { ConfigEntry, Dict, Integration } from "../api/types.ts";
 import { FIELD } from "./common.tsx";
 import { copy } from "../lib/clipboard.ts";
+import { t } from "../lib/i18n.ts";
 
 type ConnectProps = {
   integration: Integration;
@@ -47,12 +49,12 @@ export function OAuthConnect(props: ConnectProps) {
 
   const saveCreds = async () => {
     if (!clientId().trim()) {
-      toast.danger("Enter the client ID");
+      toast.danger(t("devices.oauth.client_id_missing"));
       return false;
     }
     const ok = await attempt(
       () => api.setAppCredential(domain, { client_id: clientId().trim(), client_secret: clientSecret().trim() || undefined }),
-      "Could not save the credentials",
+      t("devices.oauth.creds_failed"),
     );
     if (!ok) return false;
     hasCreds.set(true);
@@ -71,7 +73,7 @@ export function OAuthConnect(props: ConnectProps) {
       if (editCreds() && !(await saveCreds())) return tab?.close();
       const r = await attempt(
         () => api.oauthAuthorize(domain, { redirect_uri: redirect().trim(), entry_id: props.entry?.entry_id, title: props.title(), options: options ?? undefined }),
-        "Could not start the sign-in",
+        t("devices.oauth.start_failed"),
       );
       if (!r) return tab?.close();
       authUrl.set(r.url);
@@ -86,23 +88,23 @@ export function OAuthConnect(props: ConnectProps) {
   };
 
   const finish = async () => {
-    const e = await attempt(() => api.oauthComplete(pasted().trim()), "Could not finish the sign-in", undefined, busy);
+    const e = await attempt(() => api.oauthComplete(pasted().trim()), t("devices.oauth.finish_failed"), undefined, busy);
     if (!e) return;
-    if (e.state === "failed") toast.warning(`${e.title} is connected but failed to load`, { description: e.error ?? undefined, timeout: 8000 });
-    else toast.success(`${e.title} connected`);
+    if (e.state === "failed") toast.warning(t("devices.oauth.connected_failed", { name: e.title }), { description: e.error ?? undefined, timeout: 8000 });
+    else toast.success(t("devices.oauth.connected", { name: e.title }));
     props.onDone();
   };
 
   return (
-    <section aria-label="Account" class="flex flex-col gap-3 rounded-xl border border-separator p-3">
+    <section aria-label={t("devices.oauth.account")} class="flex flex-col gap-3 rounded-xl border border-separator p-3">
       <div class="flex items-center gap-2">
         <Icon icon={KeyRound} size={16} class="text-muted" />
-        <p class="text-sm font-medium text-foreground">{props.entry ? "Sign in again" : "Sign in"}</p>
+        <p class="text-sm font-medium text-foreground">{props.entry ? t("devices.oauth.sign_in_again") : t("devices.oauth.sign_in")}</p>
         {() =>
           hasCreds() &&
           !editCreds() && (
             <Button size="sm" variant="ghost" class="ms-auto" onPress={() => editCreds.set(true)}>
-              Change OAuth client
+              {t("devices.oauth.change_client")}
             </Button>
           )
         }
@@ -111,31 +113,30 @@ export function OAuthConnect(props: ConnectProps) {
         editCreds() && (
           <div class="flex flex-col gap-3">
             <p class="text-xs text-muted">
-              Alfred talks to {props.integration.name} with your own OAuth client, so nothing passes through a third party. Create one
-              (type “Web application”), add the redirect URI below to it, and paste its ID and secret.{" "}
+              {t("devices.oauth.client_hint", { name: props.integration.name })}{" "}
               {props.integration.oauth2?.console_url && (
                 <a class="inline-flex items-center gap-1 text-accent underline" href={props.integration.oauth2.console_url} target="_blank" rel="noopener noreferrer">
-                  Open the developer console
+                  {t("devices.oauth.open_console")}
                   <Icon icon={ExternalLink} size={12} />
                 </a>
               )}
             </p>
             <div class="flex flex-col gap-1">
               <Label for={`oa-${domain}-id`} isRequired class="text-sm">
-                Client ID
+                {t("devices.oauth.client_id")}
               </Label>
               <Input variant={FIELD} id={`oa-${domain}-id`} autoComplete="off" value={() => clientId()} onInput={(e) => clientId.set(e.currentTarget.value)} />
             </div>
             <div class="flex flex-col gap-1">
               <Label for={`oa-${domain}-secret`} class="text-sm">
-                Client secret
+                {t("devices.oauth.client_secret")}
               </Label>
               <Input
                 variant={FIELD}
                 id={`oa-${domain}-secret`}
                 type="password"
                 autoComplete="new-password"
-                placeholder={hasCreds() ? "•••••••• (saved, leave empty to keep)" : ""}
+                placeholder={hasCreds() ? t("devices.form.secret_saved") : ""}
                 value={() => clientSecret()}
                 onInput={(e) => clientSecret.set(e.currentTarget.value)}
               />
@@ -145,46 +146,45 @@ export function OAuthConnect(props: ConnectProps) {
       }
       <div class="flex flex-col gap-1">
         <Label for={`oa-${domain}-redirect`} class="text-sm">
-          Redirect URI
+          {t("devices.oauth.redirect_uri")}
         </Label>
         <div class="flex gap-2">
           <Input variant={FIELD} id={`oa-${domain}-redirect`} class="min-w-0 flex-1" value={() => redirect()} onInput={(e) => redirect.set(e.currentTarget.value)} />
           <Button
             isIconOnly
             variant="tertiary"
-            aria-label="Copy redirect URI"
-            onPress={() => void copy(redirect(), "Redirect URI copied")}
+            aria-label={t("devices.oauth.copy_redirect")}
+            onPress={() => void copy(redirect(), t("devices.oauth.redirect_copied"))}
           >
             <Icon icon={Copy} size={16} />
           </Button>
         </div>
-        <p class="text-xs text-muted">Must match the redirect URI in your app's settings exactly. Most providers accept only https:// addresses, or plain http on 127.0.0.1.</p>
+        <p class="text-xs text-muted">{t("devices.oauth.redirect_hint")}</p>
       </div>
       {() =>
         step() === "start" ? (
           <Button variant="primary" class="self-start" isPending={busy()} onPress={signIn}>
-            <Icon icon={LogIn} size={16} />
-            Sign in with {props.integration.name}
+            <Icon icon={LogIn} size={16} class="rtl:-scale-x-100" />
+            {t("devices.oauth.sign_in_with", { name: props.integration.name })}
           </Button>
         ) : (
           <div class="flex flex-col gap-2">
             <p class="text-xs text-muted">
-              Approve access in the new tab (
+              {t("devices.oauth.approve_hint")}{" "}
               <a class="text-accent underline" href={authUrl()} target="_blank" rel="noopener noreferrer">
-                open it again
+                {t("devices.oauth.open_again")}
               </a>
-              ). When it shows “connected”, press Done. If it ends on a page that can’t load, copy that page’s full address here.
             </p>
-            <Input variant={FIELD} aria-label="Address of the page after approving" placeholder="https://…/api/oauth2/callback?state=…&code=…" value={() => pasted()} onInput={(e) => pasted.set(e.currentTarget.value)} />
+            <Input variant={FIELD} aria-label={t("devices.oauth.paste_label")} placeholder="https://…/api/oauth2/callback?state=…&code=…" value={() => pasted()} onInput={(e) => pasted.set(e.currentTarget.value)} />
             <div class="flex gap-2">
               <Button variant="primary" isPending={busy()} isDisabled={!pasted().trim()} onPress={finish}>
-                Finish with this address
+                {t("devices.oauth.finish_address")}
               </Button>
               <Button variant="secondary" onPress={() => props.onDone()}>
-                Done
+                {t("common.action.done")}
               </Button>
               <Button variant="ghost" onPress={() => step.set("start")}>
-                Start over
+                {t("devices.oauth.start_over")}
               </Button>
             </div>
           </div>
@@ -208,7 +208,7 @@ function DeviceConnect(props: ConnectProps) {
     while (id === run) {
       await new Promise((r) => setTimeout(r, wait * 1000));
       if (id !== run) return;
-      const r = await attempt(() => api.oauthDevicePoll(flowId), "Sign-in failed");
+      const r = await attempt(() => api.oauthDevicePoll(flowId), t("devices.oauth.sign_in_failed"));
       if (id !== run) return;
       if (!r) {
         flow.set(null);
@@ -217,8 +217,8 @@ function DeviceConnect(props: ConnectProps) {
       if (r.status === "done") {
         run++;
         const e = r.entry;
-        if (e.state === "failed") toast.warning(`${e.title} is connected but failed to load`, { description: e.error ?? undefined, timeout: 8000 });
-        else toast.success(`${e.title} connected`);
+        if (e.state === "failed") toast.warning(t("devices.oauth.connected_failed", { name: e.title }), { description: e.error ?? undefined, timeout: 8000 });
+        else toast.success(t("devices.oauth.connected", { name: e.title }));
         props.onDone();
         return;
       }
@@ -234,7 +234,7 @@ function DeviceConnect(props: ConnectProps) {
     const tab = window.open("about:blank", "_blank");
     const r = await attempt(
       () => api.oauthDeviceStart(props.integration.domain, { entry_id: props.entry?.entry_id, title: props.title(), options: options ?? undefined }),
-      "Could not start the sign-in",
+      t("devices.oauth.start_failed"),
     );
     busy.set(false);
     if (!r) return tab?.close();
@@ -247,41 +247,40 @@ function DeviceConnect(props: ConnectProps) {
   };
 
   return (
-    <section aria-label="Account" class="flex flex-col gap-3 rounded-xl border border-separator p-3">
+    <section aria-label={t("devices.oauth.account")} class="flex flex-col gap-3 rounded-xl border border-separator p-3">
       <div class="flex items-center gap-2">
         <Icon icon={KeyRound} size={16} class="text-muted" />
-        <p class="text-sm font-medium text-foreground">{props.entry ? "Sign in again" : "Sign in"}</p>
+        <p class="text-sm font-medium text-foreground">{props.entry ? t("devices.oauth.sign_in_again") : t("devices.oauth.sign_in")}</p>
       </div>
       {() => {
         const f = flow();
         return !f ? (
           <Button variant="primary" class="self-start" isPending={busy()} onPress={start}>
-            <Icon icon={LogIn} size={16} />
-            Sign in with {props.integration.name}
+            <Icon icon={LogIn} size={16} class="rtl:-scale-x-100" />
+            {t("devices.oauth.sign_in_with", { name: props.integration.name })}
           </Button>
         ) : (
           <div class="flex flex-col gap-2">
             <p class="text-xs text-muted">
-              In the new tab (
+              {t("devices.oauth.code_hint")}{" "}
               <a class="text-accent underline" href={f.verification_uri_complete || f.verification_uri} target="_blank" rel="noopener noreferrer">
-                open it again
+                {t("devices.oauth.open_again")}
               </a>
-              ), check that it shows this code, then log in and approve:
             </p>
             <div class="flex items-center gap-2">
               <span class="font-mono text-lg font-semibold tracking-widest text-foreground">{f.user_code}</span>
               <Button
                 isIconOnly
                 variant="tertiary"
-                aria-label="Copy code"
-                onPress={() => void copy(f.user_code, "Code copied")}
+                aria-label={t("devices.oauth.copy_code")}
+                onPress={() => void copy(f.user_code, t("devices.oauth.code_copied"))}
               >
                 <Icon icon={Copy} size={16} />
               </Button>
             </div>
             <p class="flex items-center gap-2 text-xs text-muted" role="status">
               <Spinner size="sm" />
-              Waiting for approval…
+              {t("devices.oauth.waiting")}
             </p>
             <Button
               variant="ghost"
@@ -291,7 +290,7 @@ function DeviceConnect(props: ConnectProps) {
                 flow.set(null);
               }}
             >
-              Cancel
+              {t("common.action.cancel")}
             </Button>
           </div>
         );

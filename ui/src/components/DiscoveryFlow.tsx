@@ -2,6 +2,7 @@
 // /api/discovery/{id}/flow → pre-filled integration form → the normal entry (or plugin options) endpoint.
 // Also exports BindkeyNotice, shown above the form for devices that encrypt their advertisements (discovery property
 // `encrypted: "yes"`); the Integrations page's own discovery dialog uses it too.
+// i18n: strict
 import { signal, untrack, type Signal } from "@rivetjs/reactivity";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
@@ -12,6 +13,7 @@ import { api } from "../api/client.ts";
 import { discovered, discoveryApi, refreshDiscovered } from "../api/discovery.ts";
 import { attempt } from "../api/store.ts";
 import type { Dict, Integration } from "../api/types.ts";
+import { t } from "../lib/i18n.ts";
 import { FIELD } from "./common.tsx";
 import { cleanValues, SchemaForm, schemaDefaults, validateSchema } from "./SchemaForm.tsx";
 
@@ -28,11 +30,8 @@ export function BindkeyNotice(props: { properties?: Record<string, string> | nul
         <Alert status="warning">
           <Alert.Indicator />
           <Alert.Content>
-            <Alert.Title>Bindkey required</Alert.Title>
-            <Alert.Description>
-              This device encrypts its advertisements: enter its bindkey (32 hex characters; 24 for older Xiaomi devices) in the Bindkey field. Without
-              it Alfred receives the advertisements but cannot read the values.
-            </Alert.Description>
+            <Alert.Title>{t("devices.bindkey.title")}</Alert.Title>
+            <Alert.Description>{t("devices.bindkey.text")}</Alert.Description>
           </Alert.Content>
         </Alert>
       )}
@@ -66,14 +65,14 @@ export function createDiscoveryFlow(): DiscoveryFlowState {
     saving: signal(false),
     start: async (discoveryId, label) => {
       const [flow, integrations] = await Promise.all([
-        attempt(() => discoveryApi.flow(discoveryId), `Could not set up ${label ?? discoveryId}`),
-        attempt(() => api.integrations(), "Could not load integrations"),
+        attempt(() => discoveryApi.flow(discoveryId), t("devices.discovery.setup_failed", { name: label ?? discoveryId })),
+        attempt(() => api.integrations(), t("devices.integrations.load_failed")),
         refreshDiscovered(),
       ]);
       if (!flow || !integrations) return;
       const integration = integrations.find((i) => i.domain === flow.domain);
       if (!integration) {
-        toast.danger(`${flow.domain} is not available`);
+        toast.danger(t("devices.discovery.unavailable", { domain: flow.domain }));
         return;
       }
       state.integration.set(integration);
@@ -100,16 +99,20 @@ export function DiscoveryFlowDialog(props: { flow: DiscoveryFlowState; onSaved?:
     f.saving.set(true);
     let ok: unknown;
     if (integration.kind === "plugin") {
-      ok = await attempt(() => discoveryApi.setPluginOptions(integration.domain, cleanValues(f.values())), "Could not save the plugin options", "Plugin options saved");
+      ok = await attempt(
+        () => discoveryApi.setPluginOptions(integration.domain, cleanValues(f.values())),
+        t("devices.plugin.options_failed"),
+        t("devices.plugin.options_saved"),
+      );
     } else {
       const body = { title: f.title().trim() || integration.name, options: cleanValues(f.values()) };
       const entryId = f.entryId();
       const saved = await attempt(
         () => (entryId ? api.updateEntry(entryId, body) : api.createEntry(integration.domain, body)),
-        "Could not save the integration",
-        entryId ? "Integration updated" : "Integration added",
+        t("devices.integration.save_failed"),
+        entryId ? t("devices.integration.updated") : t("devices.integration.added"),
       );
-      if (saved?.state === "failed") toast.warning(`${body.title} failed to load`, { description: saved.error ?? undefined, timeout: 8000 });
+      if (saved?.state === "failed") toast.warning(t("devices.integration.load_failed", { name: body.title }), { description: saved.error ?? undefined, timeout: 8000 });
       ok = saved;
     }
     f.saving.set(false);
@@ -123,7 +126,7 @@ export function DiscoveryFlowDialog(props: { flow: DiscoveryFlowState; onSaved?:
     <Modal.Content isOpen={f.open} size="md" scroll="inside">
       <Modal.Header>
         <Modal.Heading>
-          {f.entryId() ? "Configure" : "Set up"} {f.integration()?.name ?? ""}
+          {f.entryId() ? t("devices.discovery.configure_title", { name: f.integration()?.name ?? "" }) : t("devices.discovery.setup_title", { name: f.integration()?.name ?? "" })}
         </Modal.Heading>
       </Modal.Header>
       <Modal.Body>
@@ -139,7 +142,7 @@ export function DiscoveryFlowDialog(props: { flow: DiscoveryFlowState; onSaved?:
                   }}
                 >
                   <BindkeyNotice properties={f.properties()} />
-                  <TextField variant={FIELD} label="Name" value={f.title} description="Shown in lists and the logbook." />
+                  <TextField variant={FIELD} label={t("devices.integration.name")} value={f.title} description={t("devices.integration.name_hint")} />
                   <SchemaForm schema={integration.config_schema} values={f.values} errors={f.errors()} idPrefix={`flow-${integration.domain}`} />
                   <button type="submit" class="hidden" />
                 </form>
@@ -149,10 +152,10 @@ export function DiscoveryFlowDialog(props: { flow: DiscoveryFlowState; onSaved?:
       </Modal.Body>
       <Modal.Footer>
         <Button slot="close" variant="secondary">
-          Cancel
+          {t("common.action.cancel")}
         </Button>
         <Button variant="primary" isPending={f.saving()} onPress={() => void save()}>
-          {f.entryId() ? "Save" : "Add"}
+          {f.entryId() ? t("common.action.save") : t("common.action.add")}
         </Button>
       </Modal.Footer>
     </Modal.Content>
