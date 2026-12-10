@@ -27,6 +27,7 @@ export const KIND_LABEL: Record<string, string> = {
   step_up: "Password checks from away",
   access_denied: "Refused requests",
   security_settings: "Security settings",
+  factory_reset: "Hub resets",
 };
 
 /** Past-tense verbs for sensitive services ("unlocked"); others read "ran lock.foo on". */
@@ -162,6 +163,9 @@ export function accessSentence(e: AccessEntry, name: (id: string) => string = (i
       return `${who} was refused ${e.action ?? "a request"}${away}${why}`;
     case "security_settings":
       return `${who} changed security settings${e.action ? `: ${e.action}` : ""}`;
+    case "factory_reset":
+      if (denied) return `${who} was refused a reset${away}${why}`;
+      return `${who} reset the hub${e.action ? ` (${e.action.replace(/_/g, " ")})` : ""}`;
     default:
       return `${who}: ${e.kind.replace(/_/g, " ")}${target ? ` ${target}` : ""} (${e.outcome})`;
   }

@@ -23,6 +23,7 @@ let resolver: ((ok: boolean) => void) | null = null;
 
 /** "unlock the door" style wording for the challenge's service. */
 function actionText(action: string): string {
+  if (action === "system.factory_reset") return "reset the hub";
   const svc = action.split(".")[1] ?? "";
   if (svc.includes("disarm")) return "disarm the alarm";
   if (svc.startsWith("unlock")) return "unlock it";
@@ -85,7 +86,7 @@ export function StepUpHost() {
           }}
         >
           <p class="text-sm text-muted">
-            You're connected from away. To {actionText(challenge().action)}, enter {method() === "totp" ? "the code from your authenticator app" : "your password"}. Alfred
+            {challenge().action === "system.factory_reset" ? "Resetting erases data." : "You're connected from away."} To {actionText(challenge().action)}, enter {method() === "totp" ? "the code from your authenticator app" : "your password"}. Alfred
             won't ask again for {challenge().window_minutes} minutes on this device.
           </p>
           {method() === "totp" ? (

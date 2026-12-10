@@ -9,7 +9,8 @@ import { CodeBlock } from "@rivetjs/ui/code-block";
 import { DescriptionList } from "@rivetjs/ui/description-list";
 import { Download, Power, RefreshCw } from "lucide";
 import { api, downloadBackup } from "../../api/client.ts";
-import { attempt, isAdmin } from "../../api/store.ts";
+import { attempt, isAdmin, isOwner } from "../../api/store.ts";
+import { ResetPanel } from "../../components/ResetPanel.tsx";
 import type { SafeMode } from "../../api/types.ts";
 import { Loading, Panel, Loaded, useLoad } from "../../components/common.tsx";
 import { confirm } from "../../components/confirm.tsx";
@@ -247,6 +248,7 @@ export function SystemSection() {
         {isAdmin() && <BackupsPanel />}
         <HttpsPanel />
         {isAdmin() && <UpdatePanel />}
+        {isOwner() && <ResetPanel />}
       </div>
       <Panel>
         <div class="mb-3 flex items-center justify-between">

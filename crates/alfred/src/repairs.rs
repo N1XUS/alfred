@@ -216,6 +216,23 @@ fn system_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
     if let Some(sm) = crate::keepalive::safe_mode() {
         out.push(Issue::new("system:safe_mode", Severity::Error, "Alfred is in safe mode", format!("{} Devices, automations and plugins are off until then.", sm.reason)).fix(link("#/settings/system", "Open")));
     }
+    if let Some(o) = crate::core::reset::last_outcome(&hub.config_dir) {
+        if !o.ok {
+            out.push(
+                Issue::new("system:reset", Severity::Error, "The reset didn't finish", format!("Nothing was erased; your data is as it was. Reason: {}", o.error.unwrap_or_default()))
+                    .fix(link("#/settings/system", "Try again")),
+            );
+        } else if !o.warnings.is_empty() {
+            out.push(Issue::new("system:reset", Severity::Warning, "Some files were left after the reset", format!("The reset finished, but these could not be removed: {}.", o.warnings.join("; "))));
+        } else if let Some(until) = o.copy_until {
+            out.push(Issue::new(
+                "system:reset",
+                Severity::Info,
+                "A copy of the data from before the reset is kept",
+                format!("Alfred keeps it on the hub until {} ({}), then deletes it. To undo the reset before then, see the reset guide.", until.format("%Y-%m-%d %H:%M UTC"), crate::core::reset::PRE_RESET_DB),
+            ));
+        }
+    }
     if now.year() < 2025 {
         out.push(Issue::new("system:clock", Severity::Error, "The clock is not set", format!("The hub thinks it is {}. Schedules, sun times and history are wrong until it syncs time (check the network / NTP).", now.format("%Y-%m-%d %H:%M"))));
     }

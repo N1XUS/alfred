@@ -411,6 +411,19 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
   - CLI: `alfred restore <archive>`; encrypted archives need `ALFRED_BACKUP_PASSWORD`
   - AI tools: `create_backup`, `list_backups`, `configure_backups` (no passwords via agents)
 
+### Reset (owner only; see docs/reset.md)
+
+- `GET /api/reset/plan` → `{ hub_name, allowed_here: false through the relay, methods: ["password","totp"?], staged, last?: { ok, at, erased, error?, warnings, copy_until? }, categories: [{ id, label, description, count, summary, bytes }], users: [{ id, name, username, role, is_you }], dependencies: [{ id, keep, erase: <category> | "*", count, message }] }`
+  - Category ids: `accounts sessions ai integrations devices rooms automations dashboards history energy learning chats notifications access_log voice plugins media backups network settings`
+  - A dependency applies when `keep` is kept and `erase` is erased (`*`: anything erased); warnings never block
+- `POST /api/reset` `{ categories: [id], keep_users?: [user id], backup_first?: true, confirm_name }` → 202 `{ restarting, erase, keep_users, backup?, onboarding, signed_in }`, then restart
+  - 403 non-owner; 403 through the relay (home network only, logged as `factory_reset` denied)
+  - 401 `step_up_required` (`step_up.action: "system.factory_reset"`) unless the session has a fresh step-up — required even at home; `POST /api/auth/step_up`, then retry
+  - 422: `confirm_name` ≠ hub name (case-insensitive), unknown/empty categories, `keep_users` without your own id, unknown user, `backup_first` with `backups` erased; 409 a reset is already staged; 500 backup failed (nothing erased)
+  - `keep_users` only counts when `accounts` is erased. Erasing `sessions` keeps the caller's current sign-in when their account is kept
+  - Stages `.reset-pending.json` (ids only, no secrets); applied at the next start before anything opens the DB; outcome in `.reset-result.json`, failures as repair `system:reset`
+- `GET /api/health` also returns `uptime_s` (the UI waits for a new process after reset / restore)
+
 ### Repairs (admin)
 
 - `GET /api/repairs` → `{ issues: [{ id, severity: "error"|"warning"|"info", title, description, entities?, fix? }], ignored: n }`, most severe first; computed live

@@ -120,7 +120,7 @@ fn ctx(u: &CurrentUser) -> Context {
 async fn health(State(s): State<AppState>) -> Json<Value> {
     // Not "ok" in safe mode, so the update helper rolls back a build that only starts that way.
     let status = if crate::keepalive::is_safe_mode() { "safe_mode" } else { "ok" };
-    Json(json!({ "status": status, "version": s.hub.version }))
+    Json(json!({ "status": status, "version": s.hub.version, "uptime_s": s.hub.started_at.elapsed().as_secs() }))
 }
 
 async fn onboarding_status(State(s): State<AppState>, ip: ClientIp) -> Json<Value> {
@@ -1608,7 +1608,7 @@ async fn backup(State(s): State<AppState>, _a: Admin) -> ApiResult<Response> {
             let e = entry?;
             let name = e.file_name();
             let n = name.to_string_lossy();
-            if n.starts_with('.') || n == "logs" || n.ends_with(".redb") {
+            if n.starts_with('.') || n == "logs" || n.ends_with(".redb") || n.ends_with(".pre-reset") {
                 continue;
             }
             if e.file_type()?.is_dir() {

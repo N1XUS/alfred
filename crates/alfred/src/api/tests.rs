@@ -1021,4 +1021,5 @@ async fn members_only_dismiss_their_own_view_of_notifications() {
 /// User-roles phase 2: guest links, view as, scope edits, notification audience.
 mod calendar;
 mod guests;
+mod reset;
 mod security;

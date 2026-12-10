@@ -249,6 +249,8 @@ export interface CreatedToken {
 export interface Health {
   status: string;
   version: string;
+  /** Seconds since this hub process started (a reset / restore waits for a new one). */
+  uptime_s?: number;
 }
 
 // ---------- Core model ----------
@@ -1153,4 +1155,68 @@ export interface CalendarInfo {
   writable: boolean;
   events?: CalendarEventWire[];
   error?: string;
+}
+
+// ---------- Selective factory reset (docs/reset.md) ----------
+
+export interface ResetCategory {
+  id: string;
+  label: string;
+  description: string;
+  count: number;
+  summary: string;
+  bytes: number;
+}
+
+export interface ResetUser {
+  id: string;
+  name: string;
+  username: string;
+  role: string;
+  is_you: boolean;
+}
+
+/** Kept `keep` box + erased `erase` box (`*`: anything erased) → `message`. Never blocks. */
+export interface ResetDependency {
+  id: string;
+  keep: string;
+  erase: string;
+  count: number;
+  message: string;
+}
+
+export interface ResetOutcome {
+  ok: boolean;
+  at: string;
+  erased: string[];
+  error?: string | null;
+  warnings: string[];
+  copy_until?: string | null;
+}
+
+export interface ResetPlan {
+  hub_name: string;
+  allowed_here: boolean;
+  methods: ("password" | "totp")[];
+  staged: boolean;
+  last?: ResetOutcome | null;
+  categories: ResetCategory[];
+  users: ResetUser[];
+  dependencies: ResetDependency[];
+}
+
+export interface ResetRequest {
+  categories: string[];
+  keep_users: string[];
+  backup_first: boolean;
+  confirm_name: string;
+}
+
+export interface ResetStarted {
+  restarting: boolean;
+  erase: string[];
+  keep_users: string[];
+  backup?: string | null;
+  onboarding: boolean;
+  signed_in: boolean;
 }

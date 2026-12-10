@@ -29,6 +29,8 @@ describe("accessSentence", () => {
     assert.equal(accessSentence(E({ kind: "step_up", outcome: "denied", user: "Ann", source: "relay", action: "lock.unlock", target: "lock.front" }), names), "Ann was asked for a password to unlock Front door from away");
     assert.equal(accessSentence(E({ kind: "step_up", user: "Ann", source: "relay", action: "password" })), "Ann confirmed it's them from away with their password");
     assert.equal(accessSentence(E({ kind: "step_up", outcome: "failed", user: "Ann" })), "Wrong password or code from Ann");
+    assert.equal(accessSentence(E({ kind: "factory_reset", user: "Ann", action: "erased history, access_log" })), "Ann reset the hub (erased history, access log)");
+    assert.equal(accessSentence(E({ kind: "factory_reset", outcome: "denied", user: "Ann", source: "relay", reason: "refused through remote access" })), "Ann was refused a reset from away: refused through remote access");
     assert.equal(accessSentence(E({ kind: "approval", user: "Ann", target: "Unlock Front door" })), "Ann approved “Unlock Front door”");
     assert.equal(accessSentence(E({ kind: "approval", outcome: "denied", user: "Ann", target: "Unlock Front door" })), "Ann declined “Unlock Front door”");
     assert.equal(accessSentence(E({ kind: "camera_view", user: "Ann", target: "camera.hall", action: "live view" }), names), "Ann watched Hall camera (live view)");
