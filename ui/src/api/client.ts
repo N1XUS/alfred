@@ -75,6 +75,9 @@ import type {
   StepUpChallenge,
   StepUpStatus,
   TempGrant,
+  ResetPlan,
+  ResetRequest,
+  ResetStarted,
 } from "./types.ts";
 
 const TOKEN_KEY = "alfred.token";
@@ -491,6 +494,9 @@ export const api = {
     return (await res.json()) as BackupsOverview;
   },
   restart: () => request<Dict>("system/restart", { method: "POST" }),
+  resetPlan: () => request<ResetPlan>("reset/plan"),
+  /** Owner only, home network only; answers 401 step-up first (the app asks for the password and retries). */
+  reset: (body: ResetRequest) => request<ResetStarted>("reset", { method: "POST", body }),
   systemLogs: (limit = 200) => request<unknown>("system/logs", { query: { limit: String(limit) } }),
 };
 

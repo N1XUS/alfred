@@ -748,7 +748,16 @@ pub fn plan_view(hub: &Hub, users: &[PlanUser], me: &str) -> Result<Value> {
         let f = files.get(&c).copied().unwrap_or(0) as usize;
         match c {
             C::Accounts => (users.len(), plural(users.len(), "person", "people")),
-            C::Sessions => (tokens + links + clients, format!("{}, {}, {}", plural(tokens, "sign-in or token", "sign-ins and tokens"), plural(links, "guest link", "guest links"), plural(clients, "assistant app", "assistant apps"))),
+            C::Sessions => {
+                let mut parts = vec![plural(tokens, "sign-in or token", "sign-ins and tokens")];
+                if links > 0 {
+                    parts.push(plural(links, "guest link", "guest links"));
+                }
+                if clients > 0 {
+                    parts.push(plural(clients, "assistant app", "assistant apps"));
+                }
+                (tokens + links + clients, parts.join(", "))
+            }
             C::Ai => (usize::from(ai_provider.is_some()), ai_provider.clone().map_or("Not set up".into(), |p| format!("Set up ({p})"))),
             C::Integrations => (entries.len(), plural(entries.len(), "integration", "integrations")),
             C::Devices => (devices.len() + entities.len(), format!("{}, {}", plural(devices.len(), "device", "devices"), plural(entities.len(), "entity", "entities"))),
