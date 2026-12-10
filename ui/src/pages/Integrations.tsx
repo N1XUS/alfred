@@ -30,13 +30,14 @@ import {
   QrCode,
   RefreshCw,
   RotateCw,
+  Settings2,
   Square,
   Store,
   Trash2,
 } from "lucide";
 import { HomeKitPanel } from "../components/HomeKitPanel.tsx";
 import { Network as NetworkIcon } from "lucide";
-import { navigate } from "../router.ts";
+import { navigate, route } from "../router.ts";
 import { api, errorMessage } from "../api/client.ts";
 import { attempt, isAdmin } from "../api/store.ts";
 import type { ConfigEntry, Dict, Integration, Plugin, PluginLogLine } from "../api/types.ts";
@@ -51,7 +52,7 @@ import { discoveryApi, refreshDiscovered, type Discovered } from "../api/discove
 import { Tip } from "../components/Tip.tsx";
 import { OAuthConnect } from "../components/OAuthConnect.tsx";
 import { SetupFlow } from "../components/SetupFlow.tsx";
-import { downloadDiagnostics, flowsApi } from "../api/flows.ts";
+import { downloadDiagnostics, downloadEntryDiagnostics, flowsApi, type EntryFlowSource } from "../api/flows.ts";
 import { integrationIcon } from "../lib/domainIcon.ts";
 
 export function Integrations(props: { tab: "integrations" | "plugins" }) {
@@ -86,11 +87,16 @@ export function Integrations(props: { tab: "integrations" | "plugins" }) {
 
 // ---------------- integrations ----------------
 
-const ENTRY_STATE: Record<ConfigEntry["state"], { label: string; color: "success" | "danger" | "default" }> = {
+const ENTRY_STATE: Record<ConfigEntry["state"], { label: string; color: "success" | "danger" | "warning" | "default" }> = {
   loaded: { label: "Loaded", color: "success" },
   failed: { label: "Failed", color: "danger" },
   not_loaded: { label: "Not loaded", color: "default" },
+  reauth_required: { label: "Sign in again", color: "warning" },
+  disabled: { label: "Disabled", color: "default" },
 };
+
+/** Modal heading of an entry flow. */
+const FLOW_HEADING: Record<EntryFlowSource, string> = { reauth: "Reconnect", reconfigure: "Reconfigure", options: "Options" };
 
 function IntegrationsView() {
   const list = signal<Integration[] | null>(null);
@@ -150,23 +156,45 @@ function IntegrationsView() {
       .map((x) => x.i);
   });
 
-  // Step-by-step setup (Hue link button, SDK v2 plugins…).
+  // Step-by-step setup (Hue link button, SDK v2 plugins…) and entry flows (Reconnect / Reconfigure / Options).
   const flowOpen = signal(false);
-  const flowFor = signal<{ integration: Integration; prefill?: Dict; key: number } | null>(null);
+  const flowFor = signal<{ integration: Integration; prefill?: Dict; entry?: ConfigEntry; source?: EntryFlowSource; key: number } | null>(null);
   let flowKey = 0;
   const startFlow = (integration: Integration, prefill?: Dict) => {
     flowFor.set({ integration, prefill, key: ++flowKey });
     flowOpen.set(true);
   };
+  const startEntryFlow = (integration: Integration, entry: ConfigEntry, source: EntryFlowSource) => {
+    flowFor.set({ integration, entry, source, key: ++flowKey });
+    flowOpen.set(true);
+  };
   const flowDone = (entry: ConfigEntry | null) => {
     flowOpen.set(false);
+    const source = flowFor()?.source;
     if (entry) {
-      if (entry.state === "failed") toast.warning(`${entry.title} failed to load`, { description: entry.error ?? undefined, timeout: 8000 });
-      else toast.success(`${entry.title} added`);
+      if (entry.state === "failed" || entry.state === "reauth_required")
+        toast.warning(`${entry.title} failed to load`, { description: entry.error ?? undefined, timeout: 8000 });
+      else toast.success(`${entry.title} ${source === "reauth" ? "reconnected" : source ? "saved" : "added"}`);
     }
     void load();
     if (flowFor()?.prefill) void refreshDiscovered();
   };
+
+  // Repairs / inbox "Reconnect" links here with `?reauth=<entry_id>`: open that entry's reauth flow once loaded.
+  clientEffect(() => {
+    const id = route().query.get("reauth");
+    const all = list();
+    if (!id || !all) return;
+    navigate("/integrations", { replace: true });
+    const integration = all.find((i) => i.entries.some((e) => e.entry_id === id));
+    const entry = integration?.entries.find((e) => e.entry_id === id);
+    if (!integration || !entry) {
+      toast.warning("That integration no longer exists");
+      return;
+    }
+    if (integration.flows?.reauth && !integration.oauth2) startEntryFlow(integration, entry, "reauth");
+    else edit(integration, entry);
+  });
 
   const edit = (integration: Integration, entry: ConfigEntry | null) => {
     if (!entry && integration.config_flow) {
@@ -279,10 +307,15 @@ function IntegrationsView() {
     if (key === "configure") edit(integration, entry);
     else if (key === "add") edit(integration, null);
     else if (key === "homekit") showHomeKit(entry);
-    else if (key === "reconnect") edit(integration, entry);
+    else if (key === "reconnect") integration.flows?.reauth && !integration.oauth2 ? startEntryFlow(integration, entry, "reauth") : edit(integration, entry);
+    else if (key === "reconfigure") startEntryFlow(integration, entry, "reconfigure");
+    else if (key === "options") startEntryFlow(integration, entry, "options");
     else if (key === "network") navigate(`/${entry.domain === "zwave_js" ? "zwave" : "matter"}/${encodeURIComponent(entry.entry_id)}`);
-    else if (key === "diagnostics" && integration.plugin)
-      void attempt(() => downloadDiagnostics(integration.plugin!.id, integration.multi_entry ? entry.entry_id : undefined), "Could not download diagnostics");
+    else if (key === "diagnostics")
+      void attempt(
+        () => (integration.plugin && !integration.multi_entry ? downloadDiagnostics(integration.plugin.id) : downloadEntryDiagnostics(entry)),
+        "Could not download diagnostics",
+      );
     else if (key === "remove") void remove(entry, integration);
   };
 
@@ -334,7 +367,7 @@ function IntegrationsView() {
                       <p class="truncate text-xs text-muted">{r().entry.title === r().integration.name ? r().integration.description : r().integration.name}</p>
                       {r().entry.error && <p class="mt-0.5 line-clamp-2 text-xs text-danger">{r().entry.error}</p>}
                     </div>
-                    {r().entry.link_state === "reauth_required" ? (
+                    {r().entry.link_state === "reauth_required" || r().entry.state === "reauth_required" ? (
                       <span class="flex shrink-0 items-center gap-1.5 text-xs text-muted">
                         <Status color="warning" size="sm" />
                         Sign in again
@@ -359,10 +392,22 @@ function IntegrationsView() {
                               <Icon icon={Pencil} size={16} />
                               <Label>Configure</Label>
                             </Dropdown.Item>
-                            {r().integration.oauth2 && (
-                              <Dropdown.Item id="reconnect" textValue="Reconnect account">
+                            {(r().integration.oauth2 || r().integration.flows?.reauth) && (
+                              <Dropdown.Item id="reconnect" textValue="Reconnect">
                                 <Icon icon={LogIn} size={16} />
-                                <Label>Reconnect account</Label>
+                                <Label>Reconnect</Label>
+                              </Dropdown.Item>
+                            )}
+                            {r().integration.flows?.reconfigure && (
+                              <Dropdown.Item id="reconfigure" textValue="Reconfigure">
+                                <Icon icon={RefreshCw} size={16} />
+                                <Label>Reconfigure</Label>
+                              </Dropdown.Item>
+                            )}
+                            {r().integration.flows?.options && (
+                              <Dropdown.Item id="options" textValue="Options">
+                                <Icon icon={Settings2} size={16} />
+                                <Label>Options</Label>
                               </Dropdown.Item>
                             )}
                             {r().entry.domain === "homekit" && r().entry.state === "loaded" && (
@@ -377,12 +422,10 @@ function IntegrationsView() {
                                 <Label>Manage network</Label>
                               </Dropdown.Item>
                             )}
-                            {r().integration.plugin && (
-                              <Dropdown.Item id="diagnostics" textValue="Download diagnostics">
-                                <Icon icon={Stethoscope} size={16} />
-                                <Label>Download diagnostics</Label>
-                              </Dropdown.Item>
-                            )}
+                            <Dropdown.Item id="diagnostics" textValue="Download diagnostics">
+                              <Icon icon={Stethoscope} size={16} />
+                              <Label>Download diagnostics</Label>
+                            </Dropdown.Item>
                             <Dropdown.Item id="add" textValue={`Add another ${r().integration.name}`}>
                               <Icon icon={Plus} size={16} />
                               <Label>Add another</Label>
@@ -454,12 +497,14 @@ function IntegrationsView() {
 
       <Modal.Content isOpen={flowOpen} size="md" scroll="inside" isDismissable={false} isKeyboardDismissDisabled closeButton={false}>
         <Modal.Header>
-          <Modal.Heading>Set up {flowFor()?.integration.name ?? ""}</Modal.Heading>
+          <Modal.Heading>
+            {flowFor()?.source ? `${FLOW_HEADING[flowFor()!.source!]} · ${flowFor()?.entry?.title ?? ""}` : `Set up ${flowFor()?.integration.name ?? ""}`}
+          </Modal.Heading>
         </Modal.Header>
         {() => {
           const f = flowFor();
           return f && flowOpen()
-            ? untrack(() => <SetupFlow handler={f.integration.domain} prefill={f.prefill} onDone={flowDone} />)
+            ? untrack(() => <SetupFlow handler={f.integration.domain} prefill={f.prefill} entryId={f.entry?.entry_id} source={f.source} onDone={flowDone} />)
             : null;
         }}
       </Modal.Content>

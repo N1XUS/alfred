@@ -530,6 +530,22 @@ impl Bridge {
         })
     }
 
+    /// Diagnostics: the bridge snapshot plus counts that point at trouble.
+    pub fn diagnostics(&self) -> Value {
+        let mut v = self.snapshot();
+        let devs = v["devices"].as_array().cloned().unwrap_or_default();
+        let count = |f: &dyn Fn(&Value) -> bool| devs.iter().filter(|d| f(d)).count();
+        v["summary"] = json!({
+            "devices": devs.len(),
+            "unsupported": count(&|d| d["supported"] == json!(false)),
+            "offline": count(&|d| d["availability"] == json!("offline")),
+            "not_interviewed": count(&|d| d["interview_state"] != json!("SUCCESSFUL")),
+            "not_in_registry": count(&|d| d["device_id"].is_null()),
+            "pending_requests": self.pending_count(),
+        });
+        v
+    }
+
     /// Raw network map (`bridge/response/networkmap` `data.value`).
     pub async fn networkmap(&self, routes: bool) -> Result<Value> {
         let d = self.request("networkmap", json!({ "type": "raw", "routes": routes }), Some(NETWORKMAP_TIMEOUT)).await?;
@@ -695,6 +711,9 @@ impl Integration for Zigbee2Mqtt {
                 "request_timeout": { "type": "integer", "title": "Request timeout (seconds)", "default": 10 }
             }
         })
+    }
+    async fn diagnostics(&self, _hub: &Arc<Hub>, _entry: &super::ConfigEntry) -> Result<Value> {
+        Ok(active().map_or_else(snapshot, |b| b.diagnostics()))
     }
     fn discovery(&self) -> crate::discovery::Matchers {
         crate::discovery::Matchers { mqtt: vec![crate::discovery::MqttMatcher::new("+/bridge/info").unique_id("{topic:0}").title("Zigbee2MQTT ({topic:0})").prefill("base_topic", "{topic:0}").property("version", "{json:version}").property("coordinator", "{json:coordinator.type}")], ..Default::default() }

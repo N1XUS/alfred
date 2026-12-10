@@ -214,6 +214,24 @@ pub trait Integration: Send + Sync + 'static {
     async fn flow_step(&self, ctx: &mut crate::flows::FlowCtx, step_id: &str, input: Option<Map<String, Value>>) -> Result<crate::flows::FlowResult> {
         crate::flows::default_step(&self.config_schema(), self.name(), ctx, step_id, input)
     }
+    /// Entry flows (`reauth`, `reconfigure`, `options`) this integration answers
+    /// itself in [`Integration::flow_step`] (first step id = the source; the
+    /// entry is `ctx.entry`). Others fall back to the hub's defaults
+    /// (docs/plugins.md § Entry flows).
+    fn entry_flows(&self) -> &'static [&'static str] {
+        &[]
+    }
+    /// `config_schema` keys the user may change after setup without
+    /// reconnecting: the hub's default Options flow edits exactly these.
+    fn option_keys(&self) -> &'static [&'static str] {
+        &[]
+    }
+    /// Integration-specific support data for "Download diagnostics" (firmware,
+    /// counters, last errors…). The hub adds the entry, its devices, entities
+    /// and states, then redacts secrets; keep it cheap (one request at most).
+    async fn diagnostics(&self, _hub: &Arc<Hub>, _entry: &ConfigEntry) -> Result<Value> {
+        Ok(Value::Null)
+    }
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()>;
 }
 
@@ -290,6 +308,8 @@ pub struct IntegrationManager {
     errors: Mutex<HashMap<String, String>>,
     /// Failed entries waiting for an automatic retry: (attempts so far, next try).
     retries: Mutex<HashMap<String, (u32, std::time::Instant)>>,
+    /// Plugin config entries (repairs, retries); attached by the flow manager.
+    plugins: std::sync::OnceLock<std::sync::Weak<crate::plugins::PluginManager>>,
 }
 
 const K_ENTRY: &str = "config_entries/";
@@ -376,7 +396,7 @@ pub fn needs_user(error: &str) -> bool {
 
 impl IntegrationManager {
     pub fn new(hub: Arc<Hub>) -> Arc<Self> {
-        let mut m = Self { hub, integrations: HashMap::new(), loaded: Mutex::new(HashMap::new()), errors: Mutex::new(HashMap::new()), retries: Mutex::new(HashMap::new()) };
+        let mut m = Self { hub, integrations: HashMap::new(), loaded: Mutex::new(HashMap::new()), errors: Mutex::new(HashMap::new()), retries: Mutex::new(HashMap::new()), plugins: Default::default() };
         for i in builtin() {
             m.integrations.insert(i.domain(), i);
         }
@@ -390,11 +410,20 @@ impl IntegrationManager {
         &self.hub
     }
 
+    /// Let repairs / retries see plugin config entries too (first call wins).
+    pub fn attach_plugins(&self, plugins: &Arc<crate::plugins::PluginManager>) {
+        let _ = self.plugins.set(Arc::downgrade(plugins));
+    }
+
+    pub fn plugins(&self) -> Option<Arc<crate::plugins::PluginManager>> {
+        self.plugins.get().and_then(std::sync::Weak::upgrade)
+    }
+
     /// A manager with only the given integrations (tests).
     #[cfg(test)]
     pub fn with_integrations(hub: Arc<Hub>, list: Vec<Arc<dyn Integration>>) -> Arc<Self> {
         let integrations = list.into_iter().map(|i| (i.domain(), i)).collect();
-        Arc::new(Self { hub, integrations, loaded: Mutex::new(HashMap::new()), errors: Mutex::new(HashMap::new()), retries: Mutex::new(HashMap::new()) })
+        Arc::new(Self { hub, integrations, loaded: Mutex::new(HashMap::new()), errors: Mutex::new(HashMap::new()), retries: Mutex::new(HashMap::new()), plugins: Default::default() })
     }
 
     pub fn list(&self) -> Vec<Arc<dyn Integration>> {
@@ -414,16 +443,46 @@ impl IntegrationManager {
     pub fn entry_status(&self, e: &ConfigEntry) -> EntryStatus {
         let loaded = self.loaded.lock().contains_key(&e.entry_id);
         let error = self.errors.lock().get(&e.entry_id).cloned();
-        let state = if !e.enabled {
-            "disabled"
-        } else if loaded {
-            "loaded"
-        } else if error.is_some() {
-            "failed"
-        } else {
-            "not_loaded"
-        };
+        // A revoked OAuth link waits for the user like a rejected password.
+        let revoked = self.get(&e.domain).is_some_and(|i| i.oauth2().is_some()) && oauth2::link_state(&self.hub, &e.entry_id) == "reauth_required";
+        let state = entry_state(e.enabled, loaded, error.as_deref(), revoked);
         EntryStatus { entry: e.clone(), state, error }
+    }
+
+    /// A fresh copy of a stored entry.
+    pub fn entry(&self, entry_id: &str) -> Option<ConfigEntry> {
+        self.hub.storage.get::<ConfigEntry>(&format!("{K_ENTRY}{entry_id}")).ok().flatten()
+    }
+
+    /// Entities of an entry: the ones it created while loaded, else (not
+    /// loaded) the registry entities it created before (`<entry_id>:` unique ids).
+    pub fn entry_entities(&self, e: &ConfigEntry) -> Vec<String> {
+        if let Some(l) = self.loaded.lock().get(&e.entry_id) {
+            return l.entities.clone();
+        }
+        let prefix = format!("{}:", e.entry_id);
+        self.hub.registry.entities().into_iter().filter(|r| r.platform == e.domain && r.unique_id.as_deref().is_some_and(|u| u.starts_with(&prefix))).map(|r| r.entity_id).collect()
+    }
+
+    /// Redacted support bundle of one entry (Download diagnostics): entry,
+    /// devices, entities with states, and the integration's own data.
+    pub async fn diagnostics(&self, entry_id: &str) -> Result<Value> {
+        let e = self.entry(entry_id).ok_or_else(|| anyhow!("entry not found"))?;
+        let i = self.get(&e.domain).ok_or_else(|| anyhow!("integration {} not available", e.domain))?;
+        let schema = i.config_schema();
+        let data = match tokio::time::timeout(std::time::Duration::from_secs(20), i.diagnostics(&self.hub, &e)).await {
+            Ok(Ok(v)) => v,
+            Ok(Err(err)) => json!({ "error": format!("{err:#}") }),
+            Err(_) => json!({ "error": "timed out collecting diagnostics" }),
+        };
+        let entities = self.entry_entities(&e);
+        let mut out = diagnostics_bundle(&self.hub, json!({ "domain": i.domain(), "name": i.name() }), json!(self.entry_status(&e)), &entities, data);
+        if let Some(t) = oauth2::token(&self.hub, entry_id) {
+            out["oauth2"] = json!({ "linked": true, "reauth": t.reauth, "expires_at": t.expires_at, "scope": t.scope });
+        }
+        let secrets = secret_values(&e.options, Some(&schema));
+        crate::plugins::entries::redact_diagnostics(&mut out, Some(&schema), &secrets);
+        Ok(out)
     }
 
     /// Boot: create auto-setup entries on first run, then load all enabled entries.
@@ -578,6 +637,10 @@ impl IntegrationManager {
                     t.abort();
                 }
                 let msg = format!("{e:#}");
+                let was_waiting = self.errors.lock().get(&entry.entry_id).is_some_and(|m| needs_user(m));
+                if needs_user(&msg) && !was_waiting {
+                    self.hub.notify(&format!("{}: sign in again", entry.title), "The login was rejected. Open Settings → Integrations and choose Reconnect on it.");
+                }
                 let mut r = self.retries.lock();
                 if needs_user(&msg) {
                     r.remove(&entry.entry_id);
@@ -618,6 +681,67 @@ impl IntegrationManager {
             self.unload(&id, false);
         }
     }
+}
+
+/// Entry state shown by the API: `disabled`, `reauth_required` (rejected
+/// credentials or a revoked sign-in: waits for the user's Reconnect),
+/// `loaded`, `failed` (retried automatically) or `not_loaded`.
+pub fn entry_state(enabled: bool, loaded: bool, error: Option<&str>, revoked: bool) -> &'static str {
+    if !enabled {
+        "disabled"
+    } else if revoked || error.is_some_and(needs_user) {
+        "reauth_required"
+    } else if loaded {
+        "loaded"
+    } else if error.is_some() {
+        "failed"
+    } else {
+        "not_loaded"
+    }
+}
+
+/// Secret option values (to mask wherever they show up in diagnostics).
+pub fn secret_values(options: &Map<String, Value>, schema: Option<&Value>) -> Vec<String> {
+    options
+        .iter()
+        .filter(|(k, _)| crate::api::is_secret_option(k, schema) || crate::api::is_secret_key(k))
+        .filter_map(|(_, v)| v.as_str().filter(|s| s.len() >= 4).map(str::to_owned))
+        .collect()
+}
+
+/// The shared diagnostics shape (built-ins and plugin entries): who, the
+/// entry, its devices, entities with their current states, and `data`.
+pub fn diagnostics_bundle(hub: &Hub, integration: Value, entry: Value, entities: &[String], data: Value) -> Value {
+    let mut devices: Vec<String> = Vec::new();
+    let ents: Vec<Value> = entities
+        .iter()
+        .map(|id| {
+            let reg = hub.registry.entity(id);
+            if let Some(d) = reg.as_ref().and_then(|r| r.device_id.clone()) {
+                if !devices.contains(&d) {
+                    devices.push(d);
+                }
+            }
+            let st = hub.states.get(id);
+            json!({
+                "entity_id": id,
+                "disabled": reg.as_ref().is_some_and(|r| r.disabled),
+                "device_id": reg.as_ref().and_then(|r| r.device_id.clone()),
+                "state": st.as_ref().map(|s| s.state.clone()),
+                "attributes": st.map(|s| Value::Object(s.attributes)),
+            })
+        })
+        .collect();
+    let devs: Vec<Value> = devices.iter().filter_map(|d| hub.registry.device(d)).map(|d| json!(d)).collect();
+    json!({
+        "generated_at": chrono::Utc::now(),
+        "hub_version": hub.version,
+        "integration": integration,
+        "entry": entry,
+        "devices": devs,
+        "entities": ents,
+        "data": data,
+    })
 }
 
 /// Minimal JSON-Schema validation: required keys + primitive types + enums.
@@ -844,7 +968,7 @@ mod tests {
         let (h, d) = crate::integrations::helpers_ext::testutil::hub();
         let mut integrations: HashMap<&'static str, Arc<dyn Integration>> = HashMap::new();
         integrations.insert("flaky", Arc::new(Flaky(std::sync::atomic::AtomicU32::new(fails), error)));
-        (Arc::new(IntegrationManager { hub: h, integrations, loaded: Mutex::new(HashMap::new()), errors: Mutex::new(HashMap::new()), retries: Mutex::new(HashMap::new()) }), d)
+        (Arc::new(IntegrationManager { hub: h, integrations, loaded: Mutex::new(HashMap::new()), errors: Mutex::new(HashMap::new()), retries: Mutex::new(HashMap::new()), plugins: Default::default() }), d)
     }
 
     #[tokio::test]
@@ -869,7 +993,9 @@ mod tests {
         let (m, _d) = manager(5, "HTTP 401 Unauthorized: token rejected");
         assert!(m.create_entry_with_id("e1", "flaky", "Flaky", Map::new()).await.is_err());
         let e = m.entries().remove(0);
-        assert_eq!(m.entry_status(&e).state, "failed");
+        assert_eq!(m.entry_status(&e).state, "reauth_required");
+        assert!(!m.retry_entry("e1").await);
+        assert_eq!(m.hub.notifications.list().iter().filter(|n| n.title.contains("sign in again")).count(), 1, "one notice");
         assert!(m.retry_info("e1").is_none());
         assert!(needs_user("Invalid API key"));
         assert!(!needs_user("timed out connecting to 192.168.1.20:80"));

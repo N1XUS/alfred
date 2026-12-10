@@ -693,4 +693,29 @@ async fn setup_flows_api() {
     assert_eq!(st, StatusCode::NOT_FOUND);
     let (st, _) = call(&t, "GET", "/api/plugins/nope/diagnostics", Some(&t.admin), None, None).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
+    // Entry flows: capabilities in the list; they need an existing entry.
+    assert_eq!(hue["flows"], json!({"reauth": true, "reconfigure": true, "options": false}));
+    let (st, v) = call(&t, "POST", "/api/flows", Some(&t.admin), Some(json!({"source": "reauth"})), None).await;
+    assert!(st.is_client_error() && v.to_string().contains("entry_id"), "{st} {v}");
+    let (st, _) = call(&t, "POST", "/api/flows", Some(&t.admin), Some(json!({"source": "reconfigure", "entry_id": "nope"})), None).await;
+    assert!(st.is_client_error());
+}
+
+#[tokio::test]
+async fn entry_diagnostics_are_redacted() {
+    let t = setup();
+    // Broker on a closed local port: the entry exists, never connects.
+    let opts = json!({"host": "127.0.0.1", "port": 1, "username": "u", "password": "hunter2"}).as_object().cloned().unwrap();
+    let e = t.state.integrations.create_entry_with_id("m1", "mqtt", "Broker", opts).await;
+    assert!(e.is_ok() || t.state.integrations.entry("m1").is_some());
+    let (st, _) = call(&t, "GET", "/api/integrations/entries/m1/diagnostics", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, v) = call(&t, "GET", "/api/integrations/entries/m1/diagnostics", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!((v["integration"]["domain"].as_str(), v["entry"]["entry_id"].as_str()), (Some("mqtt"), Some("m1")), "{v}");
+    assert_eq!(v["entry"]["options"]["password"], crate::api::REDACTED);
+    assert_eq!(v["data"]["discovery_prefix"], "homeassistant", "{v}");
+    assert!(!v.to_string().contains("hunter2"));
+    let (st, _) = call(&t, "GET", "/api/integrations/entries/nope/diagnostics", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
 }

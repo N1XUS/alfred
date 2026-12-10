@@ -7,7 +7,7 @@ pub mod registry;
 #[cfg(test)]
 mod tests_v2;
 
-pub use manifest::{parse_version, Manifest, IOT_CLASSES, PLUGIN_API, PLUGIN_API_MIN};
+pub use manifest::{parse_version, Manifest, OAuth2Manifest, ENTRY_FLOWS, IOT_CLASSES, PLUGIN_API, PLUGIN_API_MIN};
 
 use crate::core::services::entity_service_desc;
 use crate::core::{bus::recv, Attributes, Context, EntityOwner, Event, Hub, ServiceCall, ServiceDesc, Target, STATE_UNAVAILABLE};
@@ -69,6 +69,12 @@ pub struct PluginInfo {
     pub multi_entry: bool,
     pub config_flow: bool,
     pub iot_class: Option<String>,
+    /// Signs in with OAuth2 (`[oauth2]`): the hub holds the tokens.
+    pub oauth2: bool,
+    /// Keys the default Options flow edits.
+    pub option_keys: Vec<String>,
+    /// Entry flows the plugin answers itself.
+    pub entry_flows: Vec<String>,
 }
 
 /// Live connection to a running plugin process.
@@ -122,6 +128,10 @@ pub struct PluginManager {
     plugins: Mutex<HashMap<String, Plugin>>,
     /// Runtime state of plugin config entries (entry_id → state).
     entry_rt: Mutex<HashMap<String, entries::EntryRt>>,
+    /// Setup flows (OAuth tokens of flows in progress); attached by the flow manager.
+    flows: std::sync::OnceLock<Weak<crate::flows::FlowManager>>,
+    /// OAuth sessions of entries (one per entry: refreshes never race).
+    sessions: Mutex<HashMap<String, Arc<crate::integrations::oauth2::Session>>>,
 }
 
 const K_OPTS: &str = "plugin_options/";
@@ -131,11 +141,32 @@ const MAX_LOGS: usize = 500;
 impl PluginManager {
     pub fn new(hub: Arc<Hub>) -> Arc<Self> {
         let dir = hub.config_dir.join("plugins");
-        Arc::new_cyclic(|me| Self { hub, dir, me: me.clone(), plugins: Mutex::new(HashMap::new()), entry_rt: Mutex::new(HashMap::new()) })
+        Arc::new_cyclic(|me| Self { hub, dir, me: me.clone(), plugins: Mutex::new(HashMap::new()), entry_rt: Mutex::new(HashMap::new()), flows: Default::default(), sessions: Mutex::new(HashMap::new()) })
     }
 
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    /// Called by the flow manager (first call wins).
+    pub fn attach_flows(&self, flows: Weak<crate::flows::FlowManager>) {
+        let _ = self.flows.set(flows);
+    }
+
+    /// A plugin's manifest.
+    pub fn manifest(&self, id: &str) -> Option<Manifest> {
+        self.plugins.lock().get(id).map(|p| p.manifest.clone())
+    }
+
+    /// OAuth spec of a plugin domain with `[oauth2]`.
+    pub fn oauth_spec(&self, domain: &str) -> Option<crate::integrations::oauth2::Spec> {
+        let id = self.plugin_for_domain(domain)?;
+        self.plugins.lock().get(&id).and_then(|p| p.manifest.oauth2.as_ref().map(|o| o.spec()))
+    }
+
+    /// (domain, name, console_url) of plugins that sign in with OAuth2.
+    pub fn oauth_plugins(&self) -> Vec<(String, String, String)> {
+        self.plugins.lock().values().filter_map(|p| p.manifest.oauth2.as_ref().map(|o| (p.manifest.domain().to_owned(), p.manifest.name.clone(), o.console_url.clone()))).collect()
     }
 
     /// Discover plugins in `<config>/plugins/*/plugin.toml` and start enabled ones.
@@ -210,6 +241,9 @@ impl PluginManager {
             multi_entry: p.manifest.multi_entry,
             config_flow: p.manifest.config_flow,
             iot_class: p.manifest.iot_class.clone(),
+            oauth2: p.manifest.oauth2.is_some(),
+            option_keys: p.manifest.option_keys.clone(),
+            entry_flows: p.manifest.entry_flows.clone(),
         })
     }
 
@@ -647,6 +681,8 @@ impl PluginManager {
             "ping" => Ok(json!({})),
             "register_entity" => self.register_entity_v2(id, &p),
             "set_states" => self.set_states(id, &p),
+            "oauth2_token" => self.oauth2_token(id, &p).await,
+            "request_reauth" => self.request_reauth(id, &p),
             "set_state" => {
                 let eid = s("entity_id").ok_or_else(|| anyhow!("entity_id required"))?;
                 let attrs: Attributes = p.get("attributes").and_then(Value::as_object).cloned().unwrap_or_default();

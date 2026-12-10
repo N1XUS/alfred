@@ -444,10 +444,18 @@ export interface ConfigEntry {
   domain: string;
   title: string;
   options: Dict;
-  state: "loaded" | "failed" | "not_loaded";
+  /** `reauth_required`: credentials rejected / sign-in revoked; waits for Reconnect (no retries). */
+  state: "loaded" | "failed" | "not_loaded" | "reauth_required" | "disabled";
   error?: string | null;
   /** OAuth2 integrations only. */
   link_state?: "linked" | "reauth_required" | "not_linked";
+}
+
+/** Entry flows a domain offers (POST /api/flows with `entry_id`). */
+export interface EntryFlows {
+  reauth: boolean;
+  reconfigure: boolean;
+  options: boolean;
 }
 
 export interface Integration {
@@ -465,6 +473,8 @@ export interface Integration {
   config_flow?: boolean;
   /** Plugin with config entries (SDK v2): entries via /api/plugin_entries. */
   multi_entry?: boolean;
+  /** Entry flows: Reconnect / Reconfigure / Options. */
+  flows?: EntryFlows;
   plugin?: Plugin;
 }
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::integrations::oauth2::Token;
 use crate::integrations::{Meta, SetupCtx};
 use async_trait::async_trait;
 
@@ -86,11 +87,116 @@ impl Integration for Cloud {
     }
 }
 
+/// Password + an option: the hub's default reauth and options flows.
+struct Locked;
+const LOCKED: Meta = Meta::new("locked", "Locked", "password device");
+
+#[async_trait]
+impl Integration for Locked {
+    fn meta(&self) -> &Meta {
+        &LOCKED
+    }
+    fn config_schema(&self) -> Value {
+        json!({ "type": "object", "required": ["host", "password"], "properties": {
+            "host": { "type": "string" },
+            "password": { "type": "string", "format": "password" },
+            "interval": { "type": "integer", "default": 30 } } })
+    }
+    fn option_keys(&self) -> &'static [&'static str] {
+        &["interval"]
+    }
+    async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
+        if ctx.opt_str("password").as_deref() != Some("good") {
+            bail!("HTTP 401: wrong password");
+        }
+        ctx.add_entity("status", "sensor", "Locked", None, None, None);
+        Ok(())
+    }
+}
+
 fn manager() -> (Arc<FlowManager>, Arc<IntegrationManager>, tempfile::TempDir) {
     let (s, d) = crate::core::storage::Storage::temp();
     let hub = Hub::new(s, d.path().to_owned()).unwrap();
-    let im = IntegrationManager::with_integrations(hub.clone(), vec![Arc::new(Plain), Arc::new(Multi), Arc::new(Cloud)]);
+    let im = IntegrationManager::with_integrations(hub.clone(), vec![Arc::new(Plain), Arc::new(Multi), Arc::new(Cloud), Arc::new(Locked)]);
     (FlowManager::new(im.clone(), PluginManager::new(hub)), im, d)
+}
+
+#[tokio::test]
+async fn default_reauth_and_options_flows_keep_the_entry() {
+    let (fm, im, _d) = manager();
+    assert_eq!(fm.capabilities("locked"), json!({ "reauth": true, "reconfigure": false, "options": true }));
+    assert_eq!(fm.capabilities("plain"), json!({ "reauth": false, "reconfigure": false, "options": false }));
+    assert!(im.create_entry_with_id("e1", "locked", "Box", obj(json!({ "host": "h", "password": "old", "interval": 10 }))).await.is_err());
+    assert_eq!(im.entry_status(&im.entry("e1").unwrap()).state, "reauth_required");
+    assert!(fm.start("locked", "reauth", Map::new()).await.unwrap_err().to_string().contains("entry_id"));
+    assert!(fm.start_entry("nope", "reauth", None).await.is_err());
+
+    // Reauth: only the secret field, empty; submitting fixes and reloads the same entry.
+    let v = fm.start_entry("e1", "reauth", None).await.unwrap();
+    assert_eq!(v.source, "reauth");
+    let FlowResult::Form { step_id, schema, .. } = &v.result else { panic!("{v:?}") };
+    assert_eq!(step_id, "reauth");
+    assert_eq!(schema["properties"].as_object().unwrap().keys().collect::<Vec<_>>(), ["password"]);
+    assert!(schema["properties"]["password"].get("default").is_none(), "the old secret is never shown");
+    let empty = fm.step(&v.flow_id, input(json!({}))).await.unwrap();
+    assert!(matches!(&empty.result, FlowResult::Form { errors, .. } if errors.contains_key("base")), "{empty:?}");
+    let done = fm.step(&v.flow_id, input(json!({ "password": "good" }))).await.unwrap();
+    let st = done.entry.unwrap_or_else(|| panic!("{:?}", done.result));
+    assert_eq!((st.entry.entry_id.as_str(), st.state), ("e1", "loaded"));
+    assert_eq!(st.entry.options["host"], "h", "other options kept");
+    assert_eq!(im.entries().len(), 1);
+
+    // Options: current values pre-filled; invalid → error; saved → reloaded, password kept.
+    let v = fm.start_entry("e1", "options", None).await.unwrap();
+    let FlowResult::Form { step_id, schema, .. } = &v.result else { panic!("{v:?}") };
+    assert_eq!((step_id.as_str(), &schema["properties"]["interval"]["default"]), ("options", &json!(10)));
+    assert!(schema["properties"].get("password").is_none() && schema["properties"].get("host").is_none());
+    let bad = fm.step(&v.flow_id, input(json!({ "interval": "often" }))).await.unwrap();
+    assert!(matches!(&bad.result, FlowResult::Form { errors, .. } if errors.contains_key("base")), "{bad:?}");
+    let done = fm.step(&v.flow_id, input(json!({ "interval": 60 }))).await.unwrap();
+    let st = done.entry.unwrap();
+    assert_eq!((st.state, &st.entry.options["interval"], &st.entry.options["password"]), ("loaded", &json!(60), &json!("good")));
+    assert!(fm.start_entry("e1", "reconfigure", None).await.unwrap_err().to_string().contains("no reconfigure flow"));
+}
+
+#[tokio::test]
+async fn oauth_reauth_relinks_the_entry() {
+    let (fm, im, _d) = manager();
+    let hub = im.hub().clone();
+    im.create_entry_with_id("c1", "cloud", "Cloud", Map::new()).await.unwrap();
+    crate::integrations::oauth2::store_token(&hub, "c1", &Token { access_token: "old".into(), reauth: true, ..Default::default() }).unwrap();
+    assert_eq!(im.entry_status(&im.entry("c1").unwrap()).state, "reauth_required");
+    assert_eq!(fm.capabilities("cloud")["reauth"], true);
+
+    // No application credentials yet → the hub asks for them first.
+    let v = fm.start_with(StartReq { source: Some("reauth".into()), entry_id: Some("c1".into()), redirect_uri: Some("http://hub.local/api/oauth2/callback".into()), ..Default::default() }).await.unwrap();
+    let FlowResult::Form { step_id, description: Some(d), .. } = &v.result else { panic!("{v:?}") };
+    assert_eq!(step_id, OAUTH_APP_STEP);
+    assert!(d.contains("http://hub.local/api/oauth2/callback"), "{d}");
+    let ext = fm.step(&v.flow_id, input(json!({ "client_id": "cid", "client_secret": "sec" }))).await.unwrap();
+    let FlowResult::External { step_id, url, .. } = &ext.result else { panic!("{ext:?}") };
+    assert_eq!(step_id, OAUTH_STEP);
+    let q: std::collections::HashMap<String, String> = url::Url::parse(url).unwrap().query_pairs().into_owned().collect();
+    assert_eq!((q["client_id"].as_str(), q["redirect_uri"].as_str()), ("cid", "http://hub.local/api/oauth2/callback"));
+    let pending = crate::integrations::oauth2::take_pending(&hub, &q["state"]).unwrap();
+    assert_eq!(pending.flow_id.as_deref(), Some(v.flow_id.as_str()));
+    // Continue without signing in: still waiting.
+    let again = fm.step(&v.flow_id, input(json!({}))).await.unwrap();
+    assert!(matches!(&again.result, FlowResult::External { description: Some(d), .. } if d.contains("Not signed in yet")), "{again:?}");
+
+    // The callback delivers the token: the flow finishes by itself; the entry keeps its id.
+    assert!(fm.oauth_done(&v.flow_id, "plain", Token::default()).await.is_err(), "wrong domain");
+    let view = fm.oauth_done(&v.flow_id, "cloud", Token { access_token: "fresh".into(), refresh_token: Some("r".into()), ..Default::default() }).await.unwrap();
+    assert!(matches!(view.result, FlowResult::CreateEntry { .. }), "{view:?}");
+    let polled = fm.get(&v.flow_id).await.unwrap();
+    assert_eq!(polled.entry.unwrap().state, "loaded");
+    let t = crate::integrations::oauth2::token(&hub, "c1").unwrap();
+    assert_eq!((t.access_token.as_str(), t.reauth), ("fresh", false));
+    assert_eq!(im.entries().len(), 1);
+
+    // No redirect address → a clear error instead of a broken link.
+    let v = fm.start_entry("c1", "reauth", None).await.unwrap();
+    assert!(matches!(&v.result, FlowResult::Abort { description: Some(d), .. } if d.contains("redirect_uri")), "{v:?}");
 }
 
 #[tokio::test]

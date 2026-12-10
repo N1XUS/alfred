@@ -16,6 +16,9 @@
 //!   interval, expires_in}` (device authorization integrations).
 //! - `POST /api/oauth2/device/{flow_id}`: one poll → `{status: "pending",
 //!   interval}` or `{status: "done", entry}`; 400 when declined / expired.
+//! - Sign-ins started by a setup flow (plugins with `[oauth2]`, reauth) come
+//!   back through the same callback / paste endpoints; the token goes to the
+//!   flow, which moves on by itself.
 
 use super::{Admin, ApiError, ApiResult, AppState};
 use crate::integrations::oauth2;
@@ -44,8 +47,30 @@ fn spec_for(s: &AppState, domain: &str) -> Result<oauth2::Spec, ApiError> {
     s.integrations.get(domain).and_then(|i| i.oauth2()).ok_or_else(|| ApiError(StatusCode::NOT_FOUND, format!("{domain} does not sign in with OAuth2")))
 }
 
+/// Built-in or plugin OAuth spec (application credentials).
+fn any_spec_for(s: &AppState, domain: &str) -> Result<oauth2::Spec, ApiError> {
+    s.flows.oauth_spec(domain).ok_or_else(|| ApiError(StatusCode::NOT_FOUND, format!("{domain} does not sign in with OAuth2")))
+}
+
+/// What a sign-in redirect completed: an entry, or a setup flow's step.
+enum Done {
+    Entry(crate::integrations::ConfigEntry),
+    Flow,
+}
+
+async fn finish_sign_in(s: &AppState, state: &str, code: &str) -> anyhow::Result<Done> {
+    let flows = s.flows.clone();
+    match oauth2::complete_any(&s.integrations, state, code, move |d| flows.oauth_spec(d)).await? {
+        oauth2::Completed::Entry(e) => Ok(Done::Entry(e)),
+        oauth2::Completed::Flow { flow_id, domain, token } => {
+            s.flows.oauth_done(&flow_id, &domain, token).await?;
+            Ok(Done::Flow)
+        }
+    }
+}
+
 async fn list_credentials(State(s): State<AppState>, _a: Admin) -> Json<Value> {
-    let out: Vec<Value> = s
+    let mut out: Vec<Value> = s
         .integrations
         .list()
         .iter()
@@ -56,6 +81,10 @@ async fn list_credentials(State(s): State<AppState>, _a: Admin) -> Json<Value> {
             Some(json!({ "domain": i.domain(), "name": i.name(), "console_url": spec.console_url, "client_id": c.as_ref().map(|c| c.client_id.clone()), "has_secret": c.is_some_and(|c| !c.client_secret.is_empty()) }))
         })
         .collect();
+    for (domain, name, console_url) in s.plugins.oauth_plugins() {
+        let c = oauth2::credential(&s.hub, &domain);
+        out.push(json!({ "domain": domain, "name": name, "console_url": console_url, "client_id": c.as_ref().map(|c| c.client_id.clone()), "has_secret": c.is_some_and(|c| !c.client_secret.is_empty()), "plugin": true }));
+    }
     Json(json!(out))
 }
 
@@ -67,7 +96,7 @@ struct CredReq {
 }
 
 async fn set_credential(State(s): State<AppState>, _a: Admin, Path(domain): Path<String>, Json(r): Json<CredReq>) -> ApiResult<Json<Value>> {
-    spec_for(&s, &domain)?;
+    any_spec_for(&s, &domain)?;
     // An omitted / empty secret keeps the stored one (the UI never sees it).
     let secret = match r.client_secret.filter(|x| !x.trim().is_empty()) {
         Some(x) => x,
@@ -123,8 +152,9 @@ struct CallbackQuery {
 async fn callback(State(s): State<AppState>, Query(q): Query<CallbackQuery>) -> Html<String> {
     let msg = match (q.code, q.state, q.error) {
         (_, _, Some(e)) => format!("Sign-in failed: {}", esc(&e.chars().take(120).collect::<String>())),
-        (Some(code), Some(state), None) => match oauth2::complete(&s.integrations, &state, &code).await {
-            Ok(e) => {
+        (Some(code), Some(state), None) => match finish_sign_in(&s, &state, &code).await {
+            Ok(Done::Flow) => "Signed in. Go back to Alfred: the setup continues there. You can close this tab.".to_owned(),
+            Ok(Done::Entry(e)) => {
                 let st = s.integrations.entry_status(&e);
                 match st.error {
                     Some(err) => format!("{} is connected, but setting it up failed: {}", esc(&e.title), esc(&err)),
@@ -145,7 +175,10 @@ struct CompleteReq {
 
 async fn complete(State(s): State<AppState>, _a: Admin, Json(r): Json<CompleteReq>) -> ApiResult<Json<Value>> {
     let (code, state) = oauth2::parse_redirect(&r.url).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
-    let e = oauth2::complete(&s.integrations, &state, &code).await.map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+    let e = match finish_sign_in(&s, &state, &code).await.map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))? {
+        Done::Entry(e) => e,
+        Done::Flow => return Ok(Json(json!({ "flow": true }))),
+    };
     let mut st = s.integrations.entry_status(&e);
     let schema = s.integrations.get(&e.domain).map(|i| i.config_schema());
     super::redact_options(&mut st.entry.options, schema.as_ref());

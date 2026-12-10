@@ -56,6 +56,68 @@ pub struct Manifest {
     pub config_flow: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub iot_class: Option<String>,
+    /// v2: `[oauth2]` — the hub signs the user in (setup flow step), stores
+    /// and refreshes the tokens, and hands the plugin fresh access tokens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth2: Option<OAuth2Manifest>,
+    /// v2: `config_schema` keys changeable later without reconnecting (the
+    /// hub's default Options flow edits these).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub option_keys: Vec<String>,
+    /// v2: entry flows the plugin answers itself (`reauth`, `reconfigure`,
+    /// `options`; needs `config_flow`). Others use the hub's defaults.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entry_flows: Vec<String>,
+}
+
+/// Entry flow sources (flows bound to an existing entry).
+pub const ENTRY_FLOWS: &[&str] = &["reauth", "reconfigure", "options"];
+
+/// `[oauth2]` of a plugin manifest (the hub's generic OAuth2 machinery).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct OAuth2Manifest {
+    pub authorize_url: String,
+    pub token_url: String,
+    #[serde(default)]
+    pub scopes: Vec<String>,
+    /// PKCE (S256); on unless the provider rejects it.
+    #[serde(default = "yes")]
+    pub pkce: bool,
+    /// Extra authorize parameters (`access_type = "offline"`).
+    #[serde(default)]
+    pub extra: std::collections::BTreeMap<String, String>,
+    /// Where users create their OAuth client (shown in the credentials step).
+    #[serde(default)]
+    pub console_url: String,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// https, or http only to this machine (local test providers).
+fn provider_url_ok(u: &str) -> bool {
+    match url::Url::parse(u) {
+        Ok(u) if u.scheme() == "https" => u.host_str().is_some(),
+        Ok(u) if u.scheme() == "http" => matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")),
+        _ => false,
+    }
+}
+
+impl OAuth2Manifest {
+    /// The generic machinery's spec.
+    pub fn spec(&self) -> crate::integrations::oauth2::Spec {
+        crate::integrations::oauth2::Spec {
+            authorize_url: self.authorize_url.clone(),
+            token_url: self.token_url.clone(),
+            scopes: self.scopes.clone(),
+            extra: self.extra.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+            pkce: self.pkce,
+            console_url: self.console_url.clone(),
+            device_authorize_url: None,
+            client_id: None,
+        }
+    }
 }
 
 fn api_v1() -> u32 {
@@ -128,6 +190,38 @@ impl Manifest {
         }
         if self.config_flow && !self.multi_entry {
             bail!("plugin.toml: config_flow needs multi_entry = true (flows create config entries)");
+        }
+        if let Some(o) = &self.oauth2 {
+            if !self.multi_entry {
+                bail!("plugin.toml: [oauth2] needs api = \"2\" and multi_entry = true (tokens belong to config entries)");
+            }
+            for (k, u) in [("authorize_url", &o.authorize_url), ("token_url", &o.token_url)] {
+                if !provider_url_ok(u) {
+                    bail!("plugin.toml: oauth2.{k} must be an https URL");
+                }
+            }
+            if !o.console_url.is_empty() && !provider_url_ok(&o.console_url) {
+                bail!("plugin.toml: oauth2.console_url must be an https URL");
+            }
+        }
+        for f in &self.entry_flows {
+            if !ENTRY_FLOWS.contains(&f.as_str()) {
+                bail!("plugin.toml: entry_flows: '{f}' must be one of {}", ENTRY_FLOWS.join(", "));
+            }
+        }
+        if !self.entry_flows.is_empty() && !self.config_flow {
+            bail!("plugin.toml: entry_flows needs config_flow = true (the plugin answers those flows)");
+        }
+        if !self.option_keys.is_empty() {
+            if !self.multi_entry {
+                bail!("plugin.toml: option_keys needs multi_entry = true");
+            }
+            let props = self.config_schema.as_ref().and_then(|s| s.get("properties")).and_then(Value::as_object);
+            for k in &self.option_keys {
+                if !props.is_some_and(|p| p.contains_key(k)) {
+                    bail!("plugin.toml: option_keys: '{k}' is not a config_schema property");
+                }
+            }
         }
         Ok(())
     }
@@ -224,6 +318,23 @@ mod tests {
         let m = parse(&format!("{V1}api = \"2\"\nmulti_entry = true\nconfig_flow = true\ndomain = \"acme\"\niot_class = \"local_push\"\n")).unwrap();
         assert_eq!(m.domain(), "acme");
         assert!(m.check_compat("0.1.0").is_ok());
+    }
+
+    #[test]
+    fn oauth2_options_and_entry_flows_are_checked() {
+        let v2 = format!("{V1}api = \"2\"\nmulti_entry = true\n");
+        let m = parse(&format!("{v2}[oauth2]\nauthorize_url = \"https://acme.example/auth\"\ntoken_url = \"https://acme.example/token\"\nscopes = [\"read\"]\nextra = {{ access_type = \"offline\" }}\n")).unwrap();
+        let spec = m.oauth2.as_ref().unwrap().spec();
+        assert!(spec.pkce, "PKCE on by default");
+        assert_eq!((spec.scopes.len(), spec.extra[0].0.as_str()), (1, "access_type"));
+        assert!(parse(&format!("{v2}[oauth2]\nauthorize_url = \"http://acme.example/auth\"\ntoken_url = \"https://acme.example/token\"\n")).unwrap_err().to_string().contains("https"));
+        assert!(parse(&format!("{v2}[oauth2]\nauthorize_url = \"http://127.0.0.1:9/auth\"\ntoken_url = \"http://127.0.0.1:9/token\"\n")).is_ok(), "local test providers");
+        assert!(parse(&format!("{V1}[oauth2]\nauthorize_url = \"https://a.example/a\"\ntoken_url = \"https://a.example/t\"\n")).unwrap_err().to_string().contains("multi_entry"));
+        assert!(parse(&format!("{v2}entry_flows = [\"reauth\"]\n")).unwrap_err().to_string().contains("config_flow"));
+        assert!(parse(&format!("{v2}config_flow = true\nentry_flows = [\"rename\"]\n")).is_err());
+        assert!(parse(&format!("{v2}config_flow = true\nentry_flows = [\"reauth\", \"options\"]\n")).is_ok());
+        assert!(parse(&format!("{v2}option_keys = [\"interval\"]\n")).unwrap_err().to_string().contains("not a config_schema property"));
+        assert!(parse(&format!("{v2}option_keys = [\"interval\"]\n[config_schema.properties.interval]\ntype = \"integer\"\n")).is_ok());
     }
 
     #[test]

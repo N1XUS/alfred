@@ -29,6 +29,10 @@
 //! - **Built-in public clients** (`Spec::client_id`): no application
 //!   credentials to add. Refresh tokens may rotate: every refresh response is
 //!   stored before the new access token is used.
+//! - **Setup flows** (plugins with `[oauth2]`, reauth of built-ins):
+//!   [`authorize_flow`] ties the pending request to a flow instead of an
+//!   entry; the callback ([`complete_any`]) hands the token to the flow
+//!   manager, which stores it for the entry the flow creates or re-links.
 
 use super::{ConfigEntry, IntegrationManager};
 use crate::core::Hub;
@@ -48,7 +52,7 @@ pub struct Spec {
     pub extra: Vec<(String, String)>,
     pub pkce: bool,
     /// Where to create the provider app (shown in the UI).
-    pub console_url: &'static str,
+    pub console_url: String,
     /// RFC 8628 device authorization endpoint: sign in by opening a link and
     /// confirming a code (no redirect URI; `authorize_url` unused).
     pub device_authorize_url: Option<String>,
@@ -266,6 +270,9 @@ pub struct Pending {
     pub verifier: String,
     pub redirect_uri: String,
     pub created: i64,
+    /// The setup flow waiting for this sign-in (token goes to the flow).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow_id: Option<String>,
 }
 
 fn valid_state(s: &str) -> bool {
@@ -282,6 +289,17 @@ pub fn check_redirect_uri(s: &str) -> Result<String> {
 
 /// The consent URL for a new authorization. Returns `(url, state)`.
 pub fn authorize(hub: &Hub, domain: &str, spec: &Spec, entry_id: Option<String>, title: String, options: Map<String, Value>, redirect_uri: &str) -> Result<(String, String)> {
+    authorize_inner(hub, domain, spec, entry_id, title, options, redirect_uri, None)
+}
+
+/// The consent URL for a setup flow's sign-in step: the callback gives the
+/// token to the flow (`flow_id`), not to an entry. Returns `(url, state)`.
+pub fn authorize_flow(hub: &Hub, domain: &str, spec: &Spec, flow_id: &str, redirect_uri: &str) -> Result<(String, String)> {
+    authorize_inner(hub, domain, spec, None, String::new(), Map::new(), redirect_uri, Some(flow_id.to_owned()))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn authorize_inner(hub: &Hub, domain: &str, spec: &Spec, entry_id: Option<String>, title: String, options: Map<String, Value>, redirect_uri: &str, flow_id: Option<String>) -> Result<(String, String)> {
     if spec.authorize_url.is_empty() {
         bail!("{domain} signs in with a device code, not a redirect");
     }
@@ -310,7 +328,7 @@ pub fn authorize(hub: &Hub, domain: &str, spec: &Spec, entry_id: Option<String>,
             q.append_pair(k, v);
         }
     }
-    let p = Pending { domain: domain.to_owned(), entry_id, title, options, verifier, redirect_uri, created: t };
+    let p = Pending { domain: domain.to_owned(), entry_id, title, options, verifier, redirect_uri, created: t, flow_id };
     hub.storage.set(&format!("{K_PENDING}{state}"), &p)?;
     Ok((u.to_string(), state))
 }
@@ -337,7 +355,8 @@ pub fn parse_redirect(s: &str) -> Result<(String, String)> {
     }
 }
 
-fn take_pending(hub: &Hub, state: &str) -> Result<Pending> {
+/// Take (single use) the pending authorization of a redirect's `state`.
+pub fn take_pending(hub: &Hub, state: &str) -> Result<Pending> {
     let gone = || anyhow!("unknown or expired authorization request: start Connect again");
     if !valid_state(state) {
         return Err(gone());
@@ -354,20 +373,47 @@ fn take_pending(hub: &Hub, state: &str) -> Result<Pending> {
 /// Exchange the code of a redirect, store the token and create or reload the
 /// entry. Returns the entry.
 pub async fn complete(integrations: &Arc<IntegrationManager>, state: &str, code: &str) -> Result<ConfigEntry> {
+    let im = integrations.clone();
+    match complete_any(integrations, state, code, move |d| im.get(d).and_then(|i| i.oauth2())).await? {
+        Completed::Entry(e) => Ok(e),
+        Completed::Flow { .. } => bail!("this sign-in belongs to a setup flow"),
+    }
+}
+
+/// What a redirect completed.
+#[derive(Debug)]
+pub enum Completed {
+    /// An entry was created or re-linked (Connect / Reconnect).
+    Entry(ConfigEntry),
+    /// A setup flow's sign-in: the flow manager takes the token.
+    Flow { flow_id: String, domain: String, token: Token },
+}
+
+/// Exchange the code of a redirect. Entry requests are linked here; flow
+/// requests return the token for the flow. `spec_of` resolves a domain's
+/// OAuth spec (built-ins and plugins).
+pub async fn complete_any(integrations: &Arc<IntegrationManager>, state: &str, code: &str, spec_of: impl Fn(&str) -> Option<Spec>) -> Result<Completed> {
     if code.is_empty() || code.len() > 4096 {
         bail!("invalid authorization code");
     }
     let hub = integrations.hub().clone();
     let p = take_pending(&hub, state)?;
-    let i = integrations.get(&p.domain).ok_or_else(|| anyhow!("unknown integration {}", p.domain))?;
-    let spec = i.oauth2().ok_or_else(|| anyhow!("{} does not use OAuth2", p.domain))?;
-    let cred = client(&hub, &p.domain, &spec).ok_or_else(|| anyhow!("the application credentials for {} were removed", p.domain))?;
+    let spec = spec_of(&p.domain).ok_or_else(|| anyhow!("{} does not use OAuth2", p.domain))?;
+    let t = exchange_code(&hub, &p, &spec, code).await?;
+    match p.flow_id {
+        Some(flow_id) => Ok(Completed::Flow { flow_id, domain: p.domain, token: t }),
+        None => Ok(Completed::Entry(link(integrations, &p.domain, p.entry_id.as_deref(), &p.title, p.options, t).await?)),
+    }
+}
+
+/// `authorization_code` grant for a pending request.
+pub async fn exchange_code(hub: &Hub, p: &Pending, spec: &Spec, code: &str) -> Result<Token> {
+    let cred = client(hub, &p.domain, spec).ok_or_else(|| anyhow!("the application credentials for {} were removed", p.domain))?;
     let mut form = vec![("grant_type", "authorization_code"), ("code", code), ("redirect_uri", p.redirect_uri.as_str())];
     if spec.pkce {
         form.push(("code_verifier", p.verifier.as_str()));
     }
-    let t = to_token(token_request(&spec.token_url, &cred, &form).await?, None);
-    link(integrations, &p.domain, p.entry_id.as_deref(), &p.title, p.options, t).await
+    Ok(to_token(token_request(&spec.token_url, &cred, &form).await?, None))
 }
 
 /// Store a fresh token and create (`entry_id: None`) or reload the entry.
@@ -661,7 +707,8 @@ impl Session {
     fn mark_reauth(&self, mut t: Token) {
         t.reauth = true;
         let _ = store_token(&self.hub, &self.entry_id, &t);
-        let title = self.hub.storage.get::<ConfigEntry>(&format!("config_entries/{}", self.entry_id)).ok().flatten().map(|e| e.title).unwrap_or_else(|| self.domain.clone());
+        let stored = |prefix: &str| self.hub.storage.get::<ConfigEntry>(&format!("{prefix}{}", self.entry_id)).ok().flatten();
+        let title = stored("config_entries/").or_else(|| stored("plugin_entries/")).map(|e| e.title).unwrap_or_else(|| self.domain.clone());
         tracing::warn!("oauth2 {}: entry {} needs reauthorization", self.domain, self.entry_id);
         self.hub.notify(&format!("{title}: sign in again"), "The connection was revoked or expired. Open Settings → Integrations and press Reconnect.");
     }

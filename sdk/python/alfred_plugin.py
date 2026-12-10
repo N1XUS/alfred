@@ -49,11 +49,12 @@ __all__ = [
     "Flow",
     "ServiceCall",
     "RpcError",
+    "AuthFailed",
     "ENTITY_DOMAINS",
     "API_VERSION",
 ]
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 # Plugin protocol major this SDK speaks (manifest `api = "2"`). Against a v1
 # hub the v2 extras (entries, flows, entity v2 fields) are simply unused.
@@ -98,6 +99,15 @@ class RpcError(Exception):
         if self.data is not None:
             err["data"] = self.data
         return err
+
+
+class AuthFailed(RpcError):
+    """Raise from ``on_setup_entry`` (or a flow) when the hub-side credentials
+    are rejected: the entry waits for the user's Reconnect (state
+    ``reauth_required``) instead of being retried."""
+
+    def __init__(self, message: str = "credentials rejected"):
+        super().__init__(f"reauth required: {message}")
 
 
 @dataclass
@@ -186,14 +196,25 @@ class Entry:
 
 
 class Flow:
-    """One setup flow in progress (``@p.flow_step``)."""
+    """One setup flow in progress (``@p.flow_step``).
 
-    def __init__(self, flow_id: str, source: str, discovery: Dict[str, Any], entries: List[dict]):
+    ``source``: ``user`` / ``discovery`` start at step ``user``; entry flows
+    (``reauth``, ``reconfigure``, ``options``) start at the step named like the
+    source and carry ``entry`` (``{entry_id, title, options}``). Their
+    ``create_entry`` result updates that entry (options merged, same id)."""
+
+    def __init__(self, flow_id: str, source: str, discovery: Dict[str, Any], entries: List[dict],
+                 entry: Optional[dict] = None):
         self.flow_id = flow_id
         self.source = source
         self.discovery = discovery or {}
         self.entries = entries or []
+        self.entry: Optional[dict] = entry
         self.context: Dict[str, Any] = {}  # kept between steps
+
+    def update_entry(self, data: Dict[str, Any]) -> dict:
+        """Entry flows: finish by merging ``data`` into the entry's options."""
+        return Flow.create_entry((self.entry or {}).get("title") or "Entry", data)
 
     def configured(self, key: str, value: Any) -> bool:
         """An existing entry has ``options[key] == value``."""
@@ -548,6 +569,26 @@ class Plugin:
         )
         return int(result["subscription"] if isinstance(result, dict) else result)
 
+    async def oauth2_token(self, target: Any, force_refresh: bool = False) -> str:
+        """Fresh OAuth2 access token (manifest ``[oauth2]``) of an entry
+        (:class:`Entry` / entry id) or of a setup flow after its sign-in step
+        (:class:`Flow`). The hub refreshes it; the refresh token and client
+        secret never leave the hub. ``force_refresh=True`` after a 401."""
+        if isinstance(target, Flow):
+            params: Dict[str, Any] = {"flow_id": target.flow_id}
+        else:
+            params = {"entry_id": target.entry_id if isinstance(target, Entry) else str(target)}
+        if force_refresh:
+            params["force_refresh"] = True
+        result = await self.request("oauth2_token", params)
+        return result["access_token"]
+
+    async def request_reauth(self, entry: Any, message: str = "") -> None:
+        """A running entry's credentials stopped working: the hub marks it
+        ``reauth_required`` and asks the user to Reconnect."""
+        eid = entry.entry_id if isinstance(entry, Entry) else str(entry)
+        await self.request("request_reauth", {"entry_id": eid, "message": message})
+
     async def register_service(self, domain: str, service: str, handler: Handler, **desc: Any) -> None:
         """Register a service at runtime (after init)."""
         self.service(domain, service, register=True, **desc)(handler)
@@ -639,9 +680,9 @@ class Plugin:
                 result = await self._on_unload_entry(params)
             elif method == "flow_start":
                 flow = Flow(params.get("flow_id", ""), params.get("source", "user"),
-                            params.get("discovery") or {}, params.get("entries") or [])
+                            params.get("discovery") or {}, params.get("entries") or [], params.get("entry"))
                 self._flows[flow.flow_id] = flow
-                result = await self._run_flow(flow, "user", None)
+                result = await self._run_flow(flow, params.get("step_id") or "user", None)
             elif method == "flow_step":
                 flow = self._flows.get(params.get("flow_id", ""))
                 if flow is None:

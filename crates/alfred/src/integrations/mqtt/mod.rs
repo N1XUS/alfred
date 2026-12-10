@@ -244,6 +244,28 @@ struct Conn {
 }
 
 impl Conn {
+    /// Diagnostics: connection, discovery counts and what each discovered
+    /// item became (no payloads: they may carry device secrets).
+    fn diagnostics(&self) -> Value {
+        let inner = self.inner.lock();
+        let mut by_component: std::collections::BTreeMap<&str, usize> = Default::default();
+        for did in inner.ents.keys() {
+            *by_component.entry(did.split('/').next().unwrap_or_default()).or_default() += 1;
+        }
+        let mut items: Vec<Value> = inner.ents.iter().map(|(did, e)| json!({ "discovery_id": did, "entity_id": e.entity_id, "device_id": e.device_id })).collect();
+        items.sort_by(|a, b| a["discovery_id"].as_str().cmp(&b["discovery_id"].as_str()));
+        items.truncate(500);
+        json!({
+            "connected": self.connected.load(Ordering::Relaxed),
+            "discovery": self.discovery,
+            "discovery_prefix": self.prefix,
+            "base_topic": self.base_topic,
+            "subscriptions": inner.routes.len(),
+            "discovered": by_component,
+            "items": items,
+        })
+    }
+
     fn discovery_filters(&self) -> Vec<String> {
         if self.discovery {
             vec![format!("{}/+/+/config", self.prefix), format!("{}/+/+/+/config", self.prefix)]
@@ -644,6 +666,10 @@ impl Integration for Mqtt {
         })
     }
 
+    async fn diagnostics(&self, _hub: &Arc<Hub>, _entry: &super::ConfigEntry) -> Result<Value> {
+        Ok(active().map_or_else(|| json!({ "connected": false, "loaded": false }), |c| c.diagnostics()))
+    }
+
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
         let host = ctx.opt_str("host").ok_or_else(|| anyhow!("host is required"))?;
         let tls = ctx.opt_bool("tls").unwrap_or(false);
@@ -754,6 +780,10 @@ mod tests {
         assert_eq!(st.attributes["friendly_name"], "Kitchen Sensor Temperature");
         let dev = hub.registry.device("mqtt_zigbee2mqtt_0xabc").unwrap();
         assert_eq!(dev.manufacturer.as_deref(), Some("Aqara"));
+        let diag = conn.diagnostics();
+        assert_eq!((diag["connected"].clone(), diag["discovered"].clone()), (json!(true), json!({"sensor": 1})));
+        assert_eq!(diag["items"][0], json!({"discovery_id": "sensor/0xabc/temperature", "entity_id": id, "device_id": "mqtt_zigbee2mqtt_0xabc"}));
+        assert!(diag["subscriptions"].as_u64().unwrap() >= 2, "{diag}");
         assert_eq!(hub.registry.entity_area(id).as_deref(), Some("kitchen"));
         assert!(hub.services.owner(id).is_some());
         // disconnect → unavailable, reconnect → value back

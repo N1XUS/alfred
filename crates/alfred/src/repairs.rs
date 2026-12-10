@@ -76,19 +76,32 @@ fn ago(t: DateTime<Utc>, now: DateTime<Utc>) -> String {
 }
 
 fn integrations_issues(im: &IntegrationManager, out: &mut Vec<Issue>) {
-    for e in im.entries() {
-        let st = im.entry_status(&e);
-        if st.state != "failed" {
-            continue;
-        }
-        let err = st.error.unwrap_or_default();
-        let name = im.get(&e.domain).map(|i| i.name().to_owned()).unwrap_or_else(|| e.domain.clone());
+    // (status, integration name, automatic retry (attempt, seconds))
+    type Row = (crate::integrations::EntryStatus, String, Option<(u32, u64)>);
+    let mut rows: Vec<Row> = im
+        .entries()
+        .iter()
+        .map(|e| (im.entry_status(e), im.get(&e.domain).map(|i| i.name().to_owned()).unwrap_or_else(|| e.domain.clone()), im.retry_info(&e.entry_id)))
+        .collect();
+    if let Some(pm) = im.plugins() {
+        let names: HashMap<String, String> = pm.list().into_iter().map(|p| (p.domain, p.name)).collect();
+        rows.extend(pm.all_entries().iter().map(|e| (pm.entry_status(e), names.get(&e.domain).cloned().unwrap_or_else(|| e.domain.clone()), None)));
+    }
+    for (st, name, retry) in rows {
+        let e = &st.entry;
         let title = if e.title.is_empty() || e.title == name { name.clone() } else { format!("{} ({name})", e.title) };
-        if crate::integrations::needs_user(&err) {
-            out.push(Issue::new(format!("integration:{}", e.entry_id), Severity::Error, format!("{title} needs you to sign in again"), format!("The login was rejected: {err}. Update the credentials to reconnect.")).fix(link("#/integrations", "Open integrations")));
-        } else {
-            let retry = im.retry_info(&e.entry_id).map(|(n, s)| format!(" Retrying automatically in {} (attempt {}).", if s < 90 { format!("{s} s") } else { format!("{} min", s / 60) }, n + 1)).unwrap_or_default();
-            out.push(Issue::new(format!("integration:{}", e.entry_id), Severity::Error, format!("{title} can't connect"), format!("{err}.{retry}")).fix(json!({ "kind": "retry", "entry_id": e.entry_id, "label": "Try again now" })));
+        match st.state {
+            // Reconnect opens the entry's reauth flow (same id, entities and devices kept).
+            "reauth_required" => {
+                let why = st.error.as_deref().map(|err| format!("The login was rejected: {err}.")).unwrap_or_else(|| "The sign-in expired or was revoked.".to_owned());
+                out.push(Issue::new(format!("integration:{}", e.entry_id), Severity::Error, format!("{title} needs you to sign in again"), format!("{why} Reconnect to bring it back; its devices and automations stay as they are.")).fix(link(&format!("#/integrations?reauth={}", e.entry_id), "Reconnect")));
+            }
+            "failed" => {
+                let err = st.error.clone().unwrap_or_default();
+                let retry = retry.map(|(n, s)| format!(" Retrying automatically in {} (attempt {}).", if s < 90 { format!("{s} s") } else { format!("{} min", s / 60) }, n + 1)).unwrap_or_default();
+                out.push(Issue::new(format!("integration:{}", e.entry_id), Severity::Error, format!("{title} can't connect"), format!("{err}.{retry}")).fix(json!({ "kind": "retry", "entry_id": e.entry_id, "label": "Try again now" })));
+            }
+            _ => {}
         }
     }
 }
@@ -312,6 +325,11 @@ pub async fn fix(hub: &Hub, engine: Option<&Engine>, im: &Arc<IntegrationManager
     match i.fix.as_ref().and_then(|f| f.get("kind")).and_then(Value::as_str) {
         Some("retry") => {
             let entry = i.fix.as_ref().and_then(|f| f["entry_id"].as_str()).unwrap_or_default().to_owned();
+            if im.entry(&entry).is_none() {
+                if let Some(pm) = im.plugins() {
+                    return Ok(pm.retry_entry(&entry).await);
+                }
+            }
             Ok(im.retry_entry(&entry).await)
         }
         _ => anyhow::bail!("this issue has no automatic fix"),

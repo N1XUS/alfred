@@ -57,7 +57,7 @@ impl Integration for Cloud {
             scopes: vec!["read".into(), "write".into()],
             extra: vec![("access_type".into(), "offline".into())],
             pkce: true,
-            console_url: "https://console.example",
+            console_url: "https://console.example".into(),
             ..Default::default()
         })
     }
@@ -141,7 +141,7 @@ async fn connect_refresh_reauth_reconnect() {
     assert_eq!(ev.event_type, crate::core::EVENT_NOTIFICATION);
     assert!(Session::for_entry(&h, &entry, spec.clone()).is_err());
     let e = m.update_entry(&entry.entry_id, None, None, None).await.unwrap();
-    assert_eq!(m.entry_status(&e).state, "failed");
+    assert_eq!(m.entry_status(&e).state, "reauth_required", "waits for Reconnect, no retries");
 
     // Reconnect the same entry.
     let (_, st2) = authorize(&h, "cloudy", &spec, Some(entry.entry_id.clone()), String::new(), Map::new(), "https://hub.example/api/oauth2/callback").unwrap();

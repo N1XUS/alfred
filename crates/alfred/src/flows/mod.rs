@@ -5,8 +5,21 @@
 //! [`FlowResult`] — a form to fill, a menu, a progress spinner, an external
 //! page to visit — until it either creates a config entry or aborts. Flows
 //! live in memory only; they expire after [`FLOW_TTL`] without activity.
+//!
+//! Entry flows (`reauth`, `reconfigure`, `options`) are bound to an existing
+//! entry: their `create_entry` result updates that entry's options (merged)
+//! and reloads it, keeping its id, entities and devices. Handlers that do not
+//! answer them get the hub's defaults: reauth = a form of the schema's secret
+//! fields (or an OAuth sign-in), options = a form of the declared option keys.
+//!
+//! OAuth2 (plugins with `[oauth2]`, reauth of OAuth built-ins): the hub runs
+//! the sign-in itself as steps `oauth_app` (application credentials, when
+//! missing) and `oauth` (external step to the provider). The token stays in
+//! the hub ([`FlowManager::flow_access_token`] while the flow runs, then
+//! `oauth2/tokens/<entry_id>`); handlers never see refresh tokens or secrets.
 
 use crate::core::Hub;
+use crate::integrations::oauth2::{self, Token};
 use crate::integrations::{validate_options, ConfigEntry, EntryStatus, Integration, IntegrationManager};
 use crate::plugins::PluginManager;
 use anyhow::{anyhow, bail, Result};
@@ -21,6 +34,11 @@ use std::time::{Duration, Instant};
 pub const FLOW_TTL: Duration = Duration::from_secs(30 * 60);
 /// Max flows in progress at once (each holds a little handler state).
 pub const MAX_FLOWS: usize = 32;
+/// Hub-run OAuth steps (reserved step ids in flows with a sign-in).
+pub const OAUTH_STEP: &str = "oauth";
+pub const OAUTH_APP_STEP: &str = "oauth_app";
+/// Flow sources bound to an existing entry.
+pub const ENTRY_SOURCES: &[&str] = crate::plugins::ENTRY_FLOWS;
 /// How often a `progress` step is re-run until it finishes.
 pub const PROGRESS_POLL: Duration = if cfg!(test) { Duration::from_millis(20) } else { Duration::from_secs(1) };
 /// A `progress` step that has not finished after this long aborts the flow.
@@ -184,14 +202,17 @@ pub struct FlowCtx {
     pub flow_id: String,
     /// Integration / plugin domain.
     pub domain: String,
-    /// `user` | `discovery` | `reauth` | `reconfigure`.
+    /// `user` | `discovery` | `reauth` | `reconfigure` | `options`.
     pub source: String,
     /// Scratch state kept between steps (e.g. the host entered in step 1).
     pub context: Map<String, Value>,
     /// Pre-filled values (from a discovery or the caller).
     pub discovery: Map<String, Value>,
-    /// Existing entries of this domain (duplicate checks).
+    /// Existing entries of this domain (duplicate checks; an entry flow's own
+    /// entry is left out).
     pub existing: Vec<ConfigEntry>,
+    /// The entry an entry flow (`reauth` / `reconfigure` / `options`) changes.
+    pub entry: Option<ConfigEntry>,
 }
 
 impl FlowCtx {
@@ -203,6 +224,34 @@ impl FlowCtx {
     pub fn configured(&self, key: &str, value: &str) -> bool {
         self.existing.iter().any(|e| e.options.get(key).and_then(Value::as_str).is_some_and(|v| v.eq_ignore_ascii_case(value)))
     }
+    /// String option of the entry an entry flow changes.
+    pub fn entry_str(&self, key: &str) -> Option<String> {
+        self.entry.as_ref().and_then(|e| e.options.get(key)).and_then(Value::as_str).map(str::to_owned)
+    }
+}
+
+/// `schema` restricted to `keys` (their `required` kept).
+pub fn sub_schema(schema: &Value, keys: &[String]) -> Value {
+    let props: Map<String, Value> = schema.get("properties").and_then(Value::as_object).map(|p| p.iter().filter(|(k, _)| keys.contains(k)).map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+    let required: Vec<Value> = schema.get("required").and_then(Value::as_array).map(|r| r.iter().filter(|k| k.as_str().is_some_and(|k| keys.iter().any(|x| x == k))).cloned().collect()).unwrap_or_default();
+    json!({ "type": "object", "required": required, "properties": props })
+}
+
+/// Secret (`format: password`) properties of an options schema.
+pub fn secret_props(schema: &Value) -> Vec<String> {
+    schema.get("properties").and_then(Value::as_object).map(|p| p.iter().filter(|(_, v)| v.get("format").and_then(Value::as_str) == Some("password")).map(|(k, _)| k.clone()).collect()).unwrap_or_default()
+}
+
+/// How a flow's steps are answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum How {
+    /// The integration / plugin.
+    Handler,
+    /// The hub's default entry flow (reauth / options form).
+    Default,
+    /// The hub's OAuth sign-in first, then the handler (new entries) or the
+    /// entry re-link (reauth).
+    OAuth,
 }
 
 /// `schema` with `default`s taken from `prefill` (discovery values).
@@ -250,6 +299,11 @@ struct Flow {
     result: FlowResult,
     touched: Instant,
     started_progress: Option<Instant>,
+    how: How,
+    /// Entry flows: the entry being changed.
+    entry: Option<ConfigEntry>,
+    /// OAuth: where the provider sends the browser back (this hub's callback).
+    redirect_uri: Option<String>,
 }
 
 impl Flow {
@@ -265,6 +319,9 @@ impl Flow {
             result: self.result.clone(),
             touched: Instant::now(),
             started_progress: self.started_progress,
+            how: self.how,
+            entry: self.entry.clone(),
+            redirect_uri: self.redirect_uri.clone(),
         }
     }
 }
@@ -280,6 +337,25 @@ pub struct FlowView {
     /// The entry made by a `create_entry` result.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry: Option<EntryStatus>,
+}
+
+/// How to start a flow (`POST /api/flows`).
+#[derive(Debug, Default, Clone, Deserialize)]
+pub struct StartReq {
+    /// Integration or plugin domain (entry flows: taken from the entry).
+    #[serde(default)]
+    pub handler: String,
+    #[serde(default)]
+    pub source: Option<String>,
+    /// Pre-filled values (discovery).
+    #[serde(default)]
+    pub prefill: Map<String, Value>,
+    /// Entry flows: the entry to reauthenticate / reconfigure / change options of.
+    #[serde(default)]
+    pub entry_id: Option<String>,
+    /// OAuth sign-ins: this hub's `/api/oauth2/callback` as the browser sees it.
+    #[serde(default)]
+    pub redirect_uri: Option<String>,
 }
 
 /// Body of a step submit.
@@ -299,12 +375,100 @@ pub struct FlowManager {
     flows: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Flow>>>>,
     /// Flows that finished in the background (progress), until read or expired.
     finished: Mutex<HashMap<String, (FlowView, Instant)>>,
+    /// Tokens of finished OAuth steps, by flow id, until the flow creates or
+    /// re-links its entry (kept outside the flow: a plugin asks for the access
+    /// token while the hub awaits its step answer).
+    tokens: Mutex<HashMap<String, (String, Token)>>,
     me: Weak<FlowManager>,
 }
 
 impl FlowManager {
     pub fn new(integrations: Arc<IntegrationManager>, plugins: Arc<PluginManager>) -> Arc<Self> {
-        Arc::new_cyclic(|me| Self { integrations, plugins, flows: Mutex::new(HashMap::new()), finished: Mutex::new(HashMap::new()), me: me.clone() })
+        integrations.attach_plugins(&plugins);
+        Arc::new_cyclic(|me: &Weak<FlowManager>| {
+            plugins.attach_flows(me.clone());
+            Self { integrations, plugins, flows: Mutex::new(HashMap::new()), finished: Mutex::new(HashMap::new()), tokens: Mutex::new(HashMap::new()), me: me.clone() }
+        })
+    }
+
+    /// The OAuth spec of a domain (built-in or plugin).
+    pub fn oauth_spec(&self, domain: &str) -> Option<oauth2::Spec> {
+        match self.integrations.get(domain) {
+            Some(i) => i.oauth2(),
+            None => self.plugins.oauth_spec(domain),
+        }
+    }
+
+    /// Which entry flows a domain offers: `{reauth, reconfigure, options}`.
+    pub fn capabilities(&self, domain: &str) -> Value {
+        let h = match self.integrations.get(domain) {
+            Some(i) => Handler::Builtin(i),
+            None => match self.plugins.plugin_for_domain(domain) {
+                Some(p) => Handler::Plugin(p),
+                None => return json!({ "reauth": false, "reconfigure": false, "options": false }),
+            },
+        };
+        json!({
+            "reauth": self.how(&h, "reauth").is_some(),
+            "reconfigure": self.how(&h, "reconfigure").is_some(),
+            "options": self.how(&h, "options").is_some(),
+        })
+    }
+
+    /// Who answers a source's steps, or `None` when the domain has no such flow.
+    fn how(&self, h: &Handler, source: &str) -> Option<How> {
+        let (own, options, oauth, schema) = match h {
+            Handler::Builtin(i) => (
+                i.entry_flows().contains(&source),
+                !i.option_keys().is_empty(),
+                // Device-code sign-ins (no redirect) keep their own Reconnect.
+                i.oauth2().is_some_and(|s| !s.authorize_url.is_empty()),
+                i.config_schema(),
+            ),
+            Handler::Plugin(pid) => {
+                let m = self.plugins.manifest(pid)?;
+                (m.entry_flows.iter().any(|f| f == source), !m.option_keys.is_empty(), m.oauth2.is_some(), m.config_schema.clone().unwrap_or_else(empty_schema))
+            }
+        };
+        match source {
+            // Built-in OAuth integrations create entries through Connect.
+            "user" | "discovery" if oauth && matches!(h, Handler::Plugin(_)) => Some(How::OAuth),
+            "user" | "discovery" => Some(How::Handler),
+            "reauth" if oauth => Some(How::OAuth),
+            "reauth" if own => Some(How::Handler),
+            "reauth" if !secret_props(&schema).is_empty() => Some(How::Default),
+            "reconfigure" if own => Some(How::Handler),
+            "options" if own => Some(How::Handler),
+            "options" if options => Some(How::Default),
+            _ => None,
+        }
+    }
+
+    fn option_keys(&self, h: &Handler) -> Vec<String> {
+        match h {
+            Handler::Builtin(i) => i.option_keys().iter().map(|k| (*k).to_owned()).collect(),
+            Handler::Plugin(pid) => self.plugins.manifest(pid).map(|m| m.option_keys).unwrap_or_default(),
+        }
+    }
+
+    fn handler_schema(&self, h: &Handler) -> Value {
+        match h {
+            Handler::Builtin(i) => i.config_schema(),
+            Handler::Plugin(pid) => self.plugins.manifest(pid).and_then(|m| m.config_schema).unwrap_or_else(empty_schema),
+        }
+    }
+
+    fn handler_name(&self, h: &Handler) -> String {
+        match h {
+            Handler::Builtin(i) => i.name().to_owned(),
+            Handler::Plugin(pid) => self.plugins.manifest(pid).map_or_else(|| pid.clone(), |m| m.name),
+        }
+    }
+
+    /// The access token a flow's OAuth step obtained (plugins verify the
+    /// account while their flow runs). Only for the flow's own domain.
+    pub fn flow_access_token(&self, flow_id: &str, domain: &str) -> Option<String> {
+        self.tokens.lock().get(flow_id).filter(|(d, _)| d == domain).map(|(_, t)| t.access_token.clone())
     }
 
     /// Options schema of a domain (redaction of returned entries).
@@ -325,6 +489,13 @@ impl FlowManager {
     fn sweep(&self) {
         self.flows.lock().retain(|_, f| f.try_lock().map_or(true, |f| f.touched.elapsed() < FLOW_TTL));
         self.finished.lock().retain(|_, (_, at)| at.elapsed() < FLOW_TTL);
+        let live: std::collections::HashSet<String> = self.flows.lock().keys().cloned().collect();
+        self.tokens.lock().retain(|id, _| live.contains(id));
+    }
+
+    /// The stored entry `entry_id` (built-in or plugin).
+    fn find_entry(&self, entry_id: &str) -> Option<ConfigEntry> {
+        self.integrations.entry(entry_id).or_else(|| self.plugins.entry(entry_id))
     }
 
     /// Flows in progress (admin overview / tests).
@@ -335,46 +506,79 @@ impl FlowManager {
 
     /// Start a flow for `domain` (built-in integration or plugin domain).
     pub async fn start(self: &Arc<Self>, domain: &str, source: &str, prefill: Map<String, Value>) -> Result<FlowView> {
+        self.start_with(StartReq { handler: domain.to_owned(), source: Some(source.to_owned()), prefill, ..Default::default() }).await
+    }
+
+    /// Start an entry flow (`reauth` / `reconfigure` / `options`) for an entry.
+    pub async fn start_entry(self: &Arc<Self>, entry_id: &str, source: &str, redirect_uri: Option<String>) -> Result<FlowView> {
+        self.start_with(StartReq { source: Some(source.to_owned()), entry_id: Some(entry_id.to_owned()), redirect_uri, ..Default::default() }).await
+    }
+
+    pub async fn start_with(self: &Arc<Self>, req: StartReq) -> Result<FlowView> {
         self.sweep();
         if self.flows.lock().len() >= MAX_FLOWS {
             bail!("too many setup flows in progress; finish or cancel one first");
         }
-        let source = if source.is_empty() { "user" } else { source };
-        if !matches!(source, "user" | "discovery" | "reauth" | "reconfigure") {
+        let source = req.source.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("user").to_owned();
+        let is_entry_flow = ENTRY_SOURCES.contains(&source.as_str());
+        if !is_entry_flow && !matches!(source.as_str(), "user" | "discovery") {
             bail!("unknown flow source '{source}'");
         }
-        let handler = if let Some(i) = self.integrations.get(domain) {
+        let entry = match (&req.entry_id, is_entry_flow) {
+            (Some(id), true) => Some(self.find_entry(id).ok_or_else(|| anyhow!("entry not found"))?),
+            (None, true) => bail!("a {source} flow needs entry_id"),
+            (_, false) => None,
+        };
+        let domain = entry.as_ref().map_or_else(|| req.handler.trim().to_owned(), |e| e.domain.clone());
+        let handler = if let Some(i) = self.integrations.get(&domain) {
             Handler::Builtin(i)
-        } else if let Some(pid) = self.plugins.plugin_for_domain(domain) {
+        } else if let Some(pid) = self.plugins.plugin_for_domain(&domain) {
             Handler::Plugin(pid)
         } else {
             bail!("no integration or plugin '{domain}'");
         };
+        let how = self.how(&handler, &source).ok_or_else(|| anyhow!("{} has no {source} flow", self.handler_name(&handler)))?;
+        let redirect_uri = match req.redirect_uri.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+            Some(r) => Some(oauth2::check_redirect_uri(r)?),
+            None => None,
+        };
         let flow_id = ulid::Ulid::new().to_string().to_lowercase();
         let mut context = Map::new();
-        if let Some(t) = prefill.get("title").and_then(Value::as_str) {
+        if let Some(t) = req.prefill.get("title").and_then(Value::as_str) {
             context.insert("title".into(), json!(t));
         }
         let mut flow = Flow {
             id: flow_id.clone(),
             handler: handler.clone(),
-            domain: domain.to_owned(),
-            source: source.to_owned(),
+            domain: domain.clone(),
+            source: source.clone(),
             context,
-            discovery: prefill,
+            discovery: req.prefill,
             result: FlowResult::abort("not_started"),
             touched: Instant::now(),
             started_progress: None,
+            how,
+            entry,
+            redirect_uri,
         };
         let pre = match &handler {
-            Handler::Builtin(i) if i.single_instance() && !self.existing(&handler, domain).is_empty() => Some(FlowResult::abort("single_instance_allowed").with_description(format!("{} is already set up (one instance only).", i.name()))),
+            _ if is_entry_flow => match &handler {
+                Handler::Plugin(pid) if how == How::Handler => self.plugins.flow_precheck(pid).err().map(|e| FlowResult::abort("plugin_not_ready").with_description(e.to_string())),
+                _ => None,
+            },
+            Handler::Builtin(i) if i.single_instance() && !self.existing(&handler, &domain).is_empty() => Some(FlowResult::abort("single_instance_allowed").with_description(format!("{} is already set up (one instance only).", i.name()))),
             Handler::Builtin(i) if i.oauth2().is_some() && !i.config_flow() => Some(FlowResult::abort("use_oauth_connect").with_description(format!("{} signs in with an account: use Connect.", i.name()))),
             Handler::Plugin(pid) => self.plugins.flow_precheck(pid).err().map(|e| FlowResult::abort("plugin_not_ready").with_description(e.to_string())),
             _ => None,
         };
+        let first_step = match how {
+            How::OAuth => OAUTH_STEP.to_owned(),
+            _ if is_entry_flow => source.clone(),
+            _ => "user".to_owned(),
+        };
         let first = match pre {
             Some(r) => r,
-            None => self.run_step(&mut flow, "user", None, true).await,
+            None => self.run_step(&mut flow, &first_step, None, true).await,
         };
         self.finish(flow, first).await
     }
@@ -392,7 +596,10 @@ impl FlowManager {
 
     /// Submit the current step (form values / external done) or pick a menu option.
     pub async fn step(self: &Arc<Self>, flow_id: &str, body: StepInput) -> Result<FlowView> {
-        let f = self.flows.lock().get(flow_id).cloned().ok_or_else(|| anyhow!("flow not found (finished or expired)"))?;
+        let Some(f) = self.flows.lock().get(flow_id).cloned() else {
+            // Finished in the background meanwhile (OAuth callback, progress).
+            return self.finished.lock().remove(flow_id).map(|(v, _)| v).ok_or_else(|| anyhow!("flow not found (finished or expired)"));
+        };
         let mut guard = f.lock().await;
         let (step_id, input) = match &guard.result {
             FlowResult::Menu { options, .. } => {
@@ -417,6 +624,7 @@ impl FlowManager {
 
     /// Cancel a flow (dialog closed).
     pub async fn abort(&self, flow_id: &str) -> bool {
+        self.tokens.lock().remove(flow_id);
         let Some(f) = self.flows.lock().remove(flow_id) else { return false };
         let f = f.lock().await;
         if let Handler::Plugin(pid) = &f.handler {
@@ -425,22 +633,39 @@ impl FlowManager {
         true
     }
 
-    /// Run one handler step; handler errors become an `abort` (flows never 500).
+    /// The OAuth callback finished a flow's sign-in: keep the token and move
+    /// the flow on (the UI, polling the external step, picks up the result).
+    pub async fn oauth_done(self: &Arc<Self>, flow_id: &str, domain: &str, token: Token) -> Result<FlowView> {
+        let f = self.flows.lock().get(flow_id).cloned().ok_or_else(|| anyhow!("the setup flow expired: start again"))?;
+        let mut g = f.lock().await;
+        if g.domain != domain {
+            bail!("sign-in does not belong to this flow");
+        }
+        self.tokens.lock().insert(flow_id.to_owned(), (domain.to_owned(), token));
+        let waiting = matches!(&g.result, FlowResult::External { step_id, .. } | FlowResult::Form { step_id, .. } if step_id == OAUTH_STEP || step_id == OAUTH_APP_STEP);
+        if !waiting {
+            return Ok(FlowView { flow_id: g.id.clone(), handler: g.domain.clone(), source: g.source.clone(), result: g.result.clone(), entry: None });
+        }
+        let r = self.run_step(&mut g, OAUTH_STEP, None, false).await;
+        let flow = g.take();
+        drop(g);
+        self.flows.lock().remove(flow_id);
+        let view = self.finish(flow, r).await?;
+        if view.result.is_done() {
+            self.finished.lock().insert(flow_id.to_owned(), (view.clone(), Instant::now()));
+        }
+        Ok(view)
+    }
+
+    /// Run one step; handler errors become an `abort` (flows never 500).
     async fn run_step(&self, flow: &mut Flow, step_id: &str, input: Option<Map<String, Value>>, first: bool) -> FlowResult {
-        let mut ctx = FlowCtx {
-            hub: self.integrations.hub().clone(),
-            flow_id: flow.id.clone(),
-            domain: flow.domain.clone(),
-            source: flow.source.clone(),
-            context: std::mem::take(&mut flow.context),
-            discovery: flow.discovery.clone(),
-            existing: self.existing(&flow.handler, &flow.domain),
+        let r = if flow.how == How::OAuth && (step_id == OAUTH_STEP || step_id == OAUTH_APP_STEP) {
+            self.oauth_step(flow, step_id, input).await
+        } else if flow.how == How::Default {
+            self.default_entry_step(flow, step_id, input)
+        } else {
+            self.delegate(flow, step_id, input, first).await
         };
-        let r = match &flow.handler {
-            Handler::Builtin(i) => i.flow_step(&mut ctx, step_id, input).await,
-            Handler::Plugin(pid) => self.plugins.flow_step(pid, &mut ctx, step_id, input, first).await,
-        };
-        flow.context = ctx.context;
         flow.touched = Instant::now();
         match r.and_then(|r| r.validate().map(|_| r)) {
             Ok(r) => r,
@@ -451,6 +676,118 @@ impl FlowManager {
         }
     }
 
+    /// One step answered by the integration / plugin.
+    async fn delegate(&self, flow: &mut Flow, step_id: &str, input: Option<Map<String, Value>>, first: bool) -> Result<FlowResult> {
+        let own = flow.entry.as_ref().map(|e| e.entry_id.clone());
+        let mut ctx = FlowCtx {
+            hub: self.integrations.hub().clone(),
+            flow_id: flow.id.clone(),
+            domain: flow.domain.clone(),
+            source: flow.source.clone(),
+            context: std::mem::take(&mut flow.context),
+            discovery: flow.discovery.clone(),
+            existing: self.existing(&flow.handler, &flow.domain).into_iter().filter(|e| Some(&e.entry_id) != own.as_ref()).collect(),
+            entry: flow.entry.clone(),
+        };
+        let r = match &flow.handler {
+            Handler::Builtin(i) => i.flow_step(&mut ctx, step_id, input).await,
+            Handler::Plugin(pid) => self.plugins.flow_step(pid, &mut ctx, step_id, input, first).await,
+        };
+        flow.context = ctx.context;
+        r
+    }
+
+    /// The hub's default reauth (secret fields) / options (option keys) form.
+    fn default_entry_step(&self, flow: &Flow, step_id: &str, input: Option<Map<String, Value>>) -> Result<FlowResult> {
+        let entry = flow.entry.as_ref().ok_or_else(|| anyhow!("no entry"))?;
+        if step_id != flow.source {
+            bail!("unknown step '{step_id}'");
+        }
+        let schema = self.handler_schema(&flow.handler);
+        let reauth = flow.source == "reauth";
+        let keys = if reauth { secret_props(&schema) } else { self.option_keys(&flow.handler) };
+        let sub = sub_schema(&schema, &keys);
+        let Some(input) = input else {
+            // Options start from the current values (secrets redacted); reauth from empty fields.
+            let mut cur: Map<String, Value> = if reauth { Map::new() } else { entry.options.iter().filter(|(k, _)| keys.contains(k)).map(|(k, v)| (k.clone(), v.clone())).collect() };
+            crate::api::redact_options(&mut cur, Some(&schema));
+            let text = if reauth { format!("{} rejected the stored credentials. Enter the current ones.", entry.title) } else { format!("Settings of {} you can change without reconnecting.", entry.title) };
+            return Ok(FlowResult::form(&flow.source, schema_with_defaults(&sub, &cur)).last_step().with_description(text));
+        };
+        let mut check = input.clone();
+        if !reauth {
+            // Options: a redacted secret shown in the form keeps its value. Reauth needs new ones.
+            crate::api::keep_secrets(&mut check, &entry.options, Some(&schema));
+        }
+        match validate_options(&sub, &check) {
+            Ok(()) => Ok(FlowResult::create(entry.title.clone(), input)),
+            Err(e) => Ok(FlowResult::form(&flow.source, schema_with_defaults(&sub, &input)).last_step().with_error("base", e.to_string())),
+        }
+    }
+
+    /// The hub's OAuth steps: application credentials (when missing), then the
+    /// provider's consent page; once the callback brought a token, go on.
+    async fn oauth_step(&self, flow: &mut Flow, step_id: &str, input: Option<Map<String, Value>>) -> Result<FlowResult> {
+        let hub = self.integrations.hub().clone();
+        let spec = self.oauth_spec(&flow.domain).ok_or_else(|| anyhow!("{} does not sign in with OAuth2", flow.domain))?;
+        let name = self.handler_name(&flow.handler);
+        let redirect = flow.redirect_uri.clone().unwrap_or_default();
+        let app_form = || {
+            let mut text = format!("{name} signs in with your own OAuth client (app) at the provider, so nothing passes through a third party. Create one, add this redirect URI to it: {redirect} — then paste its client ID and secret.");
+            if !spec.console_url.is_empty() {
+                text.push_str(&format!(" Developer console: {}", spec.console_url));
+            }
+            FlowResult::form(
+                OAUTH_APP_STEP,
+                json!({ "type": "object", "required": ["client_id"], "properties": {
+                    "client_id": { "type": "string", "title": "Client ID" },
+                    "client_secret": { "type": "string", "title": "Client secret", "format": "password" } } }),
+            )
+            .with_description(text)
+        };
+        if step_id == OAUTH_APP_STEP {
+            let Some(input) = input.as_ref() else { return Ok(app_form()) };
+            let get = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or_default().trim().to_owned();
+            if let Err(e) = oauth2::set_credential(&hub, &flow.domain, &oauth2::AppCredential { client_id: get("client_id"), client_secret: get("client_secret") }) {
+                return Ok(app_form().with_error("base", format!("{e:#}")));
+            }
+        }
+        if self.tokens.lock().contains_key(&flow.id) {
+            return self.after_oauth(flow).await;
+        }
+        if oauth2::client(&hub, &flow.domain, &spec).is_none() {
+            return Ok(app_form());
+        }
+        if redirect.is_empty() {
+            bail!("the sign-in needs this hub's callback address (redirect_uri)");
+        }
+        let (url, _) = oauth2::authorize_flow(&hub, &flow.domain, &spec, &flow.id, &redirect)?;
+        let host = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_default();
+        let text = if step_id == OAUTH_STEP && input.is_some() {
+            format!("Not signed in yet. Sign in at {host} and allow access; this continues by itself.")
+        } else {
+            format!("Sign in at {host} and allow {name} access. This dialog continues by itself once you are back.")
+        };
+        Ok(FlowResult::External { step_id: OAUTH_STEP.into(), url, description: Some(text) })
+    }
+
+    /// After the sign-in: reauth re-links the entry; a new entry continues
+    /// with the handler's own flow (or its options form, or is created).
+    async fn after_oauth(&self, flow: &mut Flow) -> Result<FlowResult> {
+        if let Some(e) = &flow.entry {
+            return Ok(FlowResult::create(e.title.clone(), Map::new()));
+        }
+        let (config_flow, name) = match &flow.handler {
+            Handler::Builtin(i) => (i.config_flow(), i.name().to_owned()),
+            Handler::Plugin(pid) => self.plugins.manifest(pid).map(|m| (m.config_flow, m.name)).ok_or_else(|| anyhow!("plugin removed"))?,
+        };
+        let no_fields = self.handler_schema(&flow.handler).get("properties").and_then(Value::as_object).is_none_or(Map::is_empty);
+        if !config_flow && no_fields {
+            return Ok(FlowResult::create(flow.context.get("title").and_then(Value::as_str).map_or(name, str::to_owned), Map::new()));
+        }
+        self.delegate(flow, "user", None, true).await
+    }
+
     /// Store the new result; create the entry on `create_entry`, start the
     /// progress driver on `progress`.
     async fn finish(self: &Arc<Self>, mut flow: Flow, result: FlowResult) -> Result<FlowView> {
@@ -459,15 +796,21 @@ impl FlowManager {
             FlowResult::CreateEntry { title, data, options } => {
                 let mut opts = data.clone();
                 opts.extend(options.clone());
-                match self.create(&flow.handler, &flow.domain, title, opts).await {
+                let token = self.tokens.lock().remove(&flow.id).map(|(_, t)| t);
+                let r = match &flow.entry {
+                    Some(e) => self.update_existing(&flow.handler, e, opts, token).await.map_err(|e| ("update_failed", e)),
+                    None => self.create(&flow.handler, &flow.domain, title, opts, token).await.map_err(|e| ("create_failed", e)),
+                };
+                match r {
                     Ok(st) => view.entry = Some(st),
-                    Err(e) => view.result = FlowResult::abort("create_failed").with_description(format!("{e:#}")),
+                    Err((reason, e)) => view.result = FlowResult::abort(reason).with_description(format!("{e:#}")),
                 }
                 if let Handler::Plugin(pid) = &flow.handler {
                     self.plugins.flow_abort(pid, &flow.id);
                 }
             }
             FlowResult::Abort { .. } => {
+                self.tokens.lock().remove(&flow.id);
                 if let Handler::Plugin(pid) = &flow.handler {
                     self.plugins.flow_abort(pid, &flow.id);
                 }
@@ -490,18 +833,51 @@ impl FlowManager {
         Ok(view)
     }
 
-    async fn create(&self, h: &Handler, domain: &str, title: &str, opts: Map<String, Value>) -> Result<EntryStatus> {
-        match h {
+    async fn create(&self, h: &Handler, domain: &str, title: &str, opts: Map<String, Value>, token: Option<Token>) -> Result<EntryStatus> {
+        let hub = self.integrations.hub();
+        let id = ulid::Ulid::new().to_string().to_lowercase();
+        // The token is in place before the entry's first setup asks for it.
+        if let Some(t) = &token {
+            oauth2::store_token(hub, &id, t)?;
+        }
+        let r = match h {
             Handler::Builtin(_) => {
-                let id = ulid::Ulid::new().to_string().to_lowercase();
                 let r = self.integrations.create_entry_with_id(&id, domain, title, opts).await;
                 // A stored entry whose setup failed is still the flow's result (shown as failed, retried).
-                match self.integrations.entries().into_iter().find(|e| e.entry_id == id) {
+                match self.integrations.entry(&id) {
                     Some(e) => Ok(self.integrations.entry_status(&e)),
                     None => Err(r.err().unwrap_or_else(|| anyhow!("entry was not created"))),
                 }
             }
-            Handler::Plugin(pid) => self.plugins.create_entry(pid, title, opts).await,
+            Handler::Plugin(pid) => self.plugins.create_entry_with_id(pid, &id, title, opts).await,
+        };
+        if r.is_err() && token.is_some() {
+            oauth2::remove_entry(hub, &id);
+        }
+        r
+    }
+
+    /// Entry flows: merge the result into the entry's options (`null`
+    /// removes a key, a redacted secret keeps it), store a new token, reload.
+    async fn update_existing(&self, h: &Handler, e: &ConfigEntry, data: Map<String, Value>, token: Option<Token>) -> Result<EntryStatus> {
+        let current = self.find_entry(&e.entry_id).ok_or_else(|| anyhow!("the entry was deleted"))?;
+        let mut opts = current.options.clone();
+        for (k, v) in data {
+            if v.is_null() {
+                opts.remove(&k);
+            } else if v.as_str() != Some(crate::api::REDACTED) {
+                opts.insert(k, v);
+            }
+        }
+        if let Some(t) = &token {
+            oauth2::store_token(self.integrations.hub(), &e.entry_id, t)?;
+        }
+        match h {
+            Handler::Builtin(_) => {
+                let e = self.integrations.update_entry(&e.entry_id, None, Some(opts), None).await?;
+                Ok(self.integrations.entry_status(&e))
+            }
+            Handler::Plugin(_) => self.plugins.update_entry(&e.entry_id, None, Some(opts), None).await,
         }
     }
 

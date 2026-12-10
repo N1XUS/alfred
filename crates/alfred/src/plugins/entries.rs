@@ -4,11 +4,11 @@
 use super::{apply_defaults, PluginManager, PluginOwner, Status, K_OPTS};
 use crate::core::{registry::Device, slugify, Attributes, Context, EntityOwner, STATE_UNAVAILABLE};
 use crate::flows::{default_step, FlowCtx, FlowResult};
-use crate::integrations::{needs_user, validate_options, ConfigEntry, EntryStatus, RETRY_SECS};
+use crate::integrations::{entry_state, needs_user, oauth2, validate_options, ConfigEntry, EntryStatus, RETRY_SECS};
 use anyhow::{anyhow, bail, Context as _, Result};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 pub(super) const K_ENTRY: &str = "plugin_entries/";
@@ -103,14 +103,85 @@ impl PluginManager {
 
     pub fn entry_status(&self, e: &ConfigEntry) -> EntryStatus {
         let rt = self.entry_rt.lock().get(&e.entry_id).cloned().unwrap_or_default();
-        let state = if !e.enabled {
-            "disabled"
-        } else if rt.state.is_empty() {
-            "not_loaded"
-        } else {
-            rt.state
-        };
+        // A revoked OAuth sign-in waits for the user like rejected credentials.
+        let revoked = self.oauth_spec(&e.domain).is_some() && oauth2::link_state(&self.hub, &e.entry_id) == "reauth_required";
+        let state = entry_state(e.enabled, rt.state == "loaded", rt.error.as_deref(), revoked);
         EntryStatus { entry: e.clone(), state, error: rt.error }
+    }
+
+    /// Set up a failed entry again now (repairs "Try again"). True when loaded.
+    pub async fn retry_entry(self: &Arc<Self>, entry_id: &str) -> bool {
+        let Some(e) = self.entry(entry_id).filter(|e| e.enabled) else { return false };
+        let Some(pid) = self.plugin_of_entry(&e) else { return false };
+        if self.entry_rt.lock().get(entry_id).is_some_and(|r| r.state == "loaded") {
+            return true;
+        }
+        self.setup_entry(&pid, &e).await;
+        self.entry_rt.lock().get(entry_id).is_some_and(|r| r.state == "loaded")
+    }
+
+    /// Plugin → hub `oauth2_token {entry_id | flow_id, force_refresh?}`: a
+    /// fresh access token of the plugin's own entry (or of its setup flow
+    /// after the sign-in step). Never the refresh token or client secret.
+    pub(super) async fn oauth2_token(&self, plugin_id: &str, p: &Value) -> Result<Value> {
+        let (domain, spec) = {
+            let ps = self.plugins.lock();
+            let m = &ps.get(plugin_id).ok_or_else(|| anyhow!("plugin not found"))?.manifest;
+            (m.domain().to_owned(), m.oauth2.as_ref().map(|o| o.spec()).ok_or_else(|| anyhow!("plugin.toml has no [oauth2]"))?)
+        };
+        if let Some(fid) = p.get("flow_id").and_then(Value::as_str) {
+            let fm = self.flows.get().and_then(Weak::upgrade).ok_or_else(|| anyhow!("no setup flows"))?;
+            let t = fm.flow_access_token(fid, &domain).ok_or_else(|| anyhow!("flow {fid} has no sign-in (yet)"))?;
+            return Ok(json!({ "access_token": t, "token_type": "Bearer" }));
+        }
+        let eid = p.get("entry_id").and_then(Value::as_str).ok_or_else(|| anyhow!("entry_id or flow_id required"))?;
+        let e = self.entry(eid).filter(|e| e.domain == domain).ok_or_else(|| anyhow!("entry {eid} does not belong to this plugin"))?;
+        let session = {
+            let cached = self.sessions.lock().get(eid).cloned();
+            match cached {
+                Some(s) => s,
+                None => {
+                    let s = oauth2::Session::for_entry(&self.hub, &e, spec)?;
+                    self.sessions.lock().insert(eid.to_owned(), s.clone());
+                    s
+                }
+            }
+        };
+        let force = p.get("force_refresh").and_then(Value::as_bool) == Some(true);
+        let access = if force { session.refresh().await } else { session.access_token().await };
+        let access = match access {
+            Ok(a) => a,
+            Err(err) => {
+                if oauth2::link_state(&self.hub, eid) == "reauth_required" {
+                    self.log(plugin_id, "warn", format!("entry {} needs a new sign-in: {err:#}", e.title));
+                }
+                return Err(err);
+            }
+        };
+        let expires_at = oauth2::token(&self.hub, eid).map(|t| t.expires_at).unwrap_or(0);
+        Ok(json!({ "access_token": access, "token_type": "Bearer", "expires_at": expires_at }))
+    }
+
+    /// Plugin → hub `request_reauth {entry_id, message?}`: the credentials of
+    /// a running entry stopped working; it waits for the user's Reconnect.
+    pub(super) fn request_reauth(&self, plugin_id: &str, p: &Value) -> Result<Value> {
+        let eid = p.get("entry_id").and_then(Value::as_str).ok_or_else(|| anyhow!("entry_id required"))?;
+        let e = self.entry(eid).ok_or_else(|| anyhow!("unknown entry_id {eid}"))?;
+        if self.plugin_of_entry(&e).as_deref() != Some(plugin_id) {
+            bail!("entry {eid} does not belong to this plugin");
+        }
+        let msg = p.get("message").and_then(Value::as_str).unwrap_or("credentials rejected").chars().take(300).collect::<String>();
+        let first = {
+            let mut rt = self.entry_rt.lock();
+            let s = rt.entry(eid.to_owned()).or_default();
+            let first = !s.error.as_deref().is_some_and(needs_user);
+            s.error = Some(format!("reauth required: {msg}"));
+            first
+        };
+        if first {
+            self.hub.notify(&format!("{}: sign in again", e.title), "The login was rejected. Open Settings → Integrations and choose Reconnect on it.");
+        }
+        Ok(json!({}))
     }
 
     /// Entity ids created by an entry.
@@ -120,6 +191,11 @@ impl PluginManager {
 
     /// Store a new entry for `plugin_id` and set it up if the plugin runs.
     pub async fn create_entry(self: &Arc<Self>, plugin_id: &str, title: &str, options: Map<String, Value>) -> Result<EntryStatus> {
+        self.create_entry_with_id(plugin_id, &ulid::Ulid::new().to_string().to_lowercase(), title, options).await
+    }
+
+    /// [`Self::create_entry`] with a chosen id (OAuth: the token is stored first).
+    pub async fn create_entry_with_id(self: &Arc<Self>, plugin_id: &str, entry_id: &str, title: &str, options: Map<String, Value>) -> Result<EntryStatus> {
         let (domain, schema) = {
             let ps = self.plugins.lock();
             let p = ps.get(plugin_id).ok_or_else(|| anyhow!("plugin not found"))?;
@@ -131,7 +207,10 @@ impl PluginManager {
         if let Some(s) = &schema {
             validate_options(s, &options)?;
         }
-        let e = ConfigEntry { entry_id: ulid::Ulid::new().to_string().to_lowercase(), domain, title: title.to_owned(), options, enabled: true };
+        if self.entry(entry_id).is_some() {
+            bail!("entry {entry_id} exists already");
+        }
+        let e = ConfigEntry { entry_id: entry_id.to_owned(), domain, title: title.to_owned(), options, enabled: true };
         self.hub.storage.set(&format!("{K_ENTRY}{}", e.entry_id), &e)?;
         self.setup_entry(plugin_id, &e).await;
         Ok(self.entry_status(&e))
@@ -171,8 +250,10 @@ impl PluginManager {
             self.unload_entry(&pid, entry_id, true).await;
         }
         self.entry_rt.lock().remove(entry_id);
+        self.sessions.lock().remove(entry_id);
         self.hub.storage.delete(&format!("{K_ENTRY}{entry_id}"))?;
         self.hub.storage.delete(&format!("{K_LEGACY}{entry_id}"))?;
+        oauth2::remove_entry(&self.hub, entry_id);
         Ok(())
     }
 
@@ -234,6 +315,9 @@ impl PluginManager {
                 }
                 Err(err) => {
                     let msg = format!("{err:#}");
+                    if needs_user(&msg) && !s.error.as_deref().is_some_and(needs_user) {
+                        self.hub.notify(&format!("{}: sign in again", e.title), "The login was rejected. Open Settings → Integrations and choose Reconnect on it.");
+                    }
                     s.state = "failed";
                     s.attempts += 1;
                     let wait = (!needs_user(&msg)).then(|| RETRY_SECS[(s.attempts as usize - 1).min(RETRY_SECS.len() - 1)]);
@@ -337,8 +421,9 @@ impl PluginManager {
         }
         let conn = conn.ok_or_else(|| anyhow!("{} is not running", manifest.name))?;
         let entries: Vec<Value> = ctx.existing.iter().map(|e| json!({ "entry_id": e.entry_id, "title": e.title, "options": e.options })).collect();
+        let entry = ctx.entry.as_ref().map(|e| json!({ "entry_id": e.entry_id, "title": e.title, "options": e.options }));
         let r = if first {
-            conn.request("flow_start", json!({ "flow_id": ctx.flow_id, "source": ctx.source, "context": ctx.context, "discovery": ctx.discovery, "entries": entries }), FLOW_TIMEOUT).await?
+            conn.request("flow_start", json!({ "flow_id": ctx.flow_id, "source": ctx.source, "step_id": step_id, "entry": entry, "context": ctx.context, "discovery": ctx.discovery, "entries": entries }), FLOW_TIMEOUT).await?
         } else {
             conn.request("flow_step", json!({ "flow_id": ctx.flow_id, "step_id": step_id, "input": input, "entries": entries }), FLOW_TIMEOUT).await?
         };
