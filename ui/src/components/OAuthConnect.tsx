@@ -158,7 +158,7 @@ export function OAuthConnect(props: ConnectProps) {
             <Icon icon={Copy} size={16} />
           </Button>
         </div>
-        <p class="text-xs text-muted">Must be registered in the OAuth client exactly. Google accepts https:// or http://localhost / 127.0.0.1 only.</p>
+        <p class="text-xs text-muted">Must match the redirect URI in your app's settings exactly. Most providers accept only https:// addresses, or plain http on 127.0.0.1.</p>
       </div>
       {() =>
         step() === "start" ? (
