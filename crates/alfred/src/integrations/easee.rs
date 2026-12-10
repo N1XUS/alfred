@@ -1,7 +1,8 @@
 //! `easee`: Easee EV chargers (Home, Charge, Charge Lite, One) through the
 //! Easee cloud REST API (`api.easee.com`, account email + password).
 //!
-//! Per charger, the same entities as [`super::go_e`]: charging status, power,
+//! Per charger, the shared EV charger entities ([`super::ev_charger`], as
+//! [`super::go_e`]): charging status, power,
 //! session and lifetime energy (the lifetime total is an Energy page
 //! consumer), a "Charging" switch (off = pause, i.e. dynamic charger current
 //! 0; on = resume, or start for chargers that wait for authorization) and the
@@ -20,8 +21,9 @@
 //! later, so after a command the changed value is shown optimistically and
 //! the next poll confirms it.
 
+use super::ev_charger::{Command, Entities, Owner, Reading, Switch, Vendor};
 use super::{Integration, SetupCtx};
-use crate::core::{Attributes, Context, EntityOwner, Hub, ServiceCall};
+use crate::core::EntityOwner;
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -94,23 +96,13 @@ impl Integration for Easee {
             let charger = Arc::new(Charger {
                 api: api.clone(),
                 id,
-                hub: ctx.hub.clone(),
                 max: max.unwrap_or(MAX_AMPS).clamp(6.0, MAX_AMPS),
-                ids: Mutex::new(None),
+                ev: Entities::new(ctx.hub.clone(), &STATUSES),
                 state: Mutex::new(Value::Null),
             });
             let owner: Arc<dyn EntityOwner> = Arc::new(Owner(charger.clone()));
             let uid = |k: &str| format!("{}_{k}", charger.id);
-            let ids = Ids {
-                status: ctx.add_entity(&uid("status"), "sensor", &format!("{name} Status"), Some(device.clone()), None, None),
-                power: ctx.add_entity(&uid("power"), "sensor", &format!("{name} Power"), Some(device.clone()), None, None),
-                session: ctx.add_entity(&uid("session_energy"), "sensor", &format!("{name} Session energy"), Some(device.clone()), None, None),
-                total: ctx.add_entity(&uid("total_energy"), "sensor", &format!("{name} Total energy"), Some(device.clone()), None, None),
-                charging: ctx.add_entity(&uid("charging"), "switch", &format!("{name} Charging"), Some(device.clone()), None, Some(owner.clone())),
-                current: ctx.add_entity(&uid("current"), "number", &format!("{name} Charging current"), Some(device), None, Some(owner)),
-                name,
-            };
-            *charger.ids.lock() = Some(ids);
+            charger.ev.add(ctx, uid, name, device, false, owner);
             charger.apply(state);
             chargers.push(charger);
         }
@@ -311,107 +303,89 @@ impl Api {
     }
 }
 
-struct Ids {
-    name: String,
-    status: String,
-    power: String,
-    session: String,
-    total: String,
-    charging: String,
-    current: String,
-}
-
 struct Charger {
     api: Arc<Api>,
     id: String,
-    hub: Arc<Hub>,
     max: f64,
-    ids: Mutex<Option<Ids>>,
+    ev: Entities,
     state: Mutex<Value>,
 }
 
 impl Charger {
     /// Publish a state; `Null` marks everything unavailable.
     fn apply(&self, s: Value) {
-        let guard = self.ids.lock();
-        let Some(ids) = guard.as_ref() else { return };
-        let hub = &self.hub;
-        let na = s.is_null();
-        let put = |id: &str, st: Option<String>, attrs: Value| {
-            let mut a = Attributes::new();
-            if let Value::Object(m) = attrs {
-                a.extend(m);
-            }
-            hub.set_state(id, &st.filter(|_| !na).unwrap_or_else(|| crate::core::STATE_UNAVAILABLE.into()), a, Context::new());
-        };
-        let num = crate::integrations::demo::fmt_num;
-        let kwh = |v: &Value| v.as_f64().map(|k| num((k * 100.0).round() / 100.0));
-        put(&ids.status, Some(status(&s).into()), json!({"friendly_name": format!("{} Status", ids.name), "device_class": "enum", "options": STATUSES, "op_mode": s["chargerOpMode"], "reason_for_no_current": s["reasonForNoCurrent"], "error_code": s["errorCode"], "online": s["isOnline"], "icon": "mdi:ev-station"}));
-        put(&ids.power, s["totalPower"].as_f64().map(|kw| num((kw * 1000.0).round())), json!({"friendly_name": format!("{} Power", ids.name), "unit_of_measurement": "W", "device_class": "power", "state_class": "measurement"}));
-        put(&ids.session, kwh(&s["sessionEnergy"]), json!({"friendly_name": format!("{} Session energy", ids.name), "unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total_increasing"}));
-        put(&ids.total, kwh(&s["lifetimeEnergy"]), json!({"friendly_name": format!("{} Total energy", ids.name), "unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total_increasing"}));
-        let on = charging_on(&s).map(|on| if on { "on" } else { "off" }.to_owned());
-        put(&ids.charging, on, json!({"friendly_name": format!("{} Charging", ids.name), "icon": "mdi:ev-plug-type2"}));
-        put(&ids.current, s["dynamicChargerCurrent"].as_f64().map(|a| num(a.round())), json!({"friendly_name": format!("{} Charging current", ids.name), "min": 0, "max": self.max, "step": 1, "mode": "slider", "unit_of_measurement": "A", "icon": "mdi:current-ac", "output_current": s["outputCurrent"]}));
-        drop(guard);
+        self.ev.publish(&self.reading(&s), !s.is_null());
         *self.state.lock() = s;
     }
 
-    /// Map one service call on one entity to an Easee command, its body and
-    /// the state fields to show until the next poll.
-    fn command(&self, entity_id: &str, service: &str, data: &serde_json::Map<String, Value>) -> Result<(&'static str, Option<Value>, Value)> {
-        let guard = self.ids.lock();
-        let ids = guard.as_ref().ok_or_else(|| anyhow!("charger not ready"))?;
-        let s = self.state.lock().clone();
-        if entity_id == ids.charging {
-            let on = match service {
-                "turn_on" => true,
-                "turn_off" => false,
-                "toggle" => charging_on(&s) != Some(true),
-                other => bail!("switch.{other} is not supported by Easee"),
-            };
-            if !on {
-                return Ok(("pause_charging", None, json!({"dynamicChargerCurrent": 0})));
-            }
-            // Paused by us (dynamic current 0) → resume; otherwise the charger waits for authorization → start.
-            if s["dynamicChargerCurrent"].as_f64() == Some(0.0) {
-                return Ok(("resume_charging", None, json!({"dynamicChargerCurrent": self.max})));
-            }
-            return Ok(("start_charging", None, json!({})));
+    /// `/state` → the shared reading.
+    fn reading(&self, s: &Value) -> Reading {
+        let attrs = |v: Value| v.as_object().cloned().unwrap_or_default();
+        let kwh = |v: &Value| v.as_f64().map(|k| (k * 100.0).round() / 100.0);
+        Reading {
+            status: status(s),
+            status_attrs: attrs(json!({"op_mode": s["chargerOpMode"], "reason_for_no_current": s["reasonForNoCurrent"], "error_code": s["errorCode"], "online": s["isOnline"]})),
+            power_w: s["totalPower"].as_f64().map(|kw| (kw * 1000.0).round()),
+            session_kwh: kwh(&s["sessionEnergy"]),
+            total_kwh: kwh(&s["lifetimeEnergy"]),
+            charging: charging_on(s),
+            charging_attrs: Default::default(),
+            current_a: s["dynamicChargerCurrent"].as_f64().map(f64::round),
+            current_min: 0,
+            current_max: self.max,
+            current_attrs: attrs(json!({"output_current": s["outputCurrent"]})),
+            phase_mode: None,
         }
-        if entity_id == ids.current {
-            if service != "set_value" {
-                bail!("number.{service} is not supported by Easee");
-            }
-            let v = data.get("value").and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok())).ok_or_else(|| anyhow!("value required"))?.round();
-            if v != 0.0 && !(6.0..=self.max).contains(&v) {
-                bail!("charging current must be 0 (pause) or between 6 and {} A", self.max);
-            }
-            // minutes 0: keep the limit until changed (cleared by the charger on reboot / unplug).
-            return Ok(("set_dynamic_charger_current", Some(json!({"amps": v as i64, "minutes": 0})), json!({"dynamicChargerCurrent": v})));
-        }
-        bail!("{entity_id} is read-only")
     }
 }
 
-struct Owner(Arc<Charger>);
-
 #[async_trait]
-impl EntityOwner for Owner {
-    fn owner_name(&self) -> String {
-        format!("easee:{}", self.0.id)
+impl Vendor for Charger {
+    const LABEL: &'static str = "Easee";
+    fn entities(&self) -> &Entities {
+        &self.ev
     }
-    async fn handle_service(&self, _hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
-        for id in &call.entity_ids {
-            let (cmd, body, patch) = self.0.command(id, &call.service, &call.data)?;
-            self.0.api.command(&self.0.id, cmd, body).await?;
-            let mut s = self.0.state.lock().clone();
-            if let (Value::Object(s), Value::Object(p)) = (&mut s, patch) {
-                s.extend(p);
+    fn owner_name(&self) -> String {
+        format!("easee:{}", self.id)
+    }
+    /// One command → an Easee command and body; the changed state fields are
+    /// shown until the next poll (the cloud queues commands).
+    async fn execute(&self, cmd: Command) -> Result<()> {
+        let s = self.state.lock().clone();
+        let (cmd, body, patch) = match cmd {
+            Command::Charging(sw) => {
+                let on = match sw {
+                    Switch::On => true,
+                    Switch::Off => false,
+                    Switch::Toggle => charging_on(&s) != Some(true),
+                };
+                if !on {
+                    ("pause_charging", None, json!({"dynamicChargerCurrent": 0}))
+                } else if s["dynamicChargerCurrent"].as_f64() == Some(0.0) {
+                    // Paused by us (dynamic current 0) → resume.
+                    ("resume_charging", None, json!({"dynamicChargerCurrent": self.max}))
+                } else {
+                    // Otherwise the charger waits for authorization → start.
+                    ("start_charging", None, json!({}))
+                }
             }
-            self.0.apply(s);
+            Command::Current(v) => {
+                let v = v.round();
+                if v != 0.0 && !(6.0..=self.max).contains(&v) {
+                    bail!("charging current must be 0 (pause) or between 6 and {} A", self.max);
+                }
+                // minutes 0: keep the limit until changed (cleared by the charger on reboot / unplug).
+                ("set_dynamic_charger_current", Some(json!({"amps": v as i64, "minutes": 0})), json!({"dynamicChargerCurrent": v}))
+            }
+            Command::PhaseMode(_) => bail!("Easee chargers have no phase mode"),
+        };
+        self.api.command(&self.id, cmd, body).await?;
+        let mut s = self.state.lock().clone();
+        if let (Value::Object(s), Value::Object(p)) = (&mut s, patch) {
+            s.extend(p);
         }
-        Ok(Value::Null)
+        self.apply(s);
+        Ok(())
     }
 }
 
@@ -546,6 +520,20 @@ mod tests {
         assert_eq!(state(&h, "switch.garage_charging"), "on");
         assert_eq!(state(&h, "number.garage_charging_current"), "16");
         assert_eq!(attr(&h, "number.garage_charging_current", "max"), json!(20.0));
+        let attrs = |id: &str| Value::Object(h.states.get(id).unwrap().attributes);
+        assert_eq!(
+            attrs("sensor.garage_status"),
+            json!({"friendly_name": "Garage Status", "device_class": "enum", "options": STATUSES, "op_mode": 3, "reason_for_no_current": 0, "error_code": 0, "online": true, "icon": "mdi:ev-station"})
+        );
+        assert_eq!(attrs("sensor.garage_power"), json!({"friendly_name": "Garage Power", "unit_of_measurement": "W", "device_class": "power", "state_class": "measurement"}));
+        assert_eq!(attrs("sensor.garage_session_energy"), json!({"friendly_name": "Garage Session energy", "unit_of_measurement": "kWh", "device_class": "energy", "state_class": "total_increasing"}));
+        assert_eq!(attrs("switch.garage_charging"), json!({"friendly_name": "Garage Charging", "icon": "mdi:ev-plug-type2"}));
+        assert_eq!(attrs("number.garage_charging_current"), json!({"friendly_name": "Garage Charging current", "min": 0, "max": 20.0, "step": 1, "mode": "slider", "unit_of_measurement": "A", "icon": "mdi:current-ac", "output_current": 16.0}));
+        for (uid, id) in [("status", "sensor.garage_status"), ("power", "sensor.garage_power"), ("session_energy", "sensor.garage_session_energy"), ("total_energy", "sensor.garage_total_energy"), ("charging", "switch.garage_charging"), ("current", "number.garage_charging_current")] {
+            assert_eq!(h.registry.entity_by_unique_id("easee", &format!("e1:EH123456_{uid}")).map(|e| e.entity_id).as_deref(), Some(id));
+        }
+        assert!(h.states.get("select.garage_phase_mode").is_none());
+        assert_eq!(h.services.owner("switch.garage_charging").unwrap().owner_name(), "easee:EH123456");
         let dev = h.registry.devices().into_iter().find(|d| d.identifiers.contains(&"easee_EH123456".to_owned())).expect("device");
         assert_eq!((dev.model.as_deref(), dev.sw_version.as_deref()), (Some("Easee Home"), Some("309")));
 

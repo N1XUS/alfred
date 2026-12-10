@@ -57,6 +57,7 @@ pub mod rest;
 pub mod samsungtv;
 pub mod shelly;
 pub mod easee;
+pub mod ev_charger;
 pub mod go_e;
 pub mod solar;
 pub mod sun;
