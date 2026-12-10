@@ -1,8 +1,8 @@
 use super::api::*;
 use super::model::*;
-use super::oauth::*;
 use super::*;
 use crate::core::Hub;
+use crate::integrations::{ConfigEntry, IntegrationManager};
 use axum::http::{HeaderMap, Method as HMethod, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use std::sync::atomic::AtomicUsize;
@@ -13,7 +13,6 @@ const PLAYER_EPISODE: &str = include_str!("fixtures/player_episode.json");
 const DEVICES: &str = include_str!("fixtures/devices.json");
 const PLAYLISTS: &str = include_str!("fixtures/playlists.json");
 const PLAYLIST_TRACKS: &str = include_str!("fixtures/playlist_tracks.json");
-const TOKEN: &str = include_str!("fixtures/token.json");
 const TOKEN_REFRESH: &str = include_str!("fixtures/token_refresh.json");
 const TOKEN_INVALID_GRANT: &str = include_str!("fixtures/token_invalid_grant.json");
 const E401: &str = include_str!("fixtures/error_401.json");
@@ -27,79 +26,33 @@ fn j(s: &str) -> Value {
 
 use crate::testkit::hub as test_hub;
 
-// ---------------------------------------------------------------- PKCE / OAuth
+// ---------------------------------------------------------------- OAuth2
+
+const LEGACY_REDIRECT_URI: &str = "http://127.0.0.1:8123/api/spotify/callback";
 
 #[test]
-fn pkce_rfc7636_test_vector() {
-    // RFC 7636 appendix B.
-    assert_eq!(challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
-    let v = new_verifier();
-    assert_eq!(v.len(), 64);
-    assert!(v.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b)));
-    assert_ne!(v, new_verifier());
-    let s = new_state();
-    assert_eq!(s.len(), 32);
-    assert!(s.bytes().all(|b| b.is_ascii_hexdigit()));
-}
-
-#[test]
-fn authorize_url_has_all_parameters() {
-    let u = url::Url::parse(&authorize_url("https://accounts.spotify.com", "cid123", DEFAULT_REDIRECT_URI, "CHAL", "st8")).unwrap();
+fn spotify_signs_in_through_the_generic_oauth2_flow() {
+    let (hub, _d) = test_hub();
+    let spec = Spotify.oauth2().unwrap();
+    assert!(spec.pkce);
+    assert_eq!(spec.token_url, "https://accounts.spotify.com/api/token");
+    assert_eq!(spec.client_id, None, "the user's own Spotify app (application credentials)");
+    oauth2::set_credential(&hub, DOMAIN, &oauth2::AppCredential { client_id: "cid123".into(), client_secret: String::new() }).unwrap();
+    // The redirect URI registered for the former Spotify-only flow still works.
+    let (url, state) = oauth2::authorize(&hub, DOMAIN, &spec, None, "Spotify".into(), Map::new(), LEGACY_REDIRECT_URI).unwrap();
+    let u = url::Url::parse(&url).unwrap();
     assert_eq!(u.host_str(), Some("accounts.spotify.com"));
     assert_eq!(u.path(), "/authorize");
     let q: std::collections::HashMap<String, String> = u.query_pairs().into_owned().collect();
     assert_eq!(q["client_id"], "cid123");
     assert_eq!(q["response_type"], "code");
-    assert_eq!(q["redirect_uri"], "http://127.0.0.1:8123/api/spotify/callback");
+    assert_eq!(q["redirect_uri"], LEGACY_REDIRECT_URI);
     assert_eq!(q["code_challenge_method"], "S256");
-    assert_eq!(q["code_challenge"], "CHAL");
-    assert_eq!(q["state"], "st8");
+    assert_eq!(q["state"], state);
     let scopes: Vec<&str> = q["scope"].split(' ').collect();
     for s in ["user-read-playback-state", "user-modify-playback-state", "user-read-currently-playing", "playlist-read-private", "playlist-read-collaborative", "user-library-read", "user-read-recently-played", "user-top-read", "user-read-private"] {
         assert!(scopes.contains(&s), "{s}");
     }
-}
-
-#[test]
-fn redirect_uri_rules() {
-    assert!(check_redirect_uri("http://127.0.0.1:8123/api/spotify/callback").is_ok());
-    assert!(check_redirect_uri("http://[::1]:8123/api/spotify/callback").is_ok());
-    assert!(check_redirect_uri("https://home.example.com/api/spotify/callback").is_ok());
-    assert!(check_redirect_uri("http://localhost:8123/api/spotify/callback").is_err());
-    assert!(check_redirect_uri("http://192.168.1.10:8123/api/spotify/callback").is_err());
-    assert!(check_redirect_uri("https://x/cb#frag").is_err());
-    assert!(check_redirect_uri("nope").is_err());
-}
-
-#[test]
-fn pasted_redirect_urls() {
-    let (c, s) = parse_authorization_response(" http://127.0.0.1:8123/api/spotify/callback?code=AQB%2Bx&state=abc ").unwrap();
-    assert_eq!((c.as_str(), s.as_str()), ("AQB+x", "abc"));
-    let (c, s) = parse_authorization_response("?state=s1&code=c1").unwrap();
-    assert_eq!((c.as_str(), s.as_str()), ("c1", "s1"));
-    assert!(parse_authorization_response("http://127.0.0.1/cb?error=access_denied&state=x").unwrap_err().to_string().contains("refused"));
-    assert!(parse_authorization_response("http://127.0.0.1/cb?code=x").is_err());
-    assert!(parse_authorization_response("").is_err());
-}
-
-#[test]
-fn pending_authorizations_are_reused_single_use_and_expire() {
-    let (hub, _d) = test_hub();
-    let (s1, p1) = pending_for_entry(&hub, "e1", DEFAULT_REDIRECT_URI).unwrap();
-    let (s2, p2) = pending_for_entry(&hub, "e1", DEFAULT_REDIRECT_URI).unwrap();
-    assert_eq!((s1.as_str(), &p1), (s2.as_str(), &p2), "fresh pending is reused");
-    let (s3, _) = pending_for_entry(&hub, "e2", DEFAULT_REDIRECT_URI).unwrap();
-    assert_ne!(s1, s3);
-    let (s4, _) = pending_for_entry(&hub, "e1", "https://other/cb").unwrap();
-    assert_ne!(s1, s4, "redirect change makes a new one");
-    assert_eq!(take_pending(&hub, &s1).unwrap().entry_id, "e1");
-    assert!(take_pending(&hub, &s1).is_err(), "single use");
-    assert!(take_pending(&hub, "../config_entries/x").is_err());
-    let old = Pending { entry_id: "e3".into(), verifier: "v".into(), redirect_uri: DEFAULT_REDIRECT_URI.into(), created: chrono::Utc::now().timestamp() - PENDING_TTL_SECS - 5 };
-    insert_pending(&hub, "0123456789abcdef0123456789abcdef", &old);
-    assert!(take_pending(&hub, "0123456789abcdef0123456789abcdef").is_err(), "expired");
-    clear_entry(&hub, "e2");
-    assert!(take_pending(&hub, &s3).is_err());
 }
 
 // ---------------------------------------------------------------- mapping
@@ -189,12 +142,6 @@ fn error_fixtures_map() {
     assert_eq!(map_api_error(429, None, E429), SpotifyError::RateLimited(Duration::from_secs(5)));
     assert_eq!(map_api_error(500, None, "<html>"), SpotifyError::Http(500, "request failed".into()));
     assert_eq!(map_api_error(403, None, r#"{"error":{"status":403,"message":"Restricted","reason":"VOLUME_CONTROL_DISALLOW"}}"#), SpotifyError::Http(403, "Restricted (VOLUME_CONTROL_DISALLOW)".into()));
-    assert_eq!(map_token_error(400, TOKEN_INVALID_GRANT), SpotifyError::AuthRevoked("Refresh token revoked".into()));
-    assert!(matches!(map_token_error(400, r#"{"error":"invalid_client","error_description":"Invalid redirect URI"}"#), SpotifyError::Token(m) if m.contains("redirect")));
-    let t: TokenSet = serde_json::from_str(TOKEN).unwrap();
-    assert_eq!((t.access_token.as_str(), t.expires_in, t.refresh_token.as_deref()), ("at-1", 3600, Some("rt-1")));
-    let t: TokenSet = serde_json::from_str(TOKEN_REFRESH).unwrap();
-    assert_eq!(t.refresh_token.as_deref(), Some("rt-2"));
 }
 
 #[test]
@@ -222,7 +169,6 @@ fn browse_nodes_from_fixtures() {
 #[derive(Default)]
 struct Fake {
     log: Mutex<Vec<String>>,
-    challenge: Mutex<Option<String>>,
     valid_refresh: Mutex<String>,
     refreshes: AtomicUsize,
     fail_next_401: AtomicBool,
@@ -240,16 +186,6 @@ fn handle(f: &Fake, method: HMethod, uri: Uri, headers: HeaderMap, body: String)
         let form: std::collections::HashMap<String, String> = url::form_urlencoded::parse(body.as_bytes()).into_owned().collect();
         assert_eq!(form.get("client_id").map(String::as_str), Some("abc123"));
         match form.get("grant_type").map(String::as_str) {
-            Some("authorization_code") => {
-                let ch = f.challenge.lock().clone();
-                let ok = form.get("code").map(String::as_str) == Some("good-code") && form.get("redirect_uri").map(String::as_str) == Some(DEFAULT_REDIRECT_URI) && form.get("code_verifier").map(|v| challenge(v)) == ch;
-                f.log.lock().push(format!("token code ok={ok}"));
-                if !ok {
-                    return json_resp(400, r#"{"error":"invalid_grant","error_description":"Invalid authorization code"}"#);
-                }
-                *f.valid_refresh.lock() = "rt-1".into();
-                return json_resp(200, TOKEN);
-            }
             Some("refresh_token") => {
                 let rt = form.get("refresh_token").cloned().unwrap_or_default();
                 if rt.is_empty() || rt != *f.valid_refresh.lock() {
@@ -308,8 +244,18 @@ async fn fake_spotify() -> (Arc<Fake>, String) {
     (fake, format!("http://{addr}"))
 }
 
+/// Options of an entry linked through the generic flow.
 fn options(base: &str) -> Map<String, Value> {
-    serde_json::from_value(json!({"client_id": "abc123", "redirect_uri": DEFAULT_REDIRECT_URI, "_test_accounts_url": format!("{base}/acc"), "_test_api_url": base})).unwrap()
+    serde_json::from_value(json!({"_test_accounts_url": format!("{base}/acc"), "_test_api_url": base})).unwrap()
+}
+
+/// Options of an entry linked by the former Spotify-only flow.
+fn legacy_options(base: &str, refresh: &str) -> Map<String, Value> {
+    let mut o = options(base);
+    for (k, v) in [("client_id", "abc123"), ("redirect_uri", LEGACY_REDIRECT_URI), ("refresh_token", refresh), ("display_name", "Bob"), ("user_id", "bob")] {
+        o.insert(k.into(), json!(v));
+    }
+    o
 }
 
 async fn wait_state(hub: &Arc<Hub>, id: &str, want: &str) -> crate::core::State {
@@ -327,18 +273,6 @@ async fn call(hub: &Arc<Hub>, id: &str, service: &str, data: Value) -> Result<Va
     owner.handle_service(hub.clone(), ServiceCall { domain: "media_player".into(), service: service.into(), entity_ids: vec![id.into()], data: data.as_object().cloned().unwrap_or_default(), context: Context::new() }).await
 }
 
-/// The pending entity's authorize URL → (state, challenge).
-fn link_params(hub: &Arc<Hub>, base: &str) -> (String, String, String) {
-    let st = hub.states.get("media_player.spotify_link_account").expect("pending entity");
-    assert_eq!(st.state, "unavailable");
-    assert_eq!(st.attributes["link_required"], true);
-    let url = st.attributes["authorize_url"].as_str().unwrap().to_owned();
-    assert!(url.starts_with(&format!("{base}/acc/authorize?")));
-    let u = url::Url::parse(&url).unwrap();
-    let q: std::collections::HashMap<String, String> = u.query_pairs().into_owned().collect();
-    (q["state"].clone(), q["code_challenge"].clone(), url)
-}
-
 fn entry_options(hub: &Arc<Hub>, entry_id: &str) -> Map<String, Value> {
     hub.storage.get::<ConfigEntry>(&format!("config_entries/{entry_id}")).unwrap().unwrap().options
 }
@@ -348,22 +282,15 @@ async fn e2e_link_poll_control_browse() {
     let (fake, base) = fake_spotify().await;
     let (hub, _d) = test_hub();
     let mgr = IntegrationManager::new(hub.clone());
-    let entry = mgr.create_entry(DOMAIN, "Spotify", options(&base)).await.unwrap();
-
-    // Pending authorization: link on the placeholder entity.
-    let (state, chal, _) = link_params(&hub, &base);
-    *fake.challenge.lock() = Some(chal);
-    assert!(call(&hub, "media_player.spotify_link_account", "media_play", json!({})).await.unwrap_err().to_string().contains("not linked"));
-    assert!(complete_authorization(&hub, &mgr, &state, "bad-code").await.is_err());
-    assert!(complete_authorization(&hub, &mgr, &state, "good-code").await.is_err(), "state is single-use");
-
-    // New link (the failed attempt consumed the pending one).
-    mgr.update_entry(&entry.entry_id, None, None, None).await.unwrap();
-    let (state, chal, _) = link_params(&hub, &base);
-    *fake.challenge.lock() = Some(chal);
-    let name = complete_authorization(&hub, &mgr, &state, "good-code").await.unwrap();
-    assert_eq!(name, "Jane Doe");
-    assert!(hub.states.get("media_player.spotify_link_account").is_none(), "placeholder removed");
+    // Not signed in: setup asks to Connect.
+    let e = mgr.create_entry(DOMAIN, "Spotify", options(&base)).await.unwrap_err();
+    assert!(format!("{e:#}").contains("Connect"), "{e:#}");
+    // What the generic OAuth2 flow leaves behind after the code exchange.
+    oauth2::set_credential(&hub, DOMAIN, &oauth2::AppCredential { client_id: "abc123".into(), client_secret: String::new() }).unwrap();
+    *fake.valid_refresh.lock() = "rt-1".into();
+    let exp = chrono::Utc::now().timestamp() + 3600;
+    oauth2::store_token(&hub, "sp1", &oauth2::Token { access_token: "at-1".into(), refresh_token: Some("rt-1".into()), expires_at: exp, ..Default::default() }).unwrap();
+    let entry = mgr.create_entry_with_id("sp1", DOMAIN, "Spotify", options(&base)).await.unwrap();
 
     let id = "media_player.spotify_jane_doe";
     let st = wait_state(&hub, id, "playing").await;
@@ -372,9 +299,8 @@ async fn e2e_link_poll_control_browse() {
     assert_eq!(st.attributes["user"], "janedoe");
     assert_eq!(st.attributes["product"], "premium");
     assert_eq!(st.attributes["friendly_name"], "Spotify Jane Doe");
-    // The reload refreshed with rt-1; the rotated token is persisted.
+    // The account is remembered; the token from the code exchange is used as is.
     let o = entry_options(&hub, &entry.entry_id);
-    assert_eq!(o["refresh_token"], "rt-2");
     assert_eq!(o["display_name"], "Jane Doe");
     assert_eq!(o["user_id"], "janedoe");
 
@@ -422,6 +348,7 @@ async fn e2e_link_poll_control_browse() {
     call(&hub, id, "media_play", json!({})).await.unwrap();
     // (A background poll may hit the 401 first; either way one refresh happens and the command goes through.)
     assert!(fake.refreshes.load(Ordering::SeqCst) > before);
+    assert_eq!(oauth2::token(&hub, "sp1").unwrap().refresh_token.as_deref(), Some("rt-2"), "rotated refresh token stored");
     let log2 = fake.log.lock().clone();
     assert!(log2.iter().any(|l| l.starts_with("401 ")));
     assert_eq!(log2.iter().rev().find(|l| l.starts_with("PUT") || l.starts_with("POST")).unwrap(), "PUT /v1/me/player/play");
@@ -449,78 +376,105 @@ async fn e2e_link_poll_control_browse() {
 }
 
 #[tokio::test]
-async fn e2e_pasted_redirect_url_links_the_entry() {
+async fn legacy_link_is_migrated_and_keeps_working() {
     let (fake, base) = fake_spotify().await;
     let (hub, _d) = test_hub();
     let mgr = IntegrationManager::new(hub.clone());
-    let entry = mgr.create_entry(DOMAIN, "Spotify", options(&base)).await.unwrap();
-    let (state, chal, _) = link_params(&hub, &base);
-    *fake.challenge.lock() = Some(chal);
-    let mut o = options(&base);
-    o.insert("authorization_response".into(), json!(format!("{DEFAULT_REDIRECT_URI}?code=good-code&state={state}")));
-    mgr.update_entry(&entry.entry_id, None, Some(o), None).await.unwrap();
-    let st = mgr.entry_status(&mgr.entries().into_iter().find(|e| e.entry_id == entry.entry_id).unwrap());
-    assert_eq!(st.state, "loaded", "{:?}", st.error);
-    let o = entry_options(&hub, &entry.entry_id);
-    assert!(o.get("authorization_response").is_none(), "pasted URL is cleared");
-    assert_eq!(o["display_name"], "Jane Doe");
-    wait_state(&hub, "media_player.spotify_jane_doe", "playing").await;
-    // The access token from the code exchange was used: no refresh needed yet.
-    assert_eq!(fake.refreshes.load(Ordering::SeqCst), 0);
+    // Stored by the former Spotify-only flow: refresh token + client in the options.
+    *fake.valid_refresh.lock() = "rt-legacy".into();
+    hub.storage.set("spotify/pending/0123456789abcdef0123456789abcdef", &json!({"entry_id": "old", "verifier": "v", "redirect_uri": LEGACY_REDIRECT_URI, "created": 0})).unwrap();
+    let entry = mgr.create_entry(DOMAIN, "Spotify", legacy_options(&base, "rt-legacy")).await.unwrap();
+    assert!(mgr.entry_status(&entry).error.is_none(), "{:?}", mgr.entry_status(&entry).error);
 
-    // A stale pasted URL fails clearly and is cleared too.
-    let mut o = entry_options(&hub, &entry.entry_id);
-    o.insert("authorization_response".into(), json!(format!("{DEFAULT_REDIRECT_URI}?code=good-code&state={state}")));
-    mgr.update_entry(&entry.entry_id, None, Some(o), None).await.unwrap();
-    let e = mgr.entries().into_iter().find(|e| e.entry_id == entry.entry_id).unwrap();
-    let st = mgr.entry_status(&e);
-    assert_eq!(st.state, "failed");
-    assert!(st.error.unwrap().contains("expired"));
-    assert!(e.options.get("authorization_response").is_none());
+    // Same entity as before; the first request refreshed with the legacy token.
+    let st = wait_state(&hub, "media_player.spotify_bob", "playing").await;
+    assert_eq!(st.attributes["media_title"], "Bohemian Rhapsody");
+    assert_eq!(fake.refreshes.load(Ordering::SeqCst), 1);
+    let t = oauth2::token(&hub, &entry.entry_id).unwrap();
+    assert_eq!(t.refresh_token.as_deref(), Some("rt-2"), "rotated token stored in the generic store");
+    assert_eq!(t.client_id.as_deref(), Some("abc123"), "pinned to the client it was issued to");
+    assert_eq!(oauth2::link_state(&hub, &entry.entry_id), "linked");
+    assert_eq!(oauth2::credential(&hub, DOMAIN).unwrap().client_id, "abc123", "Reconnect needs no new credentials");
+    let o = entry_options(&hub, &entry.entry_id);
+    for k in ["refresh_token", "client_id", "redirect_uri"] {
+        assert!(!o.contains_key(k), "{k} left in the options");
+    }
+    assert_eq!(o["display_name"], "Bob");
+    assert!(hub.storage.scan::<Value>("spotify/pending/").unwrap().is_empty());
+    call(&hub, "media_player.spotify_bob", "media_pause", json!({})).await.unwrap();
+
+    // A reload uses the migrated token as is.
+    mgr.update_entry(&entry.entry_id, None, None, None).await.unwrap();
+    wait_state(&hub, "media_player.spotify_bob", "playing").await;
+    assert_eq!(fake.refreshes.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
-async fn e2e_revoked_refresh_token_posts_a_new_link() {
+async fn legacy_link_refreshes_with_its_own_client() {
+    let (_fake, base) = fake_spotify().await;
+    let (hub, _d) = test_hub();
+    let mgr = IntegrationManager::new(hub.clone());
+    // Application credentials of another Spotify app are already stored: the
+    // migrated token still refreshes with the client it was issued to (the
+    // fake refuses any other client id).
+    oauth2::set_credential(&hub, DOMAIN, &oauth2::AppCredential { client_id: "other999".into(), client_secret: "s".into() }).unwrap();
+    *_fake.valid_refresh.lock() = "rt-legacy".into();
+    mgr.create_entry(DOMAIN, "Spotify", legacy_options(&base, "rt-legacy")).await.unwrap();
+    wait_state(&hub, "media_player.spotify_bob", "playing").await;
+    assert_eq!(oauth2::credential(&hub, DOMAIN).unwrap().client_id, "other999", "stored credentials untouched");
+}
+
+#[tokio::test]
+async fn legacy_migration_keeps_an_existing_generic_token() {
+    let (fake, base) = fake_spotify().await;
+    let (hub, _d) = test_hub();
+    let mgr = IntegrationManager::new(hub.clone());
+    *fake.valid_refresh.lock() = "rt-new".into();
+    let exp = chrono::Utc::now().timestamp() + 3600;
+    oauth2::store_token(&hub, "sp2", &oauth2::Token { access_token: "at-9".into(), refresh_token: Some("rt-new".into()), expires_at: exp, ..Default::default() }).unwrap();
+    mgr.create_entry_with_id("sp2", DOMAIN, "Spotify", legacy_options(&base, "rt-stale")).await.unwrap();
+    wait_state(&hub, "media_player.spotify_bob", "playing").await;
+    let t = oauth2::token(&hub, "sp2").unwrap();
+    assert_eq!((t.access_token.as_str(), t.refresh_token.as_deref()), ("at-9", Some("rt-new")));
+    assert_eq!(fake.refreshes.load(Ordering::SeqCst), 0);
+    assert!(!entry_options(&hub, "sp2").contains_key("refresh_token"));
+}
+
+#[tokio::test]
+async fn e2e_revoked_refresh_token_asks_to_reconnect() {
     let (fake, base) = fake_spotify().await;
     let (hub, _d) = test_hub();
     let mgr = IntegrationManager::new(hub.clone());
     *fake.valid_refresh.lock() = "rt-good".into();
-    let mut o = options(&base);
-    o.insert("refresh_token".into(), json!("rt-revoked"));
-    o.insert("display_name".into(), json!("Bob"));
-    mgr.create_entry(DOMAIN, "Spotify", o).await.unwrap();
-    let st = wait_state(&hub, "media_player.spotify_bob", "unavailable").await;
+    let entry = mgr.create_entry(DOMAIN, "Spotify", legacy_options(&base, "rt-revoked")).await.unwrap();
+    let mut st = wait_state(&hub, "media_player.spotify_bob", "unavailable").await;
     for _ in 0..50 {
-        if hub.states.get("media_player.spotify_bob").is_some_and(|s| s.attributes.contains_key("authorize_url")) {
+        if oauth2::link_state(&hub, &entry.entry_id) == "reauth_required" && st.attributes.contains_key("error") {
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
+        st = hub.states.get("media_player.spotify_bob").unwrap();
     }
-    let st = hub.states.get("media_player.spotify_bob").unwrap_or(st);
-    assert_eq!(st.attributes["link_required"], true);
-    assert!(st.attributes["authorize_url"].as_str().unwrap().contains("code_challenge="));
-    assert!(call(&hub, "media_player.spotify_bob", "media_play", json!({})).await.unwrap_err().to_string().contains("linked again"));
+    assert_eq!(oauth2::link_state(&hub, &entry.entry_id), "reauth_required");
+    assert!(st.attributes["error"].as_str().unwrap().contains("Reconnect"));
+    assert!(call(&hub, "media_player.spotify_bob", "media_play", json!({})).await.unwrap_err().to_string().contains("Reconnect"));
 }
 
 #[tokio::test]
 async fn rate_limit_is_surfaced_with_retry_after() {
     let (fake, base) = fake_spotify().await;
-    let c = Client::new(&format!("{base}/acc"), &base, "abc123", None);
+    let c = Client::new(&base);
     fake.rate_limit_once.store(true, Ordering::SeqCst);
     let e = c.call("at-1", Method::GET, "/v1/me/player", None).await.unwrap_err();
     assert_eq!(spotify_error(&e), Some(&SpotifyError::RateLimited(Duration::from_secs(1))));
     assert_eq!(c.call("at-1", Method::GET, "/v1/me/player", None).await.unwrap().unwrap()["is_playing"], true);
     assert!(c.call("at-1", Method::PUT, "/v1/me/player/pause", None).await.unwrap().is_none(), "204 → None");
-    let e = c.refresh("whatever").await.unwrap_err();
-    assert!(matches!(spotify_error(&e), Some(SpotifyError::AuthRevoked(_))));
-    assert!(!format!("{e:#}").contains("whatever"), "token not in error");
 }
 
 #[test]
-fn schema_marks_secrets() {
+fn schema_has_no_credentials() {
     let s = Spotify.config_schema();
-    for k in ["refresh_token", "client_secret", "authorization_response"] {
-        assert_eq!(s["properties"][k]["format"], "password", "{k}");
+    for k in ["refresh_token", "client_id", "client_secret", "authorization_response", "redirect_uri"] {
+        assert!(s["properties"].get(k).is_none(), "{k}: credentials live in the OAuth2 stores");
     }
-    assert_eq!(s["properties"]["redirect_uri"]["default"], DEFAULT_REDIRECT_URI);
 }

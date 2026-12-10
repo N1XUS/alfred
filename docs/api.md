@@ -285,6 +285,7 @@ Blueprint = { "domain": "automation"|"script", "path", "name", "description", "a
 | PUT/DELETE | `/api/application_credentials/:domain` | `{ "client_id","client_secret"? }` (admin; empty secret keeps the stored one) | `{}` |
 | POST | `/api/oauth2/:domain/authorize` | `{ "redirect_uri","entry_id"?,"title"?,"options"? }` (admin; `entry_id` = reconnect) | `{ "url" }`: provider consent page (PKCE, single-use 15-min `state`) |
 | GET | `/api/oauth2/callback` | `?code&state` (no session: `state` is the credential) | HTML "connected" page; entry created or reloaded |
+| GET | `/api/spotify/callback` | same as `/api/oauth2/callback` (alias for Spotify apps registered before the generic flow) | same |
 | POST | `/api/oauth2/complete` | `{ "url" }` (admin; the pasted redirect URL when the hub wasn't reachable there) | `ConfigEntry` |
 | POST | `/api/oauth2/:domain/device` | `{ "entry_id"?,"title"?,"options"? }` (admin; device-code integrations) | `{ "flow_id","user_code","verification_uri","verification_uri_complete"?,"interval","expires_in" }`; device code stays on the hub |
 | POST | `/api/oauth2/device/:flow_id` | — (admin; call every `interval` s; earlier calls don't reach the provider) | `{ "status":"pending","interval" }` or `{ "status":"done","entry" }`; 400 declined / expired |

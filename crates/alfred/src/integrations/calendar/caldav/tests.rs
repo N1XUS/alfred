@@ -39,7 +39,7 @@ async fn handle(State(s): State<Arc<Server>>, method: Method, uri: Uri, headers:
         ]),
         ("REPORT", "/dav/cal/user/family/") => {
             let files = s.files.lock();
-            let items: Vec<String> = files.iter().map(|(h, (etag, ics))| resp(h, &format!("<d:getetag>\"{etag}\"</d:getetag><c:calendar-data>{}</c:calendar-data>", crate::integrations::upnp::xml::escape(ics)))).collect();
+            let items: Vec<String> = files.iter().map(|(h, (etag, ics))| resp(h, &format!("<d:getetag>\"{etag}\"</d:getetag><c:calendar-data>{}</c:calendar-data>", crate::util::xml::escape(ics)))).collect();
             ms(&items)
         }
         ("PUT", p) => {

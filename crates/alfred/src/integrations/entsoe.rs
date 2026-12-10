@@ -8,7 +8,7 @@
 //! from [`super::prices`].
 
 use super::prices::{self, Feed, SensorSpec, Slot};
-use super::upnp::xml;
+use crate::util::xml;
 use super::{Integration, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
@@ -230,10 +230,9 @@ impl Calc {
 /// Status + body → (currency, slots). "No matching data" (e.g. tomorrow not
 /// published yet) is an empty result, not an error.
 fn parse_answer(status: u16, body: &str, calc: Calc) -> Result<(String, Vec<Slot>)> {
-    let root = xml::parse(body).ok();
+    let root = xml::parse_ci(body).ok();
     let reason = root.as_ref().filter(|r| r.name.eq_ignore_ascii_case("Acknowledgement_MarketDocument")).map(|r| {
-        let mut all = vec![];
-        r.find_all("Reason", &mut all);
+        let all = r.find_all("Reason");
         let text: Vec<&str> = all.iter().filter_map(|x| x.child_text("text")).filter(|t| !t.is_empty()).collect();
         if text.is_empty() {
             "no reason given".to_owned()

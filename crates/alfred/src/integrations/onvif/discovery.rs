@@ -5,7 +5,7 @@
 //!   Hello / Bye announcements without ever sending anything.
 
 use super::soap::random_uuid;
-use super::xml::{self, Element};
+use crate::util::xml::{self, Element};
 use anyhow::{Context as _, Result};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;

@@ -2,7 +2,7 @@
 //! with the device clock offset applied, HTTP digest fallback on 401, and
 //! SOAP Fault decoding. Passwords and credentialed URLs are never logged.
 
-use super::xml::{self, escape, Element};
+use crate::util::xml::{self, escape, Element};
 use crate::integrations::digest::DigestChallenge;
 use crate::integrations::camera::http::{clean, redact_url};
 use anyhow::{anyhow, bail, Result};

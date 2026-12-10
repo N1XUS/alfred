@@ -6,7 +6,9 @@
 //! - `POST /api/oauth2/{domain}/authorize`: `{redirect_uri, entry_id?, title?, options?}`
 //!   → `{url}`, the provider's consent page.
 //! - `GET /api/oauth2/callback?code=&state=`: provider redirect (no session:
-//!   the single-use `state` is the credential).
+//!   the single-use `state` is the credential). `GET /api/spotify/callback`
+//!   is an alias: Spotify apps registered before Spotify moved onto this flow
+//!   redirect there.
 //! - `POST /api/oauth2/complete`: `{url}`, the pasted redirect URL when the
 //!   browser could not reach the hub at the redirect URI.
 //! - `POST /api/oauth2/{domain}/device`: `{entry_id?, title?, options?}` →
@@ -32,6 +34,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/application_credentials/{domain}", put(set_credential).delete(delete_credential))
         .route("/api/oauth2/{domain}/authorize", post(authorize))
         .route("/api/oauth2/callback", get(callback))
+        .route("/api/spotify/callback", get(callback))
         .route("/api/oauth2/complete", post(complete))
         .route("/api/oauth2/{domain}/device", post(device_start))
         .route("/api/oauth2/device/{flow_id}", post(device_poll))

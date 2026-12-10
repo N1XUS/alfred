@@ -1,6 +1,6 @@
 //! UPnP device description (`<root><device>…`) parsing.
 
-use super::xml::{self, Element};
+use crate::util::xml::{self, Element};
 use anyhow::{anyhow, Result};
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -109,7 +109,7 @@ fn parse_device(e: &Element, base: &url::Url, location: &str) -> Device {
 
 /// Parse a description document fetched from `location`.
 pub fn parse(body: &str, location: &str) -> Result<Device> {
-    let root = xml::parse(body)?;
+    let root = xml::parse_ci(body)?;
     let loc = url::Url::parse(location).map_err(|_| anyhow!("invalid description URL"))?;
     let base = root.child_text("URLBase").filter(|b| !b.is_empty()).and_then(|b| url::Url::parse(b).ok()).unwrap_or(loc);
     let dev = root.child("device").ok_or_else(|| anyhow!("description without <device>"))?;

@@ -117,7 +117,7 @@ async fn connect_refresh_reauth_reconnect() {
     assert_eq!(link_state(&h, &entry.entry_id), "linked");
     let f = srv.forms.lock()[0].clone();
     assert_eq!(f["redirect_uri"], "http://127.0.0.1:8123/api/oauth2/callback");
-    assert_eq!(super::super::spotify::oauth::challenge(&f["code_verifier"]), q["code_challenge"]);
+    assert_eq!(super::challenge(&f["code_verifier"]), q["code_challenge"]);
     // Single use.
     assert!(complete(&m, &st, "good").await.unwrap_err().to_string().contains("expired"));
 
@@ -172,4 +172,28 @@ fn state_and_redirect_checks() {
     assert!(check_redirect_uri("javascript:alert(1)").is_err());
     assert!(check_redirect_uri("https://h/cb#frag").is_err());
     assert_eq!(check_redirect_uri(" https://h/cb ").unwrap(), "https://h/cb");
+}
+
+#[test]
+fn pkce_rfc7636_test_vector() {
+    // RFC 7636 appendix B.
+    assert_eq!(challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+    let v = new_verifier();
+    assert_eq!(v.len(), 64);
+    assert!(v.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b)));
+    assert_ne!(v, new_verifier());
+    let s = new_state();
+    assert!(valid_state(&s));
+    assert_ne!(s, new_state());
+}
+
+#[test]
+fn tokens_stored_before_client_pinning_still_load() {
+    let (h, _d) = hub();
+    h.storage.set("oauth2/tokens/e1", &serde_json::json!({"access_token": "a", "refresh_token": "r", "expires_at": 5})).unwrap();
+    let t = token(&h, "e1").unwrap();
+    assert_eq!((t.refresh_token.as_deref(), t.client_id), (Some("r"), None));
+    // Unpinned tokens are stored without the field.
+    store_token(&h, "e2", &Token { access_token: "a".into(), ..Default::default() }).unwrap();
+    assert!(h.storage.get::<Value>("oauth2/tokens/e2").unwrap().unwrap().get("client_id").is_none());
 }

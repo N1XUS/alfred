@@ -6,7 +6,7 @@
 //! [`Sub`] keeps one service subscribed: renews at half the granted timeout,
 //! resubscribes after a failed renewal.
 
-use super::xml;
+use crate::util::xml;
 use anyhow::{anyhow, bail, Result};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
@@ -79,9 +79,8 @@ pub fn dispatch(token: &str, sid: &str, seq: Option<u64>, body: &str) -> u16 {
 
 /// `<e:propertyset><e:property><Name>value</Name></e:property>…`.
 pub fn parse_property_set(body: &str) -> Vec<(String, String)> {
-    let Ok(root) = xml::parse(body) else { return vec![] };
-    let mut props = vec![];
-    root.find_all("property", &mut props);
+    let Ok(root) = xml::parse_ci(body) else { return vec![] };
+    let props = root.find_all("property");
     props.into_iter().flat_map(|p| p.children.iter().map(|c| (c.name.clone(), c.text.clone()))).collect()
 }
 
@@ -90,7 +89,7 @@ pub fn parse_property_set(body: &str) -> Vec<(String, String)> {
 /// channel="Master"`) are keyed `Volume` for Master and `Volume:<ch>` else.
 pub fn parse_last_change(xml_text: &str) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    let Ok(root) = xml::parse(xml_text) else { return out };
+    let Ok(root) = xml::parse_ci(xml_text) else { return out };
     let inst = root.children_named("InstanceID").find(|i| i.attr("val").unwrap_or("0") == "0").or_else(|| root.child("InstanceID"));
     let Some(inst) = inst else { return out };
     for c in &inst.children {

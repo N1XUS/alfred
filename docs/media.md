@@ -23,7 +23,7 @@ Local protocols only (except Spotify Web API / plex.tv PIN login). All players a
 - `GET /api/media_source/local_file/{token}/{name}`: token-signed, expiring file URL (Range supported) — what players fetch
 - `GET /api/media_source/proxy/{token}`: artwork proxy (LAN-only art / art needing auth headers)
 - `NOTIFY /api/upnp/notify/{token}`: GENA callback (token per subscription, SID checked, 412 otherwise)
-- `GET /api/spotify/callback`: OAuth redirect target
+- `GET /api/spotify/callback`: alias of `/api/oauth2/callback` (Spotify apps registered before the generic OAuth2 flow)
 - Service `media_player.browse_media` returns the same JSON (service response)
 
 ## Media sources
@@ -93,8 +93,9 @@ Local protocols only (except Spotify Web API / plex.tv PIN login). All players a
 
 ## Spotify (`spotify`)
 
-- Web API, OAuth2 PKCE with the user's own client id; refresh token saved as secret, rotated tokens persisted
-- Linking: setup posts a notification with the authorize link; redirect `http://127.0.0.1:8123/api/spotify/callback` (or https) — or paste the redirect URL into the entry
+- Web API; sign-in through the generic OAuth2 flow (Connect / Reconnect, PKCE) with the user's own Spotify app as application credentials (client id; no secret needed); tokens in the OAuth2 token store, rotated refresh tokens persisted
+- Redirect URI: `/api/oauth2/callback` or the alias `/api/spotify/callback` (Spotify accepts https or loopback IPs only), or paste the redirect URL
+- Links from the former Spotify-only flow (refresh token + client id in the entry options) migrate on load: token pinned to its client id, client id becomes the application credentials when none are stored; no re-linking
 - Player: Connect devices as `source_list`, transport, seek, volume, shuffle / repeat, `play_media` (spotify URIs, open.spotify.com links, `enqueue`)
 - `browse_media`: playlists, liked songs, saved albums, recently played, top artists / tracks
 - Limitations:

@@ -5,7 +5,7 @@ use super::device::*;
 use super::discovery::*;
 use super::events::*;
 use super::soap::*;
-use super::xml;
+use crate::util::xml;
 use super::*;
 use crate::core::{Context, Target};
 use crate::integrations::digest::{parse_params, DigestChallenge};
