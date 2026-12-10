@@ -16,26 +16,17 @@ import { ArrowLeft, LayoutTemplate, Play, Save, Sparkles, Trash2, Unplug, X } fr
 import { api, errorMessage } from "../api/client.ts";
 import { attempt, isAdmin } from "../api/store.ts";
 import { TraceTimeline } from "../components/TraceTimeline.tsx";
-import type { Action, Automation, AutomationMode, Blueprint, Condition, Dict, Recovery, Trace, Trigger } from "../api/types.ts";
+import type { Automation, Trace } from "../api/types.ts";
 import { BlueprintForm, cleanInputs, validateInputs } from "../components/BlueprintForm.tsx";
 import { LoadError, Loading, Panel, SectionTitle, FIELD, Loaded, useLoad } from "../components/common.tsx";
 import { confirm } from "../components/confirm.tsx";
-import { cleanStep, StepDatalists, StepList } from "../components/StepEditor.tsx";
+import { StepDatalists, StepList } from "../components/StepEditor.tsx";
 import { NumInput } from "../components/DateTimeInputs.tsx";
 import { dateTime, duration, relativeTime } from "../lib/format.ts";
 import { guardLeave, navigate, route } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
 import { JsonPane, createJsonMode } from "../components/JsonPane.tsx";
-
-const EMPTY: Automation = {
-  alias: "",
-  description: "",
-  enabled: true,
-  mode: "single",
-  triggers: [],
-  conditions: [],
-  actions: [],
-};
+import { createAutomationDraft, EMPTY } from "./automationDraft.ts";
 
 // ---------- editor ----------
 
@@ -46,23 +37,39 @@ export function AutomationEditor(props: { id: string | null }) {
   const saving = signal(false);
   const running = signal(false);
 
-  const alias = signal("");
-  const description = signal("");
-  const mode = signal<string>("single");
-  const enabled = signal(true);
-  // Recovery (outages): 0 = off.
-  const catchUpMin = signal(0);
-  const resumeMin = signal(0);
-  const retryCount = signal(0);
-  // Interval shown as a number + unit; stored in seconds.
-  const retryEvery = signal(1);
-  const retryUnit = signal<string>("min");
-  const lastTriggered = signal<string | null>(null);
-  const triggers = signal<Dict[]>([]);
-  const conditions = signal<Dict[]>([]);
-  const actions = signal<Dict[]>([]);
-  /** Bumped on every full load (fetch, AI draft, JSON tab) so the step lists re-create with fresh keys. */
-  const version = signal(0);
+  const {
+    alias,
+    description,
+    mode,
+    enabled,
+    catchUpMin,
+    resumeMin,
+    retryCount,
+    retryEvery,
+    retryUnit,
+    lastTriggered,
+    triggers,
+    conditions,
+    actions,
+    version,
+    bpPath,
+    bpInputs,
+    bpErrors,
+    blueprint,
+    bpError,
+    loadBlueprint,
+    loadInto,
+    build,
+  } = createAutomationDraft({
+    id: () => props.id,
+    onBlueprint: (bp) => {
+      if (alias()) return;
+      // Prefilling the name is not an edit of the user's.
+      const clean = base !== null && !isDirty();
+      alias.set(bp.name);
+      if (clean) markClean();
+    },
+  });
 
   const tab = signal<string>(q.get("tab") === "traces" && props.id ? "traces" : "visual");
   const json = createJsonMode<Automation>({
@@ -85,116 +92,6 @@ export function AutomationEditor(props: { id: string | null }) {
   const aiPrompt = signal("");
   const aiBusy = signal(false);
   const aiExplanation = signal("");
-
-  // Blueprint instance (`use_blueprint`): inputs form instead of the step editors.
-  const bpPath = signal<string | null>(null);
-  const bpInputs = signal<Dict>({});
-  const bpErrors = signal<Record<string, string>>({});
-  const blueprint = signal<Blueprint | null>(null);
-  const bpError = signal("");
-  const loadBlueprint = async (path: string) => {
-    if (blueprint()?.path === path) return;
-    blueprint.set(null);
-    bpError.set("");
-    try {
-      const bp = await api.blueprint("automation", path);
-      blueprint.set(bp);
-      if (!alias()) {
-        // Prefilling the name is not an edit of the user's.
-        const clean = base !== null && !isDirty();
-        alias.set(bp.name);
-        if (clean) markClean();
-      }
-    } catch (err) {
-      bpError.set(errorMessage(err));
-    }
-  };
-
-  // Fields the editor does not manage (e.g. `variables`) are kept and sent back on save.
-  let extra: Dict = {};
-  const loadInto = (a: Automation) => {
-    const {
-      id: _i,
-      alias: _a,
-      description: _d,
-      mode: _m,
-      enabled: _e,
-      triggers: _t,
-      conditions: _c,
-      actions: _x,
-      last_triggered: _l,
-      use_blueprint: ub,
-      recovery: rec,
-      ...rest
-    } = a;
-    // Derived from the blueprint: not kept for blueprint instances.
-    extra = rest as Dict;
-    if (ub) {
-      delete extra.variables;
-      delete extra.trigger_variables;
-    }
-    bpPath.set(ub?.path ?? null);
-    bpInputs.set({ ...(ub?.input ?? {}) });
-    bpErrors.set({});
-    if (ub) void loadBlueprint(ub.path);
-    alias.set(a.alias ?? "");
-    description.set(a.description ?? "");
-    mode.set(a.mode ?? "single");
-    enabled.set(a.enabled ?? true);
-    catchUpMin.set(rec?.catch_up_within_min ?? 0);
-    resumeMin.set(rec?.resume_within_min ?? 0);
-    retryCount.set(rec?.retry_attempts ?? 0);
-    const secs = rec?.retry_interval_s ?? 60;
-    retryUnit.set(secs % 60 === 0 ? "min" : "s");
-    retryEvery.set(secs % 60 === 0 ? secs / 60 : secs);
-    lastTriggered.set(a.last_triggered ?? null);
-    triggers.set((a.triggers ?? []) as Dict[]);
-    conditions.set((a.conditions ?? []) as Dict[]);
-    actions.set((a.actions ?? []) as Dict[]);
-    version.update((n) => n + 1);
-  };
-
-  const recovery = (): Recovery | undefined => {
-    const r: Recovery = {};
-    if (catchUpMin() > 0) r.catch_up_within_min = Math.round(catchUpMin());
-    if (resumeMin() > 0) r.resume_within_min = Math.round(resumeMin());
-    if (retryCount() > 0) {
-      r.retry_attempts = Math.round(retryCount());
-      const secs = Math.round(retryEvery() * (retryUnit() === "min" ? 60 : 1));
-      if (secs !== 60) r.retry_interval_s = secs;
-    }
-    return Object.keys(r).length ? r : undefined;
-  };
-
-  const build = (): Automation =>
-    bpPath()
-      ? {
-          ...extra,
-          ...(props.id ? { id: props.id } : {}),
-          alias: alias().trim(),
-          description: description().trim(),
-          enabled: enabled(),
-          mode: "single",
-          triggers: [],
-          conditions: [],
-          actions: [],
-          use_blueprint: { path: bpPath()!, input: cleanInputs(bpInputs()) },
-          recovery: recovery(),
-        }
-      : buildPlain();
-
-  const buildPlain = (): Automation => ({
-    ...extra,
-    ...(props.id ? { id: props.id } : {}),
-    alias: alias().trim(),
-    description: description().trim(),
-    enabled: enabled(),
-    mode: mode() as AutomationMode,
-    triggers: cleanStep(triggers()) as Trigger[],
-    conditions: cleanStep(conditions()) as Condition[],
-    actions: cleanStep(actions()) as Action[],
-    recovery: recovery(),
-  });
 
   // ---------- unsaved changes ----------
   /** `build()` as loaded / last saved; null until loaded (nothing to lose yet). */
