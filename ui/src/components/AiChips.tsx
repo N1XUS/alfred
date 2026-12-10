@@ -8,7 +8,7 @@ import { Button } from "@rivetjs/ui/button";
 import { Check, CircleCheck, Lightbulb, Settings2, ShieldAlert, Undo2, Workflow, X } from "lucide";
 import { aiApi, type UiHint } from "../api/mcp.ts";
 import { href } from "../router.ts";
-import { decideConfirmation } from "./McpConfirmations.tsx";
+import { decideConfirmation } from "../lib/approvals.ts";
 import { HousePlanCard } from "./HousePlanCard.tsx";
 import { attempt } from "../api/store.ts";
 

@@ -21,7 +21,8 @@ import { InterviewCard } from "../components/home/Interview.tsx";
 import { interview, interviewClosed, interviewFloor, loadInterview, restartInterview } from "../api/interview.ts";
 import { DeviceCard, DeviceRow, GlassCard, RoomCard } from "../components/home/Cards.tsx";
 import { Composer } from "../components/home/Composer.tsx";
-import { alerts, lightsOn, openings, summaryParts } from "../components/home/metrics.ts";
+import { alertCount, alerts, lightsOn, openings, summaryParts } from "../components/home/metrics.ts";
+import { inboxOpen, unreadMessages } from "../lib/inbox.ts";
 import { roomLiveMap, type RoomLive } from "../components/house/live.ts";
 import type { ViewMode } from "../components/house/geom.ts";
 import { webglTier } from "../components/house/tier.ts";
@@ -220,7 +221,7 @@ function InterviewWelcome(props: { onImport: () => void }) {
 function suggestions(empty: boolean): string[] {
   if (empty) return ["How do I describe my home?", "Find devices on my network", "What can Alfred do?"];
   const out: string[] = [];
-  if (alerts().length) out.push("What needs my attention?");
+  if (alertCount()) out.push("What needs my attention?");
   if (openings().length) out.push("Which windows are open?");
   if (lightsOn().length) out.push("Turn off all lights");
   if (heating()?.configured) out.push("How much did heating cost today?");
@@ -444,15 +445,22 @@ function CardFor(props: { c: NonNullable<CardState>; card: CardSignal; live: () 
   return (
     <ListCard
       title="Alerts"
-      subtitle={() => `${alerts().length} active`}
+      subtitle={() => `${alertCount()} active`}
       ids={() => alerts()}
-      empty="Nothing needs attention."
+      empty={unreadMessages().length ? "No alarms. Messages are in the inbox." : "Nothing needs attention."}
       onDevice={(id) => props.card.set({ kind: "device", id })}
       onClose={close}
       action={() => (
-        <Button size="sm" variant="secondary" class="rounded-full" onPress={() => void ask("What needs my attention at home right now?")}>
-          Ask Alfred
-        </Button>
+        <div class="flex flex-wrap gap-2">
+          {unreadMessages().length > 0 && (
+            <Button size="sm" variant="secondary" class="rounded-full" onPress={() => inboxOpen.set(true)}>
+              {unreadMessages().length === 1 ? "1 message" : `${unreadMessages().length} messages`}
+            </Button>
+          )}
+          <Button size="sm" variant="secondary" class="rounded-full" onPress={() => void ask("What needs my attention at home right now?")}>
+            Ask Alfred
+          </Button>
+        </div>
       )}
     />
   );
@@ -507,7 +515,7 @@ function SummaryCard(props: { card: CardSignal; live: () => Map<string, RoomLive
         <Show when={!!h()?.configured}>{row(Flame, "Heating", () => fmtPower(h()!.power_w, h()!.power_measured), "heating", () => (h()!.power_w > 50 ? "heat" : undefined))}</Show>
         {row(Lightbulb, "Lights", () => (lightsOn().length ? `${lightsOn().length} on` : "All off"), "lights", () => (lightsOn().length ? "warn" : undefined))}
         {row(DoorOpen, "Doors & windows", () => (openings().length ? `${openings().length} open` : "All closed"), "openings", () => (openings().length ? "warn" : undefined))}
-        <Show when={alerts().length > 0}>{row(BellRing, "Alerts", () => `${alerts().length}`, "alerts", () => "danger")}</Show>
+        <Show when={alertCount() > 0}>{row(BellRing, "Alerts", () => `${alertCount()}`, "alerts", () => (alerts().length ? "danger" : "warn"))}</Show>
         <Show when={(brief()?.total ?? 0) > 0 || (brief()?.attention.length ?? 0) > 0}>
           {row(
             Workflow,

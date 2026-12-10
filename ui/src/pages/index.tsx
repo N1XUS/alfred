@@ -103,6 +103,11 @@ const Heating = lazyComponent(
   (m) => chunkLoaded(m).Heating,
   lazyOpts,
 );
+const Media = lazyComponent(
+  () => import("./Media.tsx"),
+  (m) => chunkLoaded(m).Media,
+  lazyOpts,
+);
 const NotFound = lazyComponent(
   () => import("./NotFound.tsx"),
   (m) => chunkLoaded(m).NotFound,
@@ -117,50 +122,78 @@ const mountKey = computed(() => {
   return p === "/assistant" || p.startsWith("/assistant/") ? "/assistant" : p;
 });
 
-export const pageTitle = computed(() => {
-  const [a, b] = route().segments;
+export interface Crumb {
+  label: string;
+  /** Hash route of a parent page; plain text without one. */
+  href?: string;
+}
+
+export interface PageMeta {
+  title: string;
+  /** Where the page sits: its ancestors, shown in the top bar (never the page itself). */
+  trail: Crumb[];
+  /** The page renders its own heading (PageHeader / h1). Rule: a title is shown once: by the page when it has a
+   * heading, otherwise by the top bar after the trail. */
+  heading: boolean;
+}
+
+const adv = (group: string): Crumb[] => [{ label: "Advanced" }, { label: group }];
+
+function page(title: string, trail: Crumb[], heading = true): PageMeta {
+  return { title, trail, heading };
+}
+
+function meta(segments: string[]): PageMeta {
+  const [a, b] = segments;
   switch (a) {
     case undefined:
-      return "Home";
+      return page("Home", []);
     case "overview":
-      return "Dashboard";
-    case "entities":
-      return "Entities";
-    case "automations":
-      return b === "edit" || b === "new" ? "Automation editor" : "Automations";
-    case "blueprints":
-      return "Blueprints";
-    case "scripts":
-      return "Scripts & Scenes";
-    case "assistant":
-      return "Assistant";
-    case "energy":
-      return "Energy";
+      return page("Dashboard", adv("Views"), false);
     case "heating":
-      return "Heating";
+      return page("Heating", adv("Views"), false);
+    case "energy":
+      return page("Energy", adv("Views"));
+    case "media":
+      return page("Media", adv("Views"));
     case "logbook":
     case "history":
-      return "Logbook & History";
+      return page("Logbook & History", adv("Views"));
+    case "automations": {
+      if (b !== "edit" && b !== "new") return page("Automations", adv("Automation"));
+      return page("Automation editor", [...adv("Automation"), { label: "Automations", href: "#/automations" }]);
+    }
+    case "scripts":
+      return page("Scripts & Scenes", adv("Automation"));
+    case "blueprints":
+      return page("Blueprints", adv("Automation"));
+    case "assistant":
+      return page("Assistant", adv("Automation"), false);
+    case "entities":
+      return page("Entities", adv("Devices"));
     case "integrations":
-      return "Integrations & Plugins";
+      return page("Integrations & Plugins", adv("Devices"));
     case "zigbee":
-      return "Zigbee";
+      return page("Zigbee", adv("Devices"));
     case "bluetooth":
-      return "Bluetooth";
+      return page("Bluetooth", adv("Devices"));
     case "wifi-sensing":
-      return "Wi-Fi sensing";
+      return page("Wi-Fi sensing", adv("Devices"));
     case "zwave":
-      return "Z-Wave";
-    case "matter":
-      return "Matter";
-    case "settings":
-      return "Settings";
+    case "matter": {
+      return page(a === "zwave" ? "Z-Wave" : "Matter", [...adv("Devices"), { label: "Integrations", href: "#/integrations" }]);
+    }
     case "ai-mcp":
-      return "AI & MCP";
+      return page("AI & MCP", adv("Devices"));
+    case "settings":
+      return page("Settings", []);
     default:
-      return "Not found";
+      return page("Not found", []);
   }
-});
+}
+
+export const pageMeta = computed(() => meta(route().segments));
+export const pageTitle = computed(() => pageMeta().title);
 
 function render(p: string) {
   const segs = p.split("/").filter(Boolean).map(decodeURIComponent);
@@ -206,6 +239,8 @@ function render(p: string) {
       return <Settings tab={b} />;
     case "ai-mcp":
       return <McpPage />;
+    case "media":
+      return <Media />;
     default:
       return <NotFound />;
   }

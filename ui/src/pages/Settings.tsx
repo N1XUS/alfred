@@ -3,8 +3,7 @@ import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, lazyComponent } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
-import { ChevronLeft, ChevronRight, FileInput, Globe, House, KeyRound, MapPinned, Mic, Server, ShieldCheck, Sparkles, Users } from "lucide";
-import type { IconData } from "../lib/icons.ts";
+import { ChevronLeft, ChevronRight } from "lucide";
 import { user } from "../api/store.ts";
 import { lazyOptions, Loading, PageHeader } from "../components/common.tsx";
 import { chunkLoaded } from "../lib/chunks.ts";
@@ -17,89 +16,7 @@ import { AiSection } from "./settings/Ai.tsx";
 import { RemoteSection } from "./settings/Remote.tsx";
 import { SystemSection } from "./settings/System.tsx";
 import { AdminOnly } from "./settings/AdminOnly.tsx";
-
-type SectionId =
-  | "general"
-  | "areas"
-  | "users"
-  | "tokens"
-  | "security"
-  | "ai"
-  | "voice"
-  | "remote"
-  | "import"
-  | "system";
-const GROUPS: {
-  label: string;
-  items: { id: SectionId; label: string; hint: string; icon: IconData }[];
-}[] = [
-  {
-    label: "Home",
-    items: [
-      {
-        id: "general",
-        label: "General",
-        hint: "Name, location, units, theme",
-        icon: House,
-      },
-      {
-        id: "areas",
-        label: "Areas",
-        hint: "Rooms and floors",
-        icon: MapPinned,
-      },
-    ],
-  },
-  {
-    label: "People",
-    items: [
-      { id: "users", label: "Users", hint: "Who can sign in", icon: Users },
-      {
-        id: "tokens",
-        label: "Account & tokens",
-        hint: "Password, access tokens",
-        icon: KeyRound,
-      },
-      {
-        id: "security",
-        label: "Security",
-        hint: "Two-factor, failed sign-ins",
-        icon: ShieldCheck,
-      },
-    ],
-  },
-  {
-    label: "Assistant",
-    items: [
-      { id: "ai", label: "AI", hint: "Provider and model", icon: Sparkles },
-      { id: "voice", label: "Voice", hint: "Speech in and out", icon: Mic },
-    ],
-  },
-  {
-    label: "System",
-    items: [
-      {
-        id: "remote",
-        label: "Remote access",
-        hint: "Phones, HTTPS",
-        icon: Globe,
-      },
-      {
-        id: "import",
-        label: "Import",
-        hint: "From Home Assistant",
-        icon: FileInput,
-      },
-      {
-        id: "system",
-        label: "System",
-        hint: "Updates, backups, restart",
-        icon: Server,
-      },
-    ],
-  },
-];
-const SECTIONS = GROUPS.flatMap((g) => g.items);
+import { GROUPS, SECTIONS, type SectionId } from "./settings/sections.ts";
 
 const VoiceSection = lazyComponent(
   () => import("./Voice.tsx"),

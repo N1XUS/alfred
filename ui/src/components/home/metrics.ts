@@ -6,6 +6,7 @@ import { entity, entityIds } from "../../api/ws.ts";
 import { brief } from "../../lib/brief.ts";
 import { ideas } from "../../lib/ideas.ts";
 import { repairs } from "../../lib/repairs.ts";
+import { unreadMessages } from "../../lib/inbox.ts";
 import { money } from "../../lib/format.ts";
 
 const OPENING = new Set(["door", "window", "garage_door", "opening"]);
@@ -14,7 +15,6 @@ const ALERT = new Set(["problem", "smoke", "gas", "moisture", "safety", "carbon_
 // Id lists only change when entities are added / removed; the counts below read just the relevant entity signals.
 const lightIds = computed(() => entityIds().filter((id) => domainOf(id) === "light"));
 const binaryIds = computed(() => entityIds().filter((id) => domainOf(id) === "binary_sensor"));
-const notificationIds = computed(() => entityIds().filter((id) => domainOf(id) === "persistent_notification"));
 
 export const lightsOn = computed(() => lightIds().filter((id) => entity(id)()?.state === "on"));
 
@@ -25,13 +25,15 @@ export const openings = computed(() =>
   }),
 );
 
-export const alerts = computed(() => [
-  ...binaryIds().filter((id) => {
+/** Safety / problem sensors that are on (entity ids). */
+export const alerts = computed(() =>
+  binaryIds().filter((id) => {
     const st = entity(id)();
     return st?.state === "on" && ALERT.has(String(st.attributes.device_class ?? ""));
   }),
-  ...notificationIds(),
-]);
+);
+/** Everything the alerts glance counts: alert sensors + unread inbox messages (the hub's notification store). */
+export const alertCount = computed(() => alerts().length + unreadMessages().length);
 
 export const today = computed(() => {
   const h = heating();
@@ -55,8 +57,11 @@ export function summaryParts(occupiedRooms: number | null): SummaryPart[] {
   if (broken.length === 1) out.push({ key: "hub", text: broken[0]!.title, tone: "danger" });
   else if (broken.length > 1) out.push({ key: "hub", text: `${broken.length} hub problems`, tone: "danger" });
   const al = alerts();
-  if (al.length === 1) out.push({ key: "alerts", text: `${entityName(al[0]!)} needs attention`, tone: "danger" });
-  else if (al.length > 1) out.push({ key: "alerts", text: `${al.length} alerts`, tone: "danger" });
+  const msgs = unreadMessages();
+  if (al.length === 1 && !msgs.length) out.push({ key: "alerts", text: `${entityName(al[0]!)} needs attention`, tone: "danger" });
+  else if (al.length > 0) out.push({ key: "alerts", text: `${al.length + msgs.length} alerts`, tone: "danger" });
+  else if (msgs.length === 1) out.push({ key: "alerts", text: msgs[0]!.title, tone: "warn" });
+  else if (msgs.length > 1) out.push({ key: "alerts", text: `${msgs.length} messages`, tone: "warn" });
   const op = openings();
   if (op.length === 1) out.push({ key: "openings", text: `${entityName(op[0]!)} open`, tone: "warn" });
   else if (op.length > 1) out.push({ key: "openings", text: `${op.length} doors & windows open`, tone: "warn" });

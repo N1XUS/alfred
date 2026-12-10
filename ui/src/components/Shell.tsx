@@ -3,53 +3,32 @@
 // sidebar is a drawer (menu button), no bottom tab bar. The home route is full-bleed (house + composer).
 import { Icon } from "@rivetjs/kit/icon";
 import { computed } from "@rivetjs/reactivity";
-import { clientEffect, For, lazyComponent, Show } from "@rivetjs/runtime/dom";
+import { clientEffect, clientEvent, For, lazyComponent, Show } from "@rivetjs/runtime/dom";
 import { AppLayout } from "@rivetjs/ui/app-layout";
 import { Avatar } from "@rivetjs/ui/avatar";
 import { Dropdown } from "@rivetjs/ui/dropdown";
 import { Label } from "@rivetjs/ui/label";
 import { Sidebar, useSidebar } from "@rivetjs/ui/sidebar";
 import { Status } from "@rivetjs/ui/status";
-import {
-  Bluetooth,
-  Bot,
-  ChartLine,
-  Check,
-  ChevronsUpDown,
-  Clapperboard,
-  Flame,
-  House,
-  LayoutDashboard,
-  LayoutTemplate,
-  LogOut,
-  Monitor,
-  Moon,
-  Puzzle,
-  RadioTower,
-  ScrollText,
-  Settings,
-  Shapes,
-  Sparkles,
-  SquarePen,
-  Sun,
-  Wifi,
-  Wrench,
-  Workflow,
-  Zap,
-} from "lucide";
+import { Button } from "@rivetjs/ui/button";
+import { Bell, Check, ChevronRight, ChevronsUpDown, House, LogOut, Monitor, Moon, Search, Settings, SquarePen, Sun, Wrench } from "lucide";
 import { heating } from "../api/heating.ts";
 import { house, loadHouse } from "../api/house.ts";
-import { config, displayName, logout, user } from "../api/store.ts";
+import { config, displayName, isAdmin, logout, user } from "../api/store.ts";
 import { connection } from "../api/ws.ts";
-import { discoveredCount } from "../api/discovery.ts";
 import { activeId, conversations, loadConversations, newChat } from "../lib/chat.ts";
 import { chunkLoaded } from "../lib/chunks.ts";
 import type { IconData } from "../lib/icons.ts";
+import { inboxCount, inboxOpen, refreshNotifications } from "../lib/inbox.ts";
+import { ADVANCED, ADVANCED_GROUPS } from "../lib/nav.ts";
+import { refreshRepairs } from "../lib/repairs.ts";
+import { searchOpen } from "../lib/search.ts";
 import { setTheme, theme, type ThemeChoice } from "../lib/theme.ts";
 import { href, navigate, route, section } from "../router.ts";
-import { Pages, pageTitle } from "../pages/index.tsx";
+import { Pages, pageMeta } from "../pages/index.tsx";
 import { lazyOptions } from "./common.tsx";
 import { ConfirmHost } from "./confirm.tsx";
+import { onHubEvent, poll } from "./live.tsx";
 import { Tip } from "./Tip.tsx";
 
 // Overlays that are not needed for first paint: their own chunks, fetched right after the shell renders.
@@ -68,49 +47,17 @@ const McpConfirmations = lazyComponent(
   (m) => chunkLoaded(m).McpConfirmations,
   lazyOptions(() => null, "approvals"),
 );
+const InboxSheet = lazyComponent(
+  () => import("./Inbox.tsx"),
+  (m) => chunkLoaded(m).InboxSheet,
+  lazyOptions(() => null, "the inbox"),
+);
+const SearchPalette = lazyComponent(
+  () => import("./Search.tsx"),
+  (m) => chunkLoaded(m).SearchPalette,
+  lazyOptions(() => null, "search"),
+);
 
-interface NavItem {
-  id: string;
-  label: string;
-  icon: IconData;
-  href: string;
-  badge?: () => number;
-}
-
-/** Every legacy page: reachable, but folded under one "Advanced" entry. */
-const ADVANCED_GROUPS: { label: string; items: NavItem[] }[] = [
-  {
-    label: "Views",
-    items: [
-      { id: "overview", label: "Dashboard", icon: LayoutDashboard, href: "#/overview" },
-      { id: "heating", label: "Heating", icon: Flame, href: "#/heating" },
-      { id: "energy", label: "Energy", icon: Zap, href: "#/energy" },
-      { id: "media", label: "Media", icon: Clapperboard, href: "#/media" },
-      { id: "logbook", label: "Logbook & History", icon: ChartLine, href: "#/logbook" },
-    ],
-  },
-  {
-    label: "Automation",
-    items: [
-      { id: "automations", label: "Automations", icon: Workflow, href: "#/automations" },
-      { id: "scripts", label: "Scripts & Scenes", icon: ScrollText, href: "#/scripts" },
-      { id: "blueprints", label: "Blueprints", icon: LayoutTemplate, href: "#/blueprints" },
-      { id: "assistant", label: "Assistant", icon: Bot, href: "#/assistant" },
-    ],
-  },
-  {
-    label: "Devices",
-    items: [
-      { id: "entities", label: "Entities", icon: Shapes, href: "#/entities" },
-      { id: "integrations", label: "Integrations", icon: Puzzle, href: "#/integrations", badge: () => discoveredCount() },
-      { id: "zigbee", label: "Zigbee", icon: RadioTower, href: "#/zigbee" },
-      { id: "bluetooth", label: "Bluetooth", icon: Bluetooth, href: "#/bluetooth" },
-      { id: "wifi-sensing", label: "Wi-Fi sensing", icon: Wifi, href: "#/wifi-sensing" },
-      { id: "ai-mcp", label: "AI & MCP", icon: Sparkles, href: "#/ai-mcp" },
-    ],
-  },
-];
-const ADVANCED = ADVANCED_GROUPS.flatMap((g) => g.items);
 const ADVANCED_IDS = new Set([...ADVANCED.map((n) => n.id), "history", "zwave", "matter"]);
 
 function isCurrent(id: string): boolean {
@@ -231,6 +178,12 @@ function AdvancedNav() {
               </>
             ))}
           </Sidebar.MenuSub>
+        </Sidebar.MenuItem>
+        <Sidebar.MenuItem>
+          <Sidebar.MenuButton id="shell-settings" href="#/settings" tooltip="Settings" isCurrent={() => section() === "settings"} onPress={() => sb.setOpenMobile(false)}>
+            <Icon icon={Settings} size={16} />
+            <span>Settings</span>
+          </Sidebar.MenuButton>
         </Sidebar.MenuItem>
       </Sidebar.Menu>
     </Sidebar.Group>
@@ -385,10 +338,78 @@ function ConnectionHint() {
   );
 }
 
+/** Where the page sits: its ancestors as a breadcrumb (second-level pages link back to their parent). The title itself
+ * is shown here only when the page has no heading of its own: one title per page. */
+function TopBarTitle() {
+  const m = pageMeta;
+  return (
+    <div class="flex min-w-0 flex-1 items-center gap-1.5">
+      <nav aria-label="Breadcrumb" class="min-w-0">
+        <ol class="flex min-w-0 items-center gap-1 text-sm">
+          {() => {
+            const cur = m();
+            const crumbs = cur.heading ? cur.trail : [...cur.trail, { label: cur.title }];
+            return crumbs.map((c, i) => (
+              <li class={["flex min-w-0 items-center gap-1", i < crumbs.length - 2 && "hidden sm:flex"]}>
+                {i > 0 && <Icon icon={ChevronRight} size={12} class="shrink-0 text-muted" />}
+                {c.href ? (
+                  <a href={c.href} class="truncate text-muted hover:text-foreground">
+                    {c.label}
+                  </a>
+                ) : (
+                  <span class={["truncate", i === crumbs.length - 1 && !cur.heading ? "font-medium text-foreground" : "text-muted"]} aria-current={i === crumbs.length - 1 && !cur.heading ? "page" : undefined}>
+                    {c.label}
+                  </span>
+                )}
+              </li>
+            ));
+          }}
+        </ol>
+      </nav>
+    </div>
+  );
+}
+
+/** Search (opens the palette) and the inbox bell with its count. */
+function TopBarActions() {
+  return (
+    <div class="flex shrink-0 items-center gap-1">
+      <Tip label="Search (Ctrl K / ⌘K)" placement="bottom">
+        <Button id="shell-search" isIconOnly size="sm" variant="ghost" aria-label="Search" aria-keyshortcuts="Meta+K Control+K" onPress={() => searchOpen.set(true)}>
+          <Icon icon={Search} size={16} />
+        </Button>
+      </Tip>
+      <Tip label="Inbox" placement="bottom">
+        <Button
+          id="shell-inbox"
+          isIconOnly
+          size="sm"
+          variant="ghost"
+          class="relative"
+          aria-label={inboxCount() ? `Inbox, ${inboxCount()} need attention` : "Inbox"}
+          onPress={() => inboxOpen.set(true)}
+        >
+          <Icon icon={Bell} size={16} />
+          {inboxCount() > 0 && <span class="shell-badge" aria-hidden="true">{inboxCount() > 99 ? "99+" : inboxCount()}</span>}
+        </Button>
+      </Tip>
+    </div>
+  );
+}
+
 export function Shell() {
   const isHome = computed(() => section() === "");
   clientEffect(() => {
     void loadConversations();
+  });
+  // Inbox sources that live outside any page: messages (push) and repairs (admins, slow poll).
+  onHubEvent("persistent_notifications_updated", () => void refreshNotifications(), { refresh: true });
+  poll(5 * 60_000, () => void refreshRepairs(), { immediate: true, when: isAdmin });
+  // Ctrl K / ⌘K toggles search anywhere (also inside text fields: it is not a typing key).
+  clientEvent(document, "keydown", (e: KeyboardEvent) => {
+    if (e.key.toLowerCase() !== "k" || e.altKey || e.shiftKey || !(e.metaKey || e.ctrlKey)) return;
+    e.preventDefault();
+    searchOpen.set(!searchOpen());
   });
   return (
     <AppLayout
@@ -403,8 +424,9 @@ export function Shell() {
           <Tip label="Toggle sidebar" placement="bottom">
             <Sidebar.Trigger id="alfred-sidebar-trigger" class="hidden md:inline-flex" />
           </Tip>
-          <span class={["min-w-0 flex-1 truncate text-sm font-medium", isHome() ? "invisible" : "text-foreground"]}>{isHome() ? hubName() : pageTitle()}</span>
+          {isHome() ? <span class="min-w-0 flex-1" /> : <TopBarTitle />}
           <ConnectionHint />
+          <TopBarActions />
         </>
       )}
     >
@@ -415,6 +437,8 @@ export function Shell() {
       <ConfirmHost />
       <DiscoveryLive />
       <McpConfirmations placement="auto" />
+      {() => (inboxOpen() ? <InboxSheet /> : null)}
+      {() => (searchOpen() ? <SearchPalette /> : null)}
     </AppLayout>
   );
 }
