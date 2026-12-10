@@ -114,7 +114,7 @@ type HookFn = Arc<dyn Fn() -> BoxFut<()> + Send + Sync>;
 type EntryFn = Arc<dyn Fn(Entry) -> BoxFut<anyhow::Result<()>> + Send + Sync>;
 type FlowFn = Arc<dyn Fn(Flow) -> BoxFut<anyhow::Result<FlowResult>> + Send + Sync>;
 /// Per-flow (source, discovery, context).
-type FlowState = (String, Map<String, Value>, Arc<Mutex<Map<String, Value>>>);
+type FlowState = (String, Map<String, Value>, Arc<Mutex<Map<String, Value>>>, Option<Entry>);
 type DiagFn = Arc<dyn Fn(Option<Entry>) -> BoxFut<anyhow::Result<Value>> + Send + Sync>;
 type ResultHook = Box<dyn FnOnce(&Value) + Send>;
 
@@ -430,13 +430,18 @@ impl Entry {
 }
 
 /// One setup-flow step (v2, [`Plugin::on_flow`]).
+///
+/// `user` / `discovery` flows start at step `user`. Entry flows (`reauth`,
+/// `reconfigure`, `options`; declared in `plugin.toml` `entry_flows`) start at
+/// the step named like the source and carry [`Flow::entry`]; their
+/// `create_entry` result is merged into that entry's options (same id).
 #[derive(Debug, Clone)]
 pub struct Flow {
     /// Flow id.
     pub flow_id: String,
-    /// `user`, `discovery`, `reauth`, `reconfigure`.
+    /// `user`, `discovery`, `reauth`, `reconfigure`, `options`.
     pub source: String,
-    /// Step to run (`user` first).
+    /// Step to run (`user` first; entry flows: the source).
     pub step_id: String,
     /// `None` when the step is shown, the submitted values when submitted.
     pub input: Option<Map<String, Value>>,
@@ -446,6 +451,18 @@ pub struct Flow {
     pub entries: Vec<Value>,
     /// Scratch state kept between the steps of this flow.
     pub context: Arc<Mutex<Map<String, Value>>>,
+    /// Entry flows: the entry being changed.
+    pub entry: Option<Entry>,
+}
+
+/// Error for rejected credentials: the hub marks the entry
+/// `reauth_required` (no retries) and asks the user to Reconnect.
+pub fn auth_failed(message: impl std::fmt::Display) -> anyhow::Error {
+    anyhow::anyhow!("reauth required: {message}")
+}
+
+fn token_of(v: Value) -> anyhow::Result<String> {
+    v.get("access_token").and_then(Value::as_str).map(str::to_owned).ok_or_else(|| anyhow::anyhow!("hub returned no access_token"))
 }
 
 impl Flow {
@@ -869,6 +886,30 @@ impl Plugin {
             return Ok(json!({ "count": n, "errors": [] }));
         }
         self.request("set_states", json!({ "states": states })).await
+    }
+
+    /// Fresh OAuth2 access token of one of this plugin's entries (manifest
+    /// `[oauth2]`). The hub refreshes and stores tokens; the refresh token and
+    /// client secret never reach the plugin. `force_refresh` after a 401.
+    pub async fn oauth2_token(&self, entry_id: &str, force_refresh: bool) -> anyhow::Result<String> {
+        let mut p = json!({ "entry_id": entry_id });
+        if force_refresh {
+            p["force_refresh"] = json!(true);
+        }
+        token_of(self.request("oauth2_token", p).await?)
+    }
+
+    /// Access token of a setup flow after the hub's sign-in step (to look up
+    /// the account before creating the entry).
+    pub async fn flow_oauth2_token(&self, flow: &Flow) -> anyhow::Result<String> {
+        token_of(self.request("oauth2_token", json!({ "flow_id": flow.flow_id })).await?)
+    }
+
+    /// A running entry's credentials stopped working: the hub marks it
+    /// `reauth_required` and asks the user to Reconnect.
+    pub async fn request_reauth(&self, entry_id: &str, message: &str) -> anyhow::Result<()> {
+        self.request("request_reauth", json!({ "entry_id": entry_id, "message": message })).await?;
+        Ok(())
     }
 
     /// Register (or re-register) an entity.
@@ -1382,18 +1423,20 @@ impl Plugin {
                 let h = self.inner.flow.read().unwrap().clone().ok_or_else(|| not_handled("on_flow"))?;
                 let flow_id = params.get("flow_id").and_then(Value::as_str).unwrap_or_default().to_owned();
                 let entries = params.get("entries").and_then(Value::as_array).cloned().unwrap_or_default();
-                let (source, discovery, context) = if method == "flow_start" {
+                let (source, discovery, context, entry) = if method == "flow_start" {
                     let src = params.get("source").and_then(Value::as_str).unwrap_or("user").to_owned();
                     let disc = params.get("discovery").and_then(Value::as_object).cloned().unwrap_or_default();
                     let ctx = Arc::new(Mutex::new(Map::new()));
-                    self.inner.flows.lock().unwrap().insert(flow_id.clone(), (src.clone(), disc.clone(), ctx.clone()));
-                    (src, disc, ctx)
+                    let entry = params.get("entry").filter(|e| e.is_object()).and_then(|e| serde_json::from_value::<Entry>(e.clone()).ok());
+                    self.inner.flows.lock().unwrap().insert(flow_id.clone(), (src.clone(), disc.clone(), ctx.clone(), entry.clone()));
+                    (src, disc, ctx, entry)
                 } else {
                     self.inner.flows.lock().unwrap().get(&flow_id).cloned().ok_or_else(|| RpcError::new(INVALID_PARAMS, "unknown flow (plugin restarted?)"))?
                 };
-                let step_id = if method == "flow_start" { "user".to_owned() } else { params.get("step_id").and_then(Value::as_str).unwrap_or_default().to_owned() };
+                let first = if method == "flow_start" { "user" } else { "" };
+                let step_id = params.get("step_id").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(first).to_owned();
                 let input = params.get("input").and_then(Value::as_object).cloned();
-                let r = h(Flow { flow_id: flow_id.clone(), source, step_id, input, discovery, entries, context }).await?;
+                let r = h(Flow { flow_id: flow_id.clone(), source, step_id, input, discovery, entries, context, entry }).await?;
                 if matches!(r, FlowResult::CreateEntry { .. } | FlowResult::Abort { .. }) {
                     self.inner.flows.lock().unwrap().remove(&flow_id);
                 }
@@ -1554,6 +1597,50 @@ mod tests {
         send(json!({"jsonrpc": "2.0", "id": 9, "method": "unload_entry", "params": {"entry_id": "e1"}}));
         next_json(&mut rx).await;
         assert!(p.entries().is_empty());
+    }
+
+    #[tokio::test]
+    async fn entry_flows_and_oauth_tokens() {
+        let p = Plugin::new();
+        let mut rx = take_out(&p);
+        p.on_flow(|f| async move {
+            let title = f.entry.as_ref().map(|e| e.title.clone()).unwrap_or_default();
+            Ok(match (f.source.as_str(), f.step_id.as_str()) {
+                ("reconfigure", "reconfigure") => FlowResult::create(title, json!({ "host": "new" })),
+                (s, st) => FlowResult::abort(format!("{s}/{st}")),
+            })
+        });
+        let mut init = None::<fn(Plugin, Value) -> std::future::Ready<anyhow::Result<()>>>;
+        p.handle_line(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"api": 2}}).to_string(), &mut init);
+        next_json(&mut rx).await;
+        let entry = json!({"entry_id": "e1", "title": "Box", "options": {"host": "old"}});
+        p.handle_line(&json!({"jsonrpc": "2.0", "id": 2, "method": "flow_start", "params": {"flow_id": "f1", "source": "reconfigure", "step_id": "reconfigure", "entry": entry}}).to_string(), &mut init);
+        assert_eq!(next_json(&mut rx).await["result"], json!({"type": "create_entry", "title": "Box", "data": {"host": "new"}}));
+        // Older hubs send no step_id: `user`.
+        p.handle_line(&json!({"jsonrpc": "2.0", "id": 3, "method": "flow_start", "params": {"flow_id": "f2", "source": "user"}}).to_string(), &mut init);
+        assert_eq!(next_json(&mut rx).await["result"]["reason"], "user/user");
+
+        // Token requests: entry (forced refresh) and flow; only the access token comes back.
+        let q = p.clone();
+        let t = tokio::spawn(async move { q.oauth2_token("e1", true).await });
+        let req = next_json(&mut rx).await;
+        assert_eq!((req["method"].as_str(), &req["params"]), (Some("oauth2_token"), &json!({"entry_id": "e1", "force_refresh": true})));
+        p.handle_line(&json!({"jsonrpc": "2.0", "id": req["id"], "result": {"access_token": "a1", "token_type": "Bearer", "expires_at": 9}}).to_string(), &mut init);
+        assert_eq!(t.await.unwrap().unwrap(), "a1");
+        let q = p.clone();
+        let flow = Flow { flow_id: "f9".into(), source: "user".into(), step_id: "user".into(), input: None, discovery: Map::new(), entries: vec![], context: Default::default(), entry: None };
+        let t = tokio::spawn(async move { q.flow_oauth2_token(&flow).await });
+        let req = next_json(&mut rx).await;
+        assert_eq!(req["params"], json!({"flow_id": "f9"}));
+        p.handle_line(&json!({"jsonrpc": "2.0", "id": req["id"], "error": {"code": -32000, "message": "flow f9 has no sign-in (yet)"}}).to_string(), &mut init);
+        assert!(t.await.unwrap().unwrap_err().to_string().contains("no sign-in"));
+        let q = p.clone();
+        let t = tokio::spawn(async move { q.request_reauth("e1", "401 from cloud").await });
+        let req = next_json(&mut rx).await;
+        assert_eq!((req["method"].as_str(), &req["params"]), (Some("request_reauth"), &json!({"entry_id": "e1", "message": "401 from cloud"})));
+        p.handle_line(&json!({"jsonrpc": "2.0", "id": req["id"], "result": {}}).to_string(), &mut init);
+        t.await.unwrap().unwrap();
+        assert!(auth_failed("bad key").to_string().starts_with("reauth required"));
     }
 
     #[test]
