@@ -1,17 +1,17 @@
 // Automations list: enable toggle, run now, last triggered, edit / delete.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
-import { clientEffect, For } from "@rivetjs/runtime/dom";
+import { For } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { Dropdown } from "@rivetjs/ui/dropdown";
 import { SearchField } from "@rivetjs/ui/search-field";
 import { Switch } from "@rivetjs/ui/switch";
 import { EllipsisVertical, LayoutTemplate, Play, Plus, Sparkles, Workflow } from "lucide";
-import { api, errorMessage } from "../api/client.ts";
+import { api } from "../api/client.ts";
 import { attempt, isAdmin } from "../api/store.ts";
 import type { Automation } from "../api/types.ts";
-import { Empty, LoadError, Loading, PageHeader, FIELD_CLASS } from "../components/common.tsx";
+import { Empty, Loaded, PageHeader, FIELD_CLASS, useLoad } from "../components/common.tsx";
 import { confirm } from "../components/confirm.tsx";
 import { SmartAutomations } from "../components/SmartAutomations.tsx";
 import { Tip } from "../components/Tip.tsx";
@@ -20,22 +20,9 @@ import { href, navigate } from "../router.ts";
 import { describeTrigger } from "./automationText.ts";
 
 export function Automations(_props: Record<string, never> = {}) {
-  const list = signal<Automation[] | null>(null);
-  const error = signal("");
+  const loader = useLoad(() => api.automations());
+  const list = loader.data;
   const query = signal("");
-
-  const load = async () => {
-    error.set("");
-    try {
-      list.set(await api.automations());
-    } catch (err) {
-      error.set(errorMessage(err));
-      if (!list()) list.set([]);
-    }
-  };
-  clientEffect(() => {
-    void load();
-  });
 
   const filtered = computed(() => {
     const q = query().trim().toLowerCase();
@@ -69,12 +56,11 @@ export function Automations(_props: Record<string, never> = {}) {
           </>
         }
       />
-      {() =>
-        list() === null ? (
-          <Loading label="Loading automations…" />
-        ) : error() && !list()!.length ? (
-          <LoadError message={error()} onRetry={load} />
-        ) : !list()!.length ? (
+      <Loaded
+        of={loader}
+        label="Loading automations…"
+        keepData
+        empty={() => (
           <Empty
             icon={Workflow}
             title="No automations yet"
@@ -86,7 +72,9 @@ export function Automations(_props: Record<string, never> = {}) {
               </Button>
             }
           />
-        ) : (
+        )}
+      >
+        {() => (
           <div class="flex flex-col gap-4">
             <SearchField value={query} aria-label="Search automations" class={`${FIELD_CLASS.searchField} max-w-md`}>
               <SearchField.Group>
@@ -102,9 +90,9 @@ export function Automations(_props: Record<string, never> = {}) {
             </ul>
             {!filtered().length && <p class="py-6 text-center text-sm text-muted">No automation matches “{query()}”.</p>}
           </div>
-        )
-      }
-      <SmartAutomations onCreated={() => void load()} />
+        )}
+      </Loaded>
+      <SmartAutomations onCreated={() => void loader.reload()} />
     </div>
   );
 }

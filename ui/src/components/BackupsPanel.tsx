@@ -2,7 +2,7 @@
 // archives (download, restore, delete), "Back up now" and uploading an archive from another device to restore it.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
-import { clientEffect, For, ref } from "@rivetjs/runtime/dom";
+import { For, ref } from "@rivetjs/runtime/dom";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
@@ -16,7 +16,7 @@ import { api, downloadBackup, errorMessage } from "../api/client.ts";
 import { attempt } from "../api/store.ts";
 import type { BackupConfigPatch, BackupInfo, BackupsOverview } from "../api/types.ts";
 import { bytes, dateTime, relativeTime } from "../lib/format.ts";
-import { FIELD, LoadError, Loading, Panel } from "./common.tsx";
+import { FIELD, Panel, Loaded, useLoad } from "./common.tsx";
 import { confirm } from "./confirm.tsx";
 import { NumInput } from "./DateTimeInputs.tsx";
 import { Pick } from "./Pick.tsx";
@@ -26,8 +26,8 @@ const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Satur
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function BackupsPanel() {
-  const data = signal<BackupsOverview | null>(null);
-  const error = signal("");
+  const loader = useLoad(() => api.backups(), { onLoad: (o) => seed(o) });
+  const { data, reload: load } = loader;
   const busy = signal<"" | "saving" | "backing-up" | "uploading">("");
   const restoring = signal<BackupInfo | null>(null);
   const restoreOpen = signal(false);
@@ -64,17 +64,6 @@ export function BackupsPanel() {
     davUser.set(c.webdav?.username ?? "");
     davPw.set("");
   };
-  const load = async () => {
-    error.set("");
-    try {
-      seed(await api.backups());
-    } catch (err) {
-      error.set(errorMessage(err));
-    }
-  };
-  clientEffect(() => {
-    void load();
-  });
 
   const save = async () => {
     const body: BackupConfigPatch = {
@@ -228,12 +217,8 @@ export function BackupsPanel() {
           </div>
           {statusChip}
         </div>
-        {() =>
-          error() ? (
-            <LoadError message={error()} onRetry={load} />
-          ) : !data() ? (
-            <Loading />
-          ) : (
+        <Loaded of={loader}>
+          {() => (
             <>
               {() => {
                 const s = data()!.status;
@@ -446,8 +431,8 @@ export function BackupsPanel() {
                 }
               </div>
             </>
-          )
-        }
+          )}
+        </Loaded>
       </div>
       <Modal.Content isOpen={restoreOpen} size="sm" isDismissable={!restoreBusy()}>
         <Modal.Header>

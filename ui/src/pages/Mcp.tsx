@@ -1,7 +1,7 @@
 // Settings → AI & MCP: endpoint URLs, "Connect Claude" snippets, MCP tokens (one create dialog) and the audit log.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
-import { clientEffect, For } from "@rivetjs/runtime/dom";
+import { For } from "@rivetjs/runtime/dom";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
@@ -14,11 +14,10 @@ import { Table } from "@rivetjs/ui/table";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
 import { Bot, Copy, Globe, House, KeyRound, Plus, RefreshCw, ShieldCheck, Sparkles, Trash2 } from "lucide";
-import { errorMessage } from "../api/client.ts";
 import { copyText, mcpApi, scopeLabel, type McpAuditRow, type McpAuditStatus, type McpInfo, type McpScope, type McpToken } from "../api/mcp.ts";
 import { attempt, isAdmin } from "../api/store.ts";
 import { confirm } from "../components/confirm.tsx";
-import { FIELD, LoadError, Loading, PageHeader, Panel } from "../components/common.tsx";
+import { FIELD, PageHeader, Panel, Loaded, useLoad } from "../components/common.tsx";
 import { dateTime, relativeTime, timeOnly } from "../lib/format.ts";
 import { Tip } from "../components/Tip.tsx";
 
@@ -43,36 +42,18 @@ export function McpPage() {
 }
 
 function McpSection() {
-  const info = signal<McpInfo | null>(null);
-  const error = signal("");
-  const load = async () => {
-    error.set("");
-    try {
-      info.set(await mcpApi.info());
-    } catch (err) {
-      error.set(errorMessage(err));
-    }
-  };
-  clientEffect(() => {
-    void load();
-  });
+  const info = useLoad(() => mcpApi.info());
 
   return (
     <div class="flex flex-col gap-5">
-      {() =>
-        error() ? (
-          <LoadError message={error()} onRetry={load} />
-        ) : !info() ? (
-          <Loading />
-        ) : (
-          untrack(() => (
-            <>
-              <EndpointPanel info={info()!} />
-              <ConnectPanel info={info()!} />
-            </>
-          ))
-        )
-      }
+      <Loaded of={info}>
+        {(i) => (
+          <>
+            <EndpointPanel info={i()} />
+            <ConnectPanel info={i()} />
+          </>
+        )}
+      </Loaded>
       <TokensPanel />
       {isAdmin() && <AuditPanel />}
     </div>
@@ -216,22 +197,9 @@ function Snippet(props: { code: string; language: string }) {
 // ---------------- tokens ----------------
 
 function TokensPanel() {
-  const list = signal<McpToken[] | null>(null);
-  const error = signal("");
+  const loader = useLoad(() => mcpApi.tokens());
+  const list = loader.data;
   const open = signal(false);
-
-  const load = async () => {
-    error.set("");
-    try {
-      list.set(await mcpApi.tokens());
-    } catch (err) {
-      error.set(errorMessage(err));
-      list.set([]);
-    }
-  };
-  clientEffect(() => {
-    void load();
-  });
 
   const revoke = async (t: McpToken) => {
     const yes = await confirm({
@@ -256,16 +224,10 @@ function TokensPanel() {
           New token
         </Button>
       </div>
-      {() =>
-        list() === null ? (
-          <Loading />
-        ) : error() ? (
-          <LoadError message={error()} onRetry={load} />
-        ) : !list()!.length ? (
-          <p class="py-2 text-sm text-muted">No agents connected yet.</p>
-        ) : (
+      <Loaded of={loader} empty={() => <p class="py-2 text-sm text-muted">No agents connected yet.</p>}>
+        {(tokens) => (
           <ul class="-mx-1 divide-y divide-separator">
-            <For each={list()!} by={(t) => t.id}>
+            <For each={tokens()} by={(t) => t.id}>
               {(t) => (
                 <li class="flex items-center gap-3 px-1 py-2.5">
                   <Icon icon={t().kind === "oauth_access" ? ShieldCheck : KeyRound} size={18} class="shrink-0 text-muted" />
@@ -289,9 +251,9 @@ function TokensPanel() {
               )}
             </For>
           </ul>
-        )
-      }
-      <CreateTokenModal open={open} onCreated={() => void load()} />
+        )}
+      </Loaded>
+      <CreateTokenModal open={open} onCreated={() => void loader.reload()} />
     </Panel>
   );
 }
@@ -442,23 +404,16 @@ function who(r: McpAuditRow): string {
 }
 
 function AuditPanel() {
-  const rows = signal<McpAuditRow[] | null>(null);
-  const error = signal("");
   const busy = signal(false);
-  const load = async () => {
-    error.set("");
+  const loader = useLoad(async () => {
     busy.set(true);
     try {
-      rows.set(await mcpApi.audit(100));
-    } catch (err) {
-      error.set(errorMessage(err));
+      return await mcpApi.audit(100);
     } finally {
       busy.set(false);
     }
-  };
-  clientEffect(() => {
-    void load();
   });
+  const { data: rows, reload: load } = loader;
   const items = computed(() => rows() ?? []);
 
   return (
@@ -474,15 +429,8 @@ function AuditPanel() {
           </Button>
         </Tip>
       </div>
-      {() =>
-        error() ? (
-          <LoadError message={error()} onRetry={load} />
-        ) : rows() === null ? (
-          <Loading />
-        ) : !rows()!.length ? (
-          <p class="py-2 text-sm text-muted">No tool calls yet.</p>
-        ) : (
-          untrack(() => (
+      <Loaded of={loader} empty={() => <p class="py-2 text-sm text-muted">No tool calls yet.</p>}>
+        {() => (
             <Table>
               <Table.ScrollContainer>
                 <Table.Content aria-label="MCP activity" class="min-w-[640px]">
@@ -525,9 +473,8 @@ function AuditPanel() {
                 </Table.Content>
               </Table.ScrollContainer>
             </Table>
-          ))
-        )
-      }
+        )}
+      </Loaded>
     </Panel>
   );
 }

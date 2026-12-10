@@ -12,6 +12,8 @@ import { EmptyState } from "@rivetjs/ui/empty-state";
 import { Spinner } from "@rivetjs/ui/spinner";
 import { CircleAlert, RefreshCw } from "lucide";
 import { clientEffect } from "@rivetjs/runtime/dom";
+import { computed, signal, untrack, type Signal } from "@rivetjs/reactivity";
+import { errorMessage } from "../api/client.ts";
 import type { IconData } from "../lib/icons.ts";
 import { isChunkLoadError, recoverFromChunkError } from "../lib/chunks.ts";
 
@@ -116,4 +118,78 @@ export function lazyOptions(fallback: () => Content, what?: string) {
     fallback,
     error: (err: unknown) => <LazyLoadError error={err} what={what} />,
   };
+}
+
+/** Data loaded once on mount: `data` is null until the first answer, `error` the last failure ("" when none). */
+export interface Load<T> {
+  data: Signal<T | null>;
+  error: Signal<string>;
+  /** Fetch again; a failure keeps the previous data (unless `clear`). */
+  reload: () => Promise<void>;
+}
+
+/**
+ * Load `fetch()` (untracked) when the component mounts (component body only). `onLoad` sees each fresh value;
+ * `clear` drops the old data while reloading (the loading view shows again).
+ */
+export function useLoad<T>(fetch: () => Promise<T>, opts: { onLoad?: (v: T) => void; clear?: boolean } = {}): Load<T> {
+  const data = signal<T | null>(null);
+  const error = signal("");
+  const reload = async () => {
+    if (opts.clear) data.set(null);
+    error.set("");
+    try {
+      const v = await untrack(fetch);
+      data.set(v);
+      opts.onLoad?.(v);
+    } catch (err) {
+      error.set(errorMessage(err));
+    }
+  };
+  clientEffect(() => {
+    void reload();
+  });
+  return { data, error, reload };
+}
+
+/**
+ * Loading / error / empty / content views of a `useLoad`. A failed load shows `LoadError` (Retry reloads); with
+ * `keepData` a failed reload keeps showing data already loaded unless it is empty. `empty` renders when
+ * `isEmpty` (default: an empty array) holds. `children` gets the loaded value as an accessor.
+ */
+export function Loaded<T>(props: {
+  of: Load<T>;
+  label?: string;
+  keepData?: boolean;
+  isEmpty?: (v: T) => boolean;
+  empty?: () => Content;
+  children: (v: () => T) => Content;
+}) {
+  const isEmpty = (v: T) => (props.isEmpty ? props.isEmpty(v) : Array.isArray(v) && v.length === 0);
+  const state = computed(() => {
+    const v = props.of.data();
+    const e = props.of.error();
+    if (v === null) return e ? "error" : "loading";
+    if (e && (!props.keepData || isEmpty(v))) return "error";
+    return props.empty && isEmpty(v) ? "empty" : "ready";
+  });
+  const value = () => props.of.data() as T;
+  return (
+    <>
+      {() => {
+        const s = state();
+        return untrack(() =>
+          s === "error" ? (
+            <LoadError message={props.of.error()} onRetry={() => void props.of.reload()} />
+          ) : s === "loading" ? (
+            <Loading label={props.label} />
+          ) : s === "empty" ? (
+            props.empty!()
+          ) : (
+            props.children(value)
+          ),
+        );
+      }}
+    </>
+  );
 }

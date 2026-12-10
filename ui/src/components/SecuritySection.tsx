@@ -2,7 +2,7 @@
 // for admins, login sources that are being slowed down after failed sign-ins.
 import { Icon } from "@rivetjs/kit/icon";
 import { signal, untrack } from "@rivetjs/reactivity";
-import { clientEffect, For } from "@rivetjs/runtime/dom";
+import { For } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { Modal } from "@rivetjs/ui/modal";
@@ -10,10 +10,10 @@ import { QRCode } from "@rivetjs/ui/qr-code";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
 import { Copy, Download, House, KeyRound, Plus, RefreshCw, ShieldCheck, ShieldOff, Unlock, X } from "lucide";
-import { api, errorMessage } from "../api/client.ts";
+import { api } from "../api/client.ts";
 import { attempt, isAdmin, user } from "../api/store.ts";
-import type { BlockedLogin, MfaStatus, TrustedNetworks } from "../api/types.ts";
-import { FIELD, Loading, LoadError, Panel } from "./common.tsx";
+import type { BlockedLogin } from "../api/types.ts";
+import { FIELD, Panel, Loaded, useLoad } from "./common.tsx";
 import { OtpField } from "./OtpField.tsx";
 import { relativeTime } from "../lib/format.ts";
 
@@ -28,19 +28,8 @@ export function SecuritySection() {
 }
 
 function TwoFactorPanel() {
-  const status = signal<MfaStatus | null>(null);
-  const error = signal("");
-  const load = async () => {
-    error.set("");
-    try {
-      status.set(await api.mfaStatus());
-    } catch (err) {
-      error.set(errorMessage(err));
-    }
-  };
-  clientEffect(() => {
-    void load();
-  });
+  const loader = useLoad(() => api.mfaStatus());
+  const { data: status, reload: load } = loader;
 
   // Enrolment dialog: QR + secret, then a code; then the recovery codes (shown once).
   const setupOpen = signal(false);
@@ -125,12 +114,8 @@ function TwoFactorPanel() {
 
   return (
     <Panel>
-      {() =>
-        error() ? (
-          <LoadError message={error()} onRetry={load} />
-        ) : status() === null ? (
-          <Loading />
-        ) : (
+      <Loaded of={loader}>
+        {() => (
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="min-w-[14rem] flex-1">
               <h2 class="mb-1 flex items-center gap-2 font-semibold">
@@ -172,8 +157,8 @@ function TwoFactorPanel() {
               </Button>
             )}
           </div>
-        )
-      }
+        )}
+      </Loaded>
 
       <Modal.Content isOpen={setupOpen} size="sm" placement="center">
         <Modal.Header>
@@ -313,21 +298,10 @@ function homeNetworkOf(ip: string): string | null {
 }
 
 function TrustedNetworksPanel() {
-  const data = signal<TrustedNetworks | null>(null);
-  const error = signal("");
+  const loader = useLoad(() => api.trustedNetworks());
+  const data = loader.data;
   const draft = signal("");
   const saving = signal(false);
-  const load = async () => {
-    error.set("");
-    try {
-      data.set(await api.trustedNetworks());
-    } catch (err) {
-      error.set(errorMessage(err));
-    }
-  };
-  clientEffect(() => {
-    void load();
-  });
 
   const save = async (networks: string[]) => {
     const r = await attempt(() => api.setTrustedNetworks(networks), "Could not save networks", "Saved", saving);
@@ -353,12 +327,8 @@ function TrustedNetworksPanel() {
       <p class="mb-3 text-sm text-muted">
         Signing in from these networks skips the two-factor code; the password is still needed. Connections through remote access never count as home.
       </p>
-      {() =>
-        error() ? (
-          <LoadError message={error()} onRetry={load} />
-        ) : data() === null ? (
-          <Loading />
-        ) : (
+      <Loaded of={loader}>
+        {() => (
           <div class="flex flex-col gap-3">
             {data()!.networks.length ? (
               <ul class="flex flex-wrap gap-2">
@@ -408,8 +378,8 @@ function TrustedNetworksPanel() {
               </Button>
             )}
           </div>
-        )
-      }
+        )}
+      </Loaded>
     </Panel>
   );
 }
@@ -422,20 +392,8 @@ function describe(b: BlockedLogin): string {
 }
 
 function FailedLoginsPanel() {
-  const list = signal<BlockedLogin[] | null>(null);
-  const error = signal("");
-  const load = async () => {
-    error.set("");
-    try {
-      list.set(await api.blockedLogins());
-    } catch (err) {
-      error.set(errorMessage(err));
-      list.set([]);
-    }
-  };
-  clientEffect(() => {
-    void load();
-  });
+  const loader = useLoad(() => api.blockedLogins());
+  const load = loader.reload;
 
   const unblock = async (b: BlockedLogin) => {
     const r = await attempt(() => api.unblockLogin(b.key), "Could not clear the block", "Block cleared");
@@ -453,16 +411,10 @@ function FailedLoginsPanel() {
           <Icon icon={RefreshCw} size={14} />
         </Button>
       </div>
-      {() =>
-        error() ? (
-          <LoadError message={error()} onRetry={load} />
-        ) : list() === null ? (
-          <Loading />
-        ) : !list()!.length ? (
-          <p class="py-4 text-center text-sm text-muted">No failed sign-ins in the last 24 hours.</p>
-        ) : (
+      <Loaded of={loader} empty={() => <p class="py-4 text-center text-sm text-muted">No failed sign-ins in the last 24 hours.</p>}>
+        {(list) => (
           <ul class="divide-y divide-separator">
-            <For each={list()!} by={(b) => b.key}>
+            <For each={list()} by={(b) => b.key}>
               {(b) => (
                 <li class="flex items-center gap-3 py-2.5">
                   <div class="min-w-0 flex-1">
@@ -484,8 +436,8 @@ function FailedLoginsPanel() {
               )}
             </For>
           </ul>
-        )
-      }
+        )}
+      </Loaded>
     </Panel>
   );
 }

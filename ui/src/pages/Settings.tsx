@@ -54,26 +54,8 @@ import {
   refreshAreas,
   user,
 } from "../api/store.ts";
-import type {
-  AiConfig,
-  AiModel,
-  AiProvider,
-  Area,
-  RemoteStatus,
-  SafeMode,
-  SystemInfo,
-  TokenInfo,
-  User,
-} from "../api/types.ts";
-import {
-  Empty,
-  lazyOptions,
-  LoadError,
-  Loading,
-  PageHeader,
-  Panel,
-  FIELD,
-} from "../components/common.tsx";
+import type { AiModel, AiProvider, Area, RemoteStatus, SafeMode, TokenInfo, User } from "../api/types.ts";
+import { Empty, lazyOptions, LoadError, Loading, PageHeader, Panel, FIELD, Loaded, useLoad } from "../components/common.tsx";
 import { chunkLoaded } from "../lib/chunks.ts";
 import { confirm } from "../components/confirm.tsx";
 import { HttpsPanel } from "../components/HttpsPanel.tsx";
@@ -688,8 +670,8 @@ function AreasSection() {
 // ---------------- users ----------------
 
 function UsersSection() {
-  const list = signal<User[] | null>(null);
-  const error = signal("");
+  const loader = useLoad(async (): Promise<User[]> => (untrack(isAdmin) ? api.users() : []));
+  const list = loader.data;
   const open = signal(false);
   const username = signal("");
   const name = signal("");
@@ -697,19 +679,7 @@ function UsersSection() {
   const admin = signal(false);
   const saving = signal(false);
 
-  const load = async () => {
-    error.set("");
-    try {
-      list.set(await api.users());
-    } catch (err) {
-      error.set(errorMessage(err));
-      list.set([]);
-    }
-  };
-  clientEffect(() => {
-    if (untrack(isAdmin)) void load();
-    else list.set([]);
-  });
+
 
   const create = async () => {
     if (!username().trim() || password().length < 8)
@@ -828,14 +798,10 @@ function UsersSection() {
           Add user
         </Button>
       </div>
-      {() =>
-        list() === null ? (
-          <Loading />
-        ) : error() ? (
-          <LoadError message={error()} onRetry={load} />
-        ) : (
+      <Loaded of={loader}>
+        {(users) => (
           <ul class="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface shadow-xs">
-            <For each={list()!} by={(u) => u.id}>
+            <For each={users()} by={(u) => u.id}>
               {(u) => (
                 <li class="flex items-center gap-3 px-4 py-3">
                   <Avatar size="sm">
@@ -896,8 +862,8 @@ function UsersSection() {
               )}
             </For>
           </ul>
-        )
-      }
+        )}
+      </Loaded>
       <Modal.Content isOpen={editOpen} size="sm">
         <Modal.Header>
           <Modal.Heading>Edit @{editing()?.username ?? ""}</Modal.Heading>
@@ -1009,25 +975,12 @@ function UsersSection() {
 // ---------------- tokens ----------------
 
 function TokensSection() {
-  const list = signal<TokenInfo[] | null>(null);
-  const error = signal("");
+  const loader = useLoad(() => api.tokens());
+  const { data: list, reload: load } = loader;
   const newName = signal("");
   const creating = signal(false);
   const created = signal<{ name: string; token: string } | null>(null);
   const createdOpen = signal(false);
-
-  const load = async () => {
-    error.set("");
-    try {
-      list.set(await api.tokens());
-    } catch (err) {
-      error.set(errorMessage(err));
-      list.set([]);
-    }
-  };
-  clientEffect(() => {
-    void load();
-  });
 
   const create = async () => {
     const n = newName().trim();
@@ -1139,16 +1092,10 @@ function TokensSection() {
           </Button>
         </form>
       </Panel>
-      {() =>
-        list() === null ? (
-          <Loading />
-        ) : error() ? (
-          <LoadError message={error()} onRetry={load} />
-        ) : !list()!.length ? (
-          <p class="text-sm text-muted">No tokens.</p>
-        ) : (
+      <Loaded of={loader} empty={() => <p class="text-sm text-muted">No tokens.</p>}>
+        {(tokens) => (
           <ul class="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface shadow-xs">
-            <For each={list()!} by={(t) => t.id}>
+            <For each={tokens()} by={(t) => t.id}>
               {(t) => (
                 <li class="flex items-center gap-3 px-4 py-3">
                   <Icon
@@ -1183,8 +1130,8 @@ function TokensSection() {
               )}
             </For>
           </ul>
-        )
-      }
+        )}
+      </Loaded>
       <Modal.Content isOpen={createdOpen} size="md" isDismissable={false}>
         <Modal.Header>
           <Modal.Heading>Token “{created()?.name ?? ""}” created</Modal.Heading>
@@ -1232,8 +1179,6 @@ const PROVIDERS: { value: AiProvider; label: string; model: string }[] = [
 ];
 
 function AiSection() {
-  const cfg = signal<AiConfig | null>(null);
-  const error = signal("");
   const provider = signal<string>("none");
   const model = signal("");
   const baseUrl = signal("");
@@ -1282,11 +1227,8 @@ function AiSection() {
     );
   });
 
-  const load = async () => {
-    error.set("");
-    try {
-      const c = await api.aiConfig();
-      cfg.set(c);
+  const loader = useLoad(() => api.aiConfig(), {
+    onLoad: (c) => {
       provider.set(c.provider);
       model.set(c.model);
       baseUrl.set(c.base_url ?? "");
@@ -1295,13 +1237,9 @@ function AiSection() {
       extra.set(c.system_prompt_extra ?? "");
       effort.set(c.effort ?? "");
       void loadModels();
-    } catch (err) {
-      error.set(errorMessage(err));
-    }
-  };
-  clientEffect(() => {
-    void load();
+    },
   });
+  const cfg = loader.data;
 
   const save = async () => {
     saving.set(true);
@@ -1338,13 +1276,8 @@ function AiSection() {
   return (
     <div>
       {!isAdmin() && <AdminOnly />}
-      {() =>
-        error() ? (
-          <LoadError message={error()} onRetry={load} />
-        ) : !cfg() ? (
-          <Loading />
-        ) : (
-          untrack(() => (
+      <Loaded of={loader}>
+        {() => (
             <Panel class="max-w-2xl">
               <div class="flex flex-col gap-4">
                 <Pick
@@ -1517,9 +1450,8 @@ function AiSection() {
                 </div>
               </div>
             </Panel>
-          ))
-        )
-      }
+        )}
+      </Loaded>
     </div>
   );
 }
@@ -1914,20 +1846,12 @@ function SafeModePanel(props: {
 }
 
 function SystemSection() {
-  const info = signal<SystemInfo | null>(null);
-  const error = signal("");
+  const loader = useLoad(() => api.system());
+  const { data: info, reload: load } = loader;
   const logs = signal<LogLine[] | null>(null);
   const downloading = signal(false);
   const restarting = signal(false);
 
-  const load = async () => {
-    error.set("");
-    try {
-      info.set(await api.system());
-    } catch (err) {
-      error.set(errorMessage(err));
-    }
-  };
   const loadLogs = async () => {
     logs.set(null);
     try {
@@ -1937,7 +1861,6 @@ function SystemSection() {
     }
   };
   clientEffect(() => {
-    void load();
     void loadLogs();
   });
 
@@ -2031,12 +1954,8 @@ function SystemSection() {
               </Button>
             </Tip>
           </div>
-          {() =>
-            error() ? (
-              <LoadError message={error()} onRetry={load} />
-            ) : !info() ? (
-              <Loading />
-            ) : (
+          <Loaded of={loader}>
+            {() => (
               <DescriptionList class="text-sm">
                 {rows().map(([k, v]) => (
                   <DescriptionList.Item>
@@ -2047,8 +1966,8 @@ function SystemSection() {
                   </DescriptionList.Item>
                 ))}
               </DescriptionList>
-            )
-          }
+            )}
+          </Loaded>
         </Panel>
         <Panel>
           <h2 class="mb-1 font-semibold">Maintenance</h2>

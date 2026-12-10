@@ -40,7 +40,7 @@ import { navigate } from "../router.ts";
 import { api, errorMessage } from "../api/client.ts";
 import { attempt, isAdmin } from "../api/store.ts";
 import type { ConfigEntry, Dict, Integration, Plugin, PluginLogLine } from "../api/types.ts";
-import { Empty, lazyOptions, LoadError, Loading, PageHeader, FIELD_CLASS, FIELD } from "../components/common.tsx";
+import { Empty, lazyOptions, LoadError, Loading, PageHeader, FIELD_CLASS, FIELD, Loaded, useLoad } from "../components/common.tsx";
 import { chunkLoaded } from "../lib/chunks.ts";
 import { confirm } from "../components/confirm.tsx";
 import { cleanValues, SchemaForm, schemaDefaults, validateSchema } from "../components/SchemaForm.tsx";
@@ -511,27 +511,14 @@ function PluginsView() {
 }
 
 function InstalledPlugins(props: { onBrowse: () => void }) {
-  const list = signal<Plugin[] | null>(null);
-  const error = signal("");
+  const loader = useLoad(() => api.plugins());
+  const { data: list, reload: load } = loader;
   const installOpen = signal(false);
   const source = signal("");
   const installing = signal(false);
   const logsOpen = signal(false);
   const logsFor = signal<Plugin | null>(null);
   const logs = signal<PluginLogLine[] | null>(null);
-
-  const load = async () => {
-    error.set("");
-    try {
-      list.set(await api.plugins());
-    } catch (err) {
-      error.set(errorMessage(err));
-      list.set(list() ?? []);
-    }
-  };
-  clientEffect(() => {
-    void load();
-  });
 
   const replace = (p: Plugin) => list.update((l) => (l ?? []).map((x) => (x.id === p.id ? p : x)));
 
@@ -583,12 +570,11 @@ function InstalledPlugins(props: { onBrowse: () => void }) {
           )}
         </div>
       </div>
-      {() =>
-        list() === null ? (
-          <Loading label="Loading plugins…" />
-        ) : error() && !list()!.length ? (
-          <LoadError message={error()} onRetry={load} />
-        ) : !list()!.length ? (
+      <Loaded
+        of={loader}
+        label="Loading plugins…"
+        keepData
+        empty={() => (
           <Empty
             icon={Plug}
             title="No plugins installed"
@@ -600,9 +586,11 @@ function InstalledPlugins(props: { onBrowse: () => void }) {
               </Button>
             }
           />
-        ) : (
+        )}
+      >
+        {(plugins) => (
           <div class="grid gap-3 lg:grid-cols-2">
-            <For each={list()!} by={(p) => p.id}>
+            <For each={plugins()} by={(p) => p.id}>
               {(p) => (
                 <PluginCard
                   plugin={p()}
@@ -613,8 +601,9 @@ function InstalledPlugins(props: { onBrowse: () => void }) {
               )}
             </For>
           </div>
-        )
-      }
+        )}
+      </Loaded>
+
 
       <Modal.Content isOpen={installOpen} size="md">
         <Modal.Header>

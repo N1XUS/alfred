@@ -17,33 +17,21 @@ import { api, errorMessage } from "../api/client.ts";
 import { attempt, isAdmin } from "../api/store.ts";
 import type { Blueprint, BlueprintSummary, Dict } from "../api/types.ts";
 import { BlueprintForm, cleanInputs, validateInputs } from "../components/BlueprintForm.tsx";
-import { Empty, FIELD, LoadError, Loading, PageHeader, SectionTitle } from "../components/common.tsx";
+import { Empty, FIELD, PageHeader, SectionTitle, Loaded, useLoad } from "../components/common.tsx";
 import { confirm } from "../components/confirm.tsx";
 import { StepDatalists } from "../components/StepEditor.tsx";
 import { navigate } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
 
 export function Blueprints(_props: Record<string, never> = {}) {
-  const list = signal<BlueprintSummary[] | null>(null);
-  const error = signal("");
+  const loader = useLoad(() => api.blueprints());
+  const { data: list, reload: load } = loader;
   const importOpen = signal(false);
   const yamlOpen = signal(false);
   const yamlOf = signal<Blueprint | null>(null);
   const scriptOpen = signal(false);
   const scriptBp = signal<Blueprint | null>(null);
 
-  const load = async () => {
-    error.set("");
-    try {
-      list.set(await api.blueprints());
-    } catch (err) {
-      error.set(errorMessage(err));
-      if (!list()) list.set([]);
-    }
-  };
-  clientEffect(() => {
-    void load();
-  });
 
   const automations = computed(() => (list() ?? []).filter((b) => b.domain === "automation"));
   const scripts = computed(() => (list() ?? []).filter((b) => b.domain === "script"));
@@ -114,20 +102,20 @@ export function Blueprints(_props: Record<string, never> = {}) {
           )
         }
       />
-      {() =>
-        list() === null ? (
-          <Loading label="Loading blueprints…" />
-        ) : error() && !list()!.length ? (
-          <LoadError message={error()} onRetry={load} />
-        ) : !list()!.length ? (
-          <Empty icon={LayoutTemplate} title="No blueprints" description="Import one from a URL or paste its YAML." />
-        ) : (
+      <Loaded
+        of={loader}
+        label="Loading blueprints…"
+        keepData
+        empty={() => <Empty icon={LayoutTemplate} title="No blueprints" description="Import one from a URL or paste its YAML." />}
+      >
+        {() => (
           <div class="flex flex-col gap-6">
             {section("Automation blueprints", automations)}
             {section("Script blueprints", scripts)}
           </div>
-        )
-      }
+        )}
+      </Loaded>
+
       <ImportDialog open={importOpen} onImported={load} />
       <Modal.Content isOpen={yamlOpen} size="lg" scroll="inside">
         <Modal.Header>

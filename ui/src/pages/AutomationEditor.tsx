@@ -18,7 +18,7 @@ import { attempt, isAdmin } from "../api/store.ts";
 import { TraceTimeline } from "../components/TraceTimeline.tsx";
 import type { Action, Automation, AutomationMode, Blueprint, Condition, Dict, Recovery, Trace, Trigger } from "../api/types.ts";
 import { BlueprintForm, cleanInputs, validateInputs } from "../components/BlueprintForm.tsx";
-import { LoadError, Loading, Panel, SectionTitle, FIELD } from "../components/common.tsx";
+import { LoadError, Loading, Panel, SectionTitle, FIELD, Loaded, useLoad } from "../components/common.tsx";
 import { confirm } from "../components/confirm.tsx";
 import { cleanStep, StepDatalists, StepList } from "../components/StepEditor.tsx";
 import { NumInput } from "../components/DateTimeInputs.tsx";
@@ -781,43 +781,23 @@ function StepSection(props: { title: string; hint: string; count: number; childr
 // ---------- traces ----------
 
 function Traces(props: { id: string }) {
-  const traces = signal<Trace[] | null>(null);
-  const error = signal("");
-  const load = async () => {
-    traces.set(null);
-    error.set("");
-    try {
-      traces.set(await api.traces(props.id));
-    } catch (err) {
-      error.set(errorMessage(err));
-      traces.set([]);
-    }
-  };
-  clientEffect(() => {
-    void load();
-  });
+  const traces = useLoad(() => api.traces(props.id), { clear: true });
   return (
     <div>
-      {() =>
-        traces() === null ? (
-          <Loading label="Loading traces…" />
-        ) : error() ? (
-          <LoadError message={error()} onRetry={load} />
-        ) : !traces()!.length ? (
-          <p class="py-10 text-center text-sm text-muted">No runs recorded yet. Use Run to try it.</p>
-        ) : (
+      <Loaded of={traces} label="Loading traces…" empty={() => <p class="py-10 text-center text-sm text-muted">No runs recorded yet. Use Run to try it.</p>}>
+        {(list) => (
           <div class="flex flex-col gap-3">
             <div class="flex justify-end">
-              <Button size="sm" variant="ghost" onPress={load}>
+              <Button size="sm" variant="ghost" onPress={traces.reload}>
                 Refresh
               </Button>
             </div>
-            <For each={traces()!} by={(t) => t.run_id}>
+            <For each={list()} by={(t) => t.run_id}>
               {(t, i) => <TraceCard trace={t()} initiallyOpen={i() === 0} />}
             </For>
           </div>
-        )
-      }
+        )}
+      </Loaded>
     </div>
   );
 }

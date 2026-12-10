@@ -2,17 +2,16 @@
 // TVs that need their own accessory-mode entry, and the reset-pairing action.
 import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
-import { clientEffect, For } from "@rivetjs/runtime/dom";
+import { clientEffect, For, Show } from "@rivetjs/runtime/dom";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { QRCode } from "@rivetjs/ui/qr-code";
 import { House, RotateCcw, Tv } from "lucide";
-import { errorMessage } from "../api/client.ts";
-import { homekitApi, type HomeKitStatus } from "../api/homekit.ts";
+import { homekitApi } from "../api/homekit.ts";
 import { attempt, entityName, isAdmin } from "../api/store.ts";
-import { LoadError, Loading } from "./common.tsx";
 import { confirm } from "./confirm.tsx";
+import { Loaded, useLoad } from "./common.tsx";
 
 const KIND_LABEL: Record<string, string> = {
   light: "Light",
@@ -44,20 +43,11 @@ const KIND_LABEL: Record<string, string> = {
 };
 
 export function HomeKitPanel(props: { entryId: string; onEntriesChanged: () => void }) {
-  const status = signal<HomeKitStatus | null>(null);
-  const error = signal("");
+  const loader = useLoad(() => homekitApi.status(props.entryId));
+  const { data: status, reload: load } = loader;
   const busy = signal(false);
 
-  const load = async () => {
-    error.set("");
-    try {
-      status.set(await homekitApi.status(props.entryId));
-    } catch (err) {
-      error.set(errorMessage(err));
-    }
-  };
   clientEffect(() => {
-    void load();
     // Pairing happens on the phone: refresh while the panel is open.
     const id = setInterval(() => void load(), 5000);
     return () => clearInterval(id);
@@ -84,35 +74,36 @@ export function HomeKitPanel(props: { entryId: string; onEntriesChanged: () => v
 
   return (
     <div class="flex flex-col gap-5">
-      {() => {
-        const s = status();
-        if (!s) return error() ? <LoadError message={error()} onRetry={load} /> : <Loading label="Loading HomeKit status…" />;
-        return (
+      <Loaded of={loader} label="Loading HomeKit status…" keepData>
+        {(s) => (
           <>
             <div class="flex flex-wrap items-center gap-2">
-              <Chip size="sm" variant="soft" color={s.paired ? "success" : "warning"}>
-                {s.paired ? "Paired" : "Not paired"}
+              <Chip size="sm" variant="soft" color={s().paired ? "success" : "warning"}>
+                {s().paired ? "Paired" : "Not paired"}
               </Chip>
               <Chip size="sm" variant="soft">
-                {s.mode === "accessory" ? "Accessory mode" : "Bridge"}
+                {s().mode === "accessory" ? "Accessory mode" : "Bridge"}
               </Chip>
               <span class="text-xs text-muted">
-                Port {s.port} · {s.accessories.length} {s.accessories.length === 1 ? "accessory" : "accessories"} · {s.connections} active{" "}
-                {s.connections === 1 ? "session" : "sessions"}
+                Port {s().port} · {s().accessories.length} {s().accessories.length === 1 ? "accessory" : "accessories"} · {s().connections} active{" "}
+                {s().connections === 1 ? "session" : "sessions"}
               </span>
             </div>
 
-            {isAdmin() && s.setup_code && s.setup_uri ? (
+            {isAdmin() && s().setup_code && s().setup_uri ? (
               <div class="flex flex-col items-center gap-4 rounded-2xl bg-surface-secondary p-4 sm:flex-row sm:items-start">
                 <div class="rounded-xl bg-white p-2">
-                  <QRCode value={s.setup_uri} size={168} aria-label="HomeKit pairing QR code" />
+                  {/* Keyed: a reset pairing gets a new setup URI and a fresh code. */}
+                  <Show when={s().setup_uri} keyed>
+                    {(uri) => <QRCode value={uri()} size={168} aria-label="HomeKit pairing QR code" />}
+                  </Show>
                 </div>
                 <div class="flex min-w-0 flex-1 flex-col gap-2">
                   <p class="text-xs uppercase tracking-wide text-muted">Setup code</p>
-                  <p class="whitespace-nowrap font-mono text-2xl font-semibold tracking-wider tabular-nums sm:text-3xl">{s.setup_code}</p>
+                  <p class="whitespace-nowrap font-mono text-2xl font-semibold tracking-wider tabular-nums sm:text-3xl">{s().setup_code}</p>
                   <ol class="list-decimal pl-4 text-sm text-muted">
                     <li>On the iPhone open Home → + → Add Accessory.</li>
-                    <li>Scan this QR code, or tap “More options…”, pick “{s.name}” and type the code.</li>
+                    <li>Scan this QR code, or tap “More options…”, pick “{s().name}” and type the code.</li>
                     <li>Accept “Uncertified Accessory”, then pick rooms.</li>
                   </ol>
                 </div>
@@ -128,9 +119,9 @@ export function HomeKitPanel(props: { entryId: string; onEntriesChanged: () => v
             {isAdmin() && (
               <section class="flex flex-col gap-2">
                 <h3 class="text-sm font-semibold">Paired controllers</h3>
-                {s.controllers?.length ? (
+                {s().controllers?.length ? (
                   <ul class="flex flex-col gap-1">
-                    <For each={s.controllers} by={(c) => c.id}>
+                    <For each={s().controllers ?? []} by={(c) => c.id}>
                       {(c) => (
                         <li class="flex items-center gap-2 rounded-xl bg-surface-secondary px-3 py-2 text-sm">
                           <Icon icon={House} size={14} class="text-muted" />
@@ -156,12 +147,12 @@ export function HomeKitPanel(props: { entryId: string; onEntriesChanged: () => v
               </section>
             )}
 
-            {s.needs_accessory_mode.length > 0 && (
+            {s().needs_accessory_mode.length > 0 && (
               <section class="flex flex-col gap-2">
                 <h3 class="text-sm font-semibold">TVs need their own accessory</h3>
                 <p class="text-xs text-muted">Apple Home only shows televisions that are paired on their own, not through a bridge.</p>
                 <ul class="flex flex-col gap-1">
-                  <For each={s.needs_accessory_mode} by={(id) => id}>
+                  <For each={s().needs_accessory_mode} by={(id) => id}>
                     {(id) => (
                       <li class="flex items-center gap-2 rounded-xl bg-surface-secondary px-3 py-2 text-sm">
                         <Icon icon={Tv} size={14} class="text-muted" />
@@ -178,20 +169,20 @@ export function HomeKitPanel(props: { entryId: string; onEntriesChanged: () => v
               </section>
             )}
 
-            {s.truncated > 0 && (
+            {s().truncated > 0 && (
               <Alert status="warning">
                 <Alert.Content>
                   <Alert.Description>
-                    {s.truncated} entities are over the 150-accessory limit of a bridge. Narrow the filter or add a second bridge.
+                    {s().truncated} entities are over the 150-accessory limit of a bridge. Narrow the filter or add a second bridge.
                   </Alert.Description>
                 </Alert.Content>
               </Alert>
             )}
 
             <section class="flex flex-col gap-2">
-              <h3 class="text-sm font-semibold">Exposed ({s.accessories.length})</h3>
+              <h3 class="text-sm font-semibold">Exposed ({s().accessories.length})</h3>
               <ul class="flex max-h-64 flex-col gap-1 overflow-y-auto">
-                <For each={s.accessories} by={(a) => a.entity_id}>
+                <For each={s().accessories} by={(a) => a.entity_id}>
                   {(a) => (
                     <li class="flex items-center gap-2 px-1 py-1 text-sm">
                       <span class="min-w-0 flex-1 truncate">{a().name}</span>
@@ -202,8 +193,8 @@ export function HomeKitPanel(props: { entryId: string; onEntriesChanged: () => v
               </ul>
             </section>
           </>
-        );
-      }}
+        )}
+      </Loaded>
     </div>
   );
 }
