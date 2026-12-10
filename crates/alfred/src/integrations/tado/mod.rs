@@ -175,8 +175,8 @@ impl Api {
         if paused > 0 {
             bail!("tado's daily request limit is used up; requests resume in {} min", (paused + 59) / 60);
         }
-        let mut token = self.session.access_token().await?;
-        for attempt in 0..2 {
+        let (method, body) = (&method, &body);
+        let send = |token: String| async move {
             let mut rq = self.http.request(method.clone(), format!("{}{path}", self.base)).bearer_auth(&token);
             if let Some(b) = &body {
                 rq = rq.json(b);
@@ -190,20 +190,17 @@ impl Api {
                 tracing::warn!("tado: daily request limit reached, pausing for {} min", wait / 60);
             }
             let v: Value = r.json().await.unwrap_or(Value::Null);
-            if st == StatusCode::UNAUTHORIZED && attempt == 0 {
-                token = self.session.refresh().await?;
-                continue;
-            }
-            if st == StatusCode::TOO_MANY_REQUESTS {
-                bail!("tado's daily request limit is used up");
-            }
-            if !st.is_success() {
-                let msg = v["errors"][0]["title"].as_str().or(v["errors"][0]["code"].as_str()).unwrap_or("").chars().take(160).collect::<String>();
-                bail!("tado answered {st}: {msg}");
-            }
-            return Ok(v);
+            Ok((st, v))
+        };
+        let (st, v) = self.session.with_retry(send, |(st, _)| *st == StatusCode::UNAUTHORIZED).await?;
+        if st == StatusCode::TOO_MANY_REQUESTS {
+            bail!("tado's daily request limit is used up");
         }
-        bail!("tado refused the access token")
+        if !st.is_success() {
+            let msg = v["errors"][0]["title"].as_str().or(v["errors"][0]["code"].as_str()).unwrap_or("").chars().take(160).collect::<String>();
+            bail!("tado answered {st}: {msg}");
+        }
+        Ok(v)
     }
 }
 

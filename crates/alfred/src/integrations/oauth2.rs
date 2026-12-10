@@ -587,6 +587,21 @@ impl Session {
         Ok(self.refresh_locked(t).await?.access_token)
     }
 
+    /// One authenticated request: `send(token)` performs it; when `refused`
+    /// holds for its answer the token is refreshed and the request sent once
+    /// more, whose answer is returned whatever it is.
+    pub async fn with_retry<T, F, Fut>(&self, mut send: F, refused: impl Fn(&T) -> bool) -> Result<T>
+    where
+        F: FnMut(String) -> Fut,
+        Fut: std::future::Future<Output = Result<T>>,
+    {
+        let r = send(self.access_token().await?).await?;
+        if !refused(&r) {
+            return Ok(r);
+        }
+        send(self.refresh().await?).await
+    }
+
     async fn refresh_locked(&self, t: Token) -> Result<Token> {
         let Some(refresh) = t.refresh_token.clone() else {
             self.mark_reauth(t);

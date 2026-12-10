@@ -173,22 +173,20 @@ struct Api {
 
 impl Api {
     async fn send(&self, method: Method, path: &str, query: &[(&str, String)]) -> Result<Value> {
-        let mut token = self.session.access_token().await?;
-        for attempt in 0..2 {
+        let method = &method;
+        let send = |token: String| async move {
             let r = self.http.request(method.clone(), format!("{}{path}", self.base)).bearer_auth(&token).query(query).send().await.map_err(|e| anyhow!("Netatmo unreachable: {e}"))?;
             let st = r.status();
             let v: Value = r.json().await.unwrap_or(Value::Null);
-            // Netatmo: 403 + code 2/3 = expired / invalid token.
-            if (st == StatusCode::UNAUTHORIZED || (st == StatusCode::FORBIDDEN && matches!(v["error"]["code"].as_i64(), Some(2 | 3)))) && attempt == 0 {
-                token = self.session.refresh().await?;
-                continue;
-            }
-            if !st.is_success() {
-                bail!("Netatmo answered {st}: {}", v["error"]["message"].as_str().unwrap_or("").chars().take(160).collect::<String>());
-            }
-            return Ok(v);
+            Ok((st, v))
+        };
+        // Netatmo: 403 + code 2/3 = expired / invalid token.
+        let refused = |(st, v): &(StatusCode, Value)| *st == StatusCode::UNAUTHORIZED || (*st == StatusCode::FORBIDDEN && matches!(v["error"]["code"].as_i64(), Some(2 | 3)));
+        let (st, v) = self.session.with_retry(send, refused).await?;
+        if !st.is_success() {
+            bail!("Netatmo answered {st}: {}", v["error"]["message"].as_str().unwrap_or("").chars().take(160).collect::<String>());
         }
-        bail!("Netatmo refused the access token")
+        Ok(v)
     }
     async fn get(&self, path: &str, query: &[(&str, String)]) -> Result<Value> {
         self.send(Method::GET, path, query).await
