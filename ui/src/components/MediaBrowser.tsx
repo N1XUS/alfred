@@ -34,7 +34,8 @@ import {
   Video,
 } from "lucide";
 import { errorMessage } from "../api/client.ts";
-import { canBrowseMedia, canPlayMedia, mediaApi, mediaUrl, type BrowseMedia } from "../api/media.ts";
+import { mediaApi, mediaUrl, type BrowseMedia } from "../api/media.ts";
+import { canBrowseMedia, canPlayMedia } from "../widgets/caps.ts";
 import { callService, entityName } from "../api/store.ts";
 import { entity, entityIds } from "../api/ws.ts";
 import type { IconData } from "../lib/icons.ts";

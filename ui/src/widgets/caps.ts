@@ -168,10 +168,12 @@ export const MEDIA = {
   NEXT_TRACK: 32,
   TURN_ON: 128,
   TURN_OFF: 256,
+  PLAY_MEDIA: 512,
+  VOLUME_STEP: 1024,
   SELECT_SOURCE: 2048,
   STOP: 4096,
   PLAY: 16384,
-  PLAY_MEDIA: 512,
+  SELECT_SOUND_MODE: 65536,
   BROWSE_MEDIA: 131072,
   GROUPING: 524288,
 };
@@ -179,6 +181,10 @@ export const MEDIA = {
 export function mediaSupports(st: State | undefined, name: string, bit: number): boolean {
   return hasFeatureInfo(st) ? feature(st, name, bit) : true;
 }
+// Strict checks (missing info = unsupported) for the media browser and seeking.
+export const canPlayMedia = (st: State | undefined) => feature(st, "play_media", MEDIA.PLAY_MEDIA);
+export const canBrowseMedia = (st: State | undefined) => feature(st, "browse_media", MEDIA.BROWSE_MEDIA);
+export const canSeek = (st: State | undefined) => feature(st, "seek", MEDIA.SEEK);
 export const mediaSources = (st: State | undefined) => list(attr(st).source_list);
 
 // ---------- remote ----------

@@ -10,7 +10,7 @@ import { callService, entityName, isUnavailable } from "../../api/store.ts";
 import { entity } from "../../api/ws.ts";
 import { VolumeSlider } from "../../components/controls.tsx";
 import { formatState } from "../../lib/format.ts";
-import { MEDIA, mediaSources, mediaSupports } from "../caps.ts";
+import { feature, list, MEDIA, mediaSources, mediaSupports } from "../caps.ts";
 import { EntityTitle, WidgetFrame } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
 import { FIELD } from "../../components/common.tsx";
@@ -22,11 +22,6 @@ function call(entityId: string, service: string, data: Record<string, unknown> =
   void callService("media_player", service, { entity_id: entityId, ...data });
 }
 
-/** Feature bits not in caps.ts (HA MediaPlayerEntityFeature). */
-const VOLUME_STEP = 1024;
-const SELECT_SOUND_MODE = 65536;
-
-const strList = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
 /** `app_list`: [{ id, name }] (TV integrations). */
 function appNames(v: unknown): string[] {
   if (!Array.isArray(v)) return [];
@@ -44,7 +39,7 @@ export function MediaControls(props: { entityId: string; large?: boolean }) {
   // TVs list inputs separately from apps; other players keep the plain source list.
   const sources = computed(() => {
     if (!mediaSupports(st(), "select_source", MEDIA.SELECT_SOURCE)) return [];
-    const inputs = strList(st()?.attributes.input_list);
+    const inputs = list(st()?.attributes.input_list);
     return apps().length && inputs.length ? inputs : mediaSources(st());
   });
   const currentApp = () => {
@@ -52,15 +47,10 @@ export function MediaControls(props: { entityId: string; large?: boolean }) {
     return apps().includes(src) ? src : "";
   };
   const soundModes = computed(() =>
-    mediaSupports(st(), "select_sound_mode", SELECT_SOUND_MODE) && st()?.attributes.supported_features !== undefined
-      ? strList(st()?.attributes.sound_mode_list)
-      : [],
+    feature(st(), "select_sound_mode", MEDIA.SELECT_SOUND_MODE) ? list(st()?.attributes.sound_mode_list) : [],
   );
   const channel = () => st()?.attributes.channel as { number?: string; name?: string } | undefined;
-  const stepOnly = () =>
-    !mediaSupports(st(), "volume_set", MEDIA.VOLUME_SET) &&
-    st()?.attributes.supported_features !== undefined &&
-    (Number(st()?.attributes.supported_features) & VOLUME_STEP) !== 0;
+  const stepOnly = () => !mediaSupports(st(), "volume_set", MEDIA.VOLUME_SET) && feature(st(), "volume_step", MEDIA.VOLUME_STEP);
   const muted = () => st()?.attributes.is_volume_muted === true;
   const size = () => (props.large ? "md" : "sm");
   return (

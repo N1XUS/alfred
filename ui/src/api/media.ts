@@ -1,8 +1,7 @@
 // Media browsing (`GET api/media_source/browse`): media sources (no entity: local folders, TTS cache, DLNA,
 // Jellyfin / Plex libraries) or a player's own library (entity_id: Kodi, Spotify, Sonos favorites, TV apps …).
-// Also the media_player feature bits the browser / widget need, and hub-relative image URLs.
+// Also hub-relative image URLs.
 import { request } from "./client.ts";
-import type { State } from "./types.ts";
 
 /** HA BrowseMedia node. `children` is filled for the node that was browsed (one level deep). */
 export interface BrowseMedia {
@@ -41,31 +40,5 @@ export function mediaUrl(path: string | null | undefined): string {
   if (!p) return "";
   if (/^[a-z][a-z0-9+.-]*:/i.test(p) || p.startsWith("//")) return p;
   return p.replace(/^\/+/, "");
-}
-
-/** MediaPlayerEntityFeature bits used by the browser. */
-export const MEDIA_FEATURE = {
-  SEEK: 2,
-  PLAY_MEDIA: 512,
-  BROWSE_MEDIA: 131072,
-  GROUPING: 524288,
-} as const;
-
-/** Strict feature check (missing info = unsupported); also accepts Alfred's string-list features. */
-export function mediaHas(st: State | undefined, bit: number, name: string): boolean {
-  const f = st?.attributes.supported_features as unknown;
-  if (Array.isArray(f)) return f.includes(name);
-  return typeof f === "number" && (f & bit) !== 0;
-}
-
-export const canPlayMedia = (st: State | undefined) => mediaHas(st, MEDIA_FEATURE.PLAY_MEDIA, "play_media");
-export const canBrowseMedia = (st: State | undefined) => mediaHas(st, MEDIA_FEATURE.BROWSE_MEDIA, "browse_media");
-export const canGroup = (st: State | undefined) => mediaHas(st, MEDIA_FEATURE.GROUPING, "grouping");
-export const canSeek = (st: State | undefined) => mediaHas(st, MEDIA_FEATURE.SEEK, "seek");
-
-/** `group_members` (first = coordinator); empty when the player is not grouped. */
-export function groupMembers(st: State | undefined): string[] {
-  const g = st?.attributes.group_members;
-  return Array.isArray(g) ? g.map(String) : [];
 }
 

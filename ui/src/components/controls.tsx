@@ -10,7 +10,7 @@ import { ArrowDown, ArrowUp, Lock, LockOpen, Minus, Pause, Play, Plus, SkipBack,
 import { callService, domainOf, isUnavailable } from "../api/store.ts";
 import type { State } from "../api/types.ts";
 import { cap, formatNumber } from "../lib/format.ts";
-import { kelvinRange, lightHasBrightness } from "../widgets/caps.ts";
+import { climateTarget, kelvinRange, lightHasBrightness } from "../widgets/caps.ts";
 import { FIELD } from "./common.tsx";
 import { Tip } from "./Tip.tsx";
 
@@ -283,11 +283,6 @@ export function CoverPositionSlider(props: { state: StateGetter }) {
       }}
     />
   );
-}
-
-export function climateTarget(st: State | undefined): number | undefined {
-  const t = st?.attributes.temperature ?? st?.attributes.target_temperature;
-  return typeof t === "number" ? t : undefined;
 }
 
 export function ClimateStepper(props: { state: StateGetter; size?: "sm" | "md" }) {
