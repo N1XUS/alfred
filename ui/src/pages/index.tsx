@@ -108,6 +108,11 @@ const Media = lazyComponent(
   (m) => chunkLoaded(m).Media,
   lazyOpts,
 );
+const Developer = lazyComponent(
+  () => import("./Developer.tsx"),
+  (m) => chunkLoaded(m).Developer,
+  lazyOpts,
+);
 const NotFound = lazyComponent(
   () => import("./NotFound.tsx"),
   (m) => chunkLoaded(m).NotFound,
@@ -185,6 +190,8 @@ function meta(segments: string[]): PageMeta {
     }
     case "ai-mcp":
       return page("AI & MCP", adv("Devices"));
+    case "developer":
+      return page("Developer tools", adv("Devices"));
     case "settings":
       return page("Settings", []);
     default:
@@ -241,6 +248,8 @@ function render(p: string) {
       return <McpPage />;
     case "media":
       return <Media />;
+    case "developer":
+      return <Developer tab={b} />;
     default:
       return <NotFound />;
   }

@@ -3,6 +3,7 @@ import {
   Bluetooth,
   ChartLine,
   Clapperboard,
+  CodeXml,
   Flame,
   LayoutDashboard,
   LayoutTemplate,
@@ -57,6 +58,7 @@ export const ADVANCED_GROUPS: { label: string; items: NavItem[] }[] = [
       { id: "bluetooth", label: "Bluetooth", icon: Bluetooth, href: "#/bluetooth", admin: true },
       { id: "wifi-sensing", label: "Wi-Fi sensing", icon: Wifi, href: "#/wifi-sensing", admin: true },
       { id: "ai-mcp", label: "AI & MCP", icon: Sparkles, href: "#/ai-mcp" },
+      { id: "developer", label: "Developer tools", icon: CodeXml, href: "#/developer", admin: true },
     ],
   },
 ];

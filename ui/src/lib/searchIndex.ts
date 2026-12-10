@@ -41,6 +41,7 @@ export function searchDocs(): SearchDoc[] {
   const admin = isAdmin();
   for (const g of advancedGroups(admin))
     for (const p of g.items) out.push({ id: `page:${p.id}`, group: "Pages", label: p.label, detail: `Advanced · ${g.label}`, terms: [p.label, p.id], action: { kind: "route", path: p.href.replace(/^#/, "") } });
+  if (admin) out.push({ id: "page:developer-template", group: "Pages", label: "Template editor", detail: "Advanced · Developer tools", terms: ["template", "jinja", "render template", "fire event", "set state", "call service"], action: { kind: "route", path: "/developer/template" } });
   out.push({ id: "page:settings", group: "Pages", label: "Settings", terms: ["settings", "preferences"], action: { kind: "route", path: "/settings" } });
   for (const s of sectionGroups(admin).flatMap((g) => g.items)) out.push({ id: `settings:${s.id}`, group: "Settings", label: s.label, detail: s.hint, terms: [s.label, s.hint], action: { kind: "route", path: `/settings/${s.id}` } });
   return out;

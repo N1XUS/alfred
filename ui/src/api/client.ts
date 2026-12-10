@@ -301,6 +301,8 @@ export const api = {
   patchConfig: (body: Partial<Config>) => request<Config>("config", { method: "PATCH", body }),
   states: () => request<State[]>("states"),
   state: (id: string) => request<State>(`states/${enc(id)}`),
+  /** Admin: overwrite Alfred's copy of a state (developer tools); the integration replaces it on its next update. */
+  setState: (id: string, body: { state: string; attributes?: Dict }) => request<State>(`states/${enc(id)}`, { method: "POST", body }),
   services: () => request<ServiceDesc[]>("services"),
   callService: (domain: string, service: string, data: Dict = {}) =>
     request<ServiceCallResult>(`services/${enc(domain)}/${enc(service)}`, {
