@@ -7,6 +7,7 @@
 // Tabs keep their default (pill) style; Buttons keep their own variants.
 import { Icon } from "@rivetjs/kit/icon";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
+import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { EmptyState } from "@rivetjs/ui/empty-state";
 import { Modal, type ModalContentProps } from "@rivetjs/ui/modal";
@@ -232,5 +233,20 @@ export function FormDialog(props: {
         </Button>
       </Modal.Footer>
     </Modal.Content>
+  );
+}
+
+/** A secret shown once (new token, key): a "copy it now" warning and the value, selectable in one click. */
+export function SecretReveal(props: { value: string; note: Content }) {
+  return (
+    <>
+      <Alert status="warning" class="mb-3">
+        <Alert.Indicator />
+        <Alert.Content>
+          <Alert.Description>{props.note}</Alert.Description>
+        </Alert.Content>
+      </Alert>
+      <code class="block select-all break-all rounded-xl bg-surface-secondary p-3 font-mono text-xs">{props.value}</code>
+    </>
   );
 }

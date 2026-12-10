@@ -115,16 +115,6 @@ export function scopeLabel(s: McpScope): string {
   return s === "read" ? "Read only" : s === "control" ? "Control devices" : "Admin";
 }
 
-/** Copy text to the clipboard; false when the browser refuses. */
-export async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 // ---------- AI result hints (rendered as chat chips) ----------
 
 /** Rich hint attached to a tool result (`tool` stream events' `output.ui_hint`, `Reply.hints`, MCP `structuredContent.ui_hint`). */

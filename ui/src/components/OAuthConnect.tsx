@@ -15,6 +15,7 @@ import { api } from "../api/client.ts";
 import { attempt } from "../api/store.ts";
 import type { ConfigEntry, Dict, Integration } from "../api/types.ts";
 import { FIELD } from "./common.tsx";
+import { copy } from "../lib/clipboard.ts";
 
 type ConnectProps = {
   integration: Integration;
@@ -151,7 +152,7 @@ export function OAuthConnect(props: ConnectProps) {
             isIconOnly
             variant="tertiary"
             aria-label="Copy redirect URI"
-            onPress={() => void navigator.clipboard.writeText(redirect()).then(() => toast.success("Redirect URI copied"))}
+            onPress={() => void copy(redirect(), "Redirect URI copied")}
           >
             <Icon icon={Copy} size={16} />
           </Button>
@@ -272,7 +273,7 @@ function DeviceConnect(props: ConnectProps) {
                 isIconOnly
                 variant="tertiary"
                 aria-label="Copy code"
-                onPress={() => void navigator.clipboard.writeText(f.user_code).then(() => toast.success("Code copied"))}
+                onPress={() => void copy(f.user_code, "Code copied")}
               >
                 <Icon icon={Copy} size={16} />
               </Button>

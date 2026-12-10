@@ -55,7 +55,7 @@ import {
   user,
 } from "../api/store.ts";
 import type { AiModel, AiProvider, Area, RemoteStatus, SafeMode, TokenInfo, User } from "../api/types.ts";
-import { Empty, lazyOptions, LoadError, Loading, PageHeader, Panel, FIELD, Loaded, useLoad, FormDialog } from "../components/common.tsx";
+import { Empty, lazyOptions, LoadError, Loading, PageHeader, Panel, FIELD, Loaded, useLoad, FormDialog, SecretReveal } from "../components/common.tsx";
 import { chunkLoaded } from "../lib/chunks.ts";
 import { confirm } from "../components/confirm.tsx";
 import { HttpsPanel } from "../components/HttpsPanel.tsx";
@@ -76,6 +76,7 @@ import {
 } from "../lib/format.ts";
 import { setTheme, theme } from "../lib/theme.ts";
 import { navigate } from "../router.ts";
+import { copy } from "../lib/clipboard.ts";
 
 type SectionId =
   | "general"
@@ -989,14 +990,7 @@ function TokensSection() {
     if (ok) list.update((l) => (l ?? []).filter((x) => x.id !== t.id));
   };
 
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(created()?.token ?? "");
-      toast.success("Copied");
-    } catch {
-      toast.warning("Copy failed: select the token and copy it manually");
-    }
-  };
+  const copyToken = () => copy(created()?.token ?? "", "Copied", "Copy failed: select the token and copy it manually");
 
   return (
     <div class="flex flex-col gap-5">
@@ -1098,20 +1092,10 @@ function TokensSection() {
           <Modal.Heading>Token “{created()?.name ?? ""}” created</Modal.Heading>
         </Modal.Header>
         <Modal.Body>
-          <Alert status="warning" class="mb-3">
-            <Alert.Indicator />
-            <Alert.Content>
-              <Alert.Description>
-                Copy it now. You will not be able to see it again.
-              </Alert.Description>
-            </Alert.Content>
-          </Alert>
-          <code class="block select-all break-all rounded-xl bg-surface-secondary p-3 font-mono text-xs">
-            {created()?.token ?? ""}
-          </code>
+          <SecretReveal value={created()?.token ?? ""} note="Copy it now. You will not be able to see it again." />
         </Modal.Body>
         <Modal.Footer>
-          <Button variant="secondary" onPress={copy}>
+          <Button variant="secondary" onPress={copyToken}>
             <Icon icon={Copy} size={16} />
             Copy
           </Button>

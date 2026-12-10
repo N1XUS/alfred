@@ -23,6 +23,7 @@ import { Empty, FIELD, LoadError, Loading, PageHeader, Panel } from "../componen
 import { confirm } from "../components/confirm.tsx";
 import { navigate } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
+import { copy } from "../lib/clipboard.ts";
 
 /** Accept "MT:…" QR payloads and 11/21-digit manual codes (dashes / spaces ignored). */
 function validPairingCode(raw: string): boolean {
@@ -199,7 +200,7 @@ export function MatterPanel(props: { entryId: string }) {
             variant="tertiary"
             onPress={() => {
               const c = share()?.setup_manual_code;
-              if (c) void navigator.clipboard.writeText(c).then(() => toast.success("Code copied"));
+              if (c) void copy(c, "Code copied");
             }}
           >
             Copy code

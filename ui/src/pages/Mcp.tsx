@@ -12,24 +12,19 @@ import { Segment } from "@rivetjs/ui/segment";
 import { Switch } from "@rivetjs/ui/switch";
 import { Table } from "@rivetjs/ui/table";
 import { TextField } from "@rivetjs/ui/textfield";
-import { toast } from "@rivetjs/ui/toast";
 import { Bot, Copy, Globe, House, KeyRound, Plus, RefreshCw, ShieldCheck, Sparkles, Trash2 } from "lucide";
-import { copyText, mcpApi, scopeLabel, type McpAuditRow, type McpAuditStatus, type McpInfo, type McpScope, type McpToken } from "../api/mcp.ts";
+import { mcpApi, scopeLabel, type McpAuditRow, type McpAuditStatus, type McpInfo, type McpScope, type McpToken } from "../api/mcp.ts";
 import { attempt, isAdmin } from "../api/store.ts";
 import { confirm } from "../components/confirm.tsx";
-import { FIELD, PageHeader, Panel, Loaded, useLoad } from "../components/common.tsx";
+import { FIELD, PageHeader, Panel, Loaded, useLoad, SecretReveal } from "../components/common.tsx";
 import { dateTime, relativeTime, timeOnly } from "../lib/format.ts";
 import { Tip } from "../components/Tip.tsx";
+import { copy } from "../lib/clipboard.ts";
 
 const TOKEN_PLACEHOLDER = "<TOKEN>";
 
 /** Token created in this session (shown once; substituted into the snippets until the page is left). */
 const freshToken = signal<string | null>(null);
-
-async function copy(text: string, what = "Copied"): Promise<void> {
-  if (await copyText(text)) toast.success(what);
-  else toast.warning("Copy failed: select the text and copy it manually");
-}
 
 /** Standalone page (`#/ai-mcp`, linked from the sidebar's Advanced group). */
 export function McpPage() {
@@ -314,13 +309,7 @@ function CreateTokenModal(props: { open: ReturnType<typeof signal<boolean>>; onC
         created() ? (
           <>
             <Modal.Body>
-              <Alert status="warning" class="mb-3">
-                <Alert.Indicator />
-                <Alert.Content>
-                  <Alert.Description>Copy it now. It is shown only once. The Connect Claude snippets above now include it.</Alert.Description>
-                </Alert.Content>
-              </Alert>
-              <code class="block select-all break-all rounded-xl bg-surface-secondary p-3 font-mono text-xs">{created()?.token ?? ""}</code>
+              <SecretReveal value={created()?.token ?? ""} note="Copy it now. It is shown only once. The Connect Claude snippets above now include it." />
             </Modal.Body>
             <Modal.Footer>
               <Button variant="secondary" onPress={() => void copy(created()?.token ?? "", "Token copied")}>

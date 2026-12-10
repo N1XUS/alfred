@@ -8,7 +8,6 @@ import { Chip } from "@rivetjs/ui/chip";
 import { Modal } from "@rivetjs/ui/modal";
 import { QRCode } from "@rivetjs/ui/qr-code";
 import { TextField } from "@rivetjs/ui/textfield";
-import { toast } from "@rivetjs/ui/toast";
 import { Copy, Download, House, KeyRound, Plus, RefreshCw, ShieldCheck, ShieldOff, Unlock, X } from "lucide";
 import { api } from "../api/client.ts";
 import { attempt, isAdmin, user } from "../api/store.ts";
@@ -16,6 +15,7 @@ import type { BlockedLogin } from "../api/types.ts";
 import { FIELD, Panel, Loaded, useLoad, FormDialog } from "./common.tsx";
 import { OtpField } from "./OtpField.tsx";
 import { relativeTime } from "../lib/format.ts";
+import { copy } from "../lib/clipboard.ts";
 
 export function SecuritySection() {
   return (
@@ -95,14 +95,7 @@ function TwoFactorPanel() {
   };
 
   const codesText = () => codes().join("\n");
-  const copyCodes = async () => {
-    try {
-      await navigator.clipboard.writeText(codesText());
-      toast.success("Copied");
-    } catch {
-      toast.warning("Copy failed: select the codes and copy them manually");
-    }
-  };
+  const copyCodes = () => copy(codesText(), "Copied", "Copy failed: select the codes and copy them manually");
   const downloadCodes = () => {
     const blob = new Blob([`Alfred recovery codes for ${user()?.username ?? ""}\nEach code works once.\n\n${codesText()}\n`], { type: "text/plain" });
     const a = document.createElement("a");
