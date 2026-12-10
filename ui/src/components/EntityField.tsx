@@ -91,6 +91,8 @@ export function EntityField(props: {
     draft.set("");
   };
   const remove = (id: string) => set(chosen().filter((x) => x !== id));
+  // Chip text: the option's own label when given (e.g. "Every light" for `light.*`), else the entity name.
+  const labelOf = (id: string) => props.options?.().find((o) => o.id === id)?.label ?? entityName(id);
   return (
     <div class="flex flex-col gap-2">
       {() =>
@@ -100,9 +102,9 @@ export function EntityField(props: {
           <ul class="flex flex-wrap gap-1.5">
             {chosen().map((id) => (
               <li class="flex items-center gap-1 rounded-full bg-surface-secondary py-0.5 pl-3 pr-1 text-xs">
-                <span class="max-w-[16rem] truncate">{entityName(id)}</span>
+                <span class="max-w-[16rem] truncate">{labelOf(id)}</span>
                 <Tip label="Remove">
-                  <Button size="sm" variant="ghost" isIconOnly class="size-6 min-w-0" aria-label={`Remove ${entityName(id)}`} onPress={() => remove(id)}>
+                  <Button size="sm" variant="ghost" isIconOnly class="size-6 min-w-0" aria-label={`Remove ${labelOf(id)}`} onPress={() => remove(id)}>
                     <Icon icon={X} size={12} />
                   </Button>
                 </Tip>
