@@ -122,8 +122,8 @@ impl Satellite {
             end: Stage::Tts,
             text: None,
             conversation_id: Some(r.conversation_id).filter(|c| !c.is_empty()),
-            // Satellites have no user: never admin, same AI gating as a normal user.
-            caller: Caller { user_id: None, is_admin: false, read_only: false },
+            // Satellites have no user: `restricted`, scoped to their own area (design Q4, provisional).
+            caller: Caller::user(crate::auth::Principal::satellite(&sh.hub, &self.entity_id, sh.hub.registry.entity_area(&self.entity_id))),
             audio: Some(arx),
             sample_rate: 16000,
             vad: true,

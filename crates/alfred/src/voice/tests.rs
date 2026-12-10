@@ -132,7 +132,8 @@ fn utterance() -> Vec<Vec<u8>> {
 }
 
 fn user() -> Caller {
-    Caller { user_id: Some("u".into()), is_admin: false, read_only: false }
+    let perms = std::sync::Arc::new(crate::auth::perm::Permissions::compile(crate::auth::Role::Member, &crate::auth::Scope { all: true, sensitive: vec!["lock".into()], ..Default::default() }, None));
+    Caller::user(crate::auth::Principal::new(Some("u".into()), "u".into(), crate::auth::Role::Member, perms))
 }
 
 async fn go(h: &H, start: Stage, end: Stage, text: Option<&str>, chunks: Vec<Vec<u8>>, vad: bool) -> (pipeline::RunOutcome, Vec<PipelineEvent>) {
@@ -401,6 +402,9 @@ async fn esphome_satellite_round_trip() {
             let _ = log_tx.send((t, d));
         }
     });
+    // Satellites act as `restricted` within their own area: put it in the kitchen with the light.
+    let kitchen = h.hub.registry.ensure_area("Kitchen").id;
+    h.hub.registry.get_or_create_entity("esphome", Some("11:22:33:44:55:66-assist_satellite"), "assist_satellite.hall_assist_satellite", None, Some(kitchen));
     let opts = json!({ "host": "127.0.0.1", "port": port }).as_object().cloned().unwrap();
     h.im.create_entry("esphome", "sat", opts).await.unwrap();
 
@@ -432,6 +436,20 @@ async fn esphome_satellite_round_trip() {
     assert_eq!(h.hub.states.get(sat).unwrap().state, "idle");
 
     h.hub.call_service("assist_satellite", "announce", Target::entities([sat]), json!({ "message": "Dinner is ready" }).as_object().cloned().unwrap(), Context::new()).await.unwrap();
+}
+
+#[tokio::test]
+async fn satellite_principal_is_restricted_to_its_area() {
+    let h = hub().await;
+    let kitchen = h.hub.registry.ensure_area("Kitchen").id;
+    let cfg = crate::ai::AiConfig { allow_control: true, allow_sensitive: true, ..Default::default() };
+    let sat = Caller::user(crate::auth::Principal::satellite(&h.hub, "assist_satellite.kitchen", Some(kitchen)));
+    let gate = super::gate_for(&h.hub, &cfg, &sat);
+    assert!(gate("light", "turn_on", &["light.kitchen_light".to_owned()]).is_ok());
+    assert!(gate("lock", "unlock", &["lock.front_door".to_owned()]).is_err(), "never sensitive, even with allow_sensitive");
+    // No area yet: nothing to control.
+    let lost = Caller::user(crate::auth::Principal::satellite(&h.hub, "assist_satellite.new", None));
+    assert!(super::gate_for(&h.hub, &cfg, &lost)("light", "turn_on", &["light.kitchen_light".to_owned()]).is_err());
 }
 
 /// A satellite that disconnects mid-utterance must not have the partial

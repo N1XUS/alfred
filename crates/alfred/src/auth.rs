@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
+pub mod perm;
 pub mod totp;
+pub use perm::{Principal, Role, Scope};
 pub use totp::Totp;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -19,7 +21,19 @@ pub struct User {
     pub id: String,
     pub username: String,
     pub name: String,
+    pub role: Role,
+    /// Derived from `role` (owner or admin). Kept in API output for one release so
+    /// older clients keep working; code checks [`User::role`] / [`perm::Principal`].
     pub is_admin: bool,
+    /// What the user may see and control (on top of the role).
+    #[serde(default)]
+    pub scope: Scope,
+    /// Sign-in and tokens refused through the remote-access relay.
+    #[serde(default)]
+    pub local_only: bool,
+    /// Account ends at this time (required for guests).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<DateTime<Utc>>,
     /// Never serialized to API clients; persisted via [`Stored`].
     #[serde(default, skip_serializing)]
     pub password_hash: String,
@@ -31,28 +45,138 @@ pub struct User {
     pub mfa: bool,
 }
 
+impl User {
+    /// The account has expired (guests).
+    pub fn expired(&self) -> bool {
+        self.expires_at.is_some_and(|e| e <= Utc::now())
+    }
+    pub fn display_name(&self) -> String {
+        if self.name.is_empty() { self.username.clone() } else { self.name.clone() }
+    }
+}
+
 /// On-disk user record (includes the hash, which `User` never serializes).
+/// Schema 1 had only `is_admin`; schema 2 adds `role` / `scope` / … and still writes
+/// `is_admin` so an older hub can read the file after a downgrade.
 #[derive(Serialize, Deserialize)]
 struct Stored {
     id: String,
     username: String,
     name: String,
+    #[serde(default)]
     is_admin: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    role: Option<Role>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scope: Option<Scope>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    local_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    expires_at: Option<DateTime<Utc>>,
     password_hash: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     totp: Option<Totp>,
 }
 
+impl Stored {
+    /// Role of a record (schema 1: from `is_admin`).
+    fn role(&self) -> Role {
+        self.role.unwrap_or(if self.is_admin { Role::Admin } else { Role::Member })
+    }
+}
+
 impl From<Stored> for User {
     fn from(s: Stored) -> Self {
-        User { id: s.id, username: s.username, name: s.name, is_admin: s.is_admin, password_hash: s.password_hash, mfa: s.totp.is_some(), totp: s.totp }
+        let role = s.role();
+        let scope = s.scope.unwrap_or_else(|| Scope::for_role(role));
+        User { id: s.id, username: s.username, name: s.name, role, is_admin: role.is_admin(), scope, local_only: s.local_only, expires_at: s.expires_at, password_hash: s.password_hash, mfa: s.totp.is_some(), totp: s.totp }
     }
 }
 
 impl From<&User> for Stored {
     fn from(u: &User) -> Self {
-        Stored { id: u.id.clone(), username: u.username.clone(), name: u.name.clone(), is_admin: u.is_admin, password_hash: u.password_hash.clone(), totp: u.totp.clone() }
+        Stored {
+            id: u.id.clone(),
+            username: u.username.clone(),
+            name: u.name.clone(),
+            is_admin: u.role.is_admin(),
+            role: Some(u.role),
+            scope: Some(u.scope.clone()),
+            local_only: u.local_only,
+            expires_at: u.expires_at,
+            password_hash: u.password_hash.clone(),
+            totp: u.totp.clone(),
+        }
     }
+}
+
+/// A refused user-management action (HTTP 403).
+#[derive(Debug)]
+pub struct Forbidden(pub String);
+
+impl std::fmt::Display for Forbidden {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Forbidden {}
+
+fn forbidden(msg: &str) -> anyhow::Error {
+    anyhow::Error::new(Forbidden(msg.to_owned()))
+}
+
+/// Fields of a user edit (`None` = unchanged).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct UserEdit {
+    pub name: Option<String>,
+    pub role: Option<Role>,
+    /// Legacy flag: `true` → admin, `false` → member (ignored when `role` is set).
+    pub is_admin: Option<bool>,
+    pub scope: Option<Scope>,
+    pub password: Option<String>,
+    pub local_only: Option<bool>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub expires_at: Option<Option<DateTime<Utc>>>,
+}
+
+fn double_option<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> std::result::Result<Option<Option<T>>, D::Error> {
+    Option::<T>::deserialize(d).map(Some)
+}
+
+impl UserEdit {
+    fn role(&self) -> Option<Role> {
+        self.role.or_else(|| self.is_admin.map(|a| if a { Role::Admin } else { Role::Member }))
+    }
+}
+
+/// A new user.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct NewUser {
+    pub username: String,
+    pub password: String,
+    #[serde(default)]
+    pub name: String,
+    pub role: Option<Role>,
+    /// Legacy flag (see [`UserEdit::is_admin`]).
+    #[serde(default)]
+    pub is_admin: bool,
+    pub scope: Option<Scope>,
+    #[serde(default)]
+    pub local_only: bool,
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
+impl NewUser {
+    pub fn role(&self) -> Role {
+        self.role.unwrap_or(if self.is_admin { Role::Admin } else { Role::Member })
+    }
+}
+
+/// May `actor` manage `target` at all? Owner: everyone; admin: members and below,
+/// plus their own name / password.
+fn may_manage(actor: &User, target: &User) -> bool {
+    actor.role == Role::Owner || (actor.role == Role::Admin && (target.role <= Role::Member || actor.id == target.id))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -132,7 +256,7 @@ const MFA_SETUP_SECS: i64 = 600;
 #[derive(Debug)]
 pub enum Login {
     /// Signed in: session token.
-    Token(String, User),
+    Token(String, Box<User>),
     /// Password ok, second factor required: answer with [`Auth::login_mfa`].
     Mfa(String),
 }
@@ -169,7 +293,18 @@ pub struct Auth {
     challenges: Mutex<HashMap<String, Challenge>>,
     /// Authenticator secrets offered by setup and not yet confirmed, per user.
     pending_totp: Mutex<HashMap<String, (String, DateTime<Utc>)>>,
+    /// Compiled permissions per user id (recompiled when the user's role / scope or
+    /// the registry generation changes).
+    perms: parking_lot::RwLock<HashMap<String, std::sync::Arc<perm::Permissions>>>,
+    /// The schema-2 migration turned existing members into scoped members: the
+    /// owner should review what they can unlock (taken once by the hub at boot).
+    review_notice: std::sync::atomic::AtomicBool,
 }
+
+const K_SCHEMA: &str = "auth/schema";
+const SCHEMA: u32 = 2;
+/// Sensitive domains existing members keep after the upgrade (design decision Q2).
+pub const MIGRATED_MEMBER_SENSITIVE: [&str; 3] = ["lock", "alarm_control_panel", "cover"];
 
 /// Parse `addr/prefix` (or a bare address = single host) into (network, prefix, is_v4).
 fn parse_cidr(s: &str) -> Option<(u128, u32, bool)> {
@@ -234,7 +369,95 @@ fn argon() -> Argon2<'static> {
 
 impl Auth {
     pub fn new(storage: Storage) -> Self {
-        Self { storage, failures: Mutex::new(HashMap::new()), last_touch: Mutex::new(HashMap::new()), create_lock: Mutex::new(()), setup_code: Mutex::new(None), challenges: Mutex::new(HashMap::new()), pending_totp: Mutex::new(HashMap::new()) }
+        let a = Self {
+            storage,
+            failures: Mutex::new(HashMap::new()),
+            last_touch: Mutex::new(HashMap::new()),
+            create_lock: Mutex::new(()),
+            setup_code: Mutex::new(None),
+            challenges: Mutex::new(HashMap::new()),
+            pending_totp: Mutex::new(HashMap::new()),
+            perms: Default::default(),
+            review_notice: Default::default(),
+        };
+        if let Err(e) = a.migrate() {
+            tracing::error!("migrating users to roles: {e:#}");
+        }
+        a
+    }
+
+    /// Schema 1 → 2: `is_admin` → role (admin / member), the oldest admin (the
+    /// onboarding user) becomes the owner, existing members keep control of locks,
+    /// alarms and covers ([`MIGRATED_MEMBER_SENSITIVE`]). Runs once; idempotent.
+    fn migrate(&self) -> Result<()> {
+        let version: u32 = self.storage.get(K_SCHEMA)?.unwrap_or(1);
+        if version >= SCHEMA {
+            return Ok(());
+        }
+        let _g = self.create_lock.lock();
+        let mut users: Vec<Stored> = self.storage.scan::<Stored>(K_USER)?.into_iter().map(|(_, u)| u).collect();
+        users.sort_by(|a, b| a.id.cmp(&b.id));
+        let mut members = 0;
+        for u in users.iter_mut().filter(|u| u.role.is_none()) {
+            let role = u.role();
+            if role == Role::Member {
+                members += 1;
+                u.scope = Some(Scope { all: true, sensitive: MIGRATED_MEMBER_SENSITIVE.iter().map(|d| d.to_string()).collect(), ..Default::default() });
+            }
+            u.role = Some(role);
+        }
+        if !users.iter().any(|u| u.role == Some(Role::Owner)) {
+            // ULIDs sort by creation time: the first admin is the onboarding user.
+            if let Some(first) = users.iter_mut().find(|u| u.role() == Role::Admin) {
+                first.role = Some(Role::Owner);
+            }
+        }
+        for u in &users {
+            self.storage.set(&format!("{K_USER}{}", u.id), u)?;
+        }
+        self.storage.set(K_SCHEMA, &SCHEMA)?;
+        if members > 0 {
+            self.review_notice.store(true, std::sync::atomic::Ordering::Relaxed);
+            tracing::info!("user roles: {members} member(s) migrated with lock / alarm / cover access; owner asked to review");
+        }
+        Ok(())
+    }
+
+    /// True once after a migration that kept members' lock / alarm / cover access.
+    pub fn take_review_notice(&self) -> bool {
+        self.review_notice.swap(false, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// The owner (exactly one after onboarding / migration).
+    pub fn owner(&self) -> Option<User> {
+        self.users().into_iter().find(|u| u.role == Role::Owner)
+    }
+
+    /// Role of a user id straight from storage (for code without an `Auth` handle).
+    pub fn stored_role(storage: &Storage, user_id: &str) -> Option<Role> {
+        storage.get::<Stored>(&format!("{K_USER}{user_id}")).ok().flatten().map(|s| s.role())
+    }
+
+    /// The acting principal for a user: compiled permissions are cached and rebuilt
+    /// when the user's role / scope or the registry changes.
+    pub fn principal(&self, user: &User, hub: &crate::core::Hub) -> Principal {
+        let generation = hub.registry.generation();
+        let cached = self.perms.read().get(&user.id).filter(|p| p.fresh(user.role, &user.scope, generation)).cloned();
+        let perms = cached.unwrap_or_else(|| {
+            let p = std::sync::Arc::new(perm::Permissions::compile(user.role, &user.scope, Some(hub)));
+            let mut m = self.perms.write();
+            if m.len() > 256 {
+                m.clear();
+            }
+            m.insert(user.id.clone(), p.clone());
+            p
+        });
+        Principal::new(Some(user.id.clone()), user.display_name(), user.role, perms)
+    }
+
+    /// [`Self::principal`] by user id (`None`: unknown or expired user).
+    pub fn principal_of(&self, user_id: &str, hub: &crate::core::Hub) -> Option<Principal> {
+        self.user(user_id).filter(|u| !u.expired()).map(|u| self.principal(&u, hub))
     }
 
     /// One-time setup code required by `POST /api/onboarding` from non-loopback clients.
@@ -276,7 +499,7 @@ impl Auth {
                 bail!("invalid setup code (printed in the hub's log on startup)");
             }
         }
-        let u = self.create_user_unlocked(username, password, name, true)?;
+        let u = self.create_user_unlocked(&NewUser { username: username.into(), password: password.into(), name: name.into(), role: Some(Role::Owner), ..Default::default() })?;
         *self.setup_code.lock() = None;
         Ok(u)
     }
@@ -298,25 +521,64 @@ impl Auth {
         self.storage.get::<Stored>(&format!("{K_USER}{id}")).ok().flatten().map(Into::into)
     }
 
+    /// Create a user without an acting user (CLI, tests): `is_admin` → admin, else member.
     pub fn create_user(&self, username: &str, password: &str, name: &str, is_admin: bool) -> Result<User> {
         let _g = self.create_lock.lock();
-        self.create_user_unlocked(username, password, name, is_admin)
+        self.create_user_unlocked(&NewUser { username: username.into(), password: password.into(), name: name.into(), is_admin, ..Default::default() })
     }
 
-    fn create_user_unlocked(&self, username: &str, password: &str, name: &str, is_admin: bool) -> Result<User> {
-        let username = username.trim().to_lowercase();
+    /// Create a user on behalf of `actor`: admins create members, restricted users and
+    /// guests; only the owner creates admins; nobody creates a second owner.
+    pub fn create_user_as(&self, actor: &User, new: &NewUser) -> Result<User> {
+        let role = new.role();
+        if !actor.role.is_admin() {
+            return Err(forbidden("only an admin can add users"));
+        }
+        if role == Role::Owner {
+            return Err(forbidden("there is exactly one owner; transfer ownership instead"));
+        }
+        if role == Role::Admin && actor.role != Role::Owner {
+            return Err(forbidden("only the owner can add admins"));
+        }
+        let _g = self.create_lock.lock();
+        self.create_user_unlocked(new)
+    }
+
+    fn create_user_unlocked(&self, new: &NewUser) -> Result<User> {
+        let username = new.username.trim().to_lowercase();
         if username.is_empty() || !username.chars().all(|c| c.is_ascii_alphanumeric() || "._-@".contains(c)) {
             bail!("invalid username");
         }
-        if password.len() < 8 {
+        if new.password.len() < 8 {
             bail!("password must be at least 8 characters");
         }
-        if self.users().iter().any(|u| u.username == username) {
+        let role = new.role();
+        if role == Role::Guest && new.expires_at.is_none() {
+            bail!("guests need an end date (expires_at)");
+        }
+        let users = self.users();
+        if users.iter().any(|u| u.username == username) {
             bail!("username already taken");
         }
+        if role == Role::Owner && users.iter().any(|u| u.role == Role::Owner) {
+            bail!("there is already an owner");
+        }
         let salt = SaltString::generate(&mut OsRng);
-        let password_hash = argon().hash_password(password.as_bytes(), &salt).map_err(|e| anyhow!("hashing: {e}"))?.to_string();
-        let u = User { id: ulid::Ulid::new().to_string().to_lowercase(), username, name: if name.is_empty() { "User".into() } else { name.into() }, is_admin, password_hash, totp: None, mfa: false };
+        let password_hash = argon().hash_password(new.password.as_bytes(), &salt).map_err(|e| anyhow!("hashing: {e}"))?.to_string();
+        let scope = new.scope.clone().unwrap_or_else(|| Scope::for_role(role)).normalized(role);
+        let u = User {
+            id: ulid::Ulid::new().to_string().to_lowercase(),
+            username,
+            name: if new.name.is_empty() { "User".into() } else { new.name.clone() },
+            role,
+            is_admin: role.is_admin(),
+            scope,
+            local_only: new.local_only,
+            expires_at: new.expires_at,
+            password_hash,
+            totp: None,
+            mfa: false,
+        };
         self.save_user(&u)?;
         Ok(u)
     }
@@ -354,40 +616,140 @@ impl Auth {
         Ok(n)
     }
 
-    /// Edit a user's display name, admin flag and/or password.
+    /// Edit a user without an acting user (CLI, tests). Owner and last-admin guards apply.
     pub fn update_user(&self, id: &str, name: Option<&str>, is_admin: Option<bool>, password: Option<&str>) -> Result<User> {
+        self.apply_edit(None, id, &UserEdit { name: name.map(str::to_owned), is_admin, password: password.map(str::to_owned), ..Default::default() })
+    }
+
+    /// Edit a user on behalf of `actor` (see [`Self::create_user_as`] for who may manage whom).
+    pub fn update_user_as(&self, actor: &User, id: &str, edit: &UserEdit) -> Result<User> {
+        self.apply_edit(Some(actor), id, edit)
+    }
+
+    fn apply_edit(&self, actor: Option<&User>, id: &str, edit: &UserEdit) -> Result<User> {
         let users = self.users();
         let mut u = users.iter().find(|u| u.id == id).cloned().ok_or_else(|| anyhow!("user not found"))?;
-        if let Some(n) = name.map(str::trim).filter(|n| !n.is_empty()) {
+        if let Some(actor) = actor {
+            if !may_manage(actor, &u) {
+                return Err(forbidden(if u.role == Role::Owner { "only the owner can change the owner" } else { "only the owner can change admins" }));
+            }
+        }
+        if let Some(n) = edit.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
             u.name = n.to_owned();
         }
-        if let Some(a) = is_admin {
-            if u.is_admin && !a && users.iter().filter(|x| x.is_admin).count() == 1 {
+        if let Some(role) = edit.role().filter(|r| *r != u.role) {
+            if role == Role::Owner {
+                return Err(forbidden("use transfer ownership to make someone the owner"));
+            }
+            if u.role == Role::Owner {
+                return Err(forbidden("the owner cannot be demoted; transfer ownership first"));
+            }
+            if let Some(actor) = actor {
+                if actor.id == u.id {
+                    return Err(forbidden("you cannot change your own role"));
+                }
+                if role == Role::Admin && actor.role != Role::Owner {
+                    return Err(forbidden("only the owner can make admins"));
+                }
+            }
+            if u.role.is_admin() && !role.is_admin() && users.iter().filter(|x| x.role.is_admin()).count() == 1 {
                 bail!("cannot demote the last admin");
             }
-            u.is_admin = a;
+            if role == Role::Guest && edit.expires_at.as_ref().map_or(u.expires_at, |e| *e).is_none() {
+                bail!("guests need an end date (expires_at)");
+            }
+            // Keep the scope's meaning: a member turned restricted loses `all`.
+            u.scope = u.scope.clone().normalized(role);
+            if role >= Role::Member && edit.scope.is_none() && u.role <= Role::Restricted {
+                u.scope = Scope::for_role(role);
+            }
+            u.role = role;
+            u.is_admin = role.is_admin();
+        }
+        if let Some(scope) = &edit.scope {
+            u.scope = scope.clone().normalized(u.role);
+        }
+        if let Some(l) = edit.local_only {
+            u.local_only = l;
+        }
+        if let Some(e) = edit.expires_at {
+            if e.is_none() && u.role == Role::Guest {
+                bail!("guests need an end date (expires_at)");
+            }
+            u.expires_at = e;
         }
         self.save_user(&u)?;
-        if let Some(p) = password {
+        if let Some(p) = edit.password.as_deref() {
             self.set_password(id, p)?;
             u = self.user(id).ok_or_else(|| anyhow!("user not found"))?;
         }
         Ok(u)
     }
 
+    /// Delete a user without an acting user (CLI, tests). The owner cannot be deleted.
     pub fn delete_user(&self, id: &str) -> Result<()> {
+        self.delete(None, id)
+    }
+
+    /// Delete a user on behalf of `actor`.
+    pub fn delete_user_as(&self, actor: &User, id: &str) -> Result<()> {
+        self.delete(Some(actor), id)
+    }
+
+    fn delete(&self, actor: Option<&User>, id: &str) -> Result<()> {
         let users = self.users();
         let target = users.iter().find(|u| u.id == id).ok_or_else(|| anyhow!("user not found"))?;
-        if target.is_admin && users.iter().filter(|u| u.is_admin).count() == 1 {
+        if target.role == Role::Owner {
+            return Err(forbidden("the owner cannot be deleted; transfer ownership first"));
+        }
+        if let Some(actor) = actor {
+            if !may_manage(actor, target) || actor.id == target.id {
+                return Err(forbidden(if actor.id == target.id { "you cannot delete yourself" } else { "only the owner can remove admins" }));
+            }
+        }
+        if target.role.is_admin() && users.iter().filter(|u| u.role.is_admin()).count() == 1 {
             bail!("cannot delete the last admin");
         }
         self.storage.delete(&format!("{K_USER}{id}"))?;
+        self.perms.write().remove(id);
         for (k, t) in self.tokens_raw() {
             if t.user_id == id {
                 self.storage.delete(&k)?;
             }
         }
         Ok(())
+    }
+
+    /// `actor` may manage user `id` (reset two-factor …): owner everyone, admins members and below.
+    pub fn check_manage(&self, actor: &User, id: &str) -> Result<()> {
+        let target = self.user(id).ok_or_else(|| anyhow!("user not found"))?;
+        if !may_manage(actor, &target) {
+            return Err(forbidden("only the owner can manage admins"));
+        }
+        Ok(())
+    }
+
+    /// Hand ownership to an admin; the previous owner becomes an admin.
+    pub fn transfer_ownership(&self, actor: &User, to: &str) -> Result<User> {
+        let _g = self.create_lock.lock();
+        if actor.role != Role::Owner {
+            return Err(forbidden("only the owner can transfer ownership"));
+        }
+        let mut owner = self.user(&actor.id).ok_or_else(|| anyhow!("user not found"))?;
+        let mut target = self.user(to).ok_or_else(|| anyhow!("user not found"))?;
+        if target.id == owner.id {
+            bail!("you already own this hub");
+        }
+        if target.role != Role::Admin {
+            bail!("make {} an admin first, then transfer ownership", target.display_name());
+        }
+        target.role = Role::Owner;
+        target.is_admin = true;
+        owner.role = Role::Admin;
+        self.save_user(&target)?;
+        self.save_user(&owner)?;
+        tracing::info!("ownership transferred from {} to {}", owner.username, target.username);
+        Ok(target)
     }
 
     /// Seconds until `key` may try again (0 = allowed).
@@ -453,7 +815,7 @@ impl Auth {
         if wait > 0 {
             bail!("too many failed attempts, try again in {wait} s");
         }
-        let user = self.users().into_iter().find(|u| u.username == username);
+        let user = self.users().into_iter().find(|u| u.username == username && !u.expired());
         // Always run one argon2 verification so unknown usernames take as long as known ones.
         let hash = user.as_ref().map_or(DUMMY_HASH.as_str(), |u| u.password_hash.as_str());
         let verified = PasswordHash::new(hash).map(|h| argon().verify_password(password.as_bytes(), &h).is_ok()).unwrap_or(false);
@@ -474,7 +836,7 @@ impl Auth {
             return Ok(Login::Mfa(challenge));
         }
         let token = self.issue(&user.id, "Login", TokenKind::Session)?;
-        Ok(Login::Token(token, user))
+        Ok(Login::Token(token, Box::new(user)))
     }
 
     /// Home networks (CIDR) where two-factor sign-in is skipped; the password is still needed.
@@ -728,7 +1090,7 @@ impl Auth {
         if info.kind == TokenKind::OauthRefresh {
             return None;
         }
-        let user = self.user(&info.user_id)?;
+        let user = self.user(&info.user_id).filter(|u| !u.expired())?;
         // Touch at most once per hour to spare flash storage.
         let stale = self.last_touch.lock().get(&key).is_none_or(|t| now - *t > Duration::hours(1));
         if stale {
@@ -749,7 +1111,7 @@ mod tests {
 
     fn signed_in(l: Login) -> (String, User) {
         match l {
-            Login::Token(t, u) => (t, u),
+            Login::Token(t, u) => (t, *u),
             Login::Mfa(_) => panic!("expected a token"),
         }
     }
@@ -940,6 +1302,126 @@ mod tests {
         assert_eq!(a.users().len(), 1);
         assert!(a.onboarding_setup_code().is_none());
         assert!(a.onboard("late", "password123", "", None, true).is_err(), "even loopback cannot re-onboard");
+    }
+
+    /// Schema-1 record as an older hub writes it (and reads it back after a downgrade).
+    #[derive(Serialize, Deserialize)]
+    struct OldStored {
+        id: String,
+        username: String,
+        name: String,
+        is_admin: bool,
+        password_hash: String,
+    }
+
+    #[test]
+    fn migrates_old_users_file_once_and_stays_readable_by_old_hubs() {
+        let (s, _d) = Storage::temp();
+        let old = |id: &str, name: &str, admin: bool| OldStored { id: id.into(), username: name.into(), name: name.into(), is_admin: admin, password_hash: String::new() };
+        // ULIDs sort by creation time: "01a…" is the onboarding admin.
+        for u in [old("01b", "partner", true), old("01a", "first", true), old("01c", "kid", false)] {
+            s.set(&format!("{K_USER}{}", u.id), &u).unwrap();
+        }
+        let a = Auth::new(s.clone());
+        let role = |id: &str| a.user(id).unwrap().role;
+        assert_eq!(role("01a"), Role::Owner, "first admin becomes the owner");
+        assert_eq!(role("01b"), Role::Admin);
+        assert_eq!(role("01c"), Role::Member);
+        let kid = a.user("01c").unwrap();
+        assert!(kid.scope.all);
+        assert_eq!(kid.scope.sensitive, vec!["lock", "alarm_control_panel", "cover"], "existing members keep locks / alarm / garage");
+        assert!(a.take_review_notice(), "owner asked to review");
+        assert!(!a.take_review_notice(), "once");
+        // API output keeps the derived is_admin flag for one release.
+        let json = serde_json::to_value(a.user("01b").unwrap()).unwrap();
+        assert_eq!(json["is_admin"], true);
+        assert_eq!(json["role"], "admin");
+        assert_eq!(serde_json::to_value(&kid).unwrap()["is_admin"], false);
+        // New file: role + scope written, is_admin kept so an older hub still reads it.
+        let raw: serde_json::Value = s.get(&format!("{K_USER}01a")).unwrap().unwrap();
+        assert_eq!(raw["role"], "owner");
+        let back: OldStored = s.get(&format!("{K_USER}01a")).unwrap().unwrap();
+        assert!(back.is_admin);
+        let back: OldStored = s.get(&format!("{K_USER}01c")).unwrap().unwrap();
+        assert!(!back.is_admin);
+        assert_eq!(s.get::<u32>(K_SCHEMA).unwrap(), Some(SCHEMA));
+        // Idempotent: a second start changes nothing and asks nothing.
+        a.update_user("01c", None, None, None).unwrap();
+        let b = Auth::new(s.clone());
+        assert!(!b.take_review_notice());
+        assert_eq!(b.user("01a").unwrap().role, Role::Owner);
+        assert_eq!(b.users().iter().filter(|u| u.role == Role::Owner).count(), 1);
+        // A fresh install has nothing to review.
+        let (s2, _d2) = Storage::temp();
+        assert!(!Auth::new(s2).take_review_notice());
+    }
+
+    #[test]
+    fn existing_tokens_keep_working_after_migration() {
+        let (s, _d) = Storage::temp();
+        let a = Auth::new(s.clone());
+        let u = a.create_user("kid", "password123", "", false).unwrap();
+        let tok = a.issue(&u.id, "phone", TokenKind::LongLived).unwrap();
+        // Rewrite the record as schema 1 and forget the migration.
+        s.set(&format!("{K_USER}{}", u.id), &OldStored { id: u.id.clone(), username: "kid".into(), name: "".into(), is_admin: false, password_hash: u.password_hash.clone() }).unwrap();
+        s.delete(K_SCHEMA).unwrap();
+        let a = Auth::new(s);
+        let v = a.validate(&tok).expect("old token still valid");
+        assert_eq!(v.role, Role::Member);
+    }
+
+    #[test]
+    fn owner_and_admin_management_rules() {
+        let (s, _d) = Storage::temp();
+        let a = Auth::new(s);
+        let owner = a.onboard("owner", "password123", "Owner", None, true).unwrap();
+        assert_eq!(owner.role, Role::Owner);
+        let new = |name: &str, role: Role| NewUser { username: name.into(), password: "password123".into(), role: Some(role), ..Default::default() };
+        let admin = a.create_user_as(&owner, &new("partner", Role::Admin)).unwrap();
+        let admin2 = a.create_user_as(&owner, &new("partner2", Role::Admin)).unwrap();
+        let member = a.create_user_as(&admin, &new("teen", Role::Member)).unwrap();
+        let forbid = |r: Result<User>| r.unwrap_err().downcast_ref::<Forbidden>().is_some();
+        assert!(forbid(a.create_user_as(&admin, &new("x", Role::Admin))), "only the owner adds admins");
+        assert!(forbid(a.create_user_as(&owner, &new("x", Role::Owner))), "one owner");
+        assert!(forbid(a.create_user_as(&member, &new("x", Role::Member))), "members add nobody");
+        assert!(a.create_user_as(&owner, &new("visitor", Role::Guest)).is_err(), "guests need an end date");
+        let g = a.create_user_as(&admin, &NewUser { expires_at: Some(Utc::now() + Duration::days(1)), ..new("visitor", Role::Guest) }).unwrap();
+        assert_eq!(g.role, Role::Guest);
+        assert!(!g.scope.all);
+        // Admins can't touch the owner or other admins.
+        let edit = |role: Role| UserEdit { role: Some(role), ..Default::default() };
+        assert!(forbid(a.update_user_as(&admin, &owner.id, &edit(Role::Member))));
+        assert!(forbid(a.update_user_as(&admin, &admin2.id, &edit(Role::Member))));
+        assert!(forbid(a.delete_user_as(&admin, &admin2.id).map(|_| owner.clone())));
+        assert!(forbid(a.delete_user_as(&admin, &owner.id).map(|_| owner.clone())));
+        assert!(forbid(a.update_user_as(&admin, &member.id, &edit(Role::Admin))), "admins can't promote to admin");
+        let m = a.update_user_as(&admin, &member.id, &UserEdit { role: Some(Role::Restricted), ..Default::default() }).unwrap();
+        assert_eq!(m.role, Role::Restricted);
+        assert!(!m.scope.all, "restricted loses `all`");
+        // The legacy flag still works (owner): is_admin true → admin.
+        let m = a.update_user_as(&owner, &member.id, &UserEdit { is_admin: Some(true), ..Default::default() }).unwrap();
+        assert_eq!(m.role, Role::Admin);
+        assert!(m.is_admin);
+        // The owner can't be demoted or deleted, even by themselves.
+        assert!(forbid(a.update_user_as(&owner, &owner.id, &edit(Role::Admin))));
+        assert!(forbid(a.delete_user_as(&owner, &owner.id).map(|_| owner.clone())));
+        assert!(a.delete_user(&owner.id).is_err());
+        assert!(a.check_manage(&admin, &admin2.id).is_err() && a.check_manage(&owner, &admin2.id).is_ok());
+        // Transfer: to an admin only; the old owner becomes an admin.
+        assert!(a.transfer_ownership(&owner, &g.id).is_err());
+        assert!(forbid(a.transfer_ownership(&admin, &admin2.id)));
+        let new_owner = a.transfer_ownership(&owner, &admin.id).unwrap();
+        assert_eq!(new_owner.role, Role::Owner);
+        assert_eq!(a.user(&owner.id).unwrap().role, Role::Admin);
+        assert_eq!(a.users().iter().filter(|u| u.role == Role::Owner).count(), 1);
+        // Expired guests can't sign in and their tokens stop working.
+        let tok = a.issue(&g.id, "t", TokenKind::Session).unwrap();
+        assert!(a.validate(&tok).is_some());
+        let mut gu = a.user(&g.id).unwrap();
+        gu.expires_at = Some(Utc::now() - Duration::minutes(1));
+        a.save_user(&gu).unwrap();
+        assert!(a.validate(&tok).is_none());
+        assert!(a.login("visitor", "password123", "1.1.1.1", false).is_err());
     }
 
     #[test]

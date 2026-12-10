@@ -26,11 +26,11 @@ pub fn routes() -> Router<AppState> {
         .route("/api/ai/undo", post(undo))
 }
 
-fn user_grant(u: &crate::auth::User) -> Grant {
+fn user_grant(u: &crate::auth::User, who: crate::auth::Principal) -> Grant {
     Grant {
         user_id: Some(u.id.clone()),
         user_name: Some(u.username.clone()),
-        level: if u.is_admin { Level::Admin } else { Level::Control },
+        level: Level::max_for(u.role),
         allow_sensitive: false,
         entities: vec![],
         areas: vec![],
@@ -38,6 +38,7 @@ fn user_grant(u: &crate::auth::User) -> Grant {
         principal: format!("ui:{}", u.id),
         call_ctx: None,
         request: None,
+        who: Some(who),
     }
 }
 
@@ -51,7 +52,7 @@ async fn info(State(st): State<AppState>, CurrentUser(u): CurrentUser, req: Requ
         "base_url_lan": base,
         "base_url_remote": remote,
         "protocol_versions": super::all_versions(),
-        "tool_count": st.ai.toolbox.list(&user_grant(&u)).len(),
+        "tool_count": st.ai.toolbox.list(&user_grant(&u, st.principal(&u))).len(),
         "scopes": ["read", "control", "admin"],
     }))
 }
@@ -88,7 +89,10 @@ struct NewToken {
 
 async fn create_token(State(st): State<AppState>, CurrentUser(u): CurrentUser, Json(b): Json<NewToken>) -> ApiResult<Json<Value>> {
     let scope = Level::parse(&b.scope).ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "scope must be read, control or admin".into()))?;
-    if scope == Level::Admin && !u.is_admin {
+    if u.role <= crate::auth::Role::Restricted {
+        return Err(ApiError(StatusCode::FORBIDDEN, "this account cannot create access tokens".into()));
+    }
+    if scope > Level::max_for(u.role) {
         return Err(ApiError(StatusCode::FORBIDDEN, "only admins can create admin tokens".into()));
     }
     let clean = |v: Vec<String>| v.into_iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).take(200).collect::<Vec<_>>();
@@ -107,7 +111,7 @@ async fn create_token(State(st): State<AppState>, CurrentUser(u): CurrentUser, J
 }
 
 async fn delete_token(State(st): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    let ok = if u.is_admin { st.auth.revoke_id(&id)? } else { st.auth.revoke(&u.id, &id)? };
+    let ok = if u.role.is_admin() { st.auth.revoke_id(&id)? } else { st.auth.revoke(&u.id, &id)? };
     if !ok {
         return Err(crate::api::not_found("token"));
     }
@@ -120,11 +124,11 @@ async fn audit(State(st): State<AppState>, _a: Admin, Query(q): Query<HashMap<St
 }
 
 async fn confirmations(State(st): State<AppState>, CurrentUser(u): CurrentUser) -> Json<Value> {
-    Json(json!(st.ai.toolbox.confirmations.list(&u.id, u.is_admin)))
+    Json(json!(st.ai.toolbox.confirmations.list(&st.principal(&u))))
 }
 
 async fn approve(State(st): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    let out = st.ai.toolbox.approve(&id, &u.id, u.is_admin).await.map_err(|e| ApiError(StatusCode::NOT_FOUND, format!("{e:#}")))?;
+    let out = st.ai.toolbox.approve(&id, &st.principal(&u)).await.map_err(|e| ApiError(StatusCode::NOT_FOUND, format!("{e:#}")))?;
     Ok(Json(match out {
         Outcome::Done(v) => json!({ "ok": true, "result": v }),
         o => json!({ "ok": false, "error": o.into_result().err().unwrap_or_default() }),
@@ -132,7 +136,7 @@ async fn approve(State(st): State<AppState>, CurrentUser(u): CurrentUser, Path(i
 }
 
 async fn deny(State(st): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    if !st.ai.toolbox.confirmations.deny(&id, &u.id, u.is_admin) {
+    if !st.ai.toolbox.confirmations.deny(&id, &st.principal(&u)) {
         return Err(crate::api::not_found("confirmation"));
     }
     Ok(Json(json!({})))

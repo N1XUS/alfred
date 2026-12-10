@@ -1,0 +1,522 @@
+//! Roles, capabilities and per-user scopes: the one permission check used by every
+//! surface (REST, WebSocket, service calls, templates, AI assistant, MCP, voice).
+//! Design: `docs/design/user-roles.md`.
+//!
+//! Cheap by construction (the hub is a Raspberry Pi 2): a user's scope is compiled
+//! once into hash sets ([`Permissions`]) and cached per user until the user or the
+//! registry changes (the registry's write generation is the cache key). A check is a
+//! few hash lookups; owner / admin short-circuit and store nothing.
+
+use crate::core::{split_entity_id, Hub, State, Target};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use std::collections::HashSet;
+use std::sync::Arc;
+
+/// Built-in roles, ordered by trust.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// Visitor: like `restricted`, but the account expires.
+    Guest,
+    /// Child, cleaner…: view + control only inside an explicit scope, never sensitive.
+    Restricted,
+    /// Household adult: view + control in scope (default: everything), sensitive only when granted.
+    #[default]
+    Member,
+    /// Configures everything; manages members.
+    Admin,
+    /// The person who set up the hub (exactly one): admin + manages admins, transfers ownership.
+    Owner,
+}
+
+impl Role {
+    pub const ALL: [Role; 5] = [Role::Owner, Role::Admin, Role::Member, Role::Restricted, Role::Guest];
+
+    /// Owner or admin.
+    pub fn is_admin(self) -> bool {
+        self >= Role::Admin
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Guest => "guest",
+            Role::Restricted => "restricted",
+            Role::Member => "member",
+            Role::Admin => "admin",
+            Role::Owner => "owner",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|r| r.as_str() == s.trim().to_ascii_lowercase())
+    }
+}
+
+/// What a user may see and control, on top of the role. Matching syntax for
+/// `entities` / `deny` / `view_only`: exact entity ids or `domain.*`; `sensitive`
+/// also takes a bare domain (`lock`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Scope {
+    /// Every entity (members by default). Restricted users and guests never get `all`.
+    #[serde(default)]
+    pub all: bool,
+    /// Entities whose effective area (own, else device's) is one of these.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub areas: Vec<String>,
+    /// Floors (id or name), expanded to their areas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub floors: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entities: Vec<String>,
+    /// Never visible nor controllable; wins over every allow.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deny: Vec<String>,
+    /// Sensitive domains / entities granted (members only), e.g. `lock`, `cover`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sensitive: Vec<String>,
+    /// Visible but not controllable.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub view_only: Vec<String>,
+}
+
+impl Scope {
+    /// Default scope of a new user with `role`.
+    pub fn for_role(role: Role) -> Self {
+        Scope { all: matches!(role, Role::Member | Role::Admin | Role::Owner), ..Default::default() }
+    }
+    /// Normalise for `role`: restricted users and guests never hold `all` or sensitive grants.
+    pub fn normalized(mut self, role: Role) -> Self {
+        if role <= Role::Restricted {
+            self.all = false;
+            self.sensitive.clear();
+        }
+        for v in [&mut self.areas, &mut self.floors, &mut self.entities, &mut self.deny, &mut self.sensitive, &mut self.view_only] {
+            *v = v.iter().map(|x| x.trim().to_owned()).filter(|x| !x.is_empty()).collect();
+            v.sort();
+            v.dedup();
+        }
+        self
+    }
+}
+
+/// Capabilities (design §5.1). Entity capabilities: `View`, `Control`, `Sensitive`;
+/// global: `Configure`, `Admin`, `Approve` (others' pending actions), `Owner`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cap {
+    View,
+    Control,
+    Sensitive,
+    Configure,
+    Admin,
+    Approve,
+    Owner,
+}
+
+impl Cap {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Cap::View => "view",
+            Cap::Control => "control",
+            Cap::Sensitive => "sensitive",
+            Cap::Configure => "configure",
+            Cap::Admin => "admin",
+            Cap::Approve => "approve",
+            Cap::Owner => "owner",
+        }
+    }
+}
+
+// ------------------------------------------------------------------ sensitive table
+
+/// Entity domains whose control is sensitive (members need a grant; restricted users
+/// and guests never). The first three are view-sensitive as well (privacy).
+pub const SENSITIVE_DOMAINS: &[&str] = &["camera", "person", "device_tracker", "lock", "alarm_control_panel", "siren"];
+/// Sensitive to *see*: cameras and presence.
+pub const VIEW_SENSITIVE_DOMAINS: &[&str] = &["camera", "person", "device_tracker"];
+/// Cover device classes that guard a way into the house.
+const ENTRY_COVER_CLASSES: &[&str] = &["garage", "door", "gate"];
+
+/// The service opens (or may open) a cover / valve: everything but close / stop / off.
+pub fn opening(service: &str) -> bool {
+    !matches!(service, "close_cover" | "close_valve" | "stop_cover" | "stop_valve" | "turn_off" | "close_cover_tilt")
+}
+
+/// The one table of sensitive entity actions (design §5.3): `service` on
+/// `entity_id` (its state gives the cover device class). AI / voice confirmation is
+/// a separate, additional gate ([`crate::ai::ai_sensitive_action`]) built on the same pieces.
+pub fn sensitive(entity_id: &str, service: &str, state: Option<&State>) -> bool {
+    let dom = domain_of(entity_id);
+    if SENSITIVE_DOMAINS.contains(&dom) {
+        return true;
+    }
+    match dom {
+        "valve" => opening(service),
+        "cover" => opening(service) && state.and_then(|s| s.attributes.get("device_class")).and_then(Value::as_str).is_some_and(|c| ENTRY_COVER_CLASSES.contains(&c)),
+        _ => false,
+    }
+}
+
+/// Services that reach outside the home's entity model (network requests, raw MQTT,
+/// shell, persistent config). Admins only; the AI never calls them unless
+/// `ai.allow_sensitive` is set (and then only for admins).
+pub fn is_sensitive_service(domain: &str, service: &str) -> bool {
+    matches!(
+        (domain, service),
+        ("rest", _)
+            | ("rest_command", _)
+            | ("shell_command", _)
+            | ("command_line", _)
+            | ("python_script", _)
+            | ("mqtt", "publish")
+            | ("mqtt", "dump")
+            | ("scene", "create")
+            | ("ai", _)
+            | ("zwave_js", _)
+            | ("matter", _)
+            | ("system", _)
+            | ("homeassistant", "restart" | "stop" | "reload_all" | "reload_core_config")
+    )
+}
+
+/// Configuration services that need an admin but are not "sensitive" (the AI
+/// may call them for admins without `allow_sensitive`).
+pub fn is_admin_only_service(domain: &str, service: &str) -> bool {
+    (domain == crate::integrations::heating::DOMAIN && crate::integrations::heating::is_admin_only(service)) || (domain == crate::integrations::wifi_sensing::DOMAIN && crate::integrations::wifi_sensing::is_admin_only(service))
+        || crate::integrations::router_presence::is_router_domain(domain)
+        // setup interview rebuilds the house plan; brief undo/pause/keep act on automations' work
+        || (domain == "onboarding" && service != "get")
+        || (domain == "brief" && matches!(service, "undo" | "pause" | "keep" | "set_evening" | "send_evening"))
+        || (domain == crate::smart_charge::DOMAIN && crate::smart_charge::is_admin_only(service))
+        || (domain == crate::smart_mow::DOMAIN && crate::smart_mow::is_admin_only(service))
+        || (domain == crate::savings::DOMAIN && matches!(service, "analyze" | "add_rule"))
+        // cloud calls return device local keys
+        || (domain == crate::integrations::tuya::DOMAIN && crate::integrations::tuya::is_admin_only(service))
+        // rewrites Zigbee2MQTT's configuration.yaml (MQTT server and credentials, frontend auth)
+        || (domain == "zigbee2mqtt" && service == "set_options")
+        // the shared inbox for everyone; members dismiss / mark read for themselves via the API
+        || (domain == "persistent_notification" && matches!(service, "dismiss" | "dismiss_all" | "mark_read"))
+}
+
+/// Services that change configuration rather than operate a device (`configure`):
+/// switching automations on / off, reloads, applying arbitrary scene states,
+/// homeassistant housekeeping.
+pub fn is_configure_service(domain: &str, service: &str) -> bool {
+    service == "reload"
+        || (domain == "automation" && matches!(service, "turn_on" | "turn_off" | "toggle"))
+        || (domain == "scene" && service == "apply")
+        || (domain == "homeassistant" && !matches!(service, "turn_on" | "turn_off" | "toggle" | "update_entity"))
+}
+
+/// The service needs an admin whatever it targets (`ai.ask` excepted: it runs the
+/// assistant as the caller, whose own grant applies).
+pub fn service_needs_admin(domain: &str, service: &str) -> bool {
+    (is_sensitive_service(domain, service) || is_admin_only_service(domain, service) || is_configure_service(domain, service)) && !(domain == "ai" && service == "ask")
+}
+
+// ------------------------------------------------------------------ targets
+
+fn domain_of(entity_id: &str) -> &str {
+    split_entity_id(entity_id).map(|d| d.0).unwrap_or("")
+}
+
+/// Services that act on entities of any domain they are given: the generic
+/// `homeassistant.*` services, scenes and scripts, and explicitly registered
+/// handlers (which receive every resolved id).
+pub fn cross_domain(hub: &Hub, domain: &str, service: &str) -> bool {
+    matches!(domain, "homeassistant" | "scene" | "script") || hub.services.handler(domain, service).is_some()
+}
+
+/// The entities a call acts on: explicit ids count as listed; ids expanded from
+/// area / device targets (or `all`) count only when the service acts on their
+/// domain (`light.turn_on` on a room with a lock acts on the lights), except for
+/// cross-domain services ([`cross_domain`]), which keep every expanded entity.
+pub fn acted_on(hub: &Hub, domain: &str, service: &str, explicit: &[String], expanded: &[String]) -> Vec<String> {
+    let cross = cross_domain(hub, domain, service);
+    let mut seen = HashSet::new();
+    explicit.iter().chain(expanded.iter().filter(|e| cross || domain_of(e) == domain)).filter(|e| seen.insert(e.as_str())).cloned().collect()
+}
+
+/// [`acted_on`] for a service-call target (`entity_id: all` expands like an area).
+pub fn call_targets(hub: &Hub, domain: &str, service: &str, target: &Target) -> Vec<String> {
+    let explicit: Vec<String> = target.entity_id.iter().filter(|e| e.as_str() != "all").cloned().collect();
+    let mut expanded = hub.resolve_target(&Target { entity_id: vec![], ..target.clone() });
+    if target.entity_id.iter().any(|e| e == "all") {
+        expanded.extend(hub.states.entity_ids());
+    }
+    acted_on(hub, domain, service, &explicit, &expanded)
+}
+
+// ------------------------------------------------------------------ compiled permissions
+
+/// Exact ids + `domain.*` (and optionally bare domains), as two hash sets.
+#[derive(Debug, Default, Clone)]
+struct Patterns {
+    ids: HashSet<String>,
+    domains: HashSet<String>,
+}
+
+impl Patterns {
+    fn new(list: &[String], bare_domains: bool) -> Self {
+        let mut p = Patterns::default();
+        for x in list {
+            if let Some(d) = x.strip_suffix(".*") {
+                p.domains.insert(d.to_owned());
+            } else if bare_domains && !x.contains('.') {
+                p.domains.insert(x.clone());
+            } else {
+                p.ids.insert(x.clone());
+            }
+        }
+        p
+    }
+    fn matches(&self, id: &str) -> bool {
+        self.ids.contains(id) || (!self.domains.is_empty() && self.domains.contains(domain_of(id)))
+    }
+    fn is_empty(&self) -> bool {
+        self.ids.is_empty() && self.domains.is_empty()
+    }
+}
+
+/// A user's scope compiled against the registry.
+#[derive(Debug, Default)]
+pub struct Permissions {
+    role: Role,
+    scope: Scope,
+    generation: u64,
+    all: bool,
+    allow: Patterns,
+    area_entities: HashSet<String>,
+    deny: Patterns,
+    view_only: Patterns,
+    sensitive: Patterns,
+}
+
+impl Permissions {
+    /// Compile `scope` for `role` (owner / admin: nothing to compile).
+    pub fn compile(role: Role, scope: &Scope, hub: Option<&Hub>) -> Self {
+        let generation = hub.map_or(0, |h| h.registry.generation());
+        if role.is_admin() {
+            return Permissions { role, scope: scope.clone(), generation, all: true, ..Default::default() };
+        }
+        let original = scope.clone();
+        let scope = original.clone().normalized(role);
+        let mut area_entities = HashSet::new();
+        if let Some(hub) = hub.filter(|_| !scope.areas.is_empty() || !scope.floors.is_empty()) {
+            let mut areas: HashSet<String> = scope.areas.iter().cloned().collect();
+            if !scope.floors.is_empty() {
+                areas.extend(hub.registry.areas().into_iter().filter(|a| a.floor.as_ref().is_some_and(|f| scope.floors.contains(f))).map(|a| a.id));
+            }
+            // Area names work too (what people type).
+            for a in hub.registry.areas() {
+                if scope.areas.contains(&a.name) {
+                    areas.insert(a.id);
+                }
+            }
+            for e in hub.registry.entities() {
+                if hub.registry.entity_area(&e.entity_id).is_some_and(|a| areas.contains(&a)) {
+                    area_entities.insert(e.entity_id);
+                }
+            }
+        }
+        Permissions {
+            role,
+            generation,
+            all: scope.all,
+            allow: Patterns::new(&scope.entities, false),
+            area_entities,
+            deny: Patterns::new(&scope.deny, false),
+            view_only: Patterns::new(&scope.view_only, false),
+            sensitive: if role == Role::Member { Patterns::new(&scope.sensitive, true) } else { Patterns::default() },
+            scope: original,
+        }
+    }
+
+    /// Still valid for this role / scope / registry generation.
+    pub fn fresh(&self, role: Role, scope: &Scope, generation: u64) -> bool {
+        self.role == role && self.generation == generation && (role.is_admin() || &self.scope == scope)
+    }
+
+    fn admin(&self) -> bool {
+        self.role.is_admin()
+    }
+
+    fn in_scope(&self, id: &str) -> bool {
+        !self.deny.matches(id) && (self.all || self.allow.matches(id) || self.area_entities.contains(id))
+    }
+
+    /// May see the entity (state, history, logbook, events, templates).
+    pub fn view(&self, id: &str) -> bool {
+        if self.admin() {
+            return true;
+        }
+        if !self.in_scope(id) {
+            return false;
+        }
+        // Cameras and presence: only when listed explicitly or granted (members).
+        !VIEW_SENSITIVE_DOMAINS.contains(&domain_of(id)) || self.allow.matches(id) || self.sensitive.matches(id)
+    }
+
+    /// May call `service` on the entity.
+    pub fn control(&self, id: &str, service: &str, state: Option<&State>) -> bool {
+        if self.admin() {
+            return true;
+        }
+        self.view(id) && !self.view_only.matches(id) && (!sensitive(id, service, state) || self.sensitive.matches(id))
+    }
+
+    /// Holds any sensitive grant.
+    pub fn any_sensitive(&self) -> bool {
+        self.admin() || !self.sensitive.is_empty()
+    }
+}
+
+// ------------------------------------------------------------------ principal
+
+/// Why a request was refused (HTTP 403 / WS `unauthorized`).
+#[derive(Debug, Clone)]
+pub struct Deny(pub String);
+
+impl std::fmt::Display for Deny {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Deny {}
+
+/// Who is acting: a user (with compiled permissions) or a system principal
+/// (automations, satellites, plugins). Built once per request / connection.
+#[derive(Debug, Clone)]
+pub struct Principal {
+    pub user_id: Option<String>,
+    pub name: String,
+    pub role: Role,
+    perms: Arc<Permissions>,
+}
+
+impl Principal {
+    /// Full rights (automations, scripts' steps, hub internals).
+    pub fn system(name: &str) -> Self {
+        Principal { user_id: None, name: format!("system:{name}"), role: Role::Owner, perms: Arc::new(Permissions::compile(Role::Owner, &Scope::default(), None)) }
+    }
+
+    pub fn new(user_id: Option<String>, name: String, role: Role, perms: Arc<Permissions>) -> Self {
+        Principal { user_id, name, role, perms }
+    }
+
+    /// A voice satellite: `restricted`, scoped to its own area (design Q4, provisional).
+    pub fn satellite(hub: &Hub, device: &str, area: Option<String>) -> Self {
+        let scope = Scope { areas: area.into_iter().collect(), ..Default::default() };
+        Principal { user_id: None, name: format!("system:satellite:{device}"), role: Role::Restricted, perms: Arc::new(Permissions::compile(Role::Restricted, &scope, Some(hub))) }
+    }
+
+    pub fn is_admin(&self) -> bool {
+        self.role.is_admin()
+    }
+    pub fn is_owner(&self) -> bool {
+        self.role == Role::Owner
+    }
+    /// Scope `all` (may call untargeted services). Reads are still filtered for
+    /// non-admins (deny lists, cameras / presence).
+    pub fn all_scope(&self) -> bool {
+        self.perms.all
+    }
+
+    /// Global capability (entity capabilities: "somewhere in scope").
+    pub fn has(&self, cap: Cap) -> bool {
+        match cap {
+            Cap::View | Cap::Control => true,
+            Cap::Sensitive => self.perms.any_sensitive(),
+            Cap::Configure | Cap::Admin | Cap::Approve => self.is_admin(),
+            Cap::Owner => self.is_owner(),
+        }
+    }
+
+    /// Entity capability. `Control` / `Sensitive` without a service assume the
+    /// riskiest one (opening).
+    pub fn can(&self, hub: &Hub, cap: Cap, entity_id: &str) -> bool {
+        match cap {
+            Cap::View => self.can_view(entity_id),
+            Cap::Control | Cap::Sensitive => self.can_control(hub, entity_id, "turn_on"),
+            other => self.has(other),
+        }
+    }
+
+    pub fn can_view(&self, entity_id: &str) -> bool {
+        self.perms.view(entity_id)
+    }
+
+    pub fn can_control(&self, hub: &Hub, entity_id: &str, service: &str) -> bool {
+        if self.is_admin() {
+            return true;
+        }
+        self.perms.control(entity_id, service, hub.states.get(entity_id).as_ref())
+    }
+
+    /// Keep the states this principal may see.
+    pub fn filter_states(&self, mut states: Vec<State>) -> Vec<State> {
+        if !self.is_admin() {
+            states.retain(|s| self.can_view(&s.entity_id));
+        }
+        states
+    }
+
+    /// The single service-call gate: service-level rules, then every entity the call
+    /// acts on (targets expanded, see [`call_targets`]) must be controllable. A partly
+    /// denied target rejects the whole call.
+    pub fn check_call(&self, hub: &Hub, domain: &str, service: &str, target: &Target, data: &Map<String, Value>) -> Result<(), Deny> {
+        if self.is_admin() {
+            return Ok(());
+        }
+        if service_needs_admin(domain, service) {
+            return Err(Deny(format!("{domain}.{service} requires an admin")));
+        }
+        if !self.perms.all && target.entity_id.iter().any(|e| e == "all") {
+            return Err(Deny("targeting all entities is not allowed for this user".into()));
+        }
+        let mut ids = call_targets(hub, domain, service, target);
+        // A script's fields may name entities it acts on: they count as targets.
+        if domain == "script" {
+            entity_values(hub, &Value::Object(data.clone()), &mut ids);
+        }
+        if ids.is_empty() {
+            if !self.perms.all {
+                return Err(Deny(format!("{domain}.{service}: choose the devices to act on")));
+            }
+            return Ok(());
+        }
+        let denied: Vec<&String> = ids.iter().filter(|id| !self.can_control(hub, id, service)).collect();
+        if denied.is_empty() {
+            return Ok(());
+        }
+        // Name only what the caller can see.
+        let shown: Vec<&str> = denied.iter().filter(|d| self.can_view(d)).take(5).map(|d| d.as_str()).collect();
+        let hidden = denied.len() - shown.len();
+        let mut msg = format!("not allowed to run {domain}.{service} on ");
+        if !shown.is_empty() {
+            msg.push_str(&shown.join(", "));
+        }
+        if hidden > 0 {
+            msg.push_str(&format!("{}{hidden} entit{}", if shown.is_empty() { "" } else { " and " }, if hidden == 1 { "y" } else { "ies" }));
+        }
+        Err(Deny(msg))
+    }
+}
+
+/// Strings anywhere in `v` that are known entity ids.
+fn entity_values(hub: &Hub, v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::String(s) => {
+            for part in s.split(',').map(str::trim) {
+                if split_entity_id(part).is_some() && hub.states.get(part).is_some() && !out.iter().any(|o| o == part) {
+                    out.push(part.to_owned());
+                }
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|x| entity_values(hub, x, out)),
+        Value::Object(o) => o.values().for_each(|x| entity_values(hub, x, out)),
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests;

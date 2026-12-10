@@ -17,16 +17,13 @@ pub fn handles(name: &str) -> bool {
     NAMES.contains(&name)
 }
 
-/// Every entity a `call_service`-shaped argument object resolves to (targets in
-/// `data` included).
-pub fn resolve_targets(hub: &Hub, args: &Value) -> Vec<String> {
-    let mut t = Target { entity_id: value_to_list(args.get("entity_id").unwrap_or(&Value::Null)), area_id: value_to_list(args.get("area_id").unwrap_or(&Value::Null)), device_id: vec![] };
-    if let Some(d) = args.get("data").and_then(Value::as_object) {
-        t.entity_id.extend(value_to_list(d.get("entity_id").unwrap_or(&Value::Null)));
-        t.area_id.extend(value_to_list(d.get("area_id").unwrap_or(&Value::Null)));
-        t.device_id.extend(value_to_list(d.get("device_id").unwrap_or(&Value::Null)));
-    }
-    hub.resolve_target(&t)
+/// The target and data of a `call_service`-shaped argument object (ids in `data`
+/// merged into the target), exactly as [`call_service`] runs it.
+pub fn call_target(args: &Value) -> (Target, Map<String, Value>) {
+    let mut target = Target { entity_id: value_to_list(args.get("entity_id").unwrap_or(&Value::Null)), area_id: value_to_list(args.get("area_id").unwrap_or(&Value::Null)), device_id: value_to_list(args.get("device_id").unwrap_or(&Value::Null)) };
+    let mut data = obj_arg(args, "data");
+    crate::core::hub::take_target(&mut target, &mut data);
+    (target, data)
 }
 
 fn hours(args: &Value, default: f64, max: f64) -> chrono::Duration {
@@ -85,7 +82,7 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> R
         "device_automations" => {
             let id = s("device_id").unwrap_or_default();
             let mut v = crate::automation::device::catalog(hub, &id).ok_or_else(|| anyhow!("device not found"))?;
-            if grant.restricted() {
+            if grant.narrowed() {
                 // Only steps on entities this user may see (no entity-less ones).
                 for k in ["triggers", "conditions", "actions"] {
                     if let Some(a) = v[k].as_array_mut() {
@@ -102,7 +99,7 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> R
             let id = s("device_id").unwrap_or_default();
             let (hub2, engine) = (hub.clone(), t.engine.clone());
             let g = grant.clone();
-            let restricted = grant.restricted();
+            let restricted = grant.narrowed();
             let v = tokio::task::spawn_blocking(move || {
                 let h = hub2.clone();
                 crate::automation::related::device_overview(&hub2, &engine, &id, &move |e| g.allows(&h, e), 24)
@@ -149,9 +146,13 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> R
             let rows: Vec<Value> = e
                 .iter()
                 .filter(|x| x.entity_id.as_deref().is_none_or(|id| grant.allows(hub, id)))
-                .filter(|x| !grant.restricted() || x.entity_id.is_some())
+                .filter(|x| !grant.narrowed() || x.entity_id.is_some())
                 .take(limit)
-                .map(|x| json!({ "when": x.when, "entity_id": x.entity_id, "name": x.name, "message": x.message, "user_id": x.context_user_id }))
+                .map(|x| {
+                    // Who acted: admins see everyone, others only themselves.
+                    let uid = x.context_user_id.as_ref().filter(|u| !grant.who.as_ref().is_some_and(|p| !p.is_admin() && p.user_id.as_ref() != Some(*u)));
+                    json!({ "when": x.when, "entity_id": x.entity_id, "name": x.name, "message": x.message, "user_id": uid })
+                })
                 .collect();
             Ok(json!({ "entries": rows }))
         }
@@ -184,7 +185,7 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> R
                 let v: Vec<Value> = hub.states.all().iter().filter(|st| grant.allows(hub, &st.entity_id)).filter(|st| hit(&st.entity_id) || hit(&st.name())).take(50).map(|st| entity_row(hub, st)).collect();
                 out.insert("entities".into(), json!(v));
             }
-            if !grant.restricted() {
+            if !grant.narrowed() {
                 if want("device") {
                     let v: Vec<Value> = hub.registry.devices().into_iter().filter(|d| hit(&d.name) || d.model.as_deref().is_some_and(hit) || d.manufacturer.as_deref().is_some_and(hit)).take(30).map(|d| json!({ "id": d.id, "name": d.name, "model": d.model, "manufacturer": d.manufacturer, "area_id": d.area_id, "entities": hub.registry.entities_of_device(&d.id) })).collect();
                     out.insert("devices".into(), json!(v));
@@ -204,7 +205,14 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> R
             }
             Ok(Value::Object(out))
         }
-        "list_areas" => Ok(json!({ "areas": hub.registry.areas(), "floors": super::labels::floors(hub), "labels": super::labels::labels(hub) })),
+        "list_areas" => {
+            let mut areas = hub.registry.areas();
+            if grant.narrowed() {
+                let seen: std::collections::HashSet<String> = hub.registry.entities().iter().filter(|e| grant.allows(hub, &e.entity_id)).filter_map(|e| hub.registry.entity_area(&e.entity_id)).collect();
+                areas.retain(|a| seen.contains(&a.id));
+            }
+            Ok(json!({ "areas": areas, "floors": super::labels::floors(hub), "labels": super::labels::labels(hub) }))
+        }
         "list_services" => {
             let d = s("domain");
             Ok(json!(hub.describe_services().into_iter().filter(|x| d.as_deref().is_none_or(|d| x.domain == d)).map(|x| json!({ "service": format!("{}.{}", x.domain, x.service), "description": x.description, "fields": x.fields })).collect::<Vec<_>>()))
@@ -219,7 +227,8 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> R
         }
         // Templates read any entity: not for tokens with an allowlist.
         "render_template" if grant.restricted() => bail!("render_template is not available to tokens with an entity / area allowlist"),
-        "render_template" => Ok(json!(crate::template::render_untrusted(hub, s("template").unwrap_or_default(), Map::new()).await?)),
+        // Templates see only what the user may view.
+        "render_template" => Ok(json!(crate::template::render_untrusted(hub, s("template").unwrap_or_default(), Map::new(), grant.who.clone()).await?)),
         "list_scripts" => Ok(json!(t.engine.scripts().iter().filter(|x| grant.allows(hub, &format!("script.{}", x.id))).map(|x| json!({ "id": x.id, "alias": x.alias, "description": x.description, "fields": x.fields })).collect::<Vec<_>>())),
         "list_scenes" => {
             let mut scenes = t.engine.scenes();
@@ -260,19 +269,16 @@ async fn call_service(t: &Arc<Toolbox>, grant: &Grant, args: &Value) -> Result<V
     let hub = &t.hub;
     let domain = str_arg(args, "domain").ok_or_else(|| anyhow!("domain required"))?;
     let service = str_arg(args, "service").ok_or_else(|| anyhow!("service required"))?;
-    let mut target = Target { entity_id: value_to_list(args.get("entity_id").unwrap_or(&Value::Null)), area_id: value_to_list(args.get("area_id").unwrap_or(&Value::Null)), device_id: vec![] };
-    for e in &target.entity_id {
-        if hub.states.get(e).is_none() || !grant.allows(hub, e) {
+    for e in value_to_list(args.get("entity_id").unwrap_or(&Value::Null)) {
+        if hub.states.get(&e).is_none() || !grant.allows(hub, &e) {
             bail!("unknown entity {e}");
         }
     }
-    let mut data = obj_arg(args, "data");
-    for (key, list) in [("entity_id", &mut target.entity_id), ("area_id", &mut target.area_id), ("device_id", &mut target.device_id)] {
-        if let Some(v) = data.remove(key) {
-            list.extend(value_to_list(&v));
-        }
-    }
-    let r = hub.call_service(&domain, &service, target, data, grant.ctx().child()).await?;
+    let (target, data) = call_target(args);
+    let r = match &grant.who {
+        Some(p) => hub.call_service_as(p, &domain, &service, target, data, grant.ctx().child()).await?,
+        None => hub.call_service(&domain, &service, target, data, grant.ctx().child()).await?,
+    };
     let states: Vec<Value> = r.changed_states.iter().filter(|s| grant.allows(hub, &s.entity_id)).map(|s| json!({ "entity_id": s.entity_id, "name": s.name(), "state": s.state })).collect();
     let mut response = r.response;
     // A service may suggest its own chat card (`response.ui_hint`); lift it to the tool result.

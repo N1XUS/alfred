@@ -437,13 +437,18 @@ fn local_ip(toward: Option<std::net::IpAddr>) -> Option<std::net::IpAddr> {
 /// The same checks the AI tools apply (see `ai::converse_llm`), for offline intent
 /// service calls made on behalf of a chat or voice caller.
 pub fn gate_for(hub: &Arc<Hub>, cfg: &crate::ai::AiConfig, caller: &Caller) -> crate::intents::Gate {
-    let (allow_control, allow_sensitive, is_admin, read_only) = (cfg.allow_control, cfg.allow_sensitive, caller.is_admin, caller.read_only);
+    let (allow_control, allow_sensitive, read_only) = (cfg.allow_control, cfg.allow_sensitive, caller.read_only);
+    let who = caller.who.clone();
     let hub = Arc::downgrade(hub);
     Arc::new(move |domain: &str, service: &str, ids: &[String]| {
         if !allow_control || read_only {
             return Err("assistant control is disabled (Settings → AI → allow control)".into());
         }
-        if crate::api::is_sensitive_service(domain, service) && !is_admin {
+        let Some(who) = &who else { return Err("no user for this request".into()) };
+        // The user's (or satellite's) own permissions first: the same gate as the app.
+        if let Some(h) = hub.upgrade() {
+            who.check_call(&h, domain, service, &Target::entities(ids.iter().cloned()), &Map::new()).map_err(|d| d.0)?;
+        } else if crate::api::is_sensitive_service(domain, service) && !who.is_admin() {
             return Err(format!("{domain}.{service} requires an admin"));
         }
         let mut doms: Vec<String> = ids.iter().filter_map(|i| split_entity_id(i).map(|d| d.0.to_owned())).collect();

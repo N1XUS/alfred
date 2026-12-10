@@ -1225,8 +1225,7 @@ impl Learning {
 /// Non-admin users may not change automations or learning settings.
 fn require_admin(hub: &Hub, ctx: &Context) -> Result<()> {
     let Some(uid) = &ctx.user_id else { return Ok(()) };
-    let admin = hub.storage.get::<Value>(&format!("auth/users/{uid}")).ok().flatten().and_then(|u| u.get("is_admin").and_then(Value::as_bool)).unwrap_or(false);
-    if !admin {
+    if !crate::auth::Auth::stored_role(&hub.storage, uid).is_some_and(|r| r.is_admin()) {
         bail!("only an admin can do this");
     }
     Ok(())

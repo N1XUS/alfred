@@ -394,11 +394,7 @@ fn pending_request(parts: &Parts, id: &str) -> ApiResult<AuthRequest> {
 }
 
 fn max_scope(user: &crate::auth::User) -> Level {
-    if user.is_admin {
-        Level::Admin
-    } else {
-        Level::Control
-    }
+    Level::max_for(user.role)
 }
 
 async fn get_request(CurrentUser(user): CurrentUser, Path(id): Path<String>, req: Request) -> ApiResult<Json<Value>> {

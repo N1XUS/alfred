@@ -11,7 +11,7 @@ fn toolbox() -> (Arc<Toolbox>, tempfile::TempDir) {
 }
 
 fn grant(level: Level) -> Grant {
-    Grant { user_id: Some("u".into()), user_name: None, level, allow_sensitive: false, entities: vec![], areas: vec![], source: Source::Ui, principal: "p".into(), call_ctx: None, request: None }
+    Grant { user_id: Some("u".into()), user_name: None, level, allow_sensitive: false, entities: vec![], areas: vec![], source: Source::Ui, principal: "p".into(), call_ctx: None, request: None, who: None }
 }
 
 #[test]
@@ -81,7 +81,8 @@ async fn sensitive_admin_tools_need_confirmation() {
         let out = t.call(&g, name, args, CallOpts::default()).await;
         assert!(matches!(out, Outcome::Confirm(_)), "{name}: {out:?}");
     }
-    assert_eq!(t.confirmations.list("u", false).len(), 3);
+    let member = crate::auth::Principal::new(Some("u".into()), "u".into(), crate::auth::Role::Member, std::sync::Arc::new(crate::auth::perm::Permissions::compile(crate::auth::Role::Member, &crate::auth::Scope::for_role(crate::auth::Role::Member), None)));
+    assert_eq!(t.confirmations.list(&member).len(), 3, "own pending actions");
 }
 
 #[tokio::test]
@@ -311,14 +312,23 @@ async fn area_and_device_targets_expand_to_sensitive_entities() {
         json!([{ "action": "homeassistant.turn_on", "target": { "area_id": office } }]),
         // Alarm panel by area, nested.
         json!([{ "if": [], "then": [{ "action": "homeassistant.toggle", "target": { "area_id": cellar } }] }]),
+        // A service of the lock's own domain on the area acts on the lock.
+        json!([{ "action": "lock.unlock", "target": { "area_id": hall } }]),
+        // Explicit ids count as listed, whatever the service's domain.
+        json!([{ "action": "light.turn_on", "target": { "entity_id": ["light.hall", "lock.front"] } }]),
+        // Templated targets stay sensitive.
+        json!([{ "action": "light.turn_on", "target": { "area_id": "{{ area }}" } }]),
     ] {
         assert!(walk(steps.clone()).is_some(), "{steps}");
     }
-    // Areas / devices without sensitive entities stay harmless; closing a garage door is fine.
+    // Areas / devices without sensitive entities stay harmless; closing a garage door is fine;
+    // a light service on an area with a lock only acts on the lights.
     for steps in [
         json!([{ "action": "homeassistant.turn_on", "target": { "device_id": "lamp_dev" } }]),
         json!([{ "action": "homeassistant.turn_off", "target": { "area_id": "nowhere" } }]),
         json!([{ "action": "cover.close_cover", "target": { "device_id": "garage_dev" } }]),
+        json!([{ "action": "light.turn_on", "target": { "area_id": hall } }]),
+        json!([{ "action": "light.turn_off", "target": { "device_id": "door_dev" } }]),
     ] {
         assert_eq!(walk(steps.clone()), None, "{steps}");
     }
@@ -333,6 +343,11 @@ async fn area_and_device_targets_expand_to_sensitive_entities() {
     let out = t.call(&grant(Level::Control), "call_service", json!({ "domain": "homeassistant", "service": "turn_off", "data": { "device_id": "door_dev" } }), CallOpts::default()).await;
     assert!(matches!(out, Outcome::Confirm(_)), "{out:?}");
     assert_eq!(t.hub.states.get("lock.front").unwrap().state, "off", "nothing ran");
+    // lock.unlock on the hall asks; light.turn_on on the hall does not (only lights are acted on).
+    let out = t.call(&grant(Level::Control), "call_service", json!({ "domain": "lock", "service": "unlock", "area_id": hall }), CallOpts::default()).await;
+    assert!(matches!(out, Outcome::Confirm(_)), "{out:?}");
+    let out = t.call(&grant(Level::Control), "call_service", json!({ "domain": "light", "service": "turn_on", "area_id": hall }), CallOpts::default()).await;
+    assert!(!matches!(out, Outcome::Confirm(_)), "{out:?}");
 }
 
 #[tokio::test]

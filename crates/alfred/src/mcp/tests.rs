@@ -67,6 +67,48 @@ fn scoped(t: &T, user: &str, scope: &str, allow_sensitive: bool, entities: &[&st
     t.state.auth.issue_with(&u.id, "mcp test", TokenKind::LongLived, Some(g), None).unwrap().0
 }
 
+/// Give bob (member) sensitive grants for these domains.
+fn grant_bob(t: &T, sensitive: &[&str]) {
+    let mut u = t.state.auth.users().into_iter().find(|x| x.username == "bob").unwrap();
+    u.scope.sensitive = sensitive.iter().map(|s| s.to_string()).collect();
+    t.state.auth.save_user(&u).unwrap();
+}
+
+#[tokio::test]
+async fn tokens_are_capped_by_the_users_role_and_scope_at_use_time() {
+    let t = setup();
+    // An admin-scope token minted for a member (e.g. before a demotion) acts as control.
+    let tok = scoped(&t, "bob", "admin", true, &[]);
+    let r = tool(&t, &tok, "restart_hub", json!({})).await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("admin"), "{r}");
+    // Even an allow_sensitive token can't unlock what the member may not.
+    let r = tool(&t, &tok, "call_service", json!({ "domain": "lock", "service": "unlock", "entity_id": "lock.front" })).await;
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    assert_eq!(t.state.hub.states.get("lock.front").unwrap().state, "locked");
+    // Ordinary control in scope works.
+    let r = tool(&t, &tok, "call_service", json!({ "domain": "light", "service": "turn_on", "entity_id": "light.kitchen" })).await;
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    // Grant the lock: the same token now may (no reissue).
+    grant_bob(&t, &["lock"]);
+    let r = tool(&t, &tok, "call_service", json!({ "domain": "lock", "service": "unlock", "entity_id": "lock.front" })).await;
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    assert_eq!(t.state.hub.states.get("lock.front").unwrap().state, "unlocked");
+    // Restricted to the light only: reads and writes narrow at once.
+    let mut u = t.state.auth.users().into_iter().find(|x| x.username == "bob").unwrap();
+    u.role = crate::auth::Role::Restricted;
+    u.scope = crate::auth::Scope { entities: vec!["light.kitchen".into()], ..Default::default() };
+    t.state.auth.save_user(&u).unwrap();
+    let r = tool(&t, &tok, "get_state", json!({ "entity_id": "lock.front" })).await;
+    assert_eq!(r["result"]["isError"], true, "lock hidden now: {r}");
+    let r = tool(&t, &tok, "get_entities", json!({})).await;
+    let ids: Vec<String> = r["result"]["structuredContent"]["entities"].as_array().unwrap().iter().map(|e| e["entity_id"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(ids, vec!["light.kitchen"], "{r}");
+    // Restricted users cannot mint tokens.
+    let r = send(&t, "POST", "/api/mcp/tokens", Some(&t.user), &[("content-type", "application/json")], Some(json!({ "name": "x", "scope": "read" }).to_string())).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+}
+
 struct Resp {
     status: StatusCode,
     headers: HeaderMap,
@@ -316,6 +358,8 @@ async fn sensitive_action_needs_echoed_confirmation() {
 #[tokio::test]
 async fn app_approval_card_runs_pending_action() {
     let t = setup();
+    // Bob may unlock (sensitive grant); the assistant still asks first.
+    grant_bob(&t, &["lock"]);
     let tok = scoped(&t, "bob", "control", false, &[]);
     let r = tool(&t, &tok, "call_service", json!({ "domain": "lock", "service": "unlock", "entity_id": "lock.front" })).await;
     let id = r["result"]["structuredContent"]["confirmation_id"].as_str().unwrap().to_owned();
@@ -503,8 +547,8 @@ async fn prompt_injection_stays_inside_data() {
 #[tokio::test]
 async fn registry_parity_assistant_vs_mcp() {
     let t = setup();
-    let admin = t.state.auth.users().into_iter().find(|u| u.is_admin).unwrap();
-    let caller = crate::ai::Caller::user(&admin);
+    let admin = t.state.auth.users().into_iter().find(|u| u.role.is_admin()).unwrap();
+    let caller = crate::ai::Caller::user(t.state.principal(&admin));
     let grant = crate::ai::tools::Grant::assistant(&caller, &t.state.ai.config());
     let assistant: Vec<String> = t.state.ai.toolbox.list(&grant).into_iter().map(|t| t.name).collect();
     let mut mcp = vec![];

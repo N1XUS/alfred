@@ -160,9 +160,9 @@ fn main() -> Result<()> {
         Cmd::UserAdd { username, password, admin, name } => {
             let storage = Storage::open(&cli.config.join("alfred.redb"))?;
             let auth = alfred::auth::Auth::new(storage);
-            let admin = admin || auth.needs_onboarding();
-            let u = auth.create_user(&username, &password, &name, admin)?;
-            println!("created user {} (admin: {})", u.username, u.is_admin);
+            // The first user is the owner (as with onboarding).
+            let u = if auth.needs_onboarding() { auth.onboard(&username, &password, &name, None, true)? } else { auth.create_user(&username, &password, &name, admin)? };
+            println!("created user {} (role: {})", u.username, u.role.as_str());
             Ok(())
         }
         Cmd::Passwd { username, password } => {
@@ -356,6 +356,18 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
         discovery.start();
     }
     let auth = Arc::new(alfred::auth::Auth::new(storage.clone()));
+    if auth.take_review_notice() {
+        // Upgrade to roles kept members' lock / alarm / cover control (design decision Q2): ask the owner to review.
+        let owner = auth.owner().map(|o| vec![o.id]);
+        hub.notify_with(alfred::core::notifications::NewNotification {
+            id: Some("user_roles_review".into()),
+            title: "Review what household members can unlock".into(),
+            message: "Users now have roles. Household members kept control of locks, alarm panels and covers (garage doors) so nothing stopped working after the update. Check Settings → Users and change anyone who shouldn't have it.".into(),
+            source: "hub".into(),
+            link: Some("#/settings/users".into()),
+            audience: owner.map_or(alfred::core::notifications::Audience::Admins, alfred::core::notifications::Audience::Users),
+        });
+    }
     if let Some(code) = auth.onboarding_setup_code() {
         // Required to create the first admin from another machine (loopback needs none).
         tracing::warn!("no users yet: onboarding setup code is {code}");

@@ -10,7 +10,7 @@
 use super::pipeline::{self, RunRequest, Stage};
 use super::Voice;
 use crate::ai::{Assistant, Caller};
-use crate::auth::User;
+use crate::auth::Principal;
 use crate::core::Hub;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -55,7 +55,7 @@ impl WsVoice {
         h.budget -= pcm.len();
     }
 
-    pub async fn command(&mut self, hub: &Arc<Hub>, ai: &Arc<Assistant>, user: &User, id: i64, cmd: &Value, tx: &mpsc::Sender<String>) {
+    pub async fn command(&mut self, hub: &Arc<Hub>, ai: &Arc<Assistant>, who: &Principal, id: i64, cmd: &Value, tx: &mpsc::Sender<String>) {
         let ok = |r: Value| json!({ "id": id, "type": "result", "success": true, "result": r }).to_string();
         let err = |code: &str, m: String| json!({ "id": id, "type": "result", "success": false, "error": { "code": code, "message": m } }).to_string();
         let voice = Voice::get(hub);
@@ -128,7 +128,7 @@ impl WsVoice {
                     end,
                     text,
                     conversation_id: cmd.get("conversation_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned),
-                    caller: Caller::user(user),
+                    caller: Caller::user(who.clone()),
                     audio,
                     sample_rate,
                     vad: input.get("vad").and_then(Value::as_bool).unwrap_or(true),

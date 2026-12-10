@@ -34,6 +34,66 @@ pub struct Notification {
     /// Where to look: a UI route (`#/integrations`) or an http(s) URL.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+    /// Who sees it (default everyone).
+    #[serde(default, skip_serializing_if = "Audience::is_all")]
+    pub audience: Audience,
+    /// Users who marked it read for themselves (non-admins; admins mark it for everyone).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub read_by: Vec<String>,
+    /// Users who dismissed it for themselves (non-admins cannot remove it for others).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_for: Vec<String>,
+}
+
+/// Who a notification is for.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Audience {
+    #[default]
+    All,
+    /// Owner and admins.
+    Admins,
+    /// Only these user ids.
+    Users(Vec<String>),
+}
+
+impl Audience {
+    pub fn is_all(&self) -> bool {
+        *self == Audience::All
+    }
+}
+
+/// Who is reading the inbox (per-user visibility, read and dismiss).
+#[derive(Debug, Clone, Copy)]
+pub struct Reader<'a> {
+    pub user_id: &'a str,
+    pub admin: bool,
+}
+
+impl Notification {
+    pub fn visible_to(&self, r: Reader) -> bool {
+        let uid = r.user_id.to_owned();
+        !self.hidden_for.contains(&uid)
+            && match &self.audience {
+                Audience::All => true,
+                Audience::Admins => r.admin,
+                Audience::Users(u) => u.contains(&uid),
+            }
+    }
+
+    /// As `r` sees it: own read state, no other users' markers.
+    fn view(&self, r: Reader) -> Notification {
+        let mut n = self.clone();
+        n.read = n.read || n.read_by.iter().any(|u| u == r.user_id);
+        n.read_by.clear();
+        n.hidden_for.clear();
+        n
+    }
+
+    /// Only `r` sees it (dismissing it removes it for good).
+    fn personal_to(&self, r: Reader) -> bool {
+        matches!(&self.audience, Audience::Users(u) if u.len() == 1 && u[0] == r.user_id)
+    }
 }
 
 /// A notification to create.
@@ -45,6 +105,7 @@ pub struct NewNotification {
     pub message: String,
     pub source: String,
     pub link: Option<String>,
+    pub audience: Audience,
 }
 
 pub struct Notifications {
@@ -104,7 +165,7 @@ impl Notifications {
                     _ => ulid::Ulid::new().to_string().to_lowercase(),
                 },
             };
-            let created = Notification { notification_id: id, title, message, created_at: now, read: false, source: n.source, link: safe_link(n.link) };
+            let created = Notification { notification_id: id, title, message, created_at: now, read: false, source: n.source, link: safe_link(n.link), audience: n.audience, read_by: vec![], hidden_for: vec![] };
             items.insert(0, created.clone());
             items.truncate(MAX_NOTIFICATIONS);
             created
@@ -153,6 +214,64 @@ impl Notifications {
         n
     }
 
+    /// What `r` sees, newest first.
+    pub fn list_for(&self, r: Reader) -> Vec<Notification> {
+        self.items.lock().iter().filter(|n| n.visible_to(r)).map(|n| n.view(r)).collect()
+    }
+
+    pub fn unread_for(&self, r: Reader) -> usize {
+        self.list_for(r).iter().filter(|n| !n.read).count()
+    }
+
+    /// Dismiss for `r`: admins remove it for everyone (personal notices of others
+    /// excepted), others hide it for themselves. False when `r` can't see it.
+    pub fn dismiss_for(&self, id: &str, r: Reader) -> bool {
+        let done = {
+            let mut items = self.items.lock();
+            let Some(i) = items.iter().position(|n| n.notification_id == id && n.visible_to(r)) else { return false };
+            if (r.admin && !matches!(items[i].audience, Audience::Users(_))) || items[i].personal_to(r) {
+                items.remove(i);
+            } else {
+                items[i].hidden_for.push(r.user_id.to_owned());
+            }
+            true
+        };
+        if done {
+            self.changed();
+        }
+        done
+    }
+
+    /// Dismiss everything `r` sees; returns how many.
+    pub fn dismiss_all_for(&self, r: Reader) -> usize {
+        let ids: Vec<String> = self.list_for(r).into_iter().map(|n| n.notification_id).collect();
+        ids.iter().filter(|id| self.dismiss_for(id, r)).count()
+    }
+
+    /// Mark one (`Some(id)`) or all visible ones read for `r` (admins: for everyone).
+    pub fn mark_read_for(&self, id: Option<&str>, r: Reader) -> usize {
+        let n = {
+            let mut items = self.items.lock();
+            let mut n = 0;
+            for x in items.iter_mut().filter(|x| x.visible_to(r) && id.is_none_or(|id| x.notification_id == id)) {
+                if r.admin && !matches!(x.audience, Audience::Users(_)) {
+                    if !x.read {
+                        x.read = true;
+                        n += 1;
+                    }
+                } else if !x.read && !x.read_by.iter().any(|u| u == r.user_id) {
+                    x.read_by.push(r.user_id.to_owned());
+                    n += 1;
+                }
+            }
+            n
+        };
+        if n > 0 {
+            self.changed();
+        }
+        n
+    }
+
     fn changed(&self) {
         let (items, unread) = {
             let items = self.items.lock();
@@ -171,7 +290,40 @@ mod tests {
     use super::*;
 
     fn new(title: &str, message: &str, id: Option<&str>) -> NewNotification {
-        NewNotification { id: id.map(str::to_owned), title: title.into(), message: message.into(), source: "test".into(), link: None }
+        NewNotification { id: id.map(str::to_owned), title: title.into(), message: message.into(), source: "test".into(), link: None, audience: Audience::All }
+    }
+
+    #[test]
+    fn per_user_visibility_read_and_dismiss() {
+        let (storage, _d) = Storage::temp();
+        let n = Notifications::load(storage.clone(), EventBus::new());
+        let admin = Reader { user_id: "a", admin: true };
+        let anna = Reader { user_id: "anna", admin: false };
+        let ben = Reader { user_id: "ben", admin: false };
+        n.create(new("Laundry", "Done", Some("all")));
+        n.create(NewNotification { audience: Audience::Admins, ..new("Integration", "Failed", Some("adm")) });
+        n.create(NewNotification { audience: Audience::Users(vec!["a".into()]), ..new("Owner", "Review", Some("own")) });
+        let ids = |r| n.list_for(r).into_iter().map(|x| x.notification_id).collect::<Vec<_>>();
+        assert_eq!(ids(admin), vec!["own", "adm", "all"]);
+        assert_eq!(ids(anna), vec!["all"]);
+        // A member can't dismiss what they can't see, and dismissing a shared one only hides it for them.
+        assert!(!n.dismiss_for("adm", anna));
+        assert!(n.dismiss_for("all", anna));
+        assert!(ids(anna).is_empty());
+        assert_eq!(ids(ben), vec!["all"]);
+        assert!(n.list().iter().any(|x| x.notification_id == "all"), "still there for others");
+        // Read markers are per user for members, global for admins.
+        assert_eq!(n.mark_read_for(None, ben), 1);
+        assert_eq!(n.unread_for(ben), 0);
+        assert_eq!(n.unread_for(admin), 3);
+        assert!(n.list_for(ben)[0].read_by.is_empty(), "no other users' markers");
+        assert_eq!(n.dismiss_all_for(admin), 3, "admin removes shared and own personal notices");
+        assert!(n.list().is_empty());
+        // Markers persist; old records without them load.
+        storage.set(K_NOTIFICATIONS, &serde_json::json!([{ "notification_id": "x", "title": "t", "message": "m", "created_at": "2026-01-01T00:00:00Z" }])).unwrap();
+        let again = Notifications::load(storage, EventBus::new());
+        assert_eq!(again.list_for(anna).len(), 1);
+        assert_eq!(again.list()[0].audience, Audience::All);
     }
 
     #[test]

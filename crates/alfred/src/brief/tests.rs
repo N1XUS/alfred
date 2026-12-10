@@ -179,6 +179,7 @@ fn chat(text: &str) -> crate::ai::tools::Grant {
         principal: "assistant:u1".into(),
         call_ctx: Some(Context::user("u1")),
         request: Some(text.into()),
+        who: None,
     }
 }
 

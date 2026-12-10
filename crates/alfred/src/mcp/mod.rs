@@ -334,9 +334,11 @@ fn authenticate(parts: &Parts, st: &AppState, base: &str) -> Result<(User, Token
     Ok((u, info))
 }
 
-/// Effective grant for a token.
-pub fn grant_for(user: &User, info: &TokenInfo, client: Option<String>) -> Grant {
-    let role = if user.is_admin { Level::Admin } else { Level::Control };
+/// Effective grant for a token: the token's grant intersected with the user's
+/// permissions at use time (level capped by the role, entities by the user's scope),
+/// so a role change narrows existing tokens at once.
+pub fn grant_for(user: &User, who: Option<crate::auth::Principal>, info: &TokenInfo, client: Option<String>) -> Grant {
+    let role = Level::max_for(user.role);
     let (level, allow_sensitive, entities, areas, client_name) = match &info.grant {
         Some(g) => (Level::parse(&g.scope).unwrap_or(Level::Read).min(role), g.allow_sensitive, g.entities.clone(), g.areas.clone(), g.client_name.clone()),
         None => (role, false, vec![], vec![], None),
@@ -354,6 +356,7 @@ pub fn grant_for(user: &User, info: &TokenInfo, client: Option<String>) -> Grant
         principal,
         call_ctx: None,
         request: None,
+        who,
     }
 }
 
@@ -498,7 +501,7 @@ async fn post(State(st): State<AppState>, Extension(mcp): Extension<Arc<Mcp>>, r
     // A client's response to a server→client request (legacy elicitation).
     let Some(method) = method else {
         if let (Some(sid), Some(rid)) = (&session_hdr, id.as_ref().and_then(|i| i.as_str().map(str::to_owned).or_else(|| i.as_u64().map(|n| n.to_string())))) {
-            if let Some(s) = mcp.session(sid).filter(|s| s.principal == grant_for(&user, &info, None).principal) {
+            if let Some(s) = mcp.session(sid).filter(|s| s.principal == grant_for(&user, None, &info, None).principal) {
                 if let Some(tx) = s.pending.lock().remove(&rid) {
                     let _ = tx.send(msg.clone());
                 }
@@ -549,7 +552,7 @@ async fn post(State(st): State<AppState>, Extension(mcp): Extension<Arc<Mcp>>, r
         let Some(s) = mcp.session(sid) else {
             return json_response(StatusCode::NOT_FOUND, rpc_err(&id.clone().unwrap_or(Value::Null), INVALID_REQUEST, "session not found or expired; initialize again", None));
         };
-        if s.principal != grant_for(&user, &info, None).principal {
+        if s.principal != grant_for(&user, None, &info, None).principal {
             return json_response(StatusCode::FORBIDDEN, rpc_err(&id.clone().unwrap_or(Value::Null), INVALID_REQUEST, "session belongs to another token", None));
         }
         if let Some(h) = headers.get("mcp-protocol-version").and_then(|v| v.to_str().ok()) {
@@ -566,7 +569,7 @@ async fn post(State(st): State<AppState>, Extension(mcp): Extension<Arc<Mcp>>, r
             rpc_err(&id.unwrap_or(Value::Null), INVALID_PARAMS, &format!("missing _meta[\"{META_VERSION}\"] (protocol {MODERN}) or Mcp-Session-Id (call initialize first)"), Some(json!({ "supported": all_versions() }))),
         );
     };
-    let grant = grant_for(&user, &info, client);
+    let grant = grant_for(&user, Some(st.principal(&user)), &info, client);
     let cx = Cx { st: st.clone(), mcp: mcp.clone(), grant, era, session, caps, base, log_level: meta.get(META_LOG).and_then(Value::as_str).map(str::to_owned) };
 
     // ---- notifications
@@ -601,7 +604,7 @@ fn initialize(st: &AppState, mcp: &Arc<Mcp>, user: &User, info: &TokenInfo, base
     let version = if LEGACY.contains(&requested) { requested } else { LEGACY[0] };
     let caps = params.get("capabilities").cloned().unwrap_or(json!({}));
     let client = params.get("clientInfo").and_then(|c| c.get("name")).and_then(Value::as_str).map(|s| s.chars().take(64).collect::<String>());
-    let principal = grant_for(user, info, None).principal;
+    let principal = grant_for(user, None, info, None).principal;
     let s = mcp.create_session(principal, version.to_owned(), caps, client);
     let era = Era::Legacy(version.to_owned());
     let result = json!({
@@ -865,7 +868,7 @@ async fn get_stream(State(st): State<AppState>, Extension(mcp): Extension<Arc<Mc
         return (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, "POST")]).into_response();
     };
     let Some(s) = mcp.session(sid) else { return StatusCode::NOT_FOUND.into_response() };
-    let grant = grant_for(&user, &info, s.client.clone());
+    let grant = grant_for(&user, Some(st.principal(&user)), &info, s.client.clone());
     if s.principal != grant.principal {
         return StatusCode::FORBIDDEN.into_response();
     }
@@ -898,7 +901,7 @@ async fn delete_session(State(st): State<AppState>, Extension(mcp): Extension<Ar
         Err(r) => return r,
     };
     let Some(sid) = parts.headers.get("mcp-session-id").and_then(|v| v.to_str().ok()) else { return StatusCode::METHOD_NOT_ALLOWED.into_response() };
-    let principal = grant_for(&user, &info, None).principal;
+    let principal = grant_for(&user, None, &info, None).principal;
     let mut map = mcp.sessions.lock();
     match map.get(sid) {
         Some(s) if s.principal == principal => {

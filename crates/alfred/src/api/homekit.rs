@@ -16,7 +16,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 async fn status(State(_s): State<AppState>, u: CurrentUser, Path(entry_id): Path<String>) -> ApiResult<Json<Value>> {
-    crate::integrations::homekit::status(&entry_id, u.0.is_admin).map(Json).ok_or_else(|| not_found("homekit bridge"))
+    crate::integrations::homekit::status(&entry_id, u.0.role.is_admin()).map(Json).ok_or_else(|| not_found("homekit bridge"))
 }
 
 async fn reset(State(_s): State<AppState>, _a: Admin, Path(entry_id): Path<String>) -> ApiResult<Json<Value>> {

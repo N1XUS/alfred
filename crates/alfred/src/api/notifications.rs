@@ -1,11 +1,13 @@
-//! Persistent notifications (the UI inbox, `crate::core::notifications`), for every signed-in user:
+//! Persistent notifications (the UI inbox, `crate::core::notifications`), per signed-in user:
+//! each sees the notices meant for them (`audience`); members dismiss / mark read for
+//! themselves only, admins for everyone.
 //! `GET /api/notifications` → `{notifications, unread}` (newest first), `POST /api/notifications
 //! {message, title?, notification_id?, link?}`, `POST /api/notifications/{id}/dismiss`, `/{id}/read`,
 //! `POST /api/notifications/read_all`, `POST /api/notifications/dismiss_all`. Changes fire
 //! `persistent_notifications_updated` on the websocket.
 
 use super::{not_found, ApiError, ApiResult, AppState, CurrentUser};
-use crate::core::notifications::NewNotification;
+use crate::core::notifications::{NewNotification, Reader};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
@@ -22,12 +24,16 @@ pub fn routes() -> Router<AppState> {
         .route("/api/notifications/{id}/read", post(read))
 }
 
-fn report(s: &AppState) -> Value {
-    json!({ "notifications": s.hub.notifications.list(), "unread": s.hub.notifications.unread() })
+fn reader(u: &CurrentUser) -> Reader<'_> {
+    Reader { user_id: &u.0.id, admin: u.0.role.is_admin() }
 }
 
-async fn list(State(s): State<AppState>, _u: CurrentUser) -> Json<Value> {
-    Json(report(&s))
+fn report(s: &AppState, r: Reader) -> Value {
+    json!({ "notifications": s.hub.notifications.list_for(r), "unread": s.hub.notifications.unread_for(r) })
+}
+
+async fn list(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
+    Json(report(&s, reader(&u)))
 }
 
 #[derive(Deserialize)]
@@ -38,7 +44,10 @@ struct Create {
     link: Option<String>,
 }
 
-async fn create(State(s): State<AppState>, _u: CurrentUser, Json(b): Json<Create>) -> ApiResult<Json<Value>> {
+async fn create(State(s): State<AppState>, u: CurrentUser, Json(b): Json<Create>) -> ApiResult<Json<Value>> {
+    if u.0.role <= crate::auth::Role::Restricted {
+        return Err(ApiError(StatusCode::FORBIDDEN, "this account cannot post notifications".into()));
+    }
     if b.message.trim().is_empty() {
         return Err(ApiError(StatusCode::BAD_REQUEST, "message required".into()));
     }
@@ -48,31 +57,32 @@ async fn create(State(s): State<AppState>, _u: CurrentUser, Json(b): Json<Create
         message: b.message,
         source: "api".into(),
         link: b.link,
+        audience: Default::default(),
     });
     Ok(Json(json!(n)))
 }
 
-async fn dismiss(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    if !s.hub.notifications.dismiss(&id) {
+async fn dismiss(State(s): State<AppState>, u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    if !s.hub.notifications.dismiss_for(&id, reader(&u)) {
         return Err(not_found("notification"));
     }
-    Ok(Json(report(&s)))
+    Ok(Json(report(&s, reader(&u))))
 }
 
-async fn read(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    if !s.hub.notifications.list().iter().any(|n| n.notification_id == id) {
+async fn read(State(s): State<AppState>, u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    if !s.hub.notifications.list_for(reader(&u)).iter().any(|n| n.notification_id == id) {
         return Err(not_found("notification"));
     }
-    s.hub.notifications.mark_read(Some(&id));
-    Ok(Json(report(&s)))
+    s.hub.notifications.mark_read_for(Some(&id), reader(&u));
+    Ok(Json(report(&s, reader(&u))))
 }
 
-async fn read_all(State(s): State<AppState>, _u: CurrentUser) -> Json<Value> {
-    s.hub.notifications.mark_read(None);
-    Json(report(&s))
+async fn read_all(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
+    s.hub.notifications.mark_read_for(None, reader(&u));
+    Json(report(&s, reader(&u)))
 }
 
-async fn dismiss_all(State(s): State<AppState>, _u: CurrentUser) -> Json<Value> {
-    s.hub.notifications.dismiss_all();
-    Json(report(&s))
+async fn dismiss_all(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
+    s.hub.notifications.dismiss_all_for(reader(&u));
+    Json(report(&s, reader(&u)))
 }

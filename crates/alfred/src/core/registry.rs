@@ -114,6 +114,8 @@ pub struct Registry {
     entities: RwLock<BTreeMap<String, EntityEntry>>,
     devices: RwLock<BTreeMap<String, Device>>,
     areas: RwLock<BTreeMap<String, Area>>,
+    /// Bumped on every registry write; permission caches recompile when it moves.
+    generation: std::sync::atomic::AtomicU64,
 }
 
 impl Registry {
@@ -123,6 +125,7 @@ impl Registry {
             devices: RwLock::new(storage.get(K_DEVICES)?.unwrap_or_default()),
             areas: RwLock::new(storage.get(K_AREAS)?.unwrap_or_default()),
             save_lock: parking_lot::Mutex::new(()),
+            generation: std::sync::atomic::AtomicU64::new(0),
             storage,
         })
     }
@@ -130,6 +133,7 @@ impl Registry {
     /// Persist `map` without holding its lock across the (synced) write: the
     /// snapshot is taken after acquiring `save_lock`, so saves land in order.
     fn save<T: Serialize + Clone>(&self, key: &str, map: &RwLock<T>, what: &str) {
+        self.generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let _order = self.save_lock.lock();
         let snapshot = map.read().clone();
         if let Err(e) = self.storage.set(key, &snapshot) {
@@ -144,6 +148,11 @@ impl Registry {
     }
     fn save_areas(&self) {
         self.save(K_AREAS, &self.areas, "area");
+    }
+
+    /// Changes on every entity / device / area write (cheap cache key).
+    pub fn generation(&self) -> u64 {
+        self.generation.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     // ---- entities ----

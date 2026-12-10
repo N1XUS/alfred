@@ -710,9 +710,15 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
         }
         "create_user" => {
             let auth = t.ext()?.auth.clone();
-            let (u, p, n, a) = (s("username").unwrap_or_default(), s("password").unwrap_or_default(), s("name").unwrap_or_default(), b("is_admin") == Some(true));
-            let user = tokio::task::spawn_blocking(move || auth.create_user(&u, &p, &n, a)).await??;
-            Ok(config_hint(json!({ "id": user.id, "username": user.username, "is_admin": user.is_admin }), &format!("Created user {}", user.username), None))
+            // Acts as the grant's user: admins add members, only the owner adds admins.
+            let actor = grant.user_id.as_deref().and_then(|id| auth.user(id)).ok_or_else(|| anyhow::anyhow!("creating users needs a signed-in admin"))?;
+            let role = match s("role") {
+                Some(r) => Some(crate::auth::Role::parse(&r).ok_or_else(|| anyhow::anyhow!("role must be admin, member, restricted or guest"))?),
+                None => None,
+            };
+            let new = crate::auth::NewUser { username: s("username").unwrap_or_default(), password: s("password").unwrap_or_default(), name: s("name").unwrap_or_default(), role, is_admin: b("is_admin") == Some(true), ..Default::default() };
+            let user = tokio::task::spawn_blocking(move || auth.create_user_as(&actor, &new)).await??;
+            Ok(config_hint(json!({ "id": user.id, "username": user.username, "role": user.role, "is_admin": user.role.is_admin() }), &format!("Created user {}", user.username), None))
         }
         // -------------------------------------------------------------------- system
         "create_backup" => {

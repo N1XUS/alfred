@@ -6,6 +6,7 @@
 //! - the agent echoes the confirm token via `confirm_action` within 60 s (clients
 //!   without elicitation; the agent must ask the user first).
 
+use crate::auth::perm::{Cap, Principal};
 use super::{Grant, Outcome};
 use crate::core::{Context, Event, Hub};
 use anyhow::{bail, Result};
@@ -91,6 +92,11 @@ pub struct Confirmations {
     items: Mutex<Vec<Pending>>,
 }
 
+/// Own pending actions, or others' with the `approve` capability.
+fn may_decide(who: &Principal, p: &Pending) -> bool {
+    who.has(Cap::Approve) || (who.user_id.is_some() && p.grant.user_id == who.user_id)
+}
+
 impl Confirmations {
     pub fn new(hub: Arc<Hub>) -> Self {
         Self { hub, items: Mutex::new(vec![]) }
@@ -126,13 +132,13 @@ impl Confirmations {
         view
     }
 
-    /// Pending items visible to a user (own ones; admins see all).
-    pub fn list(&self, user_id: &str, is_admin: bool) -> Vec<Value> {
+    /// Pending items visible to a principal: own ones; with `approve` (owner / admins) all.
+    pub fn list(&self, who: &Principal) -> Vec<Value> {
         let mut items = self.items.lock();
         Self::prune(&mut items);
         items
             .iter()
-            .filter(|p| is_admin || p.grant.user_id.as_deref() == Some(user_id))
+            .filter(|p| may_decide(who, p))
             .map(|p| {
                 let (token_name, client) = match &p.grant.source {
                     super::Source::Mcp { token_name, client, .. } => (token_name.clone(), client.clone()),
@@ -179,13 +185,14 @@ impl Confirmations {
         self.take(|p| p.id == id && p.grant.principal == principal).ok_or_else(|| anyhow::anyhow!("confirmation expired"))
     }
 
-    /// App approval: owner of the request or any admin.
-    pub fn take_for_approval(&self, id: &str, user_id: &str, is_admin: bool) -> Result<Pending> {
-        self.take(|p| p.id == id && (is_admin || p.grant.user_id.as_deref() == Some(user_id))).ok_or_else(|| anyhow::anyhow!("confirmation not found or expired"))
+    /// App approval: the requester (whose permissions were checked when the action
+    /// was held) or anyone with `approve` (owner / admins).
+    pub fn take_for_approval(&self, id: &str, who: &Principal) -> Result<Pending> {
+        self.take(|p| p.id == id && may_decide(who, p)).ok_or_else(|| anyhow::anyhow!("confirmation not found or expired"))
     }
 
-    pub fn deny(&self, id: &str, user_id: &str, is_admin: bool) -> bool {
-        self.take(|p| p.id == id && (is_admin || p.grant.user_id.as_deref() == Some(user_id))).is_some()
+    pub fn deny(&self, id: &str, who: &Principal) -> bool {
+        self.take(|p| p.id == id && may_decide(who, p)).is_some()
     }
 
     /// Test hook: pretend a pending item was created `secs` seconds earlier.

@@ -5,6 +5,7 @@
 //! `area_entities`, `area_name`, `iif`, `float(default)`, `int(default)`,
 //! `bool`, plus all minijinja builtins.
 
+use crate::auth::Principal;
 use crate::core::{Hub, State as EntityState};
 use anyhow::{anyhow, Result};
 use chrono::{DateTime, Datelike, Timelike, Utc};
@@ -43,11 +44,17 @@ impl std::io::Write for CappedWriter {
 /// Render `template` with extra variables (`trigger`, automation variables...).
 /// Bounded by [`FUEL`] and [`MAX_OUTPUT`].
 pub fn render(hub: &Arc<Hub>, template: &str, vars: &Map<String, serde_json::Value>) -> Result<String> {
+    render_as(hub, template, vars, None)
+}
+
+/// [`render`] seeing only the entities `viewer` may view (`None`: everything, for
+/// automations / system). Hidden entities behave like missing ones (`unknown`).
+pub fn render_as(hub: &Arc<Hub>, template: &str, vars: &Map<String, serde_json::Value>, viewer: Option<Arc<Principal>>) -> Result<String> {
     if !template.contains("{{") && !template.contains("{%") {
         return Ok(template.to_owned());
     }
     let mut ctx: std::collections::BTreeMap<String, Value> = vars.iter().map(|(k, v)| (k.clone(), Value::from_serialize(v))).collect();
-    ctx.insert("states".into(), Value::from_object(StatesObj(hub.clone())));
+    ctx.insert("states".into(), Value::from_object(StatesObj(hub.clone(), viewer)));
     let tmpl = ENV.template_from_str(template).map_err(|e| anyhow!("template syntax: {e}"))?;
     let mut out = CappedWriter(Vec::new());
     match tmpl.render_captured_to(Value::from(ctx), &mut out) {
@@ -60,9 +67,11 @@ pub fn render(hub: &Arc<Hub>, template: &str, vars: &Map<String, serde_json::Val
 
 /// Render a user-supplied template (REST `/api/template`, WS `render_template`, AI tool)
 /// off the async workers, with a wall-clock timeout on top of the fuel/output limits.
-pub async fn render_untrusted(hub: &Arc<Hub>, template: String, vars: Map<String, serde_json::Value>) -> Result<String> {
+/// `viewer`: the caller (non-admins see only their entities).
+pub async fn render_untrusted(hub: &Arc<Hub>, template: String, vars: Map<String, serde_json::Value>, viewer: Option<Principal>) -> Result<String> {
     let hub = hub.clone();
-    let task = tokio::task::spawn_blocking(move || render(&hub, &template, &vars));
+    let viewer = viewer.filter(|p| !p.is_admin()).map(Arc::new);
+    let task = tokio::task::spawn_blocking(move || render_as(&hub, &template, &vars, viewer));
     match tokio::time::timeout(UNTRUSTED_TIMEOUT, task).await {
         Ok(r) => r.map_err(|e| anyhow!("template task failed: {e}"))?,
         Err(_) => Err(anyhow!("template error: rendering timed out")),
@@ -120,12 +129,18 @@ pub fn referenced_entities(template: &str) -> Vec<String> {
     v
 }
 
+fn states_of(state: &State) -> Result<Arc<StatesObj>, Error> {
+    state.lookup("states").and_then(|v| v.downcast_object::<StatesObj>()).ok_or_else(|| Error::new(ErrorKind::InvalidOperation, "hub not available"))
+}
+
 fn hub_of(state: &State) -> Result<Arc<Hub>, Error> {
-    state
-        .lookup("states")
-        .and_then(|v| v.downcast_object::<StatesObj>())
-        .map(|o| o.0.clone())
-        .ok_or_else(|| Error::new(ErrorKind::InvalidOperation, "hub not available"))
+    states_of(state).map(|o| o.0.clone())
+}
+
+/// An entity's state as the template's viewer sees it.
+fn get_state(state: &State, id: &str) -> Result<Option<EntityState>, Error> {
+    let o = states_of(state)?;
+    Ok(o.visible(id).then(|| o.0.states.get(id)).flatten())
 }
 
 fn state_value(s: &EntityState) -> Value {
@@ -133,18 +148,24 @@ fn state_value(s: &EntityState) -> Value {
 }
 
 #[derive(Debug)]
-struct StatesObj(Arc<Hub>);
+struct StatesObj(Arc<Hub>, Option<Arc<Principal>>);
+
+impl StatesObj {
+    fn visible(&self, id: &str) -> bool {
+        self.1.as_ref().is_none_or(|p| p.can_view(id))
+    }
+}
 
 impl Object for StatesObj {
     fn repr(self: &Arc<Self>) -> ObjectRepr {
         ObjectRepr::Plain
     }
     fn get_value(self: &Arc<Self>, key: &Value) -> Option<Value> {
-        Some(Value::from_object(DomainObj(self.0.clone(), key.as_str()?.to_owned())))
+        Some(Value::from_object(DomainObj(self.0.clone(), key.as_str()?.to_owned(), self.1.clone())))
     }
     fn call(self: &Arc<Self>, _state: &State<'_, '_>, args: &[Value]) -> Result<Value, Error> {
         let id = args.first().and_then(|v| v.as_str()).ok_or_else(|| Error::new(ErrorKind::MissingArgument, "states(entity_id)"))?;
-        Ok(Value::from(self.0.states.get(id).map(|s| s.state).unwrap_or_else(|| "unknown".into())))
+        Ok(Value::from(self.0.states.get(id).filter(|_| self.visible(id)).map(|s| s.state).unwrap_or_else(|| "unknown".into())))
     }
     fn render(self: &Arc<Self>, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "<states>")
@@ -152,7 +173,7 @@ impl Object for StatesObj {
 }
 
 #[derive(Debug)]
-struct DomainObj(Arc<Hub>, String);
+struct DomainObj(Arc<Hub>, String, Option<Arc<Principal>>);
 
 impl Object for DomainObj {
     fn repr(self: &Arc<Self>) -> ObjectRepr {
@@ -160,10 +181,13 @@ impl Object for DomainObj {
     }
     fn get_value(self: &Arc<Self>, key: &Value) -> Option<Value> {
         let id = format!("{}.{}", self.1, key.as_str()?);
+        if self.2.as_ref().is_some_and(|p| !p.can_view(&id)) {
+            return None;
+        }
         self.0.states.get(&id).map(|s| state_value(&s))
     }
     fn enumerate(self: &Arc<Self>) -> minijinja::value::Enumerator {
-        let v: Vec<Value> = self.0.states.domain(&self.1).iter().map(state_value).collect();
+        let v: Vec<Value> = self.0.states.domain(&self.1).iter().filter(|s| self.2.as_ref().is_none_or(|p| p.can_view(&s.entity_id))).map(state_value).collect();
         minijinja::value::Enumerator::Values(v)
     }
 }
@@ -214,25 +238,21 @@ fn build_env() -> Environment<'static> {
     env.set_fuel(Some(FUEL));
 
     env.add_function("state_attr", |state: &State, id: String, attr: String| -> Result<Value, Error> {
-        let hub = hub_of(state)?;
-        Ok(hub.states.get(&id).and_then(|s| s.attributes.get(&attr).cloned()).map(|v| Value::from_serialize(&v)).unwrap_or(Value::from(())))
+        Ok(get_state(state, &id)?.and_then(|s| s.attributes.get(&attr).cloned()).map(|v| Value::from_serialize(&v)).unwrap_or(Value::from(())))
     });
     env.add_function("is_state", |state: &State, id: String, val: Value| -> Result<bool, Error> {
-        let hub = hub_of(state)?;
-        let cur = hub.states.get(&id).map(|s| s.state).unwrap_or_default();
+        let cur = get_state(state, &id)?.map(|s| s.state).unwrap_or_default();
         Ok(match val.as_str() {
             Some(s) => cur == s,
             None => val.try_iter().map(|mut it| it.any(|v| v.as_str() == Some(cur.as_str()))).unwrap_or(false),
         })
     });
     env.add_function("is_state_attr", |state: &State, id: String, attr: String, val: Value| -> Result<bool, Error> {
-        let hub = hub_of(state)?;
-        let cur = hub.states.get(&id).and_then(|s| s.attributes.get(&attr).cloned());
+        let cur = get_state(state, &id)?.and_then(|s| s.attributes.get(&attr).cloned());
         Ok(cur.map(|c| Value::from_serialize(&c) == val).unwrap_or(false))
     });
     env.add_function("has_value", |state: &State, id: String| -> Result<bool, Error> {
-        let hub = hub_of(state)?;
-        Ok(hub.states.get(&id).is_some_and(|s| !s.is_unavailable()))
+        Ok(get_state(state, &id)?.is_some_and(|s| !s.is_unavailable()))
     });
     env.add_function("now", |state: &State| -> Result<Value, Error> {
         let hub = hub_of(state)?;
@@ -252,9 +272,9 @@ fn build_env() -> Environment<'static> {
         DateTime::parse_from_rfc3339(&v).map(|d| Value::from_object(DateTimeObj(d))).unwrap_or(Value::from(()))
     });
     env.add_function("area_entities", |state: &State, area: String| -> Result<Vec<String>, Error> {
-        let hub = hub_of(state)?;
-        let id = hub.registry.area_by_name(&area).map(|a| a.id).unwrap_or(area);
-        Ok(hub.registry.entities_in_area(&id))
+        let o = states_of(state)?;
+        let id = o.0.registry.area_by_name(&area).map(|a| a.id).unwrap_or(area);
+        Ok(o.0.registry.entities_in_area(&id).into_iter().filter(|e| o.visible(e)).collect())
     });
     env.add_function("area_name", |state: &State, id: String| -> Result<Value, Error> {
         let hub = hub_of(state)?;
@@ -269,7 +289,7 @@ fn build_env() -> Environment<'static> {
         }
     });
     env.add_function("expand", |state: &State, ids: Rest<Value>| -> Result<Vec<Value>, Error> {
-        let hub = hub_of(state)?;
+        let _ = hub_of(state)?;
         let mut out = Vec::new();
         for v in ids.iter() {
             let list: Vec<String> = match v.as_str() {
@@ -277,7 +297,7 @@ fn build_env() -> Environment<'static> {
                 None => v.try_iter().map(|it| it.filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
             };
             for id in list {
-                if let Some(s) = hub.states.get(&id) {
+                if let Some(s) = get_state(state, &id)? {
                     out.push(state_value(&s));
                 }
             }
@@ -363,13 +383,13 @@ mod tests {
         let (h, _d) = hub();
         let v = Map::new();
         // CPU: nested loops run out of fuel instead of spinning.
-        let e = render_untrusted(&h, "{% for i in range(10000) %}{% for j in range(10000) %}{% endfor %}{% endfor %}".into(), v.clone()).await.unwrap_err();
+        let e = render_untrusted(&h, "{% for i in range(10000) %}{% for j in range(10000) %}{% endfor %}{% endfor %}".into(), v.clone(), None).await.unwrap_err();
         assert!(e.to_string().contains("too much work"), "{e}");
         // Memory: output is capped.
         let e = render(&h, "{% for i in range(2000) %}{{ 'x' * 1000 }}{% endfor %}", &v).unwrap_err();
         assert!(e.to_string().contains("exceeds"), "{e}");
         // Normal templates still work.
-        assert_eq!(render_untrusted(&h, "{{ 1 + 1 }}".into(), v).await.unwrap(), "2");
+        assert_eq!(render_untrusted(&h, "{{ 1 + 1 }}".into(), v, None).await.unwrap(), "2");
     }
 
     #[test]

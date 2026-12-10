@@ -26,7 +26,7 @@ mod zigbee2mqtt;
 mod zwave_matter;
 
 use crate::ai::Assistant;
-use crate::auth::{Auth, User};
+use crate::auth::{Auth, Principal, User};
 use crate::automation::Engine;
 use crate::config::FileConfig;
 use crate::core::Hub;
@@ -57,6 +57,13 @@ pub struct App {
     pub discovery: Arc<crate::discovery::Discovery>,
     /// Setup flows (built-in integrations + plugins).
     pub flows: Arc<crate::flows::FlowManager>,
+}
+
+impl App {
+    /// The acting principal for a user (cached compiled permissions).
+    pub fn principal(&self, u: &User) -> Principal {
+        self.auth.principal(u, &self.hub)
+    }
 }
 
 impl std::ops::Deref for AppState {
@@ -141,6 +148,9 @@ impl IntoResponse for ApiError {
 impl From<anyhow::Error> for ApiError {
     fn from(e: anyhow::Error) -> Self {
         let msg = format!("{e:#}");
+        if e.downcast_ref::<crate::auth::Forbidden>().is_some() || e.downcast_ref::<crate::auth::perm::Deny>().is_some() {
+            return ApiError(StatusCode::FORBIDDEN, msg);
+        }
         let status = if msg.contains("not found") {
             StatusCode::NOT_FOUND
         } else if msg.contains("too many") {
@@ -170,8 +180,11 @@ pub fn not_found(what: &str) -> ApiError {
 /// WebSocket / streaming endpoints only).
 pub struct CurrentUser(pub User);
 
-/// Authenticated admin.
+/// Authenticated owner or admin (`configure` / `admin` capabilities).
 pub struct Admin(pub User);
+
+/// Authenticated owner.
+pub struct Owner(pub User);
 
 /// Endpoints where clients cannot always set headers (browser WebSocket / EventSource),
 /// so `?access_token=` is accepted. Everywhere else tokens in URLs would leak into
@@ -190,58 +203,18 @@ pub fn bearer(parts: &Parts) -> Option<String> {
     parts.uri.query().and_then(|q| url::form_urlencoded::parse(q.as_bytes()).find(|(k, _)| k == "access_token").map(|(_, v)| v.into_owned()))
 }
 
-/// Services that reach outside the home's entity model (network requests, raw MQTT,
-/// shell, persistent config). Via REST/WS they require an admin; the AI never calls
-/// them unless `ai.allow_sensitive` is set (and then only for admins).
-pub fn is_sensitive_service(domain: &str, service: &str) -> bool {
-    matches!(
-        (domain, service),
-        ("rest", _)
-            | ("rest_command", _)
-            | ("shell_command", _)
-            | ("command_line", _)
-            | ("python_script", _)
-            | ("mqtt", "publish")
-            | ("mqtt", "dump")
-            | ("scene", "create")
-            | ("ai", _)
-            | ("zwave_js", _)
-            | ("matter", _)
-            | ("system", _)
-            | ("homeassistant", "restart" | "stop" | "reload_all" | "reload_core_config")
-    )
-}
+pub use crate::auth::perm::{is_admin_only_service, is_sensitive_service};
 
-/// Configuration services that need an admin but are not "sensitive" (the AI
-/// may call them for admins without `allow_sensitive`).
-pub fn is_admin_only_service(domain: &str, service: &str) -> bool {
-    (domain == crate::integrations::heating::DOMAIN && crate::integrations::heating::is_admin_only(service)) || (domain == crate::integrations::wifi_sensing::DOMAIN && crate::integrations::wifi_sensing::is_admin_only(service))
-        || crate::integrations::router_presence::is_router_domain(domain)
-        // setup interview rebuilds the house plan; brief undo/pause/keep act on automations' work
-        || (domain == "onboarding" && service != "get")
-        || (domain == "brief" && matches!(service, "undo" | "pause" | "keep" | "set_evening" | "send_evening"))
-        || (domain == crate::smart_charge::DOMAIN && crate::smart_charge::is_admin_only(service))
-        || (domain == crate::smart_mow::DOMAIN && crate::smart_mow::is_admin_only(service))
-        || (domain == crate::savings::DOMAIN && matches!(service, "analyze" | "add_rule"))
-        // cloud calls return device local keys
-        || (domain == crate::integrations::tuya::DOMAIN && crate::integrations::tuya::is_admin_only(service))
-        // rewrites Zigbee2MQTT's configuration.yaml (MQTT server and credentials, frontend auth)
-        || (domain == "zigbee2mqtt" && service == "set_options")
-}
-
-/// Non-admins may not call sensitive or admin-only services.
-pub fn check_service_allowed(user: &User, domain: &str, service: &str) -> Result<(), ApiError> {
-    if (is_sensitive_service(domain, service) || is_admin_only_service(domain, service)) && !user.is_admin && !(domain == "ai" && service == "ask") {
-        return Err(ApiError(StatusCode::FORBIDDEN, format!("{domain}.{service} requires an admin")));
-    }
-    Ok(())
+/// The single service-call gate for REST / WS ([`crate::auth::Principal::check_call`]).
+pub fn check_call(p: &Principal, hub: &Hub, domain: &str, service: &str, target: &crate::core::Target, data: &serde_json::Map<String, serde_json::Value>) -> Result<(), ApiError> {
+    p.check_call(hub, domain, service, target, data).map_err(|d| ApiError(StatusCode::FORBIDDEN, d.0))
 }
 
 /// Firing events is for admins: automations and the UI trust the bus (a forged
 /// `state_changed` / `automation_triggered` would pass for a real one). Users may
 /// only report a scanned tag (mobile apps).
 pub fn check_fire_allowed(user: &User, event_type: &str) -> Result<(), ApiError> {
-    if !user.is_admin && event_type != crate::automation::engine::EVENT_TAG_SCANNED {
+    if !user.role.is_admin() && event_type != crate::automation::engine::EVENT_TAG_SCANNED {
         return Err(ApiError(StatusCode::FORBIDDEN, format!("firing {event_type} requires an admin")));
     }
     Ok(())
@@ -439,7 +412,22 @@ impl FromRequestParts<AppState> for CurrentUser {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         let t = bearer(parts).ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "missing token".into()))?;
-        state.auth.validate(&t).map(CurrentUser).ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "invalid or expired token".into()))
+        let u = state.auth.validate(&t).ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "invalid or expired token".into()))?;
+        if u.local_only && via_relay(&parts.headers) {
+            return Err(ApiError(StatusCode::UNAUTHORIZED, "this account only works at home".into()));
+        }
+        Ok(CurrentUser(u))
+    }
+}
+
+impl FromRequestParts<AppState> for Owner {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let CurrentUser(u) = CurrentUser::from_request_parts(parts, state).await?;
+        if u.role != crate::auth::Role::Owner {
+            return Err(ApiError(StatusCode::FORBIDDEN, "owner only".into()));
+        }
+        Ok(Owner(u))
     }
 }
 
@@ -447,7 +435,7 @@ impl FromRequestParts<AppState> for Admin {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         let CurrentUser(u) = CurrentUser::from_request_parts(parts, state).await?;
-        if !u.is_admin {
+        if !u.role.is_admin() {
             return Err(ApiError(StatusCode::FORBIDDEN, "admin only".into()));
         }
         Ok(Admin(u))

@@ -123,7 +123,7 @@ async fn run_text(State(s): State<AppState>, u: CurrentUser, Json(r): Json<RunRe
         end: if r.tts { Stage::Tts } else { Stage::Intent },
         text: Some(r.text.chars().take(2000).collect()),
         conversation_id: r.conversation_id,
-        caller: crate::ai::Caller::user(&u.0),
+        caller: crate::ai::Caller::user(s.principal(&u.0)),
         audio: None,
         sample_rate: 16000,
         vad: false,

@@ -51,6 +51,14 @@ impl Level {
             _ => None,
         }
     }
+    /// Highest tool level a role may use (tokens and grants are capped by it).
+    pub fn max_for(role: crate::auth::Role) -> Self {
+        if role.is_admin() {
+            Level::Admin
+        } else {
+            Level::Control
+        }
+    }
     pub fn as_str(self) -> &'static str {
         match self {
             Level::Read => "read",
@@ -97,17 +105,18 @@ pub struct Grant {
     pub call_ctx: Option<Context>,
     /// What the user asked (chat message), for the brief's "why".
     pub request: Option<String>,
+    /// The acting user's permissions (role + scope), intersected with the allowlist
+    /// above at use time. `None`: no user narrowing (tests, system).
+    pub who: Option<crate::auth::Principal>,
 }
 
 impl Grant {
     /// Assistant grant for a chat caller under the AI settings.
     pub fn assistant(caller: &super::Caller, cfg: &super::AiConfig) -> Self {
-        let level = if !cfg.allow_control || caller.read_only {
-            Level::Read
-        } else if caller.is_admin {
-            Level::Admin
-        } else {
-            Level::Control
+        let level = match &caller.who {
+            _ if !cfg.allow_control || caller.read_only => Level::Read,
+            Some(p) => Level::max_for(p.role),
+            None => Level::Read,
         };
         Grant {
             user_id: caller.user_id.clone(),
@@ -120,20 +129,35 @@ impl Grant {
             principal: format!("assistant:{}", caller.user_id.as_deref().unwrap_or("-")),
             call_ctx: None,
             request: None,
+            who: caller.who.clone(),
         }
     }
 
+    /// The token has an entity / area allowlist.
     pub fn restricted(&self) -> bool {
         !self.entities.is_empty() || !self.areas.is_empty()
     }
 
-    /// Is this entity inside the allowlist?
+    /// Reads must be filtered per entity: an allowlist, or a user who is not an admin.
+    pub fn narrowed(&self) -> bool {
+        self.restricted() || self.who.as_ref().is_some_and(|p| !p.is_admin())
+    }
+
+    /// Is this entity inside the allowlist (and visible to the user)?
     pub fn allows(&self, hub: &Hub, entity_id: &str) -> bool {
+        if self.who.as_ref().is_some_and(|p| !p.can_view(entity_id)) {
+            return false;
+        }
         if !self.restricted() {
             return true;
         }
         let dom = split_entity_id(entity_id).map(|d| d.0).unwrap_or("");
         self.entities.iter().any(|p| p == entity_id || p.strip_suffix(".*").is_some_and(|d| d == dom)) || hub.registry.entity_area(entity_id).is_some_and(|a| self.areas.contains(&a))
+    }
+
+    /// May run `service` on the entity: allowlist and the user's own control permission.
+    pub fn may_control(&self, hub: &Hub, entity_id: &str, service: &str) -> bool {
+        self.allows(hub, entity_id) && self.who.as_ref().is_none_or(|p| p.can_control(hub, entity_id, service))
     }
 
     pub fn ctx(&self) -> Context {
@@ -386,7 +410,7 @@ fn specs() -> Vec<Spec> {
             obj(json!({"name": str_(), "scope": {"type": "string", "enum": ["read", "control", "admin"]}, "allow_sensitive": {"type": "boolean"}, "entities": {"type": "array", "items": str_()}, "areas": {"type": "array", "items": str_()}, "expires_days": {"type": "integer"}}), &["name", "scope"])),
         spec!("revoke_token", "Revoke access token", Admin, false, true, "Revoke a token by id.", obj(json!({"id": str_()}), &["id"])),
         spec!("create_user", "Create user", Admin, false, false, "Create a user (sensitive: needs confirmation).",
-            obj(json!({"username": str_(), "password": str_(), "name": str_(), "is_admin": {"type": "boolean"}}), &["username", "password"])),
+            obj(json!({"username": str_(), "password": str_(), "name": str_(), "role": {"type": "string", "enum": ["admin", "member", "restricted"]}, "is_admin": {"type": "boolean", "description": "Legacy: same as role admin"}}), &["username", "password"])),
         // -------------------------------------------------------------------- system
         spec!("create_backup", "Create backup", Admin, false, false, "Make a full backup now (database + config files) into .backups/, encrypted and copied off-device per the backup settings. Returns its name.", obj(json!({}), &[])),
         spec!("list_backups", "List backups", Admin, true, false, "Backup archives on the hub (newest first), backup settings (schedule, retention, encryption on/off, copy targets, next run) and the last result.", obj(json!({}), &[])),
@@ -549,8 +573,8 @@ impl Toolbox {
     }
 
     /// Approve a pending confirmation from the app (UI) and run it.
-    pub async fn approve(self: &Arc<Self>, id: &str, approver_id: &str, approver_admin: bool) -> Result<Outcome> {
-        let p = self.confirmations.take_for_approval(id, approver_id, approver_admin)?;
+    pub async fn approve(self: &Arc<Self>, id: &str, approver: &crate::auth::Principal) -> Result<Outcome> {
+        let p = self.confirmations.take_for_approval(id, approver)?;
         let started = std::time::Instant::now();
         let out = self.execute_confirmed(p.clone()).await;
         self.audit.record(&p.grant, &format!("{} (approved in app)", p.tool), &p.args, &out, started.elapsed());
@@ -616,7 +640,10 @@ impl Toolbox {
         Ok(match name {
             "call_service" => {
                 let (domain, service) = (s("domain"), s("service"));
-                let resolved = state::resolve_targets(&self.hub, args);
+                // What the call acts on: explicit ids as listed, area / device targets only
+                // in the service's domain (unless it is cross-domain), as in the app.
+                let (target, data) = state::call_target(args);
+                let resolved = crate::auth::perm::call_targets(&self.hub, &domain, &service, &target);
                 for e in &resolved {
                     if !grant.allows(&self.hub, e) {
                         anyhow::bail!("{e} is outside this token's allowlist");
@@ -630,6 +657,10 @@ impl Toolbox {
                 }
                 if domain == "ai" {
                     anyhow::bail!("ai.* services cannot be called by agents");
+                }
+                // The user's own permissions (scope, sensitive grants): same gate as REST / WS.
+                if let Some(p) = &grant.who {
+                    p.check_call(&self.hub, &domain, &service, &target, &data)?;
                 }
                 let doms: Vec<&str> = resolved.iter().filter_map(|e| split_entity_id(e).map(|x| x.0)).collect();
                 if super::ai_sensitive_action(&domain, &service, &doms) {
@@ -651,6 +682,9 @@ impl Toolbox {
                 if !grant.allows(&self.hub, &eid) {
                     anyhow::bail!("{eid} is outside this token's allowlist");
                 }
+                if !grant.may_control(&self.hub, &eid, "turn_on") {
+                    anyhow::bail!("not allowed to run {eid}");
+                }
                 let sid = eid.trim_start_matches("script.");
                 let seq = self.engine.scripts().into_iter().find(|x| x.id == sid).and_then(|x| self.engine.resolve_script(&x).ok()).map(|x| x.sequence).unwrap_or_default();
                 sensitive_step(&self.engine, &seq).map(|step| format!("{}: run script {sid} (runs {step})", grant.who()))
@@ -664,6 +698,10 @@ impl Toolbox {
             }
             "trigger_automation" => {
                 let id = s("id");
+                let eid = format!("automation.{}", crate::core::slugify(id.trim_start_matches("automation.")));
+                if !grant.may_control(&self.hub, &eid, "trigger") {
+                    anyhow::bail!("not allowed to run {eid}");
+                }
                 let actions = self.engine.get(&id).and_then(|a| self.engine.resolve(&a).ok()).map(|a| a.actions).unwrap_or_default();
                 sensitive_step(&self.engine, &actions).map(|step| format!("{}: trigger automation {id} (runs {step})", grant.who()))
             }
@@ -687,6 +725,9 @@ impl Toolbox {
                 let eid = if id.starts_with("scene.") { id.clone() } else { format!("scene.{id}") };
                 if !grant.allows(&self.hub, &eid) {
                     anyhow::bail!("{eid} is outside this token's allowlist");
+                }
+                if !grant.may_control(&self.hub, &eid, "turn_on") {
+                    anyhow::bail!("not allowed to activate {eid}");
                 }
                 // Scenes can unlock doors / open covers: same rule as scene.turn_on.
                 super::ai_sensitive_action("scene", "turn_on", &[]).then(|| format!("{}: activate scene {id}", grant.who()))
@@ -743,10 +784,12 @@ fn step_sensitive(engine: &Engine, step: &Value, seen: &mut std::collections::Ha
             return Some(format!("{svc} on a templated target"));
         }
         let ids = step_entity_ids(o);
-        // Literal area / device targets act on their entities (a lock in the hall):
-        // judge those like explicit entity ids, as `call_service` does.
+        // Literal area / device targets act on their entities in the service's domain
+        // (a lock in the hall counts for lock.unlock or homeassistant.turn_off on the
+        // hall, not for light.turn_on), as `call_service` judges them.
         let expanded = engine.hub.resolve_target(&step_area_device_target(o));
-        let doms: Vec<&str> = ids.iter().chain(expanded.iter()).filter_map(|e| split_entity_id(e).map(|x| x.0)).collect();
+        let acted = crate::auth::perm::acted_on(&engine.hub, domain, service, &ids, &expanded);
+        let doms: Vec<&str> = acted.iter().filter_map(|e| split_entity_id(e).map(|x| x.0)).collect();
         if super::ai_sensitive_action(domain, service, &doms) {
             return Some(svc.to_owned());
         }

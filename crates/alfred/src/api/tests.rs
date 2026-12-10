@@ -850,3 +850,170 @@ async fn reauth_flow_relinks_through_legacy_and_pasted_callbacks() {
     assert_eq!((done["type"].as_str(), done["entry"]["state"].as_str()), (Some("create_entry"), Some("loaded")), "{done}");
     assert_eq!(oauth2::token(&hub, "c1").unwrap().refresh_token.as_deref(), Some("r1"));
 }
+
+/// Lock + lights with real handlers; returns a token for "kid" (restricted, light.kid only).
+/// bob (t.user) is a member without sensitive grants.
+fn roles_home(t: &T) -> String {
+    let hub = &t.state.hub;
+    // Entity-owner routing (an explicitly registered service handler counts as cross-domain).
+    let owner = crate::integrations::demo::virtual_owner("test");
+    for (dom, name, st, area) in [("light", "Hall", "off", Some("Hall")), ("lock", "Front", "locked", Some("Hall")), ("light", "Kid", "off", None)] {
+        let id = hub.register_entity("test", Some(name), dom, name, None, area, Some(owner.clone()));
+        hub.states.set(&id, st, Default::default(), false, crate::core::Context::new());
+    }
+    let kid = t.state.auth.create_user("kid", "password123", "Kid", false).unwrap();
+    let mut k = kid.clone();
+    k.role = crate::auth::Role::Restricted;
+    k.scope = crate::auth::Scope { entities: vec!["light.kid".into()], ..Default::default() };
+    t.state.auth.save_user(&k).unwrap();
+    t.state.auth.issue(&kid.id, "t", TokenKind::Session).unwrap()
+}
+
+#[tokio::test]
+async fn rest_enforces_roles_and_scopes() {
+    let t = setup();
+    let kid = roles_home(&t);
+    let hall = t.state.hub.registry.areas().into_iter().find(|a| a.name == "Hall").unwrap().id;
+    // Member without the lock grant: 403, nothing ran.
+    let (st, r) = call(&t, "POST", "/api/services/lock/unlock", Some(&t.user), Some(json!({ "entity_id": "lock.front" })), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{r}");
+    assert_eq!(t.state.hub.states.get("lock.front").unwrap().state, "locked");
+    // light.turn_on on the hall (which holds the lock) acts on the light only: allowed.
+    let (st, r) = call(&t, "POST", "/api/services/light/turn_on", Some(&t.user), Some(json!({ "area_id": hall })), None).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    assert_eq!(t.state.hub.states.get("light.hall").unwrap().state, "on");
+    assert_eq!(t.state.hub.states.get("lock.front").unwrap().state, "locked");
+    // homeassistant.turn_on on the hall would touch the lock: rejected as a whole.
+    let (st, _) = call(&t, "POST", "/api/services/homeassistant/turn_on", Some(&t.user), Some(json!({ "area_id": hall })), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    // Restricted: 403 on the lock and on a light outside scope.
+    for (svc, id) in [("lock/unlock", "lock.front"), ("light/turn_on", "light.hall")] {
+        let (st, _) = call(&t, "POST", &format!("/api/services/{svc}"), Some(&kid), Some(json!({ "entity_id": id })), None).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{svc}");
+    }
+    let (st, _) = call(&t, "POST", "/api/services/light/turn_on", Some(&kid), Some(json!({ "entity_id": "light.kid" })), None).await;
+    assert_eq!(st, StatusCode::OK);
+    // Admin may.
+    let (st, _) = call(&t, "POST", "/api/services/lock/unlock", Some(&t.admin), Some(json!({ "entity_id": "lock.front" })), None).await;
+    assert_eq!(st, StatusCode::OK);
+    // Filtered reads.
+    let (_, states) = call(&t, "GET", "/api/states", Some(&kid), None, None).await;
+    let ids: Vec<&str> = states.as_array().unwrap().iter().map(|s| s["entity_id"].as_str().unwrap()).collect();
+    assert_eq!(ids, vec!["light.kid"]);
+    let (st, _) = call(&t, "GET", "/api/states/lock.front", Some(&kid), None, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, h) = call(&t, "GET", "/api/history?entity_id=lock.front,light.kid", Some(&kid), None, None).await;
+    assert_eq!(st, StatusCode::OK, "{h}");
+    assert!(!h.to_string().contains("lock.front"), "{h}");
+    let (_, r) = call(&t, "POST", "/api/template", Some(&kid), Some(json!({ "template": "{{ states('lock.front') }}/{{ states('light.kid') }}" })), None).await;
+    assert_eq!(r["result"], "unknown/on", "{r}");
+    let (_, r) = call(&t, "POST", "/api/template", Some(&t.admin), Some(json!({ "template": "{{ states('lock.front') }}" })), None).await;
+    assert_eq!(r["result"], "unlocked", "{r}");
+    // /api/auth/me reports role and capabilities; is_admin kept for old clients.
+    let (_, me) = call(&t, "GET", "/api/auth/me", Some(&kid), None, None).await;
+    assert_eq!((me["role"].as_str(), me["is_admin"].as_bool(), me["capabilities"]["configure"].as_bool()), (Some("restricted"), Some(false), Some(false)), "{me}");
+    // Settings stay admin-only.
+    let (st, _) = call(&t, "GET", "/api/users", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn ws_enforces_roles_and_hides_call_service_events() {
+    use futures::{SinkExt as _, StreamExt as _};
+    use tokio_tungstenite::tungstenite::Message;
+    type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+    async fn open(addr: SocketAddr, tok: &str) -> Ws {
+        let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/api/websocket")).await.unwrap();
+        ws.next().await.unwrap().unwrap(); // auth_required
+        ws.send(Message::Text(json!({ "type": "auth", "access_token": tok }).to_string().into())).await.unwrap();
+        let ok: Value = serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+        assert_eq!(ok["type"], "auth_ok");
+        ws
+    }
+    async fn ask(ws: &mut Ws, v: Value) -> Value {
+        let id = v["id"].clone();
+        ws.send(Message::Text(v.to_string().into())).await.unwrap();
+        loop {
+            let m: Value = serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+            if m["id"] == id && m["type"] == "result" {
+                return m;
+            }
+        }
+    }
+    let t = setup();
+    let kid = roles_home(&t);
+    let addr = crate::testkit::serve(t.app.clone()).await;
+    let mut bob = open(addr, &t.user).await;
+    let r = ask(&mut bob, json!({ "id": 1, "type": "call_service", "domain": "lock", "service": "unlock", "target": { "entity_id": "lock.front" } })).await;
+    assert_eq!((r["success"].as_bool(), r["error"]["code"].as_str()), (Some(false), Some("unauthorized")), "{r}");
+    assert_eq!(t.state.hub.states.get("lock.front").unwrap().state, "locked");
+    let r = ask(&mut bob, json!({ "id": 2, "type": "subscribe_events", "event_type": "call_service" })).await;
+    assert_eq!(r["success"], false, "{r}");
+    // All-events subscription: state changes arrive, call_service events don't.
+    let r = ask(&mut bob, json!({ "id": 3, "type": "subscribe_events" })).await;
+    assert_eq!(r["success"], true);
+    let mut kidws = open(addr, &kid).await;
+    let r = ask(&mut kidws, json!({ "id": 1, "type": "get_states" })).await;
+    let ids: Vec<&str> = r["result"].as_array().unwrap().iter().map(|s| s["entity_id"].as_str().unwrap()).collect();
+    assert_eq!(ids, vec!["light.kid"]);
+    let r = ask(&mut kidws, json!({ "id": 2, "type": "call_service", "domain": "lock", "service": "unlock", "target": { "entity_id": "lock.front" } })).await;
+    assert_eq!(r["success"], false, "{r}");
+    let r = ask(&mut kidws, json!({ "id": 3, "type": "call_service", "domain": "light", "service": "turn_on", "service_data": { "entity_id": "light.kid" } })).await;
+    assert_eq!(r["success"], true, "{r}");
+    let mut seen = vec![];
+    while let Ok(Some(Ok(m))) = tokio::time::timeout(std::time::Duration::from_millis(500), bob.next()).await {
+        let v: Value = serde_json::from_str(m.to_text().unwrap()).unwrap();
+        if v["type"] == "event" {
+            seen.push(v["event"]["event_type"].as_str().unwrap().to_owned());
+        }
+    }
+    assert!(seen.iter().any(|e| e == "state_changed"), "{seen:?}");
+    assert!(!seen.iter().any(|e| e == "call_service"), "{seen:?}");
+}
+
+#[tokio::test]
+async fn ownership_transfer_and_role_picker_endpoints() {
+    let t = setup();
+    let users = t.state.auth.users();
+    let admin = users.iter().find(|u| u.username == "admin").unwrap().clone();
+    let bob = users.iter().find(|u| u.username == "bob").unwrap().clone();
+    // Make "admin" the owner (this setup skips onboarding).
+    let mut o = admin.clone();
+    o.role = crate::auth::Role::Owner;
+    t.state.auth.save_user(&o).unwrap();
+    let partner = t.state.auth.create_user("partner", "password123", "Partner", true).unwrap();
+    let (st, _) = call(&t, "POST", &format!("/api/users/{}/transfer_ownership", partner.id), Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = call(&t, "POST", &format!("/api/users/{}/transfer_ownership", bob.id), Some(&t.admin), None, None).await;
+    assert!(st.is_client_error(), "members can't receive ownership");
+    let (st, _) = call(&t, "DELETE", &format!("/api/users/{}", admin.id), Some(&t.admin), None, None).await;
+    assert!(st.is_client_error(), "owner undeletable");
+    // Role picker: bob → restricted; is_admin still reported.
+    let (st, r) = call(&t, "PUT", &format!("/api/users/{}", bob.id), Some(&t.admin), Some(json!({ "role": "restricted" })), None).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    assert_eq!((r["role"].as_str(), r["is_admin"].as_bool()), (Some("restricted"), Some(false)));
+    let (st, r) = call(&t, "POST", &format!("/api/users/{}/transfer_ownership", partner.id), Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    assert_eq!(t.state.auth.user(&partner.id).unwrap().role, crate::auth::Role::Owner);
+    assert_eq!(t.state.auth.user(&admin.id).unwrap().role, crate::auth::Role::Admin);
+}
+
+#[tokio::test]
+async fn members_only_dismiss_their_own_view_of_notifications() {
+    let t = setup();
+    use crate::core::notifications::{Audience, NewNotification};
+    let mk = |id: &str, audience| NewNotification { id: Some(id.into()), title: "t".into(), message: "m".into(), source: "test".into(), link: None, audience };
+    t.state.hub.notify_with(mk("shared", Audience::All));
+    t.state.hub.notify_with(mk("admins", Audience::Admins));
+    let (_, r) = call(&t, "GET", "/api/notifications", Some(&t.user), None, None).await;
+    assert_eq!(r["notifications"].as_array().unwrap().len(), 1, "{r}");
+    let (st, _) = call(&t, "POST", "/api/notifications/admins/dismiss", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "can't dismiss what you can't see");
+    let (st, _) = call(&t, "POST", "/api/notifications/shared/dismiss", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, r) = call(&t, "GET", "/api/notifications", Some(&t.admin), None, None).await;
+    assert_eq!(r["notifications"].as_array().unwrap().len(), 2, "still there for the admin: {r}");
+    // The global service is admin-only.
+    let (st, _) = call(&t, "POST", "/api/services/persistent_notification/dismiss_all", Some(&t.user), Some(json!({})), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+}

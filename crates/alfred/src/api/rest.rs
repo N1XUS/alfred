@@ -1,7 +1,8 @@
 //! REST endpoints.
 
-use super::{not_found, Admin, ApiError, ApiResult, AppState, ClientIp, CurrentUser};
+use super::{not_found, Admin, ApiError, ApiResult, AppState, ClientIp, CurrentUser, Owner};
 use crate::ai::{AiConfig, AiEvent, Caller};
+use crate::auth::perm::Cap;
 use crate::auth::{Login, TokenKind};
 use crate::automation::{Automation, Scene, Script};
 use crate::core::{Context, Event, Target, EVENT_WEBHOOK};
@@ -39,6 +40,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/users", get(list_users).post(create_user))
         .route("/api/users/{id}", put(update_user).delete(delete_user))
         .route("/api/users/{id}/mfa", delete(reset_user_mfa))
+        .route("/api/users/{id}/transfer_ownership", post(transfer_ownership))
         .route("/api/config", get(get_config).patch(patch_config))
         .route("/api/states", get(states))
         .route("/api/states/{entity_id}", get(get_state).post(set_state).delete(delete_state))
@@ -241,7 +243,9 @@ async fn mfa_disable(State(s): State<AppState>, u: CurrentUser, Json(r): Json<Pa
 }
 
 /// Admin: turn off a user's two-factor sign-in (lost phone and recovery codes).
-async fn reset_user_mfa(State(s): State<AppState>, _a: Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+/// Admins of other admins / the owner: owner only.
+async fn reset_user_mfa(State(s): State<AppState>, Admin(a): Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    s.auth.check_manage(&a, &id)?;
     s.auth.mfa_reset(&id)?;
     Ok(Json(json!({})))
 }
@@ -283,8 +287,19 @@ async fn logout(State(s): State<AppState>, req: axum::http::Request<Body>) -> Js
     Json(json!({}))
 }
 
-async fn me(u: CurrentUser) -> Json<Value> {
-    Json(json!(u.0))
+/// The signed-in user plus a capability summary (the UI hides what the role can't use).
+async fn me(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
+    let p = s.principal(&u.0);
+    let mut v = json!(u.0);
+    v["capabilities"] = json!({
+        "configure": p.has(Cap::Configure),
+        "admin": p.has(Cap::Admin),
+        "approve": p.has(Cap::Approve),
+        "owner": p.has(Cap::Owner),
+        "sensitive": p.has(Cap::Sensitive),
+        "all_entities": p.all_scope(),
+    });
+    Json(v)
 }
 
 #[derive(Deserialize)]
@@ -340,34 +355,28 @@ async fn list_users(State(s): State<AppState>, _a: Admin) -> Json<Value> {
     Json(json!(s.auth.users()))
 }
 
-#[derive(Deserialize)]
-struct UserReq {
-    username: String,
-    password: String,
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    is_admin: bool,
+/// Create a user: `role` (member / restricted / guest; admin: owner only) or the
+/// legacy `is_admin` flag.
+async fn create_user(State(s): State<AppState>, Admin(a): Admin, Json(r): Json<crate::auth::NewUser>) -> ApiResult<Json<Value>> {
+    let auth = s.auth.clone();
+    let u = tokio::task::spawn_blocking(move || auth.create_user_as(&a, &r)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    Ok(Json(json!(u)))
 }
 
-async fn create_user(State(s): State<AppState>, _a: Admin, Json(r): Json<UserReq>) -> ApiResult<Json<Value>> {
-    Ok(Json(json!(s.auth.create_user(&r.username, &r.password, &r.name, r.is_admin)?)))
+async fn update_user(State(s): State<AppState>, Admin(a): Admin, Path(id): Path<String>, Json(r): Json<crate::auth::UserEdit>) -> ApiResult<Json<Value>> {
+    let auth = s.auth.clone();
+    let u = tokio::task::spawn_blocking(move || auth.update_user_as(&a, &id, &r)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    Ok(Json(json!(u)))
 }
 
-#[derive(Deserialize)]
-struct UserPatch {
-    name: Option<String>,
-    is_admin: Option<bool>,
-    password: Option<String>,
-}
-
-async fn update_user(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Json(r): Json<UserPatch>) -> ApiResult<Json<Value>> {
-    Ok(Json(json!(s.auth.update_user(&id, r.name.as_deref(), r.is_admin, r.password.as_deref())?)))
-}
-
-async fn delete_user(State(s): State<AppState>, _a: Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    s.auth.delete_user(&id)?;
+async fn delete_user(State(s): State<AppState>, Admin(a): Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    s.auth.delete_user_as(&a, &id)?;
     Ok(Json(json!({})))
+}
+
+/// Owner: hand ownership to an admin (the caller becomes an admin).
+async fn transfer_ownership(State(s): State<AppState>, Owner(o): Owner, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    Ok(Json(json!(s.auth.transfer_ownership(&o, &id)?)))
 }
 
 // ------------------------------------------------------------------ core
@@ -395,12 +404,13 @@ async fn patch_config(State(s): State<AppState>, _a: Admin, Json(patch): Json<Ma
     Ok(Json(json!(cfg)))
 }
 
-async fn states(State(s): State<AppState>, _u: CurrentUser) -> Json<Value> {
-    Json(json!(s.hub.states.all()))
+async fn states(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
+    Json(json!(s.principal(&u.0).filter_states(s.hub.states.all())))
 }
 
-async fn get_state(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    Ok(Json(json!(s.hub.states.get(&id).ok_or_else(|| not_found("entity"))?)))
+async fn get_state(State(s): State<AppState>, u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let st = s.hub.states.get(&id).filter(|_| s.principal(&u.0).can_view(&id));
+    Ok(Json(json!(st.ok_or_else(|| not_found("entity"))?)))
 }
 
 #[derive(Deserialize)]
@@ -435,8 +445,7 @@ async fn call_service(State(s): State<AppState>, u: CurrentUser, Path((domain, s
         Some(t) => serde_json::from_value(t)?,
         None => Target::default(),
     };
-    super::check_service_allowed(&u.0, &domain, &service)?;
-    let r = s.hub.call_service(&domain, &service, target, data, ctx(&u)).await?;
+    let r = s.hub.call_service_as(&s.principal(&u.0), &domain, &service, target, data, ctx(&u)).await?;
     Ok(Json(json!(r)))
 }
 
@@ -454,13 +463,25 @@ struct RangeQ {
     end: Option<DateTime<Utc>>,
 }
 
-async fn history(State(s): State<AppState>, _u: CurrentUser, Query(q): Query<RangeQ>) -> ApiResult<Json<Value>> {
+/// Restricted users and guests see at most the last 24 h.
+fn clamp_start(u: &crate::auth::User, start: DateTime<Utc>) -> DateTime<Utc> {
+    if u.role <= crate::auth::Role::Restricted {
+        start.max(Utc::now() - chrono::Duration::hours(24))
+    } else {
+        start
+    }
+}
+
+async fn history(State(s): State<AppState>, u: CurrentUser, Query(q): Query<RangeQ>) -> ApiResult<Json<Value>> {
     let end = q.end.unwrap_or_else(Utc::now);
-    let start = q.start.unwrap_or(end - chrono::Duration::hours(24));
+    let start = clamp_start(&u.0, q.start.unwrap_or(end - chrono::Duration::hours(24)));
+    let p = s.principal(&u.0);
+    // Entities the caller can't see are left out (as if they had no history).
     let ids: Vec<String> = q.entity_id.unwrap_or_default().split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).take(50).collect();
     if ids.is_empty() {
         return Err(ApiError(StatusCode::BAD_REQUEST, "entity_id required".into()));
     }
+    let ids: Vec<String> = ids.into_iter().filter(|id| p.can_view(id)).collect();
     let storage = s.hub.storage.clone();
     let out = tokio::task::spawn_blocking(move || -> anyhow::Result<Map<String, Value>> {
         let mut m = Map::new();
@@ -474,10 +495,28 @@ async fn history(State(s): State<AppState>, _u: CurrentUser, Query(q): Query<Ran
     Ok(Json(Value::Object(out)))
 }
 
-async fn logbook(State(s): State<AppState>, _u: CurrentUser, Query(q): Query<RangeQ>) -> ApiResult<Json<Value>> {
+/// Logbook: non-admins see entries of entities they can view (hub messages without an
+/// entity are admin-only) and who acted only when it was themselves.
+async fn logbook(State(s): State<AppState>, u: CurrentUser, Query(q): Query<RangeQ>) -> ApiResult<Json<Value>> {
     let end = q.end.unwrap_or_else(Utc::now);
-    let start = q.start.unwrap_or(end - chrono::Duration::hours(24));
-    Ok(Json(json!(s.hub.storage.logbook(start, end, q.entity_id.as_deref().filter(|e| !e.is_empty()), 1000)?)))
+    let start = clamp_start(&u.0, q.start.unwrap_or(end - chrono::Duration::hours(24)));
+    let p = s.principal(&u.0);
+    let entity = q.entity_id.as_deref().filter(|e| !e.is_empty());
+    if p.is_admin() {
+        return Ok(Json(json!(s.hub.storage.logbook(start, end, entity, 1000)?)));
+    }
+    if entity.is_some_and(|e| !p.can_view(e)) {
+        return Ok(Json(json!([])));
+    }
+    let mut out = s.hub.storage.logbook(start, end, entity, 3000)?;
+    out.retain(|e| e.entity_id.as_deref().is_some_and(|id| p.can_view(id)));
+    out.truncate(1000);
+    for e in &mut out {
+        if e.context_user_id.as_deref() != Some(u.0.id.as_str()) {
+            e.context_user_id = None;
+        }
+    }
+    Ok(Json(json!(out)))
 }
 
 #[derive(Deserialize)]
@@ -487,14 +526,21 @@ struct TemplateReq {
     variables: Map<String, Value>,
 }
 
-async fn render_template(State(s): State<AppState>, _u: CurrentUser, Json(r): Json<TemplateReq>) -> ApiResult<Json<Value>> {
-    Ok(Json(json!({ "result": crate::template::render_untrusted(&s.hub, r.template, r.variables).await? })))
+async fn render_template(State(s): State<AppState>, u: CurrentUser, Json(r): Json<TemplateReq>) -> ApiResult<Json<Value>> {
+    Ok(Json(json!({ "result": crate::template::render_untrusted(&s.hub, r.template, r.variables, Some(s.principal(&u.0))).await? })))
 }
 
 // ------------------------------------------------------------------ registry
 
-async fn areas(State(s): State<AppState>, _u: CurrentUser) -> Json<Value> {
-    Json(json!(s.hub.registry.areas()))
+/// Areas: non-admins get the areas holding at least one entity they can see.
+async fn areas(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
+    let p = s.principal(&u.0);
+    let mut areas = s.hub.registry.areas();
+    if !p.is_admin() {
+        let visible: std::collections::HashSet<String> = s.hub.registry.entities().iter().filter(|e| p.can_view(&e.entity_id)).filter_map(|e| s.hub.registry.entity_area(&e.entity_id)).collect();
+        areas.retain(|a| visible.contains(&a.id) || u.0.scope.areas.contains(&a.id));
+    }
+    Json(json!(areas))
 }
 
 #[derive(Deserialize)]
@@ -535,21 +581,36 @@ async fn delete_area(State(s): State<AppState>, _a: Admin, Path(id): Path<String
     Ok(Json(json!({})))
 }
 
-async fn devices(State(s): State<AppState>, _u: CurrentUser) -> Json<Value> {
-    Json(json!(s.hub.registry.devices()))
+/// A device is visible when one of its entities is.
+fn device_visible(s: &AppState, p: &crate::auth::Principal, device_id: &str) -> bool {
+    p.is_admin() || s.hub.registry.entities_of_device(device_id).iter().any(|e| p.can_view(e))
+}
+
+async fn devices(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
+    let p = s.principal(&u.0);
+    let mut d = s.hub.registry.devices();
+    d.retain(|d| device_visible(&s, &p, &d.id));
+    Json(json!(d))
 }
 
 /// Device page: entities, automations/scripts/scenes using it, last 24 h of activity.
-async fn device_related(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+async fn device_related(State(s): State<AppState>, u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let p = s.principal(&u.0);
+    if !device_visible(&s, &p, &id) {
+        return Err(not_found("device"));
+    }
     let (hub, engine) = (s.hub.clone(), s.engine.clone());
-    let out = tokio::task::spawn_blocking(move || crate::automation::related::device_overview(&hub, &engine, &id, &|_| true, 24))
+    let out = tokio::task::spawn_blocking(move || crate::automation::related::device_overview(&hub, &engine, &id, &|e| p.can_view(e), 24))
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     out.map(Json).ok_or_else(|| not_found("device"))
 }
 
 /// What a device offers for automations (triggers, conditions, actions).
-async fn device_automations(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+async fn device_automations(State(s): State<AppState>, u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    if !device_visible(&s, &s.principal(&u.0), &id) {
+        return Err(not_found("device"));
+    }
     crate::automation::device::catalog(&s.hub, &id).map(Json).ok_or_else(|| not_found("device"))
 }
 
@@ -581,16 +642,20 @@ async fn patch_device(State(s): State<AppState>, _a: Admin, Path(id): Path<Strin
     Ok(Json(json!(d)))
 }
 
-async fn entities(State(s): State<AppState>, _u: CurrentUser) -> Json<Value> {
+async fn entities(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
+    let p = s.principal(&u.0);
     // Registry entries plus live states without a registry entry.
     let mut map: std::collections::BTreeMap<String, crate::core::registry::EntityEntry> = s.hub.registry.entities().into_iter().map(|e| (e.entity_id.clone(), e)).collect();
     for id in s.hub.states.entity_ids() {
         map.entry(id.clone()).or_insert_with(|| crate::core::registry::EntityEntry { entity_id: id, platform: "api".into(), ..Default::default() });
     }
-    Json(json!(map.into_values().collect::<Vec<_>>()))
+    Json(json!(map.into_values().filter(|e| p.can_view(&e.entity_id)).collect::<Vec<_>>()))
 }
 
-async fn get_entity(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+async fn get_entity(State(s): State<AppState>, u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    if !s.principal(&u.0).can_view(&id) {
+        return Err(not_found("entity"));
+    }
     match s.hub.registry.entity(&id) {
         Some(e) => Ok(Json(json!(e))),
         None if s.hub.states.get(&id).is_some() => Ok(Json(json!(crate::core::registry::EntityEntry { entity_id: id, platform: "api".into(), ..Default::default() }))),
@@ -672,8 +737,15 @@ async fn delete_dashboard(State(s): State<AppState>, _a: Admin, Path(id): Path<S
 
 // ------------------------------------------------------------------ automations
 
-async fn list_automations(State(s): State<AppState>, _u: CurrentUser) -> Json<Value> {
-    Json(json!(s.engine.list()))
+fn automation_eid(id: &str) -> String {
+    format!("automation.{}", crate::core::slugify(id))
+}
+
+async fn list_automations(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
+    let p = s.principal(&u.0);
+    let mut l = s.engine.list();
+    l.retain(|a| p.can_view(&automation_eid(&a.id)));
+    Json(json!(l))
 }
 
 async fn create_automation(State(s): State<AppState>, _a: Admin, Json(a): Json<Automation>) -> ApiResult<Json<Value>> {
@@ -681,8 +753,9 @@ async fn create_automation(State(s): State<AppState>, _a: Admin, Json(a): Json<A
     Ok(Json(json!(s.engine.save(a)?)))
 }
 
-async fn get_automation(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    Ok(Json(json!(s.engine.get(&id).ok_or_else(|| not_found("automation"))?)))
+async fn get_automation(State(s): State<AppState>, u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let a = s.engine.get(&id).filter(|_| s.principal(&u.0).can_view(&automation_eid(&id)));
+    Ok(Json(json!(a.ok_or_else(|| not_found("automation"))?)))
 }
 
 async fn put_automation(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Json(mut a): Json<Automation>) -> ApiResult<Json<Value>> {
@@ -698,20 +771,33 @@ async fn delete_automation(State(s): State<AppState>, _a: Admin, Path(id): Path<
     Ok(Json(json!({})))
 }
 
+/// Manual trigger: needs `control` on the automation entity; its actions then run
+/// with the hub's rights (automations run as system).
 async fn trigger_automation(State(s): State<AppState>, u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    if s.engine.get(&id).is_none() {
+    let p = s.principal(&u.0);
+    let eid = automation_eid(&id);
+    if s.engine.get(&id).is_none() || !p.can_view(&eid) {
         return Err(not_found("automation"));
+    }
+    if !p.can_control(&s.hub, &eid, "trigger") {
+        return Err(ApiError(StatusCode::FORBIDDEN, format!("not allowed to run {eid}")));
     }
     s.engine.trigger(&id, json!({ "platform": null, "description": "manual" }), ctx(&u), true);
     Ok(Json(json!({})))
 }
 
-async fn automation_traces(State(s): State<AppState>, _u: CurrentUser, Path(id): Path<String>) -> Json<Value> {
+async fn automation_traces(State(s): State<AppState>, u: CurrentUser, Path(id): Path<String>) -> Json<Value> {
+    if !s.principal(&u.0).can_view(&automation_eid(&id)) {
+        return Json(json!([]));
+    }
     Json(json!(s.engine.traces(&id)))
 }
 
-async fn list_scripts(State(s): State<AppState>, _u: CurrentUser) -> Json<Value> {
-    Json(json!(s.engine.scripts()))
+async fn list_scripts(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
+    let p = s.principal(&u.0);
+    let mut l = s.engine.scripts();
+    l.retain(|x| p.can_view(&format!("script.{}", x.id)));
+    Json(json!(l))
 }
 
 async fn save_script(State(s): State<AppState>, _a: Admin, Json(sc): Json<Script>) -> ApiResult<Json<Value>> {
@@ -730,13 +816,21 @@ async fn delete_script(State(s): State<AppState>, _a: Admin, Path(id): Path<Stri
     Ok(Json(json!({})))
 }
 
+/// Run a script: the caller needs `control` on `script.<id>` (and on entities named in
+/// its fields); its steps then run with the hub's rights.
 async fn run_script(State(s): State<AppState>, u: CurrentUser, Path(id): Path<String>, body: Option<Json<Map<String, Value>>>) -> ApiResult<Json<Value>> {
-    let r = s.engine.run_script(&id, body.map(|b| b.0).unwrap_or_default(), ctx(&u), true).await?;
+    let vars = body.map(|b| b.0).unwrap_or_default();
+    let eid = format!("script.{}", id.trim_start_matches("script."));
+    s.principal(&u.0).check_call(&s.hub, "script", "turn_on", &Target::entities([eid]), &vars).map_err(|d| ApiError(StatusCode::FORBIDDEN, d.0))?;
+    let r = s.engine.run_script(&id, vars, ctx(&u), true).await?;
     Ok(Json(json!({ "response": r })))
 }
 
-async fn list_scenes(State(s): State<AppState>, _u: CurrentUser) -> Json<Value> {
-    Json(json!(s.engine.scenes()))
+async fn list_scenes(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
+    let p = s.principal(&u.0);
+    let mut l = s.engine.scenes();
+    l.retain(|x| p.can_view(&format!("scene.{}", x.id)));
+    Json(json!(l))
 }
 
 async fn save_scene(State(s): State<AppState>, _a: Admin, Json(sc): Json<Scene>) -> ApiResult<Json<Value>> {
@@ -909,7 +1003,7 @@ async fn plugin_action(State(s): State<AppState>, _a: Admin, Path((id, action)):
 
 async fn ai_config(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
     let mut v = s.ai.config_json();
-    if !u.0.is_admin {
+    if !u.0.role.is_admin() {
         if let Some(o) = v.as_object_mut() {
             for k in ["base_url", "system_prompt_extra"] {
                 o.remove(k);
@@ -954,16 +1048,16 @@ struct ConvReq {
     attachments: Vec<crate::ai::provider::Attachment>,
 }
 
-fn caller(u: &CurrentUser) -> Caller {
-    Caller::user(&u.0)
+fn caller(s: &AppState, u: &CurrentUser) -> Caller {
+    Caller::user(s.principal(&u.0))
 }
 
 async fn ai_converse(State(s): State<AppState>, u: CurrentUser, Json(r): Json<ConvReq>) -> ApiResult<Json<Value>> {
-    Ok(Json(json!(s.ai.converse_with(&r.text, &r.attachments, r.conversation_id, caller(&u), None).await?)))
+    Ok(Json(json!(s.ai.converse_with(&r.text, &r.attachments, r.conversation_id, caller(&s, &u), None).await?)))
 }
 
 async fn ai_stream(State(s): State<AppState>, u: CurrentUser, Json(r): Json<ConvReq>) -> impl IntoResponse {
-    let who = caller(&u);
+    let who = caller(&s, &u);
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<AiEvent>();
     let ai = s.ai.clone();
     let tx2 = tx.clone();
@@ -1009,13 +1103,13 @@ async fn ai_conversations(State(s): State<AppState>, u: CurrentUser) -> Json<Val
 }
 
 async fn ai_conversation(State(s): State<AppState>, u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    let c = s.ai.conversation(&id).filter(|c| c.user_id.as_deref() == Some(u.0.id.as_str()) || u.0.is_admin).ok_or_else(|| not_found("conversation"))?;
+    let c = s.ai.conversation(&id).filter(|c| c.user_id.as_deref() == Some(u.0.id.as_str()) || u.0.role.is_admin()).ok_or_else(|| not_found("conversation"))?;
     Ok(Json(json!({ "id": c.id, "title": c.title, "messages": c.messages })))
 }
 
 async fn ai_delete_conversation(State(s): State<AppState>, u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     // Only the owner (or an admin) may delete; others get the same 404 as a missing id.
-    s.ai.conversation(&id).filter(|c| c.user_id.as_deref() == Some(u.0.id.as_str()) || u.0.is_admin).ok_or_else(|| not_found("conversation"))?;
+    s.ai.conversation(&id).filter(|c| c.user_id.as_deref() == Some(u.0.id.as_str()) || u.0.role.is_admin()).ok_or_else(|| not_found("conversation"))?;
     s.ai.delete_conversation(&id)?;
     Ok(Json(json!({})))
 }
@@ -1111,7 +1205,7 @@ async fn system(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
         "keepalive": crate::keepalive::status(),
         "disk_writes": s.hub.storage.writes(),
     });
-    if !u.0.is_admin {
+    if !u.0.role.is_admin() {
         if let Some(o) = v.as_object_mut() {
             o.remove("config_dir");
         }
@@ -1212,7 +1306,7 @@ struct RefreshQ {
 
 async fn store_list(State(s): State<AppState>, u: CurrentUser, Query(q): Query<RefreshQ>) -> Json<Value> {
     // Refreshing fetches every registry URL: admins only; others get the cached listing.
-    if !u.0.is_admin {
+    if !u.0.role.is_admin() {
         let mut v = s.store.listing_cached();
         if let Some(o) = v.as_object_mut() {
             o.remove("errors");
@@ -1262,10 +1356,15 @@ fn stats_window(q: &StatsQ, default_days: i64) -> ApiResult<(DateTime<Utc>, Date
     Ok((start, end, period))
 }
 
-async fn statistics(State(s): State<AppState>, _u: CurrentUser, Query(q): Query<StatsQ>) -> ApiResult<Json<Value>> {
+async fn statistics(State(s): State<AppState>, u: CurrentUser, Query(q): Query<StatsQ>) -> ApiResult<Json<Value>> {
     let ids: Vec<String> = q.entity_id.as_deref().unwrap_or("").split(',').map(str::trim).filter(|x| !x.is_empty()).map(str::to_owned).take(50).collect();
     if ids.is_empty() {
         return Err(ApiError(StatusCode::BAD_REQUEST, "entity_id is required".into()));
+    }
+    let p = s.principal(&u.0);
+    let ids: Vec<String> = ids.into_iter().filter(|id| p.can_view(id)).collect();
+    if ids.is_empty() {
+        return Ok(Json(json!({})));
     }
     let (start, end, period) = stats_window(&q, 7)?;
     let hub = s.hub.clone();
@@ -1275,19 +1374,32 @@ async fn statistics(State(s): State<AppState>, _u: CurrentUser, Query(q): Query<
     Ok(Json(Value::Object(out)))
 }
 
-async fn statistics_meta(State(s): State<AppState>, _u: CurrentUser) -> Json<Value> {
-    Json(json!(crate::core::statistics::meta(&s.hub)))
+async fn statistics_meta(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
+    let p = s.principal(&u.0);
+    let mut m = crate::core::statistics::meta(&s.hub);
+    m.retain(|x| p.can_view(&x.entity_id));
+    Json(json!(m))
 }
 
-async fn energy_config(State(s): State<AppState>, _u: CurrentUser) -> Json<Value> {
-    Json(json!(crate::energy::config(&s.hub)))
+/// Whole-home summaries (energy): owner, admins and members with the full scope.
+fn require_whole_home(s: &AppState, u: &crate::auth::User) -> ApiResult<()> {
+    if !s.principal(u).all_scope() {
+        return Err(ApiError(StatusCode::FORBIDDEN, "needs access to the whole home".into()));
+    }
+    Ok(())
+}
+
+async fn energy_config(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Json<Value>> {
+    require_whole_home(&s, &u.0)?;
+    Ok(Json(json!(crate::energy::config(&s.hub))))
 }
 
 async fn put_energy_config(State(s): State<AppState>, _a: Admin, Json(c): Json<crate::energy::EnergyConfig>) -> ApiResult<Json<Value>> {
     Ok(Json(json!(crate::energy::set_config(&s.hub, c)?)))
 }
 
-async fn energy_summary(State(s): State<AppState>, _u: CurrentUser, Query(q): Query<StatsQ>) -> ApiResult<Json<Value>> {
+async fn energy_summary(State(s): State<AppState>, u: CurrentUser, Query(q): Query<StatsQ>) -> ApiResult<Json<Value>> {
+    require_whole_home(&s, &u.0)?;
     let (start, end, period) = stats_window(&q, 1)?;
     let hub = s.hub.clone();
     let out = tokio::task::spawn_blocking(move || crate::energy::summary(&hub, start, end, period))

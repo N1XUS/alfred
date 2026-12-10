@@ -372,12 +372,19 @@ impl Hub {
         Box::pin(async move { self.call_service_inner(domain, service, target, data, context).await })
     }
 
+    /// Call a service for a principal (users via REST / WS / assistant / MCP): the
+    /// single permission choke point. The target (merged with data's ids, expanded
+    /// through areas / devices) must be allowed as a whole, else nothing runs
+    /// (error downcasts to [`crate::auth::perm::Deny`]). What the service then does
+    /// (a script's steps, a scene's states) runs with the hub's rights.
+    pub async fn call_service_as(self: &Arc<Self>, who: &crate::auth::Principal, domain: &str, service: &str, mut target: Target, mut data: Map<String, Value>, context: Context) -> Result<CallResult> {
+        take_target(&mut target, &mut data);
+        who.check_call(self, domain, service, &target, &data).map_err(anyhow::Error::new)?;
+        self.call_service(domain, service, target, data, context).await
+    }
+
     async fn call_service_inner(self: &Arc<Self>, domain: &str, service: &str, mut target: Target, mut data: Map<String, Value>, context: Context) -> Result<CallResult> {
-        for (key, list) in [("entity_id", &mut target.entity_id), ("area_id", &mut target.area_id), ("device_id", &mut target.device_id)] {
-            if let Some(v) = data.remove(key) {
-                list.extend(value_to_list(&v));
-            }
-        }
+        take_target(&mut target, &mut data);
         let has_target = !target.is_empty();
         let entity_ids = self.resolve_target(&target);
         self.bus.fire(Event::new(
@@ -535,5 +542,14 @@ impl Hub {
         // The logbook event first (listeners wait for it), then the store (fires `persistent_notifications_updated`).
         self.bus.fire(Event::new(EVENT_NOTIFICATION, json!({ "title": n.title, "message": n.message }), Context::new()));
         self.notifications.create(n)
+    }
+}
+
+/// Move `entity_id` / `area_id` / `device_id` from service data into the target.
+pub fn take_target(target: &mut Target, data: &mut Map<String, Value>) {
+    for (key, list) in [("entity_id", &mut target.entity_id), ("area_id", &mut target.area_id), ("device_id", &mut target.device_id)] {
+        if let Some(v) = data.remove(key) {
+            list.extend(value_to_list(&v));
+        }
     }
 }
