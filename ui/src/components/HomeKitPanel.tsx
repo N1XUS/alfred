@@ -1,5 +1,6 @@
 // HomeKit Bridge entry details: pairing QR / setup code (admins), paired controllers, exposed accessories,
 // TVs that need their own accessory-mode entry, and the reset-pairing action.
+// i18n: strict
 import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
 import { For, Show } from "@rivetjs/runtime/dom";
@@ -10,37 +11,16 @@ import { QRCode } from "@rivetjs/ui/qr-code";
 import { House, RotateCcw, Tv } from "lucide";
 import { homekitApi } from "../api/homekit.ts";
 import { attempt, entityName, isAdmin } from "../api/store.ts";
+import { formatNumber } from "../lib/format.ts";
+import { hasKey, t } from "../lib/i18n.ts";
 import { confirm } from "./confirm.tsx";
 import { Loaded, useLoad } from "./common.tsx";
 import { poll } from "./live.tsx";
 
-const KIND_LABEL: Record<string, string> = {
-  light: "Light",
-  switch: "Switch",
-  outlet: "Outlet",
-  media_switch: "Switch",
-  stateless: "Button",
-  fan: "Fan",
-  garage: "Garage door",
-  covering: "Window covering",
-  lock: "Lock",
-  thermostat: "Thermostat",
-  temperature: "Temperature",
-  humidity: "Humidity",
-  light_sensor: "Light sensor",
-  co2: "CO₂",
-  air_quality: "Air quality",
-  battery: "Battery",
-  motion: "Motion",
-  contact: "Contact",
-  occupancy: "Occupancy",
-  leak: "Leak",
-  smoke: "Smoke",
-  co: "CO",
-  security: "Security system",
-  valve: "Valve",
-  tv: "Television",
-  remote_tv: "Television",
+/** HomeKit accessory kind → its name (`devices.homekit.kind.<kind>`), else the raw kind. */
+const kindLabel = (kind: string): string => {
+  const k = kind === "media_switch" ? "switch" : kind === "remote_tv" ? "tv" : kind;
+  return hasKey(`devices.homekit.kind.${k}`) ? t(`devices.homekit.kind.${k}`) : kind;
 };
 
 export function HomeKitPanel(props: { entryId: string; onEntriesChanged: () => void }) {
@@ -53,17 +33,22 @@ export function HomeKitPanel(props: { entryId: string; onEntriesChanged: () => v
 
   const reset = async () => {
     const yes = await confirm({
-      title: "Reset HomeKit pairing?",
-      body: "Every paired Apple device loses access. The bridge gets a new identity and setup code; add it again in the Home app.",
-      confirmLabel: "Reset pairing",
+      title: t("devices.homekit.reset_q"),
+      body: t("devices.homekit.reset_body"),
+      confirmLabel: t("devices.homekit.reset"),
     });
     if (!yes) return;
-    const s = await attempt(() => homekitApi.reset(props.entryId), "Could not reset pairing", "Pairing reset", busy);
+    const s = await attempt(() => homekitApi.reset(props.entryId), t("devices.homekit.reset_failed"), t("devices.homekit.reset_done"), busy);
     if (s) status.set(s);
   };
 
   const createTv = async (entityId: string) => {
-    const e = await attempt(() => homekitApi.createAccessory(entityId), "Could not create the TV accessory", `HomeKit accessory created for ${entityName(entityId)}`, busy);
+    const e = await attempt(
+      () => homekitApi.createAccessory(entityId),
+      t("devices.homekit.tv_failed"),
+      t("devices.homekit.tv_created", { name: entityName(entityId) }),
+      busy,
+    );
     if (e) {
       props.onEntriesChanged();
       void load();
@@ -72,19 +57,18 @@ export function HomeKitPanel(props: { entryId: string; onEntriesChanged: () => v
 
   return (
     <div class="flex flex-col gap-5">
-      <Loaded of={loader} label="Loading HomeKit status…" keepData>
+      <Loaded of={loader} label={t("devices.homekit.loading")} keepData>
         {(s) => (
           <>
             <div class="flex flex-wrap items-center gap-2">
               <Chip size="sm" variant="soft" color={s().paired ? "success" : "warning"}>
-                {s().paired ? "Paired" : "Not paired"}
+                {s().paired ? t("devices.homekit.paired") : t("devices.homekit.not_paired")}
               </Chip>
               <Chip size="sm" variant="soft">
-                {s().mode === "accessory" ? "Accessory mode" : "Bridge"}
+                {s().mode === "accessory" ? t("devices.homekit.accessory_mode") : t("devices.homekit.bridge")}
               </Chip>
               <span class="text-xs text-muted">
-                Port {s().port} · {s().accessories.length} {s().accessories.length === 1 ? "accessory" : "accessories"} · {s().connections} active{" "}
-                {s().connections === 1 ? "session" : "sessions"}
+                {t("devices.homekit.summary", { port: s().port, accessories: s().accessories.length, sessions: s().connections })}
               </span>
             </div>
 
@@ -93,30 +77,30 @@ export function HomeKitPanel(props: { entryId: string; onEntriesChanged: () => v
                 <div class="rounded-xl bg-white p-2">
                   {/* Keyed: a reset pairing gets a new setup URI and a fresh code. */}
                   <Show when={s().setup_uri} keyed>
-                    {(uri) => <QRCode value={uri()} size={168} aria-label="HomeKit pairing QR code" />}
+                    {(uri) => <QRCode value={uri()} size={168} aria-label={t("devices.homekit.qr")} />}
                   </Show>
                 </div>
                 <div class="flex min-w-0 flex-1 flex-col gap-2">
-                  <p class="text-xs uppercase tracking-wide text-muted">Setup code</p>
-                  <p class="whitespace-nowrap font-mono text-2xl font-semibold tracking-wider tabular-nums sm:text-3xl">{s().setup_code}</p>
-                  <ol class="list-decimal pl-4 text-sm text-muted">
-                    <li>On the iPhone open Home → + → Add Accessory.</li>
-                    <li>Scan this QR code, or tap “More options…”, pick “{s().name}” and type the code.</li>
-                    <li>Accept “Uncertified Accessory”, then pick rooms.</li>
+                  <p class="text-xs uppercase tracking-wide text-muted">{t("devices.homekit.setup_code")}</p>
+                  <p class="whitespace-nowrap font-mono text-2xl font-semibold tracking-wider tabular-nums sm:text-3xl" dir="ltr">{s().setup_code}</p>
+                  <ol class="list-decimal ps-4 text-sm text-muted">
+                    <li>{t("devices.homekit.step1")}</li>
+                    <li>{t("devices.homekit.step2", { name: s().name })}</li>
+                    <li>{t("devices.homekit.step3")}</li>
                   </ol>
                 </div>
               </div>
             ) : !isAdmin() ? (
               <Alert status="default">
                 <Alert.Content>
-                  <Alert.Description>Ask an administrator for the HomeKit setup code.</Alert.Description>
+                  <Alert.Description>{t("devices.homekit.ask_admin")}</Alert.Description>
                 </Alert.Content>
               </Alert>
             ) : null}
 
             {isAdmin() && (
               <section class="flex flex-col gap-2">
-                <h3 class="text-sm font-semibold">Paired controllers</h3>
+                <h3 class="text-sm font-semibold">{t("devices.homekit.controllers")}</h3>
                 {s().controllers?.length ? (
                   <ul class="flex flex-col gap-1">
                     <For each={s().controllers ?? []} by={(c) => c.id}>
@@ -126,7 +110,7 @@ export function HomeKitPanel(props: { entryId: string; onEntriesChanged: () => v
                           <span class="min-w-0 flex-1 truncate font-mono text-xs">{c().id}</span>
                           {c().admin && (
                             <Chip size="sm" variant="soft">
-                              Admin
+                              {t("common.role.admin")}
                             </Chip>
                           )}
                         </li>
@@ -134,12 +118,12 @@ export function HomeKitPanel(props: { entryId: string; onEntriesChanged: () => v
                     </For>
                   </ul>
                 ) : (
-                  <p class="text-sm text-muted">None yet. Apple devices in the same home share one pairing.</p>
+                  <p class="text-sm text-muted">{t("devices.homekit.no_controllers")}</p>
                 )}
                 <div>
                   <Button size="sm" variant="danger-soft" isPending={busy()} onPress={reset}>
                     <Icon icon={RotateCcw} size={14} />
-                    Reset pairing
+                    {t("devices.homekit.reset")}
                   </Button>
                 </div>
               </section>
@@ -147,8 +131,8 @@ export function HomeKitPanel(props: { entryId: string; onEntriesChanged: () => v
 
             {s().needs_accessory_mode.length > 0 && (
               <section class="flex flex-col gap-2">
-                <h3 class="text-sm font-semibold">TVs need their own accessory</h3>
-                <p class="text-xs text-muted">Apple Home only shows televisions that are paired on their own, not through a bridge.</p>
+                <h3 class="text-sm font-semibold">{t("devices.homekit.tvs_title")}</h3>
+                <p class="text-xs text-muted">{t("devices.homekit.tvs_hint")}</p>
                 <ul class="flex flex-col gap-1">
                   <For each={s().needs_accessory_mode} by={(id) => id}>
                     {(id) => (
@@ -157,7 +141,7 @@ export function HomeKitPanel(props: { entryId: string; onEntriesChanged: () => v
                         <span class="min-w-0 flex-1 truncate">{entityName(id())}</span>
                         {isAdmin() && (
                           <Button size="sm" variant="secondary" isPending={busy()} onPress={() => createTv(id())}>
-                            Create accessory
+                            {t("devices.homekit.create_accessory")}
                           </Button>
                         )}
                       </li>
@@ -171,20 +155,20 @@ export function HomeKitPanel(props: { entryId: string; onEntriesChanged: () => v
               <Alert status="warning">
                 <Alert.Content>
                   <Alert.Description>
-                    {s().truncated} entities are over the 150-accessory limit of a bridge. Narrow the filter or add a second bridge.
+                    {t("devices.homekit.truncated", { n: s().truncated, limit: formatNumber(150) })}
                   </Alert.Description>
                 </Alert.Content>
               </Alert>
             )}
 
             <section class="flex flex-col gap-2">
-              <h3 class="text-sm font-semibold">Exposed ({s().accessories.length})</h3>
+              <h3 class="text-sm font-semibold">{t("devices.homekit.exposed", { n: s().accessories.length })}</h3>
               <ul class="flex max-h-64 flex-col gap-1 overflow-y-auto">
                 <For each={s().accessories} by={(a) => a.entity_id}>
                   {(a) => (
                     <li class="flex items-center gap-2 px-1 py-1 text-sm">
                       <span class="min-w-0 flex-1 truncate">{a().name}</span>
-                      <span class="text-xs text-muted">{KIND_LABEL[a().kind] ?? a().kind}</span>
+                      <span class="text-xs text-muted">{kindLabel(a().kind)}</span>
                     </li>
                   )}
                 </For>

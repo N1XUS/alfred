@@ -1,4 +1,5 @@
 // Entities: every entity in a searchable, filterable, sortable table. A row opens the detail dialog.
+// i18n: strict
 import { Icon } from "@rivetjs/kit/icon";
 import type { SortDescriptor } from "@rivetjs/cdk/collections/types";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
@@ -13,6 +14,7 @@ import { allStates, entitiesLoaded, entityIds } from "../api/ws.ts";
 import { Empty, Loading, PageHeader, FIELD_CLASS, FIELD } from "../components/common.tsx";
 import { openEntity } from "../components/entityDialog.ts";
 import { formatState, isActive, now, relativeTime } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import { entityIcon } from "../lib/icons.ts";
 import { route } from "../router.ts";
 
@@ -63,10 +65,10 @@ export function Entities(_props: Record<string, never> = {}) {
   });
 
   const domains = computed(() => [...new Set(rows().map((r) => r.domain))].sort());
-  const domainItems = computed(() => [{ value: "", label: "All domains" }, ...domains().map((d) => ({ value: d, label: d }))]);
+  const domainItems = computed(() => [{ value: "", label: t("devices.entities.all_domains") }, ...domains().map((d) => ({ value: d, label: d }))]);
   const areaItems = computed(() => [
-    { value: "", label: "All areas" },
-    { value: "__none", label: "No area" },
+    { value: "", label: t("devices.entities.all_areas") },
+    { value: "__none", label: t("devices.entity.no_area") },
     ...areas().map((a) => ({ value: a.name, label: a.name })),
   ]);
 
@@ -96,42 +98,42 @@ export function Entities(_props: Record<string, never> = {}) {
 
   return (
     <div>
-      <PageHeader title="Entities" subtitle={`${filtered().length} of ${rows().length} entities`} />
+      <PageHeader title={t("devices.entities.title")} subtitle={t("devices.entities.count", { shown: filtered().length, n: rows().length })} />
       <div class="mb-4 grid gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end">
-        <SearchField class={FIELD_CLASS.searchField} value={query} aria-label="Search entities">
+        <SearchField class={FIELD_CLASS.searchField} value={query} aria-label={t("devices.entities.search")}>
           <SearchField.Group>
             <SearchField.SearchIcon />
-            <SearchField.Input placeholder="Search by name, id or state…" />
+            <SearchField.Input placeholder={t("devices.entities.search_placeholder")} />
             <SearchField.ClearButton />
           </SearchField.Group>
         </SearchField>
-        <Pick variant={FIELD} aria-label="Domain" items={domainItems()} value={domain} />
-        <Pick variant={FIELD} aria-label="Area" items={areaItems()} value={area} />
+        <Pick variant={FIELD} aria-label={t("devices.entities.domain")} items={domainItems()} value={domain} />
+        <Pick variant={FIELD} aria-label={t("devices.entity.area")} items={areaItems()} value={area} />
       </div>
       <div class="mb-4">
-        <Switch isSelected={showHidden} size="sm" label="Show hidden entities" />
+        <Switch isSelected={showHidden} size="sm" label={t("devices.entities.show_hidden")} />
       </div>
       {() =>
         !entitiesLoaded() ? (
-          <Loading label="Loading entities…" />
+          <Loading label={t("devices.entities.loading")} />
         ) : !filtered().length ? (
-          <Empty icon={Boxes} title="No entities match" description="Try a different search or clear the filters." />
+          <Empty icon={Boxes} title={t("devices.entities.no_match")} description={t("devices.entities.no_match_hint")} />
         ) : (
           <Table>
             <Table.ScrollContainer>
-              <Table.Content aria-label="Entities" class="min-w-[640px]" sortDescriptor={sort} onRowAction={(key) => openEntity(String(key))}>
+              <Table.Content aria-label={t("devices.entities.title")} class="min-w-[640px]" sortDescriptor={sort} onRowAction={(key) => openEntity(String(key))}>
                 <Table.Header>
                   <Table.Column allowsSorting isRowHeader id="name">
-                    {({ sortDirection }) => <Table.SortableColumnHeader sortDirection={sortDirection}>Entity</Table.SortableColumnHeader>}
+                    {({ sortDirection }) => <Table.SortableColumnHeader sortDirection={sortDirection}>{t("devices.entities.col_entity")}</Table.SortableColumnHeader>}
                   </Table.Column>
                   <Table.Column allowsSorting id="state">
-                    {({ sortDirection }) => <Table.SortableColumnHeader sortDirection={sortDirection}>State</Table.SortableColumnHeader>}
+                    {({ sortDirection }) => <Table.SortableColumnHeader sortDirection={sortDirection}>{t("devices.entity.attr_state")}</Table.SortableColumnHeader>}
                   </Table.Column>
                   <Table.Column allowsSorting id="area">
-                    {({ sortDirection }) => <Table.SortableColumnHeader sortDirection={sortDirection}>Area</Table.SortableColumnHeader>}
+                    {({ sortDirection }) => <Table.SortableColumnHeader sortDirection={sortDirection}>{t("devices.entity.area")}</Table.SortableColumnHeader>}
                   </Table.Column>
                   <Table.Column allowsSorting id="changed">
-                    {({ sortDirection }) => <Table.SortableColumnHeader sortDirection={sortDirection}>Last changed</Table.SortableColumnHeader>}
+                    {({ sortDirection }) => <Table.SortableColumnHeader sortDirection={sortDirection}>{t("devices.entity.attr_last_changed")}</Table.SortableColumnHeader>}
                   </Table.Column>
                 </Table.Header>
                 <Table.Body items={filtered}>
@@ -156,7 +158,7 @@ export function Entities(_props: Record<string, never> = {}) {
                       <Table.Cell>
                         {row.unavailable ? (
                           <Chip size="sm" color="danger" variant="soft">
-                            Unavailable
+                            {t("common.state.unavailable")}
                           </Chip>
                         ) : (
                           <span class={row.active ? "font-medium text-foreground" : "text-muted"}>{row.state}</span>

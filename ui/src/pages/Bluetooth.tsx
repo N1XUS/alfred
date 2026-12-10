@@ -1,5 +1,6 @@
 // Bluetooth LE: scanners (local adapters + ESPHome Bluetooth proxies) and the devices they hear, with advertisement
 // detail and "Set up" through the shared discovery flow. Polls GET /api/bluetooth every 3 s while the tab is visible.
+// i18n: strict
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For, Match, Show, Switch } from "@rivetjs/runtime/dom";
@@ -27,27 +28,31 @@ import {
 } from "../api/bluetooth.ts";
 import { Empty, FIELD_CLASS, LoadError, Loading, PageHeader, SectionTitle, StatusChip, type Tone } from "../components/common.tsx";
 import { createDiscoveryFlow, DiscoveryFlowDialog } from "../components/DiscoveryFlow.tsx";
-import { count, dateTime, now, relativeTime, timeOnly } from "../lib/format.ts";
+import { count, dateTime, formatNumber, now, relativeTime, timeOnly } from "../lib/format.ts";
+import { dirOf, hasKey, locale, t } from "../lib/i18n.ts";
 import type { IconData } from "../lib/icons.ts";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
 
 const POLL_MS = 3000;
 
-const STATE: Record<BtScannerState, { label: string; tone: Tone }> = {
-  scanning: { label: "Scanning", tone: "success" },
-  starting: { label: "Starting", tone: "default" },
-  idle: { label: "Idle", tone: "default" },
-  failed: { label: "Failed", tone: "danger" },
-  disconnected: { label: "Disconnected", tone: "danger" },
-  unsupported: { label: "Unsupported", tone: "warning" },
+/** Scanner state chip; the label is a getter (`devices.bt.state.<state>`), read while rendering. */
+const scannerState = (key: BtScannerState, tone: Tone) => ({
+  get label() {
+    return t(`devices.bt.state.${key}`);
+  },
+  tone,
+});
+const STATE: Record<BtScannerState, { readonly label: string; tone: Tone }> = {
+  scanning: scannerState("scanning", "success"),
+  starting: scannerState("starting", "default"),
+  idle: scannerState("idle", "default"),
+  failed: scannerState("failed", "danger"),
+  disconnected: scannerState("disconnected", "danger"),
+  unsupported: scannerState("unsupported", "warning"),
 };
 
-const FEATURE_LABEL: Record<string, string> = {
-  passive_scan: "Passive scan",
-  active_connections: "Active connections",
-  raw_advertisements: "Raw advertisements",
-  state_and_mode: "State & mode",
-};
+/** Scanner feature → its name (`devices.bt.feature.<feature>`), else the raw id. */
+const featureLabel = (f: string): string => (hasKey(`devices.bt.feature.${f}`) ? t(`devices.bt.feature.${f}`) : f);
 
 const DOMAIN_LABEL: Record<string, string> = {
   bthome: "BTHome",
@@ -60,20 +65,21 @@ const DOMAIN_LABEL: Record<string, string> = {
 };
 const domainLabel = (d: string) => DOMAIN_LABEL[d] ?? d;
 
-function signalInfo(rssi: number): { icon: IconData; class: string; label: string } {
-  if (rssi >= -60) return { icon: SignalHigh, class: "text-success", label: "Strong" };
-  if (rssi >= -75) return { icon: SignalMedium, class: "text-success", label: "Good" };
-  if (rssi >= -90) return { icon: SignalLow, class: "text-warning", label: "Weak" };
-  return { icon: SignalZero, class: "text-danger", label: "Very weak" };
+/** Signal strength bucket: icon, colour and `level` for `devices.bt.signal`. */
+function signalInfo(rssi: number): { icon: IconData; class: string; level: "strong" | "good" | "weak" | "very_weak" } {
+  if (rssi >= -60) return { icon: SignalHigh, class: "text-success", level: "strong" };
+  if (rssi >= -75) return { icon: SignalMedium, class: "text-success", level: "good" };
+  if (rssi >= -90) return { icon: SignalLow, class: "text-warning", level: "weak" };
+  return { icon: SignalZero, class: "text-danger", level: "very_weak" };
 }
 
 function Rssi(props: { rssi: number }) {
   const info = () => signalInfo(props.rssi);
   return (
-    <span class={["inline-flex items-center gap-1 font-mono tabular-nums", info().class]} title={`${info().label} signal`}>
+    <span class={["inline-flex items-center gap-1 font-mono tabular-nums", info().class]} title={t("devices.bt.signal", { level: info().level })} dir="ltr">
       <Icon icon={info().icon} size={16} />
       <span class="text-foreground">{props.rssi}</span>
-      <span class="text-xs text-muted">dBm</span>
+      <span class="text-xs text-muted">{"dBm" /* i18n-ignore */}</span>
     </span>
   );
 }
@@ -188,13 +194,13 @@ export function Bluetooth(_props: Record<string, never> = {}) {
 
   return (
     <div>
-      <PageHeader title="Bluetooth" subtitle="Bluetooth LE adapters, ESPHome Bluetooth proxies and the devices they hear." />
+      <PageHeader title="Bluetooth" subtitle={t("devices.bt.subtitle")} />
       <Switch>
         <Match when={loadState() === "error"}>
           <LoadError message={error() ?? ""} onRetry={() => void refresh()} />
         </Match>
         <Match when={loadState() === "loading"}>
-          <Loading label="Loading Bluetooth…" />
+          <Loading label={t("devices.bt.loading")} />
         </Match>
       </Switch>
       <Show when={loadState() === "ok"}>
@@ -203,20 +209,20 @@ export function Bluetooth(_props: Record<string, never> = {}) {
             <Alert status="warning">
               <Alert.Indicator />
               <Alert.Content>
-                <Alert.Title>Could not refresh</Alert.Title>
+                <Alert.Title>{t("devices.bt.refresh_failed")}</Alert.Title>
                 <Alert.Description>{error()}</Alert.Description>
               </Alert.Content>
             </Alert>
           )}
-          <section aria-label="Scanners">
-            <SectionTitle title="Scanners" icon={BluetoothSearching} count={scanners().length} />
+          <section aria-label={t("devices.bt.scanners")}>
+            <SectionTitle title={t("devices.bt.scanners")} icon={BluetoothSearching} count={scanners().length} />
             {() =>
               scanners().length === 0
                 ? untrack(() => (
                     <Empty
                       icon={BluetoothIcon}
-                      title="No Bluetooth scanners"
-                      description="Add the Bluetooth integration for a local adapter, or an ESPHome device with bluetooth_proxy enabled."
+                      title={t("devices.bt.no_scanners")}
+                      description={t("devices.bt.no_scanners_hint")}
                     />
                   ))
                 : null
@@ -228,31 +234,29 @@ export function Bluetooth(_props: Record<string, never> = {}) {
             </div>
           </section>
 
-          <section aria-label="Visible devices">
-            <SectionTitle title="Visible devices" icon={BluetoothIcon} count={rows().length} />
+          <section aria-label={t("devices.bt.visible")}>
+            <SectionTitle title={t("devices.bt.visible")} icon={BluetoothIcon} count={rows().length} />
             <div class="mb-4 flex flex-wrap items-center gap-3">
-              <SearchField class={`w-full sm:max-w-sm ${FIELD_CLASS.searchField}`} value={query} aria-label="Search devices">
+              <SearchField class={`w-full sm:max-w-sm ${FIELD_CLASS.searchField}`} value={query} aria-label={t("devices.bt.search")}>
                 <SearchField.Group>
                   <SearchField.SearchIcon />
-                  <SearchField.Input placeholder="Search address, name, scanner or integration…" />
+                  <SearchField.Input placeholder={t("devices.bt.search_placeholder")} />
                   <SearchField.ClearButton />
                 </SearchField.Group>
               </SearchField>
-              <Toggle isSelected={matchedOnly} size="sm" label="Matched only" />
-              <span class="ml-auto text-sm text-muted">
-                {filtered().length} of {rows().length} devices
-              </span>
+              <Toggle isSelected={matchedOnly} size="sm" label={t("devices.bt.matched_only")} />
+              <span class="ms-auto text-sm text-muted">{t("devices.bt.count", { shown: filtered().length, n: rows().length })}</span>
             </div>
             <Switch>
               <Match when={listView() === "empty"}>
                 <Empty
                   icon={BluetoothSearching}
-                  title="No devices heard yet"
-                  description={anyScanning() ? "Bluetooth LE devices show up here as soon as a scanner receives their advertisements." : "No scanner is scanning right now."}
+                  title={t("devices.bt.none")}
+                  description={anyScanning() ? t("devices.bt.none_hint") : t("devices.bt.none_idle")}
                 />
               </Match>
               <Match when={listView() === "nomatch"}>
-                <Empty icon={SearchX} title="No devices match" description="Try a different search or turn off Matched only." />
+                <Empty icon={SearchX} title={t("devices.bt.no_match")} description={t("devices.bt.no_match_hint")} />
               </Match>
               <Match when={listView() === "table"}>
                 <DeviceTable rows={filtered} onOpen={openDevice} />
@@ -262,9 +266,9 @@ export function Bluetooth(_props: Record<string, never> = {}) {
         </div>
       </Show>
 
-      <Drawer.Content isOpen={drawerOpen} placement="right" class="w-full sm:max-w-xl">
+      <Drawer.Content isOpen={drawerOpen} placement={dirOf(locale()) === "rtl" ? "left" : "right"} class="w-full sm:max-w-xl">
         <Drawer.Header>
-          <Drawer.Heading>{detail()?.name ?? selected() ?? "Device"}</Drawer.Heading>
+          <Drawer.Heading>{detail()?.name ?? selected() ?? t("devices.device.title")}</Drawer.Heading>
           {detail()?.name && <p class="font-mono text-xs text-muted">{detail()?.address}</p>}
         </Drawer.Header>
         <Drawer.Body>
@@ -272,7 +276,7 @@ export function Bluetooth(_props: Record<string, never> = {}) {
             const d = detail();
             if (!d) {
               const err = detailError();
-              return err ? untrack(() => <LoadError message={err} onRetry={() => void refreshDetail()} />) : untrack(() => <Loading label="Loading advertisement…" />);
+              return err ? untrack(() => <LoadError message={err} onRetry={() => void refreshDetail()} />) : untrack(() => <Loading label={t("devices.bt.loading_detail")} />);
             }
             return null;
           }}
@@ -310,13 +314,13 @@ function ScannerCard(props: { scanner: () => BtScanner }) {
             {s().name}
           </p>
           <p class="truncate text-xs text-muted">
-            {s().kind === "local" ? "Local adapter" : "ESPHome proxy"}
+            {s().kind === "local" ? t("devices.bt.local_adapter") : t("devices.bt.esphome_proxy")}
             {s().address ? " · " : ""}
             {s().address && <span class="font-mono">{s().address}</span>}
           </p>
         </div>
         <StatusChip map={STATE} value={s().state}>
-          {s().state === "scanning" ? <Spinner size="sm" class="mr-1 size-3" /> : null}
+          {s().state === "scanning" ? <Spinner size="sm" class="me-1 size-3" /> : null}
         </StatusChip>
       </div>
       {s().error && (
@@ -329,41 +333,39 @@ function ScannerCard(props: { scanner: () => BtScanner }) {
       )}
       <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
         <div>
-          <dt class="text-xs text-muted">Mode</dt>
-          <dd class="capitalize text-foreground">{s().mode ?? "–"}</dd>
+          <dt class="text-xs text-muted">{t("devices.bt.mode")}</dt>
+          <dd class="capitalize text-foreground">{s().mode ? (hasKey(`devices.bt.mode_${s().mode}`) ? t(`devices.bt.mode_${s().mode}`) : s().mode) : "–"}</dd>
         </div>
         <div>
-          <dt class="text-xs text-muted">Visible devices</dt>
-          <dd class="tabular-nums text-foreground">{s().devices}</dd>
+          <dt class="text-xs text-muted">{t("devices.bt.visible")}</dt>
+          <dd class="tabular-nums text-foreground">{formatNumber(s().devices)}</dd>
         </div>
         <div>
-          <dt class="text-xs text-muted">Advertisements</dt>
+          <dt class="text-xs text-muted">{t("devices.bt.advertisements")}</dt>
           <dd class="tabular-nums text-foreground">{count(s().advertisements)}</dd>
         </div>
         <div>
-          <dt class="text-xs text-muted">Last seen</dt>
+          <dt class="text-xs text-muted">{t("devices.bt.last_seen")}</dt>
           <dd class="text-foreground" title={s().last_seen ?? ""}>
             {(now(), relativeTime(s().last_seen))}
           </dd>
         </div>
         {s().slots && (
           <div>
-            <dt class="text-xs text-muted">Connection slots</dt>
-            <dd class="tabular-nums text-foreground">
-              {s().slots?.free}/{s().slots?.limit} free
-            </dd>
+            <dt class="text-xs text-muted">{t("devices.bt.slots")}</dt>
+            <dd class="tabular-nums text-foreground">{t("devices.bt.slots_free", { free: s().slots?.free ?? 0, limit: s().slots?.limit ?? 0 })}</dd>
           </div>
         )}
         <div>
-          <dt class="text-xs text-muted">Connectable</dt>
-          <dd class="text-foreground">{s().connectable ? "Yes" : "No"}</dd>
+          <dt class="text-xs text-muted">{t("devices.bt.connectable")}</dt>
+          <dd class="text-foreground">{s().connectable ? t("devices.bt.yes") : t("devices.bt.no")}</dd>
         </div>
       </dl>
       {s().features.length > 0 && (
         <div class="flex flex-wrap gap-1">
           {s().features.map((f) => (
             <Chip size="sm" variant="soft">
-              {FEATURE_LABEL[f] ?? f}
+              {featureLabel(f)}
             </Chip>
           ))}
         </div>
@@ -398,22 +400,22 @@ function DeviceTable(props: { rows: () => Row[]; onOpen: (address: string) => vo
   return untrack(() => (
     <Table>
       <Table.ScrollContainer>
-        <Table.Content aria-label="Bluetooth devices" class="min-w-[880px]" onRowAction={(key) => props.onOpen(String(key))}>
+        <Table.Content aria-label={t("devices.bt.devices_aria")} class="min-w-[880px]" onRowAction={(key) => props.onOpen(String(key))}>
           <Table.Header>
             <Table.Column isRowHeader id="device">
-              Device
+              {t("devices.device.title")}
             </Table.Column>
-            <Table.Column id="rssi">RSSI</Table.Column>
-            <Table.Column id="source">Best source</Table.Column>
-            <Table.Column id="seen">Last seen</Table.Column>
-            <Table.Column id="matched">Integration</Table.Column>
+            <Table.Column id="rssi">{"RSSI" /* i18n-ignore */}</Table.Column>
+            <Table.Column id="source">{t("devices.bt.best_source")}</Table.Column>
+            <Table.Column id="seen">{t("devices.bt.last_seen")}</Table.Column>
+            <Table.Column id="matched">{t("devices.device.integration")}</Table.Column>
           </Table.Header>
           <Table.Body items={items}>
             {(row: Row) => (
               <Table.Row id={row.id} class="cursor-pointer">
                 <Table.Cell>
                   <div class="min-w-0">
-                    <p class={["truncate", row.name ? "font-medium text-foreground" : "italic text-muted"]}>{row.name || "Unnamed"}</p>
+                    <p class={["truncate", row.name ? "font-medium text-foreground" : "italic text-muted"]}>{row.name || t("devices.bt.unnamed")}</p>
                     <p class="truncate font-mono text-xs text-muted">{row.id}</p>
                   </div>
                 </Table.Cell>
@@ -423,9 +425,7 @@ function DeviceTable(props: { rows: () => Row[]; onOpen: (address: string) => vo
                 <Table.Cell>
                   <div class="min-w-0">
                     <p class="truncate text-foreground">{row.sourceName}</p>
-                    <p class="text-xs text-muted">
-                      {row.sourceCount} {row.sourceCount === 1 ? "source" : "sources"}
-                    </p>
+                    <p class="text-xs text-muted">{t("devices.bt.sources_count", { n: row.sourceCount })}</p>
                   </div>
                 </Table.Cell>
                 <Table.Cell>
@@ -446,7 +446,7 @@ function DeviceTable(props: { rows: () => Row[]; onOpen: (address: string) => vo
 }
 
 function HexBlock(props: { hex: string | null | undefined }) {
-  return <code class="block whitespace-pre-wrap break-all rounded-lg bg-surface-secondary px-2.5 py-1.5 font-mono text-xs leading-relaxed text-foreground">{groupHex(props.hex) || "(empty)"}</code>;
+  return <code class="block whitespace-pre-wrap break-all rounded-lg bg-surface-secondary px-2.5 py-1.5 font-mono text-xs leading-relaxed text-foreground">{groupHex(props.hex) || t("devices.bt.empty_hex")}</code>;
 }
 
 function DetailSection(props: { title: string; children?: Content }) {
@@ -462,14 +462,14 @@ function DataList(props: { entries: [string, string][]; label: (key: string) => 
   return (
     <>
       {props.entries.length === 0 ? (
-        <p class="text-sm text-muted">None</p>
+        <p class="text-sm text-muted">{t("devices.bt.none_data")}</p>
       ) : (
         <ul class="flex flex-col gap-2">
           {props.entries.map(([k, hex]) => (
             <li class="flex flex-col gap-1">
               <span class="flex items-baseline justify-between gap-2 text-sm">
                 <span class="font-mono text-foreground">{props.label(k)}</span>
-                <span class="text-xs text-muted">{byteCount(hex)} bytes</span>
+                <span class="text-xs text-muted">{t("devices.bt.bytes", { n: byteCount(hex) })}</span>
               </span>
               <HexBlock hex={hex} />
             </li>
@@ -489,40 +489,40 @@ function DeviceDetail(props: { detail: () => BtDeviceDetail; onSetUp: (discovery
       <div class="flex flex-wrap items-center gap-2">
         <MatchChips matched={d().matched} configured={d().configured} hideEmpty />
         <Chip size="sm" variant="soft">
-          {d().connectable ? "Connectable" : "Not connectable"}
+          {d().connectable ? t("devices.bt.connectable") : t("devices.bt.not_connectable")}
         </Chip>
         {canSetUp() && (
-          <Button size="sm" variant="primary" class="ml-auto" onPress={() => props.onSetUp(d().discovery_id!, d().name ?? d().address)}>
+          <Button size="sm" variant="primary" class="ms-auto" onPress={() => props.onSetUp(d().discovery_id!, d().name ?? d().address)}>
             <Icon icon={Settings2} size={14} />
-            Set up
+            {t("devices.bt.set_up")}
           </Button>
         )}
       </div>
 
       <dl class="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
         <div>
-          <dt class="text-xs text-muted">RSSI</dt>
+          <dt class="text-xs text-muted">{"RSSI" /* i18n-ignore */}</dt>
           <dd>
             <Rssi rssi={d().rssi} />
           </dd>
         </div>
         <div>
-          <dt class="text-xs text-muted">TX power</dt>
-          <dd class="tabular-nums text-foreground">{d().tx_power === null ? "–" : `${d().tx_power} dBm`}</dd>
+          <dt class="text-xs text-muted">{t("devices.bt.tx_power")}</dt>
+          <dd class="tabular-nums text-foreground" dir="ltr">{d().tx_power === null ? "–" : `${formatNumber(d().tx_power!)} dBm`}</dd>
         </div>
         <div>
-          <dt class="text-xs text-muted">First seen</dt>
+          <dt class="text-xs text-muted">{t("devices.bt.first_seen")}</dt>
           <dd class="text-foreground">{dateTime(d().first_seen)}</dd>
         </div>
         <div>
-          <dt class="text-xs text-muted">Last seen</dt>
+          <dt class="text-xs text-muted">{t("devices.bt.last_seen")}</dt>
           <dd class="text-foreground" title={d().last_seen}>
             {(now(), relativeTime(d().last_seen))}
           </dd>
         </div>
       </dl>
 
-      <DetailSection title="Sources">
+      <DetailSection title={t("devices.bt.sources")}>
         <ul class="flex flex-col divide-y divide-separator rounded-xl border border-separator">
           <For each={[...d().sources].sort((a, b) => b.rssi - a.rssi)} by={(s) => s.source}>
             {(s) => (
@@ -530,7 +530,7 @@ function DeviceDetail(props: { detail: () => BtDeviceDetail; onSetUp: (discovery
                 <span class="min-w-0">
                   <span class="block truncate text-foreground">
                     {s().name}
-                    {s().source === d().source ? <span class="ml-1.5 text-xs text-accent">best</span> : null}
+                    {s().source === d().source ? <span class="ms-1.5 text-xs text-accent">{t("devices.bt.best")}</span> : null}
                   </span>
                   <span class="block truncate text-xs text-muted">{(now(), relativeTime(s().last_seen))}</span>
                 </span>
@@ -541,17 +541,17 @@ function DeviceDetail(props: { detail: () => BtDeviceDetail; onSetUp: (discovery
         </ul>
       </DetailSection>
 
-      <DetailSection title="Manufacturer data">
+      <DetailSection title={t("devices.bt.manufacturer_data")}>
         <DataList entries={Object.entries(d().manufacturer_data)} label={companyLabel} />
       </DetailSection>
 
-      <DetailSection title="Service data">
+      <DetailSection title={t("devices.bt.service_data")}>
         <DataList entries={Object.entries(d().service_data)} label={uuidLabel} />
       </DetailSection>
 
-      <DetailSection title="Service UUIDs">
+      <DetailSection title={t("devices.bt.service_uuids")}>
         {d().service_uuids.length === 0 ? (
-          <p class="text-sm text-muted">None</p>
+          <p class="text-sm text-muted">{t("devices.bt.none_data")}</p>
         ) : (
           <ul class="flex flex-col gap-1 font-mono text-xs text-foreground">
             {d().service_uuids.map((u) => (
@@ -562,14 +562,14 @@ function DeviceDetail(props: { detail: () => BtDeviceDetail; onSetUp: (discovery
       </DetailSection>
 
       {d().raw && (
-        <DetailSection title="Raw advertisement">
+        <DetailSection title={t("devices.bt.raw")}>
           <HexBlock hex={d().raw} />
         </DetailSection>
       )}
 
-      <DetailSection title="Recent advertisements">
+      <DetailSection title={t("devices.bt.recent")}>
         {d().history.length === 0 ? (
-          <p class="text-sm text-muted">No history yet.</p>
+          <p class="text-sm text-muted">{t("devices.bt.no_history")}</p>
         ) : (
           <ol class="flex flex-col gap-2">
             <For each={d().history} by={(h) => `${h.time}|${h.source}`}>
@@ -591,7 +591,7 @@ function DeviceDetail(props: { detail: () => BtDeviceDetail; onSetUp: (discovery
                       <span class="text-foreground">{uuidLabel(k)}</span> {groupHex(hex)}
                     </span>
                   ))}
-                  {h().raw ? <span class="break-all font-mono text-xs text-muted">raw {groupHex(h().raw)}</span> : null}
+                  {h().raw ? <span class="break-all font-mono text-xs text-muted">{t("devices.bt.raw_hex", { hex: groupHex(h().raw) })}</span> : null}
                 </li>
               )}
             </For>

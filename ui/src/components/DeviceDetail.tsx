@@ -1,6 +1,7 @@
 // Device page (in the entity dialog): what the device is, its live readings with
 // 24 h history, every entity, the automations/scripts/scenes that use it and its
 // recent activity. Data: GET /api/devices/{id}/related.
+// i18n: strict
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
@@ -13,6 +14,7 @@ import { entityName, registryById } from "../api/store.ts";
 import type { DeviceRelated } from "../api/types.ts";
 import { entity } from "../api/ws.ts";
 import { cap, formatState, isActive, isNumeric, relativeTime } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import { entityIcon } from "../lib/icons.ts";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
 import { detailOpen, openEntity } from "./entityDialog.ts";
@@ -44,9 +46,9 @@ export function DeviceDetailBody(props: { deviceId: string }) {
     const d = data();
     if (!d) return [];
     return [
-      ...d.automations.map((a) => ({ key: `a:${a.id}`, icon: Workflow, label: a.alias || a.id, hint: a.enabled ? (a.last_triggered ? `Ran ${relativeTime(a.last_triggered)}` : "Never ran") : "Off", href: `#/automations/edit/${encodeURIComponent(a.id)}` })),
-      ...d.scripts.map((s) => ({ key: `s:${s.id}`, icon: Play, label: s.alias || s.id, hint: "Script", href: "#/scripts" })),
-      ...d.scenes.map((s) => ({ key: `c:${s.id}`, icon: Film, label: s.name, hint: "Scene", href: "#/scripts/scenes" })),
+      ...d.automations.map((a) => ({ key: `a:${a.id}`, icon: Workflow, label: a.alias || a.id, hint: a.enabled ? (a.last_triggered ? t("devices.device.ran", { when: relativeTime(a.last_triggered) }) : t("devices.device.never_ran")) : t("devices.device.off"), href: `#/automations/edit/${encodeURIComponent(a.id)}` })),
+      ...d.scripts.map((s) => ({ key: `s:${s.id}`, icon: Play, label: s.alias || s.id, hint: t("devices.device.script"), href: "#/scripts" })),
+      ...d.scenes.map((s) => ({ key: `c:${s.id}`, icon: Film, label: s.name, hint: t("devices.device.scene"), href: "#/scripts/scenes" })),
     ];
   });
 
@@ -58,7 +60,7 @@ export function DeviceDetailBody(props: { deviceId: string }) {
             <Icon icon={Cpu} size={22} />
           </div>
           <div class="min-w-0">
-            <Modal.Heading class="truncate">{data()?.device.name ?? "Device"}</Modal.Heading>
+            <Modal.Heading class="truncate">{data()?.device.name ?? t("devices.device.title")}</Modal.Heading>
             <p class="truncate text-xs text-muted">{subtitle() || " "}</p>
           </div>
         </div>
@@ -77,12 +79,12 @@ export function DeviceDetailBody(props: { deviceId: string }) {
               <Facts data={data()!} />
 
               {readings().length > 0 && (
-                <Section title="Last 24 hours">
+                <Section title={t("devices.device.last_24h")}>
                   <div class="grid gap-3 sm:grid-cols-2">
                     {readings().map((r) => (
                       <button
                         type="button"
-                        class="rounded-2xl border border-separator p-3 text-left transition-colors hover:bg-default/60"
+                        class="rounded-2xl border border-separator p-3 text-start transition-colors hover:bg-default/60"
                         onClick={() => openEntity(r.entity_id)}
                       >
                         <div class="flex items-baseline justify-between gap-2">
@@ -96,7 +98,7 @@ export function DeviceDetailBody(props: { deviceId: string }) {
                 </Section>
               )}
 
-              <Section title={`Entities · ${data()!.entities.length}`}>
+              <Section title={t("devices.device.entities", { n: data()!.entities.length })}>
                 <ul class="divide-y divide-separator overflow-hidden rounded-2xl border border-separator">
                   <For each={data()!.entities} by={(e) => e.entity_id}>
                     {(e) => <EntityRow entityId={e().entity_id} />}
@@ -104,9 +106,9 @@ export function DeviceDetailBody(props: { deviceId: string }) {
                 </ul>
               </Section>
 
-              <Section title="Used by">
+              <Section title={t("devices.device.used_by")}>
                 {usedBy().length === 0 ? (
-                  <p class="text-sm text-muted">No automations, scripts or scenes use this device yet. Ask Alfred to make one.</p>
+                  <p class="text-sm text-muted">{t("devices.device.used_by_none")}</p>
                 ) : (
                   <ul class="divide-y divide-separator overflow-hidden rounded-2xl border border-separator">
                     {usedBy().map((u) => (
@@ -115,7 +117,7 @@ export function DeviceDetailBody(props: { deviceId: string }) {
                           <Icon icon={u.icon} size={16} class="shrink-0 text-muted" />
                           <span class="min-w-0 flex-1 truncate text-sm text-foreground">{u.label}</span>
                           <span class="shrink-0 text-xs text-muted">{u.hint}</span>
-                          <Icon icon={ChevronRight} size={14} class="shrink-0 text-muted" />
+                          <Icon icon={ChevronRight} size={14} class="shrink-0 text-muted rtl:-scale-x-100" />
                         </a>
                       </li>
                     ))}
@@ -123,9 +125,9 @@ export function DeviceDetailBody(props: { deviceId: string }) {
                 )}
               </Section>
 
-              <Section title="Recent activity">
+              <Section title={t("devices.device.recent")}>
                 {data()!.logbook.length === 0 ? (
-                  <p class="text-sm text-muted">Nothing in the last 24 hours.</p>
+                  <p class="text-sm text-muted">{t("devices.device.recent_none")}</p>
                 ) : (
                   <ol class="flex flex-col gap-2">
                     {data()!
@@ -147,7 +149,7 @@ export function DeviceDetailBody(props: { deviceId: string }) {
       </Modal.Body>
       <Modal.Footer>
         <Button slot="close" variant="secondary">
-          Close
+          {t("common.action.close")}
         </Button>
       </Modal.Footer>
     </>
@@ -166,9 +168,9 @@ function Section(props: { title: string; children?: Content }) {
 function Facts(props: { data: DeviceRelated }) {
   const d = props.data.device;
   const rows = [
-    ["Integration", d.platform ? cap(d.platform.replace(/_/g, " ")) : null],
-    ["Firmware", d.sw_version],
-    ["Room", props.data.area?.name],
+    [t("devices.device.integration"), d.platform ? cap(d.platform.replace(/_/g, " ")) : null],
+    [t("devices.device.firmware"), d.sw_version],
+    [t("devices.device.room"), props.data.area?.name],
   ].filter((r): r is [string, string] => !!r[1]);
   return (
     <div class="flex flex-wrap gap-2">
@@ -187,11 +189,11 @@ function EntityRow(props: { entityId: string }) {
   const icon = computed(() => entityIcon(props.entityId, st(), registryById().get(props.entityId)?.icon));
   return (
     <li>
-      <button type="button" class="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-default/60" onClick={() => openEntity(props.entityId)}>
+      <button type="button" class="flex w-full items-center gap-3 px-3 py-2.5 text-start hover:bg-default/60" onClick={() => openEntity(props.entityId)}>
         <Icon icon={icon()} size={16} class={["shrink-0", isActive(st()) ? "text-accent" : "text-muted"]} />
         <span class="min-w-0 flex-1 truncate text-sm text-foreground">{entityName(props.entityId, st())}</span>
         <span class="shrink-0 text-sm tabular-nums text-muted">{formatState(st())}</span>
-        <Icon icon={ChevronRight} size={14} class="shrink-0 text-muted" />
+        <Icon icon={ChevronRight} size={14} class="shrink-0 text-muted rtl:-scale-x-100" />
       </button>
     </li>
   );

@@ -2,6 +2,7 @@
 // add (inclusion with S2 grant + DSK PIN) and remove (exclusion) dialogs, route rebuild and per-node
 // configuration parameters. Polls the backend (fast while a controller action runs) and refreshes on
 // `zwave_js_inclusion` events.
+// i18n: strict
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For, Match, Show, Switch } from "@rivetjs/runtime/dom";
@@ -34,6 +35,11 @@ import { confirm } from "../components/confirm.tsx";
 import { navigate } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
 import { onHubEvent, poll } from "../components/live.tsx";
+import { formatNumber } from "../lib/format.ts";
+import { hasKey, t } from "../lib/i18n.ts";
+
+/** Node status in words (`devices.zwave.status.<status>`), else the raw status. */
+const nodeStatusLabel = (s: string): string => (hasKey(`devices.zwave.status.${s}`) ? t(`devices.zwave.status.${s}`) : s);
 
 const STATUS_COLOR: StatusMap = {
   alive: "success",
@@ -87,16 +93,16 @@ export function ZwavePanel(props: { entryId: string }) {
 
   async function heal(): Promise<void> {
     if (status()?.heal.active) {
-      await attempt(() => zwaveApi.stopHeal(entry), "Could not stop the route rebuild", "Route rebuild stopped");
+      await attempt(() => zwaveApi.stopHeal(entry), t("devices.zwave.heal_stop_failed"), t("devices.zwave.heal_stopped"));
     } else {
       const ok = await confirm({
-        title: "Rebuild network routes?",
-        body: "Every node is asked for its neighbours and gets new routes. Takes minutes on big networks and slows traffic meanwhile; battery devices update when they wake up.",
-        confirmLabel: "Rebuild routes",
+        title: t("devices.zwave.heal_q"),
+        body: t("devices.zwave.heal_body"),
+        confirmLabel: t("devices.zwave.heal"),
         danger: false,
       });
       if (!ok) return;
-      await attempt(() => zwaveApi.heal(entry), "Could not start the route rebuild", "Rebuilding routes…");
+      await attempt(() => zwaveApi.heal(entry), t("devices.zwave.heal_start_failed"), t("devices.zwave.healing"));
     }
     void refresh();
   }
@@ -115,28 +121,28 @@ export function ZwavePanel(props: { entryId: string }) {
         renameOpen.set(true);
         return;
       case "ping": {
-        const r = await attempt(() => zwaveApi.pingNode(entry, n.node_id), `Ping of ${name} failed`);
-        if (r) (r.responded ? toast.success : toast.danger)(r.responded ? `${name} responded` : `${name} did not respond`);
+        const r = await attempt(() => zwaveApi.pingNode(entry, n.node_id), t("devices.matter.ping_failed", { name }));
+        if (r) (r.responded ? toast.success : toast.danger)(r.responded ? t("devices.matter.responded", { name }) : t("devices.matter.no_response", { name }));
         void refresh();
         return;
       }
       case "refresh":
-        await attempt(() => zwaveApi.refreshNode(entry, n.node_id), `Could not re-interview ${name}`, `Re-interviewing ${name}…`);
+        await attempt(() => zwaveApi.refreshNode(entry, n.node_id), t("devices.zwave.reinterview_failed", { name }), t("devices.zwave.reinterviewing", { name }));
         void refresh();
         return;
       case "heal": {
-        const r = await attempt(() => zwaveApi.healNode(entry, n.node_id), `Route rebuild of ${name} failed`);
-        if (r) (r.success ? toast.success : toast.danger)(r.success ? `Routes of ${name} rebuilt` : `Route rebuild of ${name} failed`);
+        const r = await attempt(() => zwaveApi.healNode(entry, n.node_id), t("devices.zwave.heal_node_failed", { name }));
+        if (r) (r.success ? toast.success : toast.danger)(r.success ? t("devices.zwave.heal_node_done", { name }) : t("devices.zwave.heal_node_failed", { name }));
         return;
       }
       case "remove_failed": {
         const ok = await confirm({
-          title: `Remove ${name}?`,
-          body: "Removes a dead node from the controller without excluding it. Only works if the controller also considers it failed. Its entities are removed.",
-          confirmLabel: "Remove node",
+          title: t("devices.zigbee.remove_q", { name }),
+          body: t("devices.zwave.remove_failed_body"),
+          confirmLabel: t("devices.zwave.remove_node"),
         });
         if (!ok) return;
-        await attempt(() => zwaveApi.removeFailed(entry, n.node_id), `Could not remove ${name}`, `${name} removed`);
+        await attempt(() => zwaveApi.removeFailed(entry, n.node_id), t("devices.zigbee.remove_failed", { name }), t("devices.zigbee.removed", { name }));
         void refresh();
         return;
       }
@@ -146,7 +152,7 @@ export function ZwavePanel(props: { entryId: string }) {
   async function saveRename(): Promise<void> {
     const n = renameNode();
     if (!n) return;
-    const ok = await attempt(() => zwaveApi.renameNode(entry, n.node_id, renameName(), renameLocation()), "Could not rename the node", "Node renamed");
+    const ok = await attempt(() => zwaveApi.renameNode(entry, n.node_id, renameName(), renameLocation()), t("devices.zwave.rename_failed"), t("devices.zwave.renamed"));
     if (ok !== undefined) {
       renameOpen.set(false);
       void refresh();
@@ -161,16 +167,16 @@ export function ZwavePanel(props: { entryId: string }) {
         actions={
           <div class="flex flex-wrap gap-2">
             <Button variant="ghost" onPress={() => navigate("/integrations")}>
-              <Icon icon={ArrowLeft} size={16} />
-              Integrations
+              <Icon icon={ArrowLeft} size={16} class="rtl:-scale-x-100" />
+              {t("devices.integrations.tab_integrations")}
             </Button>
             <Button variant="secondary" isDisabled={!connected() || inclusion().state !== "idle"} onPress={() => removeOpen.set(true)}>
               <Icon icon={Minus} size={16} />
-              Remove device
+              {t("devices.zwave.remove_device")}
             </Button>
             <Button variant="primary" isDisabled={!connected() || inclusion().state === "excluding"} onPress={() => addOpen.set(true)}>
               <Icon icon={Plus} size={16} />
-              Add device
+              {t("devices.zigbee.add_device")}
             </Button>
           </div>
         }
@@ -180,7 +186,7 @@ export function ZwavePanel(props: { entryId: string }) {
           <LoadError message={error() ?? ""} onRetry={() => void refresh()} />
         </Match>
         <Match when={loadState() === "loading"}>
-          <Loading label="Loading Z-Wave network…" />
+          <Loading label={t("devices.zwave.loading")} />
         </Match>
       </Switch>
       <Show when={loadState() === "ok"}>
@@ -190,11 +196,11 @@ export function ZwavePanel(props: { entryId: string }) {
               <Alert status="danger">
                 <Alert.Indicator />
                 <Alert.Content>
-                  <Alert.Title>Not connected to zwave-js-server</Alert.Title>
-                  <Alert.Description>{status()?.error ?? "Reconnecting…"}</Alert.Description>
+                  <Alert.Title>{t("devices.zwave.not_connected")}</Alert.Title>
+                  <Alert.Description>{status()?.error ?? t("devices.matter.reconnecting")}</Alert.Description>
                 </Alert.Content>
                 <Button size="sm" variant="secondary" onPress={() => void zwaveApi.reconnect(entry).then(refresh)}>
-                  Retry now
+                  {t("devices.matter.retry_now")}
                 </Button>
               </Alert>
             ) : null
@@ -204,7 +210,7 @@ export function ZwavePanel(props: { entryId: string }) {
             nodes().length ? (
               <NodeTable nodes={nodes} onAction={(n, k) => void onAction(n, k)} />
             ) : (
-              <Empty icon={Radio} title="No nodes" description="Add a device to include it in the Z-Wave network." />
+              <Empty icon={Radio} title={t("devices.zwave.none")} description={t("devices.zwave.none_hint")} />
             )
           }
         </div>
@@ -219,18 +225,18 @@ export function ZwavePanel(props: { entryId: string }) {
           <Modal.Icon class="bg-default text-foreground">
             <Icon icon={PencilLine} size={20} />
           </Modal.Icon>
-          <Modal.Heading>Rename node {renameNode()?.node_id}</Modal.Heading>
+          <Modal.Heading>{t("devices.zwave.rename_title", { node: renameNode()?.node_id ?? "" })}</Modal.Heading>
         </Modal.Header>
         <Modal.Body class="flex flex-col gap-4">
-          <TextField variant={FIELD} label="Name" value={renameName} autoFocus description="Stored on the device (Node Naming CC) when supported." />
-          <TextField variant={FIELD} label="Location" value={renameLocation} />
+          <TextField variant={FIELD} label={t("devices.integration.name")} value={renameName} autoFocus description={t("devices.zwave.name_hint")} />
+          <TextField variant={FIELD} label={t("devices.zwave.location")} value={renameLocation} />
         </Modal.Body>
         <Modal.Footer>
           <Button variant="tertiary" slot="close">
-            Cancel
+            {t("common.action.cancel")}
           </Button>
           <Button variant="primary" onPress={() => void saveRename()}>
-            Save
+            {t("common.action.save")}
           </Button>
         </Modal.Footer>
       </Modal.Content>
@@ -251,52 +257,52 @@ function ControllerCard(props: { status: () => ZwaveStatus | null; onHeal: () =>
           </div>
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
-              <h2 class="text-lg font-semibold text-foreground">Controller</h2>
+              <h2 class="text-lg font-semibold text-foreground">{t("devices.zwave.controller")}</h2>
               <Chip size="sm" variant="soft" color={s()?.connected ? "success" : "danger"}>
-                {s()?.connected ? "Connected" : "Disconnected"}
+                {s()?.connected ? t("common.state.connected") : t("common.state.disconnected")}
               </Chip>
               {s()?.inclusion.state === "including" && (
                 <Chip size="sm" variant="soft" color="accent">
-                  Inclusion running
+                  {t("devices.zwave.including")}
                 </Chip>
               )}
               {s()?.inclusion.state === "excluding" && (
                 <Chip size="sm" variant="soft" color="warning">
-                  Exclusion running
+                  {t("devices.zwave.excluding")}
                 </Chip>
               )}
             </div>
             <p class="text-sm text-muted">
-              Home ID <span class="font-mono">{s()?.controller.home_id ?? "–"}</span>
-              {s()?.server.server_version ? ` · server ${s()?.server.server_version}` : ""}
-              {s()?.server.driver_version ? ` · driver ${s()?.server.driver_version}` : ""}
-              {s()?.server.schema ? ` · schema ${s()?.server.schema}` : ""}
+              {t("devices.zwave.home_id")} <span class="font-mono">{s()?.controller.home_id ?? "–"}</span>
+              {s()?.server.server_version ? ` · ${t("devices.zwave.server_v", { version: s()?.server.server_version ?? "" })}` : ""}
+              {s()?.server.driver_version ? ` · ${t("devices.zwave.driver_v", { version: s()?.server.driver_version ?? "" })}` : ""}
+              {s()?.server.schema ? ` · ${t("devices.matter.schema", { version: s()?.server.schema ?? "" })}` : ""}
             </p>
           </div>
         </div>
         <Button variant="secondary" size="sm" isDisabled={!s()?.connected} onPress={() => props.onHeal()}>
           <Icon icon={Route} size={14} />
-          {s()?.heal.active ? `Stop rebuild (${healDone()}/${healTotal()})` : "Rebuild routes"}
+          {s()?.heal.active ? t("devices.zwave.heal_stop", { done: healDone(), total: healTotal() }) : t("devices.zwave.heal")}
         </Button>
       </div>
       <dl class="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
         <div>
-          <dt class="text-xs text-muted">Controller node</dt>
+          <dt class="text-xs text-muted">{t("devices.zwave.controller_node")}</dt>
           <dd class="font-medium text-foreground">{s()?.controller.own_node_id ?? "–"}</dd>
         </div>
         <div>
-          <dt class="text-xs text-muted">SDK / firmware</dt>
+          <dt class="text-xs text-muted">{t("devices.zwave.sdk_firmware")}</dt>
           <dd class="font-medium text-foreground">
             {s()?.controller.sdk_version ?? "–"} / {s()?.controller.firmware_version ?? "–"}
           </dd>
         </div>
         <div>
-          <dt class="text-xs text-muted">Nodes</dt>
-          <dd class="font-medium text-foreground">{(s()?.nodes ?? []).filter((n) => !n.is_controller).length}</dd>
+          <dt class="text-xs text-muted">{t("devices.zwave.nodes")}</dt>
+          <dd class="font-medium text-foreground">{formatNumber((s()?.nodes ?? []).filter((n) => !n.is_controller).length)}</dd>
         </div>
         <div>
-          <dt class="text-xs text-muted">Dead</dt>
-          <dd class="font-medium text-foreground">{(s()?.nodes ?? []).filter((n) => n.status === "dead").length}</dd>
+          <dt class="text-xs text-muted">{t("devices.zwave.status.dead")}</dt>
+          <dd class="font-medium text-foreground">{formatNumber((s()?.nodes ?? []).filter((n) => n.status === "dead").length)}</dd>
         </div>
       </dl>
     </Panel>
@@ -308,20 +314,20 @@ function NodeTable(props: { nodes: () => ZwaveNode[]; onAction: (n: ZwaveNode, k
   return untrack(() => (
     <Table>
       <Table.ScrollContainer>
-        <Table.Content aria-label="Z-Wave nodes" class="min-w-[880px]">
+        <Table.Content aria-label={t("devices.zwave.nodes_aria")} class="min-w-[880px]">
           <Table.Header>
             <Table.Column id="id" class="w-16">
-              Node
+              {t("devices.matter.node")}
             </Table.Column>
             <Table.Column isRowHeader id="name">
-              Device
+              {t("devices.device.title")}
             </Table.Column>
-            <Table.Column id="status">Status</Table.Column>
-            <Table.Column id="security">Security</Table.Column>
-            <Table.Column id="interview">Interview</Table.Column>
-            <Table.Column id="fw">Firmware</Table.Column>
+            <Table.Column id="status">{t("devices.zigbee.col_status")}</Table.Column>
+            <Table.Column id="security">{t("devices.zwave.security")}</Table.Column>
+            <Table.Column id="interview">{t("devices.zigbee.interview")}</Table.Column>
+            <Table.Column id="fw">{t("devices.device.firmware")}</Table.Column>
             <Table.Column id="actions" class="w-12">
-              <span class="sr-only">Actions</span>
+              <span class="sr-only">{t("devices.zigbee.col_actions")}</span>
             </Table.Column>
           </Table.Header>
           <Table.Body items={items}>
@@ -337,13 +343,13 @@ function NodeTable(props: { nodes: () => ZwaveNode[]; onAction: (n: ZwaveNode, k
                       {n.location ? <span class="font-normal text-muted"> · {n.location}</span> : null}
                     </p>
                     <p class="truncate text-xs text-muted">
-                      {label(n) || n.device_class || "Unknown device"}
-                      {n.entities.length ? ` · ${n.entities.length} ${n.entities.length === 1 ? "entity" : "entities"}` : ""}
+                      {label(n) || n.device_class || t("devices.matter.unknown_device")}
+                      {n.entities.length ? ` · ${t("devices.zwave.entities_count", { n: n.entities.length })}` : ""}
                     </p>
                   </div>
                 </Table.Cell>
                 <Table.Cell>
-                  <StatusChip map={STATUS_COLOR} value={n.status} label={n.status.charAt(0).toUpperCase() + n.status.slice(1)} />
+                  <StatusChip map={STATUS_COLOR} value={n.status} label={nodeStatusLabel(n.status)} />
                 </Table.Cell>
                 <Table.Cell>
                   {n.is_controller ? (
@@ -351,7 +357,7 @@ function NodeTable(props: { nodes: () => ZwaveNode[]; onAction: (n: ZwaveNode, k
                   ) : (
                     <span class={["flex items-center gap-1", n.security === "None" ? "text-warning" : "text-foreground"]}>
                       {n.security === "None" && <Icon icon={ShieldAlert} size={14} />}
-                      {n.security ?? "Unknown"}
+                      {n.security === "None" ? t("devices.zwave.security_none") : (n.security ?? t("common.state.unknown"))}
                     </span>
                   )}
                 </Table.Cell>
@@ -359,11 +365,11 @@ function NodeTable(props: { nodes: () => ZwaveNode[]; onAction: (n: ZwaveNode, k
                   {n.ready ? (
                     <span class="flex items-center gap-1 text-success">
                       <Icon icon={CircleCheck} size={14} />
-                      Complete
+                      {t("devices.zwave.interview_complete")}
                     </span>
                   ) : (
                     <Chip size="sm" variant="soft" color="accent">
-                      {n.interview_stage || "Pending"}
+                      {n.interview_stage || t("common.state.pending")}
                     </Chip>
                   )}
                 </Table.Cell>
@@ -373,29 +379,29 @@ function NodeTable(props: { nodes: () => ZwaveNode[]; onAction: (n: ZwaveNode, k
                 <Table.Cell>
                   {n.is_controller ? null : (
                     <Dropdown>
-                      <Tip label="Device actions">
-                        <Button size="sm" variant="ghost" isIconOnly aria-label={`Actions for ${n.name}`}>
+                      <Tip label={t("devices.zigbee.device_actions")}>
+                        <Button size="sm" variant="ghost" isIconOnly aria-label={t("devices.integration.actions_for", { name: n.name })}>
                           <Icon icon={EllipsisVertical} size={16} />
                         </Button>
                       </Tip>
-                      <Dropdown.Menu aria-label="Node actions" onAction={(key: string | number) => props.onAction(n, String(key))}>
-                        <Dropdown.Item id="config" textValue="Configure">
-                          Configuration parameters
+                      <Dropdown.Menu aria-label={t("devices.zwave.node_actions")} onAction={(key: string | number) => props.onAction(n, String(key))}>
+                        <Dropdown.Item id="config" textValue={t("devices.zwave.config_params")}>
+                          {t("devices.zwave.config_params")}
                         </Dropdown.Item>
-                        <Dropdown.Item id="rename" textValue="Rename">
-                          Rename
+                        <Dropdown.Item id="rename" textValue={t("devices.zigbee.rename")}>
+                          {t("devices.zigbee.rename")}
                         </Dropdown.Item>
-                        <Dropdown.Item id="ping" textValue="Ping">
-                          Ping
+                        <Dropdown.Item id="ping" textValue={t("devices.matter.ping")}>
+                          {t("devices.matter.ping")}
                         </Dropdown.Item>
-                        <Dropdown.Item id="refresh" textValue="Re-interview">
-                          Re-interview
+                        <Dropdown.Item id="refresh" textValue={t("devices.matter.reinterview")}>
+                          {t("devices.matter.reinterview")}
                         </Dropdown.Item>
-                        <Dropdown.Item id="heal" textValue="Rebuild routes">
-                          Rebuild routes
+                        <Dropdown.Item id="heal" textValue={t("devices.zwave.heal")}>
+                          {t("devices.zwave.heal")}
                         </Dropdown.Item>
-                        <Dropdown.Item id="remove_failed" textValue="Remove failed node" variant="danger" isDisabled={n.status !== "dead"}>
-                          Remove failed node
+                        <Dropdown.Item id="remove_failed" textValue={t("devices.zwave.remove_failed_node")} variant="danger" isDisabled={n.status !== "dead"}>
+                          {t("devices.zwave.remove_failed_node")}
                         </Dropdown.Item>
                       </Dropdown.Menu>
                     </Dropdown>
@@ -412,12 +418,13 @@ function NodeTable(props: { nodes: () => ZwaveNode[]; onAction: (n: ZwaveNode, k
 
 // ---------------------------------------------------------------- inclusion
 
-const STRATEGIES: { value: ZwaveStrategy; label: string; description: string }[] = [
-  { value: "default", label: "Default (recommended)", description: "S2 when the device supports it, else S0 for locks, else no encryption." },
-  { value: "s2", label: "Security S2", description: "Fail unless the device supports S2." },
-  { value: "s0", label: "Security S0 (legacy)", description: "Older secure devices; slower and chattier than S2." },
-  { value: "insecure", label: "No encryption", description: "For devices that misbehave with security." },
-];
+/** Inclusion strategies with translated labels (call while rendering). */
+const strategies = (): { value: ZwaveStrategy; label: string; description: string }[] =>
+  (["default", "s2", "s0", "insecure"] as const).map((value) => ({
+    value,
+    label: t(`devices.zwave.strategy.${value}`),
+    description: t(`devices.zwave.strategy.${value}_hint`),
+  }));
 
 function AddDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: string; inclusion: () => ZwaveInclusion; refresh: () => Promise<void> }) {
   const strategy = signal<string | null>("default");
@@ -445,21 +452,21 @@ function AddDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: str
   });
 
   async function start(): Promise<void> {
-    await attempt(() => zwaveApi.beginInclusion(props.entry, (strategy() ?? "default") as ZwaveStrategy), "Could not start inclusion", undefined, starting);
+    await attempt(() => zwaveApi.beginInclusion(props.entry, (strategy() ?? "default") as ZwaveStrategy), t("devices.zwave.include_start_failed"), undefined, starting);
     await props.refresh();
   }
   async function stop(): Promise<void> {
-    await attempt(() => zwaveApi.stopInclusion(props.entry), "Could not stop inclusion");
+    await attempt(() => zwaveApi.stopInclusion(props.entry), t("devices.zwave.include_stop_failed"));
     await props.refresh();
   }
   async function grant(): Promise<void> {
     const i = inc();
     if (i.state !== "grant_security_classes") return;
-    await attempt(() => zwaveApi.grant(props.entry, granted().map(Number), i.client_side_auth), "Could not grant security classes", undefined, sending);
+    await attempt(() => zwaveApi.grant(props.entry, granted().map(Number), i.client_side_auth), t("devices.zwave.grant_failed"), undefined, sending);
     await props.refresh();
   }
   async function sendPin(): Promise<void> {
-    await attempt(() => zwaveApi.validateDsk(props.entry, pin().trim()), "PIN rejected", undefined, sending);
+    await attempt(() => zwaveApi.validateDsk(props.entry, pin().trim()), t("devices.zwave.pin_rejected"), undefined, sending);
     await props.refresh();
   }
   async function again(): Promise<void> {
@@ -490,40 +497,38 @@ function AddDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: str
         <Modal.Icon class="bg-accent-soft text-accent-soft-foreground">
           <Icon icon={Plus} size={20} />
         </Modal.Icon>
-        <Modal.Heading>Add Z-Wave device</Modal.Heading>
+        <Modal.Heading>{t("devices.zwave.add_title")}</Modal.Heading>
       </Modal.Header>
       <Modal.Body class="flex flex-col gap-4">
         <Switch>
           <Match when={view() === "choose"}>
-            <RadioGroup variant={FIELD} label="Security" value={strategy} items={STRATEGIES} />
+            <RadioGroup variant={FIELD} label={t("devices.zwave.security")} value={strategy} items={strategies()} />
           </Match>
           <Match when={view() === "waiting"}>
             <div class="flex items-center gap-3">
               <Spinner size="sm" />
               <div>
-                <p class="font-medium text-foreground">Inclusion mode is on</p>
-                <p class="text-sm text-muted">
-                  Put the device in inclusion (pairing) mode now, usually a button press or triple-click. It times out after a minute.
-                </p>
+                <p class="font-medium text-foreground">{t("devices.zwave.inclusion_on")}</p>
+                <p class="text-sm text-muted">{t("devices.zwave.inclusion_hint")}</p>
               </div>
             </div>
           </Match>
           <Match when={view() === "working"}>
             <div class="flex items-center gap-3">
               <Spinner size="sm" />
-              <p class="text-sm text-muted">{inc().state === "securing" ? "Exchanging security keys…" : "Device found, adding it to the network…"}</p>
+              <p class="text-sm text-muted">{inc().state === "securing" ? t("devices.zwave.securing") : t("devices.zwave.node_found")}</p>
             </div>
           </Match>
           <Match when={view() === "grant_security_classes"}>
-            <p class="text-sm text-muted">The device asks for these security classes. Grant the highest it supports unless it misbehaves.</p>
-            <CheckboxGroup variant={FIELD} label="Grant" items={grantItems()} value={() => granted()} onChange={(v: string[]) => granted.set(v)} />
+            <p class="text-sm text-muted">{t("devices.zwave.grant_hint")}</p>
+            <CheckboxGroup variant={FIELD} label={t("devices.zwave.grant")} items={grantItems()} value={() => granted()} onChange={(v: string[]) => granted.set(v)} />
           </Match>
           <Match when={view() === "validate_dsk"}>
             <div class="flex items-start gap-3">
               <Icon icon={KeyRound} size={20} class="mt-0.5 shrink-0 text-accent" />
-              <p class="text-sm text-muted">Enter the first five digits of the device's DSK (the underlined PIN on the label or QR sticker).</p>
+              <p class="text-sm text-muted">{t("devices.zwave.dsk_hint")}</p>
             </div>
-            <div class="flex items-end gap-2">
+            <div class="flex items-end gap-2" dir="ltr">
               <TextField variant={FIELD} label="PIN" value={pin} inputMode="numeric" maxLength={5} placeholder="12345" autoFocus class="w-28" />
               <span class="min-w-0 break-all pb-2 font-mono text-sm text-muted">-{dskTail()}</span>
             </div>
@@ -536,17 +541,15 @@ function AddDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: str
                 <div class="flex flex-col gap-3">
                   <div class="flex items-center gap-2 text-success">
                     <Icon icon={CircleCheck} size={20} />
-                    <span class="font-medium">Node {i.node_id} added</span>
+                    <span class="font-medium">{t("devices.zwave.node_added", { node: i.node_id })}</span>
                   </div>
-                  <p class="text-sm text-muted">
-                    The interview continues in the background; entities appear when it completes. Battery devices may need a wake-up.
-                  </p>
+                  <p class="text-sm text-muted">{t("devices.zwave.added_hint")}</p>
                   {i.low_security && (
                     <Alert status="warning">
                       <Alert.Indicator />
                       <Alert.Content>
-                        <Alert.Title>Added with lower security than requested</Alert.Title>
-                        <Alert.Description>{i.low_security_reason ?? "Security bootstrapping failed."}</Alert.Description>
+                        <Alert.Title>{t("devices.zwave.low_security")}</Alert.Title>
+                        <Alert.Description>{i.low_security_reason ?? t("devices.zwave.bootstrap_failed")}</Alert.Description>
                       </Alert.Content>
                     </Alert>
                   )}
@@ -558,7 +561,7 @@ function AddDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: str
             <Alert status="danger">
               <Alert.Indicator />
               <Alert.Content>
-                <Alert.Title>Inclusion failed</Alert.Title>
+                <Alert.Title>{t("devices.zwave.inclusion_failed")}</Alert.Title>
                 <Alert.Description>
                   {(() => {
                     const i = inc();
@@ -574,39 +577,39 @@ function AddDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: str
         <Switch>
           <Match when={view() === "choose"}>
             <Button variant="tertiary" slot="close">
-              Cancel
+              {t("common.action.cancel")}
             </Button>
             <Button variant="primary" isPending={starting()} onPress={() => void start()}>
-              Start inclusion
+              {t("devices.zwave.start_inclusion")}
             </Button>
           </Match>
           <Match when={view() === "waiting" || view() === "working"}>
             <Button variant="secondary" onPress={() => void stop()}>
-              Cancel inclusion
+              {t("devices.zwave.cancel_inclusion")}
             </Button>
           </Match>
           <Match when={view() === "grant_security_classes"}>
             <Button variant="tertiary" onPress={() => void stop()}>
-              Cancel
+              {t("common.action.cancel")}
             </Button>
             <Button variant="primary" isPending={sending()} onPress={() => void grant()}>
-              Grant
+              {t("devices.zwave.grant")}
             </Button>
           </Match>
           <Match when={view() === "validate_dsk"}>
             <Button variant="tertiary" onPress={() => void stop()}>
-              Cancel
+              {t("common.action.cancel")}
             </Button>
             <Button variant="primary" isPending={sending()} isDisabled={!/^\d{5}$/.test(pin().trim())} onPress={() => void sendPin()}>
-              Submit PIN
+              {t("devices.zwave.submit_pin")}
             </Button>
           </Match>
           <Match when={view() === "added" || view() === "failed"}>
             <Button variant="tertiary" onPress={() => void again()}>
-              Add another
+              {t("devices.integration.add_another")}
             </Button>
             <Button variant="primary" slot="close">
-              Done
+              {t("common.action.done")}
             </Button>
           </Match>
         </Switch>
@@ -620,7 +623,7 @@ function RemoveDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: 
   clientEffect(() => {
     if (props.open()) {
       if (untrack(inc).state === "idle" || untrack(inc).state === "removed") {
-        void attempt(() => zwaveApi.beginExclusion(props.entry), "Could not start exclusion").then(props.refresh);
+        void attempt(() => zwaveApi.beginExclusion(props.entry), t("devices.zwave.exclude_start_failed")).then(props.refresh);
       }
     } else if (untrack(inc).state === "excluding") {
       void zwaveApi.stopExclusion(props.entry).then(props.refresh);
@@ -634,7 +637,7 @@ function RemoveDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: 
         <Modal.Icon class="bg-danger-soft text-danger">
           <Icon icon={Minus} size={20} />
         </Modal.Icon>
-        <Modal.Heading>Remove Z-Wave device</Modal.Heading>
+        <Modal.Heading>{t("devices.zwave.remove_title")}</Modal.Heading>
       </Modal.Header>
       <Modal.Body>
         {() => {
@@ -643,20 +646,20 @@ function RemoveDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: 
             return (
               <div class="flex items-center gap-2 text-success">
                 <Icon icon={CircleCheck} size={20} />
-                <span class="font-medium">Node {i.node_id} removed</span>
+                <span class="font-medium">{t("devices.zwave.node_removed", { node: i.node_id })}</span>
               </div>
             );
           return (
             <div class="flex items-center gap-3">
               <Spinner size="sm" />
-              <p class="text-sm text-muted">Exclusion mode is on. Put the device in exclusion mode (usually the same button sequence as pairing).</p>
+              <p class="text-sm text-muted">{t("devices.zwave.exclusion_hint")}</p>
             </div>
           );
         }}
       </Modal.Body>
       <Modal.Footer>
         <Button variant="secondary" slot="close">
-          {inc().state === "removed" ? "Done" : "Cancel"}
+          {inc().state === "removed" ? t("common.action.done") : t("common.action.cancel")}
         </Button>
       </Modal.Footer>
     </Modal.Content>
@@ -693,7 +696,7 @@ function ConfigDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: 
         <Modal.Icon class="bg-default text-foreground">
           <Icon icon={SlidersHorizontal} size={20} />
         </Modal.Icon>
-        <Modal.Heading>Configuration · {props.node()?.name ?? ""}</Modal.Heading>
+        <Modal.Heading>{t("devices.zwave.config_title", { name: props.node()?.name ?? "" })}</Modal.Heading>
       </Modal.Header>
       <Modal.Body class="flex flex-col gap-3">
         {() =>
@@ -701,7 +704,7 @@ function ConfigDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: 
             <Alert status="warning">
               <Alert.Indicator />
               <Alert.Content>
-                <Alert.Description>The device is asleep: changes are queued and applied when it wakes up.</Alert.Description>
+                <Alert.Description>{t("devices.zwave.asleep_hint")}</Alert.Description>
               </Alert.Content>
             </Alert>
           ) : null
@@ -709,8 +712,8 @@ function ConfigDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: 
         {() => {
           if (error()) return <LoadError message={error() ?? ""} onRetry={() => void load()} />;
           const list = params();
-          if (!list) return <Loading label="Loading parameters…" />;
-          if (!list.length) return <p class="text-sm text-muted">This device has no configuration parameters (or its interview is not complete).</p>;
+          if (!list) return <Loading label={t("devices.zwave.params_loading")} />;
+          if (!list.length) return <p class="text-sm text-muted">{t("devices.zwave.no_params")}</p>;
           return (
             <For each={() => params() ?? []} by={(p) => p.key}>
               {(p) => <ParamRow param={p} entry={props.entry} nodeId={props.node()?.node_id ?? 0} onSaved={() => void load()} />}
@@ -720,7 +723,7 @@ function ConfigDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: 
       </Modal.Body>
       <Modal.Footer>
         <Button variant="secondary" slot="close">
-          Close
+          {t("common.action.close")}
         </Button>
       </Modal.Footer>
     </Modal.Content>
@@ -742,24 +745,24 @@ function ParamRow(props: { param: () => ZwaveConfigParam; entry: string; nodeId:
   async function save(): Promise<void> {
     const ok = await attempt(
       () => zwaveApi.setConfig(props.entry, props.nodeId, p().parameter, p().bitmask, Number(value())),
-      `Could not set ${p().label}`,
-      `${p().label} set`,
+      t("devices.zwave.param_failed", { name: p().label }),
+      t("devices.zwave.param_set", { name: p().label }),
       saving,
     );
     if (ok !== undefined) props.onSaved();
   }
   const range = () => {
     const parts = [];
-    if (p().min !== null && p().max !== null) parts.push(`${p().min}–${p().max}`);
+    if (p().min !== null && p().max !== null) parts.push(`${formatNumber(p().min as number, 6)}–${formatNumber(p().max as number, 6)}`);
     if (p().unit) parts.push(p().unit);
-    if (p().default !== null && p().default !== undefined) parts.push(`default ${String(p().default)}`);
+    if (p().default !== null && p().default !== undefined) parts.push(t("devices.zwave.param_default", { value: String(p().default) }));
     return parts.join(" · ");
   };
   return (
     <div class="flex flex-col gap-2 rounded-xl border border-separator p-3 sm:flex-row sm:items-end">
       <div class="min-w-0 flex-1">
         <p class="text-sm font-medium text-foreground">
-          <span class="mr-1 font-mono text-xs text-muted">
+          <span class="me-1 font-mono text-xs text-muted">
             #{String(p().parameter)}
             {p().bitmask !== null ? `/${String(p().bitmask)}` : ""}
           </span>
@@ -789,7 +792,7 @@ function ParamRow(props: { param: () => ZwaveConfigParam; entry: string; nodeId:
           isDisabled={!p().writeable || !dirty() || invalid() || value() === ""}
           onPress={() => void save()}
         >
-          Set
+          {t("devices.zwave.set")}
         </Button>
       </div>
     </div>

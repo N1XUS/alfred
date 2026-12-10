@@ -1,5 +1,6 @@
 // "Add device" dialog for Zigbee2MQTT: opens pairing (permit_join), shows the countdown and a live list of devices
 // joining / being interviewed, fed by `zigbee2mqtt_event` WebSocket events while the dialog is open.
+// i18n: strict
 import { Icon } from "@rivetjs/kit/icon";
 import { signal, type Signal } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
@@ -13,6 +14,7 @@ import { attempt } from "../api/store.ts";
 import { connection } from "../api/ws.ts";
 import { PERMIT_JOIN_MAX, refreshZigbee, zigbeeApi, type Z2mLiveEvent } from "../api/zigbee.ts";
 import { mmss } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import { onHubEvent } from "./live.tsx";
 
 type JoinStatus = "joined" | "interviewing" | "successful" | "failed";
@@ -74,13 +76,13 @@ export function ZigbeePairingDialog(props: { open: Signal<boolean>; remaining: (
   );
 
   async function stopAndClose(): Promise<void> {
-    await attempt(() => zigbeeApi.permitJoin(0), "Could not stop pairing", "Pairing stopped");
+    await attempt(() => zigbeeApi.permitJoin(0), t("devices.zigbee.pair.stop_failed"), t("devices.zigbee.pair.stopped"));
     void refreshZigbee();
     props.open.set(false);
   }
 
   async function restart(): Promise<void> {
-    await attempt(() => zigbeeApi.permitJoin(PERMIT_JOIN_MAX), "Could not start pairing");
+    await attempt(() => zigbeeApi.permitJoin(PERMIT_JOIN_MAX), t("devices.zigbee.pair.start_failed"));
     void refreshZigbee();
   }
 
@@ -90,7 +92,7 @@ export function ZigbeePairingDialog(props: { open: Signal<boolean>; remaining: (
         <Modal.Icon class="bg-accent-soft text-accent-soft-foreground">
           <Icon icon={Radio} size={20} />
         </Modal.Icon>
-        <Modal.Heading>Add Zigbee devices</Modal.Heading>
+        <Modal.Heading>{t("devices.zigbee.pair.title")}</Modal.Heading>
       </Modal.Header>
       <Modal.Body class="flex flex-col gap-4">
         {() =>
@@ -98,30 +100,30 @@ export function ZigbeePairingDialog(props: { open: Signal<boolean>; remaining: (
             <div class="flex items-center gap-4 rounded-xl bg-accent-soft p-4 text-accent-soft-foreground">
               <Spinner size="md" />
               <div class="min-w-0 flex-1">
-                <p class="font-medium">Pairing is open</p>
-                <p class="text-sm opacity-80">Put the device in pairing mode (usually a long press or a reset).</p>
+                <p class="font-medium">{t("devices.zigbee.pair.open")}</p>
+                <p class="text-sm opacity-80">{t("devices.zigbee.pair.open_hint")}</p>
               </div>
-              <span class="font-mono text-2xl font-semibold tabular-nums">{mmss(props.remaining())}</span>
+              <span class="font-mono text-2xl font-semibold tabular-nums" dir="ltr">{mmss(props.remaining())}</span>
             </div>
           ) : (
             <div class="flex items-center gap-4 rounded-xl bg-default p-4">
               <Icon icon={TimerOff} size={22} class="text-muted" />
               <div class="min-w-0 flex-1">
-                <p class="font-medium text-foreground">Pairing is closed</p>
-                <p class="text-sm text-muted">New devices cannot join right now.</p>
+                <p class="font-medium text-foreground">{t("devices.zigbee.pair.closed")}</p>
+                <p class="text-sm text-muted">{t("devices.zigbee.pair.closed_hint")}</p>
               </div>
               <Button size="sm" variant="secondary" onPress={() => void restart()}>
-                Open again
+                {t("devices.zigbee.pair.open_again")}
               </Button>
             </div>
           )
         }
         <div>
-          <p class="mb-2 text-sm font-semibold text-foreground">New devices</p>
+          <p class="mb-2 text-sm font-semibold text-foreground">{t("devices.zigbee.pair.new_devices")}</p>
           {() =>
             joined().length === 0 ? (
               <p class="rounded-xl border border-dashed border-separator px-4 py-6 text-center text-sm text-muted">
-                Waiting for devices… they appear here as soon as they join.
+                {t("devices.zigbee.pair.waiting")}
               </p>
             ) : null
           }
@@ -152,22 +154,22 @@ export function ZigbeePairingDialog(props: { open: Signal<boolean>; remaining: (
                     if (s === "successful")
                       return d().supported === false ? (
                         <Chip size="sm" variant="soft" color="warning">
-                          Unsupported
+                          {t("devices.zigbee.pair.unsupported")}
                         </Chip>
                       ) : (
                         <Chip size="sm" variant="soft" color="success">
-                          Ready
+                          {t("devices.zigbee.pair.ready")}
                         </Chip>
                       );
                     if (s === "failed")
                       return (
                         <Chip size="sm" variant="soft" color="danger">
-                          Interview failed
+                          {t("devices.zigbee.pair.interview_failed")}
                         </Chip>
                       );
                     return (
                       <Chip size="sm" variant="soft" color="accent">
-                        {s === "joined" ? "Joined" : "Interviewing…"}
+                        {s === "joined" ? t("devices.zigbee.pair.joined") : t("devices.zigbee.pair.interviewing")}
                       </Chip>
                     );
                   }}
@@ -181,8 +183,8 @@ export function ZigbeePairingDialog(props: { open: Signal<boolean>; remaining: (
             <Alert status="warning">
               <Alert.Indicator />
               <Alert.Content>
-                <Alert.Title>Live updates paused</Alert.Title>
-                <Alert.Description>Not connected to the hub; new devices will show in the list once it reconnects.</Alert.Description>
+                <Alert.Title>{t("devices.zigbee.pair.paused")}</Alert.Title>
+                <Alert.Description>{t("devices.zigbee.pair.paused_hint")}</Alert.Description>
               </Alert.Content>
             </Alert>
           ) : null
@@ -192,11 +194,11 @@ export function ZigbeePairingDialog(props: { open: Signal<boolean>; remaining: (
         {() =>
           props.remaining() > 0 ? (
             <Button variant="tertiary" onPress={() => void stopAndClose()}>
-              Stop pairing
+              {t("devices.zigbee.pair.stop")}
             </Button>
           ) : null
         }
-        <Button slot="close">{props.remaining() > 0 ? "Close (keep pairing)" : "Done"}</Button>
+        <Button slot="close">{props.remaining() > 0 ? t("devices.zigbee.pair.close_keep") : t("common.action.done")}</Button>
       </Modal.Footer>
     </Modal.Content>
   );
@@ -204,7 +206,7 @@ export function ZigbeePairingDialog(props: { open: Signal<boolean>; remaining: (
 
 /** Open pairing for the maximum duration (toasts on failure). */
 export function startPairing(): Promise<unknown> {
-  return attempt(() => zigbeeApi.permitJoin(PERMIT_JOIN_MAX), "Could not start pairing").then((r) => {
+  return attempt(() => zigbeeApi.permitJoin(PERMIT_JOIN_MAX), t("devices.zigbee.pair.start_failed")).then((r) => {
     void refreshZigbee();
     return r;
   });

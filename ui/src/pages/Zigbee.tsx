@@ -1,5 +1,6 @@
 // Zigbee2MQTT: bridge status + pairing, device table with per-device actions (rename, reconfigure, interview, OTA,
 // remove) and an on-demand network map. Live: re-fetches on every `zigbee2mqtt_updated` WebSocket event.
+// i18n: strict
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, Match, Show, Switch } from "@rivetjs/runtime/dom";
@@ -23,7 +24,9 @@ import { Empty, FIELD, FIELD_CLASS, LoadError, Loading, PageHeader, Panel } from
 import { confirm } from "../components/confirm.tsx";
 import { ZigbeeNetworkMap } from "../components/ZigbeeNetworkMap.tsx";
 import { startPairing, ZigbeePairingDialog } from "../components/ZigbeePairing.tsx";
-import { mmss, now, relativeTime } from "../lib/format.ts";
+import { formatNumber, mmss, now, relativeTime } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
+import { zigbeeTypeLabel } from "../components/ZigbeeNetworkMap.tsx";
 import { navigate } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
 import { onHubEvent, ticker } from "../components/live.tsx";
@@ -89,8 +92,8 @@ export function Zigbee(_props: Record<string, never> = {}) {
   const tick = ticker(1000, () => !!permitEnd());
   const remaining = computed(() => {
     const end = permitEnd();
-    const t = tick();
-    return end && t ? Math.max(0, Math.ceil((end - t) / 1000)) : 0;
+    const at = tick();
+    return end && at ? Math.max(0, Math.ceil((end - at) / 1000)) : 0;
   });
 
   // ---------- table ----------
@@ -126,7 +129,11 @@ export function Zigbee(_props: Record<string, never> = {}) {
   const permitBusy = signal(false);
   async function permit(duration: number): Promise<void> {
     permitBusy.set(true);
-    await attempt(() => zigbeeApi.permitJoin(duration), duration ? "Could not start pairing" : "Could not stop pairing", duration ? undefined : "Pairing stopped");
+    await attempt(
+      () => zigbeeApi.permitJoin(duration),
+      duration ? t("devices.zigbee.pair.start_failed") : t("devices.zigbee.pair.stop_failed"),
+      duration ? undefined : t("devices.zigbee.pair.stopped"),
+    );
     await refreshZigbee();
     permitBusy.set(false);
   }
@@ -144,10 +151,15 @@ export function Zigbee(_props: Record<string, never> = {}) {
   const removeBusy = signal(false);
 
   async function rename(): Promise<void> {
-    const t = renameTarget();
+    const target = renameTarget();
     const name = renameName().trim();
-    if (!t || !name) return;
-    const ok = await attempt(() => zigbeeApi.rename(t.name, name, renameEntities()), `Could not rename ${t.name}`, `Renamed to ${name}`, renameBusy);
+    if (!target || !name) return;
+    const ok = await attempt(
+      () => zigbeeApi.rename(target.name, name, renameEntities()),
+      t("devices.zigbee.rename_failed", { name: target.name }),
+      t("devices.zigbee.renamed", { name }),
+      renameBusy,
+    );
     if (ok !== undefined) {
       renameOpen.set(false);
       void refreshZigbee();
@@ -155,9 +167,14 @@ export function Zigbee(_props: Record<string, never> = {}) {
   }
 
   async function remove(): Promise<void> {
-    const t = removeTarget();
-    if (!t) return;
-    const ok = await attempt(() => zigbeeApi.remove(t.name, removeForce()), `Could not remove ${t.name}`, `${t.name} removed`, removeBusy);
+    const target = removeTarget();
+    if (!target) return;
+    const ok = await attempt(
+      () => zigbeeApi.remove(target.name, removeForce()),
+      t("devices.zigbee.remove_failed", { name: target.name }),
+      t("devices.zigbee.removed", { name: target.name }),
+      removeBusy,
+    );
     if (ok !== undefined) {
       removeOpen.set(false);
       void refreshZigbee();
@@ -173,30 +190,30 @@ export function Zigbee(_props: Record<string, never> = {}) {
         renameOpen.set(true);
         return;
       case "reconfigure":
-        await attempt(() => zigbeeApi.reconfigure(row.name), `Could not reconfigure ${row.name}`, `${row.name} reconfigured`);
+        await attempt(() => zigbeeApi.reconfigure(row.name), t("devices.zigbee.reconfigure_failed", { name: row.name }), t("devices.zigbee.reconfigured", { name: row.name }));
         return;
       case "interview":
-        await attempt(() => zigbeeApi.interview(row.name), `Interview of ${row.name} failed`, `${row.name} interviewed`);
+        await attempt(() => zigbeeApi.interview(row.name), t("devices.zigbee.interview_failed", { name: row.name }), t("devices.zigbee.interviewed", { name: row.name }));
         void refreshZigbee();
         return;
       case "ota_check": {
-        const r = await attempt(() => zigbeeApi.otaCheck(row.name), `Update check for ${row.name} failed`);
+        const r = await attempt(() => zigbeeApi.otaCheck(row.name), t("devices.zigbee.ota_check_failed", { name: row.name }));
         if (r) {
-          if (r.updateAvailable) toast.success(`Firmware update available for ${row.name}`);
-          else toast(`${row.name} is up to date`);
+          if (r.updateAvailable) toast.success(t("devices.zigbee.ota_available", { name: row.name }));
+          else toast(t("devices.zigbee.ota_current", { name: row.name }));
           void refreshZigbee();
         }
         return;
       }
       case "ota_update": {
         const ok = await confirm({
-          title: `Update ${row.name}?`,
-          body: "The firmware is sent over Zigbee and can take 10-30 minutes. Keep the device powered and in range until it finishes.",
-          confirmLabel: "Update firmware",
+          title: t("devices.zigbee.ota_q", { name: row.name }),
+          body: t("devices.zigbee.ota_body"),
+          confirmLabel: t("devices.zigbee.ota_update"),
           danger: false,
         });
         if (!ok) return;
-        await attempt(() => zigbeeApi.otaUpdate(row.name), `Could not start the update of ${row.name}`, `Updating ${row.name}…`);
+        await attempt(() => zigbeeApi.otaUpdate(row.name), t("devices.zigbee.ota_failed", { name: row.name }), t("devices.zigbee.ota_updating", { name: row.name }));
         void refreshZigbee();
         return;
       }
@@ -215,12 +232,12 @@ export function Zigbee(_props: Record<string, never> = {}) {
     <div>
       <PageHeader
         title="Zigbee"
-        subtitle="Zigbee2MQTT bridge, devices and network"
+        subtitle={t("devices.zigbee.subtitle")}
         actions={
           configured() ? (
             <Button variant="primary" onPress={() => void openPairing()} isDisabled={!bridgeOnline()}>
               <Icon icon={Plus} size={16} />
-              Add device
+              {t("devices.zigbee.add_device")}
             </Button>
           ) : null
         }
@@ -230,16 +247,16 @@ export function Zigbee(_props: Record<string, never> = {}) {
           <LoadError message={zigbeeError() ?? ""} onRetry={() => void refreshZigbee()} />
         </Match>
         <Match when={loadState() === "loading"}>
-          <Loading label="Loading Zigbee2MQTT…" />
+          <Loading label={t("devices.zigbee.loading")} />
         </Match>
         <Match when={loadState() === "unconfigured"}>
             <Empty
               icon={RadioTower}
-              title="Zigbee2MQTT is not set up"
-              description="Add the Zigbee2MQTT integration on the Integrations page. It uses your MQTT broker connection, so set up MQTT first."
+              title={t("devices.zigbee.not_set_up")}
+              description={t("devices.zigbee.not_set_up_hint")}
               action={
                 <Button variant="primary" onPress={() => navigate("/integrations")}>
-                  Go to Integrations
+                  {t("devices.zigbee.go_integrations")}
                 </Button>
               }
             />
@@ -251,8 +268,8 @@ export function Zigbee(_props: Record<string, never> = {}) {
               <Alert status="warning">
                 <Alert.Indicator />
                 <Alert.Content>
-                  <Alert.Title>MQTT broker disconnected</Alert.Title>
-                  <Alert.Description>Alfred cannot reach the MQTT broker; bridge data may be stale.</Alert.Description>
+                  <Alert.Title>{t("devices.zigbee.mqtt_down")}</Alert.Title>
+                  <Alert.Description>{t("devices.zigbee.mqtt_down_hint")}</Alert.Description>
                 </Alert.Content>
               </Alert>
             )}
@@ -264,39 +281,37 @@ export function Zigbee(_props: Record<string, never> = {}) {
               onStop={() => void permit(0)}
             />
             <Tabs class="w-full">
-              <Tabs.List aria-label="Zigbee sections">
-                <Tabs.Tab id="devices">Devices</Tabs.Tab>
-                <Tabs.Tab id="map">Network map</Tabs.Tab>
+              <Tabs.List aria-label={t("devices.zigbee.sections")}>
+                <Tabs.Tab id="devices">{t("devices.zigbee.tab_devices")}</Tabs.Tab>
+                <Tabs.Tab id="map">{t("devices.zigbee.tab_map")}</Tabs.Tab>
               </Tabs.List>
               <Tabs.Panel id="devices" class="pt-4">
                 <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-                  <SearchField class={`w-full sm:max-w-sm ${FIELD_CLASS.searchField}`} value={query} aria-label="Search devices">
+                  <SearchField class={`w-full sm:max-w-sm ${FIELD_CLASS.searchField}`} value={query} aria-label={t("devices.bt.search")}>
                     <SearchField.Group>
                       <SearchField.SearchIcon />
-                      <SearchField.Input placeholder="Search name, model, vendor or IEEE…" />
+                      <SearchField.Input placeholder={t("devices.zigbee.search_placeholder")} />
                       <SearchField.ClearButton />
                     </SearchField.Group>
                   </SearchField>
-                  <span class="text-sm text-muted">
-                    {filtered().length} of {rows().length} devices
-                  </span>
+                  <span class="text-sm text-muted">{t("devices.bt.count", { shown: filtered().length, n: rows().length })}</span>
                 </div>
                 <Switch>
                   <Match when={listView() === "empty"}>
                     <Empty
                       icon={Radio}
-                      title="No devices yet"
-                      description="Start pairing and put a device in pairing mode to add it."
+                      title={t("devices.zigbee.none")}
+                      description={t("devices.zigbee.none_hint")}
                       action={
                         <Button variant="primary" onPress={() => void openPairing()}>
                           <Icon icon={Plus} size={16} />
-                          Add device
+                          {t("devices.zigbee.add_device")}
                         </Button>
                       }
                     />
                   </Match>
                   <Match when={listView() === "nomatch"}>
-                    <Empty icon={SearchX} title="No devices match" description="Try a different search." />
+                    <Empty icon={SearchX} title={t("devices.bt.no_match")} description={t("devices.zigbee.no_match_hint")} />
                   </Match>
                   <Match when={listView() === "table"}>
                     <DeviceTable rows={filtered} onAction={(row, key) => void onAction(row, key)} />
@@ -317,23 +332,23 @@ export function Zigbee(_props: Record<string, never> = {}) {
           <Modal.Icon class="bg-default text-foreground">
             <Icon icon={PencilLine} size={20} />
           </Modal.Icon>
-          <Modal.Heading>Rename device</Modal.Heading>
+          <Modal.Heading>{t("devices.zigbee.rename_title")}</Modal.Heading>
         </Modal.Header>
         <Modal.Body class="flex flex-col gap-4">
-          <TextField variant={FIELD} label="Friendly name" value={renameName} isRequired autoFocus />
+          <TextField variant={FIELD} label={t("devices.zigbee.friendly_name")} value={renameName} isRequired autoFocus />
           <Checkbox
             variant={FIELD}
             isSelected={renameEntities}
-            label="Also rename entities"
-            description="Update the entity IDs and names in Alfred to match the new name."
+            label={t("devices.zigbee.rename_entities")}
+            description={t("devices.zigbee.rename_entities_hint")}
           />
         </Modal.Body>
         <Modal.Footer>
           <Button variant="tertiary" slot="close">
-            Cancel
+            {t("common.action.cancel")}
           </Button>
           <Button variant="primary" isPending={renameBusy()} isDisabled={!renameName().trim() || renameName().trim() === renameTarget()?.name} onPress={() => void rename()}>
-            Rename
+            {t("devices.zigbee.rename")}
           </Button>
         </Modal.Footer>
       </Modal.Content>
@@ -343,23 +358,23 @@ export function Zigbee(_props: Record<string, never> = {}) {
           <AlertDialog.Dialog class="sm:max-w-[440px]">
             <AlertDialog.Header>
               <AlertDialog.Icon status="danger" />
-              <AlertDialog.Heading>Remove {removeTarget()?.name}?</AlertDialog.Heading>
+              <AlertDialog.Heading>{t("devices.zigbee.remove_q", { name: removeTarget()?.name ?? "" })}</AlertDialog.Heading>
             </AlertDialog.Header>
             <AlertDialog.Body class="flex flex-col gap-4">
-              <p class="text-sm text-muted">The device leaves the network and its entities are removed. To add it again, pair it anew.</p>
+              <p class="text-sm text-muted">{t("devices.zigbee.remove_body")}</p>
               <Checkbox
                 variant={FIELD}
                 isSelected={removeForce}
-                label="Force remove"
-                description="Only delete it from Zigbee2MQTT's database, without asking the device to leave (use for dead devices)."
+                label={t("devices.zigbee.force_remove")}
+                description={t("devices.zigbee.force_remove_hint")}
               />
             </AlertDialog.Body>
             <AlertDialog.Footer>
               <Button variant="tertiary" slot="close">
-                Cancel
+                {t("common.action.cancel")}
               </Button>
               <Button variant="danger" isPending={removeBusy()} onPress={() => void remove()}>
-                Remove
+                {t("common.action.remove")}
               </Button>
             </AlertDialog.Footer>
           </AlertDialog.Dialog>
@@ -380,24 +395,24 @@ function BridgeCard(props: { bridge: () => Z2mBridge | null; remaining: number; 
           </div>
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
-              <h2 class="text-lg font-semibold text-foreground">Zigbee2MQTT bridge</h2>
+              <h2 class="text-lg font-semibold text-foreground">{t("devices.zigbee.bridge")}</h2>
               {() => {
                 const s = b()?.state ?? "unknown";
                 return (
                   <Chip size="sm" variant="soft" color={s === "online" ? "success" : s === "offline" ? "danger" : "default"}>
-                    {s === "online" ? "Online" : s === "offline" ? "Offline" : "Unknown"}
+                    {s === "online" ? t("devices.zigbee.online") : s === "offline" ? t("devices.wifi.status.offline") : t("common.state.unknown")}
                   </Chip>
                 );
               }}
               {b()?.restart_required && (
                 <Chip size="sm" variant="soft" color="warning">
-                  Restart required
+                  {t("devices.zigbee.restart_required")}
                 </Chip>
               )}
             </div>
             <p class="text-sm text-muted">
-              Base topic <span class="font-mono">{b()?.base_topic ?? "–"}</span>
-              {b()?.version ? ` · v${b()?.version}` : ""}
+              {t("devices.zigbee.base_topic")} <span class="font-mono">{b()?.base_topic ?? "–"}</span>
+              {b()?.version ? ` · ${t("devices.store.version", { version: b()?.version ?? "" })}` : ""}
               {b()?.commit ? ` (${b()?.commit})` : ""}
             </p>
           </div>
@@ -406,7 +421,7 @@ function BridgeCard(props: { bridge: () => Z2mBridge | null; remaining: number; 
           {b()?.frontend_url && (
             <Button variant="secondary" size="sm" onPress={() => window.open(b()?.frontend_url ?? "", "_blank", "noopener")}>
               <Icon icon={ExternalLink} size={14} />
-              Zigbee2MQTT frontend
+              {t("devices.zigbee.frontend")}
             </Button>
           )}
           {() =>
@@ -414,17 +429,17 @@ function BridgeCard(props: { bridge: () => Z2mBridge | null; remaining: number; 
               <>
                 <span class="flex items-center gap-2 rounded-full bg-accent-soft px-3 py-1 text-sm font-medium text-accent-soft-foreground">
                   <Icon icon={Radio} size={14} />
-                  Pairing · <span class="font-mono tabular-nums">{mmss(props.remaining)}</span>
+                  {t("devices.zigbee.pairing")} · <span class="font-mono tabular-nums" dir="ltr">{mmss(props.remaining)}</span>
                 </span>
                 <Button variant="secondary" size="sm" isPending={props.busy} onPress={() => props.onStop()}>
                   <Icon icon={Square} size={14} />
-                  Stop
+                  {t("devices.plugin.stop")}
                 </Button>
               </>
             ) : (
               <Button variant="secondary" size="sm" isPending={props.busy} isDisabled={b()?.state !== "online"} onPress={() => props.onPermit()}>
                 <Icon icon={Radio} size={14} />
-                Permit join
+                {t("devices.zigbee.permit_join")}
               </Button>
             )
           }
@@ -432,19 +447,19 @@ function BridgeCard(props: { bridge: () => Z2mBridge | null; remaining: number; 
       </div>
       <dl class="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
         <div>
-          <dt class="text-xs text-muted">Coordinator</dt>
+          <dt class="text-xs text-muted">{t("devices.zigbee.type.coordinator")}</dt>
           <dd class="font-medium text-foreground">{b()?.coordinator?.type ?? "–"}</dd>
         </div>
         <div class="min-w-0">
-          <dt class="text-xs text-muted">IEEE address</dt>
+          <dt class="text-xs text-muted">{t("devices.zigbee.ieee")}</dt>
           <dd class="truncate font-mono text-foreground">{b()?.coordinator?.ieee_address ?? "–"}</dd>
         </div>
         <div class="min-w-0">
-          <dt class="text-xs text-muted">Firmware</dt>
+          <dt class="text-xs text-muted">{t("devices.device.firmware")}</dt>
           <dd class="truncate text-foreground">{b()?.coordinator?.revision ?? "–"}</dd>
         </div>
         <div>
-          <dt class="text-xs text-muted">Channel / PAN ID</dt>
+          <dt class="text-xs text-muted">{t("devices.zigbee.channel_pan")}</dt>
           <dd class="text-foreground">
             {b()?.network?.channel ?? "–"} / <span class="font-mono">{hex16(b()?.network?.pan_id)}</span>
           </dd>
@@ -467,19 +482,19 @@ function DeviceTable(props: { rows: () => Row[]; onAction: (row: Row, key: strin
   return untrack(() => (
     <Table>
       <Table.ScrollContainer>
-        <Table.Content aria-label="Zigbee devices" class="min-w-[960px]">
+        <Table.Content aria-label={t("devices.zigbee.devices_aria")} class="min-w-[960px]">
           <Table.Header>
             <Table.Column isRowHeader id="name">
-              Device
+              {t("devices.device.title")}
             </Table.Column>
-            <Table.Column id="type">Type</Table.Column>
-            <Table.Column id="lqi">LQI</Table.Column>
-            <Table.Column id="battery">Battery</Table.Column>
-            <Table.Column id="seen">Last seen</Table.Column>
-            <Table.Column id="status">Status</Table.Column>
-            <Table.Column id="ota">Firmware</Table.Column>
+            <Table.Column id="type">{t("devices.zigbee.col_type")}</Table.Column>
+            <Table.Column id="lqi">{"LQI" /* i18n-ignore */}</Table.Column>
+            <Table.Column id="battery">{t("devices.zigbee.col_battery")}</Table.Column>
+            <Table.Column id="seen">{t("devices.bt.last_seen")}</Table.Column>
+            <Table.Column id="status">{t("devices.zigbee.col_status")}</Table.Column>
+            <Table.Column id="ota">{t("devices.device.firmware")}</Table.Column>
             <Table.Column id="actions" class="w-12">
-              <span class="sr-only">Actions</span>
+              <span class="sr-only">{t("devices.zigbee.col_actions")}</span>
             </Table.Column>
           </Table.Header>
           <Table.Body items={items}>
@@ -495,7 +510,7 @@ function DeviceTable(props: { rows: () => Row[]; onAction: (row: Row, key: strin
                   </div>
                 </Table.Cell>
                 <Table.Cell>
-                  <span class="text-muted">{row.type === "EndDevice" ? "End device" : row.type}</span>
+                  <span class="text-muted">{zigbeeTypeLabel(row.type)}</span>
                 </Table.Cell>
                 <Table.Cell>
                   {row.lqi === null ? <span class="text-muted">–</span> : <span class={["font-mono tabular-nums", lqiColor(row.lqi)]}>{row.lqi}</span>}
@@ -506,7 +521,7 @@ function DeviceTable(props: { rows: () => Row[]; onAction: (row: Row, key: strin
                   ) : (
                     <span class={["flex items-center gap-1 tabular-nums", row.battery < 20 ? "text-danger" : "text-foreground"]}>
                       <Icon icon={row.battery < 20 ? BatteryLow : row.battery < 60 ? BatteryMedium : BatteryFull} size={16} />
-                      {row.battery}%
+                      {formatNumber(row.battery)}%
                     </span>
                   )}
                 </Table.Cell>
@@ -519,33 +534,37 @@ function DeviceTable(props: { rows: () => Row[]; onAction: (row: Row, key: strin
                   <div class="flex flex-wrap gap-1">
                     {row.availability === "offline" ? (
                       <Chip size="sm" variant="soft" color="danger">
-                        Offline
+                        {t("devices.wifi.status.offline")}
                       </Chip>
                     ) : row.availability === "online" ? (
                       <Chip size="sm" variant="soft" color="success">
-                        Online
+                        {t("devices.zigbee.online")}
                       </Chip>
                     ) : null}
                     {row.interview !== "SUCCESSFUL" && (
                       <Chip size="sm" variant="soft" color={row.interview === "FAILED" ? "danger" : "accent"}>
-                        {row.interview === "FAILED" ? "Interview failed" : row.interview === "IN_PROGRESS" ? "Interviewing" : "Interview pending"}
+                        {row.interview === "FAILED"
+                          ? t("devices.zigbee.pair.interview_failed")
+                          : row.interview === "IN_PROGRESS"
+                            ? t("devices.zigbee.pair.interviewing")
+                            : t("devices.zigbee.interview_pending")}
                       </Chip>
                     )}
                     {!row.supported && row.interview === "SUCCESSFUL" && (
                       <Chip size="sm" variant="soft" color="warning">
-                        Unsupported
+                        {t("devices.zigbee.pair.unsupported")}
                       </Chip>
                     )}
                     {row.disabled && (
                       <Chip size="sm" variant="soft">
-                        Disabled
+                        {t("devices.wifi.status.disabled")}
                       </Chip>
                     )}
                   </div>
                 </Table.Cell>
                 <Table.Cell>
                   {row.updateState === "updating" ? (
-                    <ProgressBar aria-label={`Updating ${row.name}`} class="w-28" size="sm" value={row.updateProgress ?? 0}>
+                    <ProgressBar aria-label={t("devices.zigbee.ota_updating", { name: row.name })} class="w-28" size="sm" value={row.updateProgress ?? 0}>
                       <ProgressBar.Output class="text-xs" />
                       <ProgressBar.Track>
                         <ProgressBar.Fill />
@@ -553,7 +572,7 @@ function DeviceTable(props: { rows: () => Row[]; onAction: (row: Row, key: strin
                     </ProgressBar>
                   ) : row.updateState === "available" ? (
                     <Chip size="sm" variant="soft" color="accent">
-                      Update available
+                      {t("devices.zigbee.update_available")}
                     </Chip>
                   ) : (
                     <span class="text-muted">–</span>
@@ -561,34 +580,34 @@ function DeviceTable(props: { rows: () => Row[]; onAction: (row: Row, key: strin
                 </Table.Cell>
                 <Table.Cell>
                   <Dropdown>
-                    <Tip label="Device actions">
-                      <Button size="sm" variant="ghost" isIconOnly aria-label={`Actions for ${row.name}`}>
+                    <Tip label={t("devices.zigbee.device_actions")}>
+                      <Button size="sm" variant="ghost" isIconOnly aria-label={t("devices.integration.actions_for", { name: row.name })}>
                         <Icon icon={EllipsisVertical} size={16} />
                       </Button>
                     </Tip>
-                    <Dropdown.Menu aria-label="Device actions" onAction={(key: string | number) => props.onAction(row, String(key))}>
-                      <Dropdown.Item id="rename" textValue="Rename">
-                        Rename
+                    <Dropdown.Menu aria-label={t("devices.zigbee.device_actions")} onAction={(key: string | number) => props.onAction(row, String(key))}>
+                      <Dropdown.Item id="rename" textValue={t("devices.zigbee.rename")}>
+                        {t("devices.zigbee.rename")}
                       </Dropdown.Item>
-                      <Dropdown.Item id="reconfigure" textValue="Reconfigure">
-                        Reconfigure
+                      <Dropdown.Item id="reconfigure" textValue={t("devices.integration.reconfigure")}>
+                        {t("devices.integration.reconfigure")}
                       </Dropdown.Item>
-                      <Dropdown.Item id="interview" textValue="Interview">
-                        Interview
+                      <Dropdown.Item id="interview" textValue={t("devices.zigbee.interview")}>
+                        {t("devices.zigbee.interview")}
                       </Dropdown.Item>
-                      <Dropdown.Item id="ota_check" textValue="Check for update">
-                        Check for firmware update
+                      <Dropdown.Item id="ota_check" textValue={t("devices.zigbee.ota_check")}>
+                        {t("devices.zigbee.ota_check")}
                       </Dropdown.Item>
-                      <Dropdown.Item id="ota_update" textValue="Update firmware" isDisabled={row.updateState !== "available"}>
-                        Update firmware
+                      <Dropdown.Item id="ota_update" textValue={t("devices.zigbee.ota_update")} isDisabled={row.updateState !== "available"}>
+                        {t("devices.zigbee.ota_update")}
                       </Dropdown.Item>
                       {row.frontendUrl ? (
-                        <Dropdown.Item id="frontend" textValue="Open in Zigbee2MQTT">
-                          Open in Zigbee2MQTT
+                        <Dropdown.Item id="frontend" textValue={t("devices.zigbee.open_frontend")}>
+                          {t("devices.zigbee.open_frontend")}
                         </Dropdown.Item>
                       ) : null}
-                      <Dropdown.Item id="remove" textValue="Remove" variant="danger">
-                        Remove
+                      <Dropdown.Item id="remove" textValue={t("common.action.remove")} variant="danger">
+                        {t("common.action.remove")}
                       </Dropdown.Item>
                     </Dropdown.Menu>
                   </Dropdown>

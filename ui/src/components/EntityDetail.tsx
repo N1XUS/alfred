@@ -1,4 +1,5 @@
 // Entity detail dialog: full controls, recent history and entity settings (name, area, icon, hidden).
+// i18n: strict
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { Button } from "@rivetjs/ui/button";
@@ -16,6 +17,7 @@ import { api } from "../api/client.ts";
 import { areas, devices, attempt, callService, domainOf, entityAreaId, entityName, isUnavailable, registryById, upsertRegistry, areaById } from "../api/store.ts";
 import { entity } from "../api/ws.ts";
 import { dateTime, formatState, isActive, isNumeric, relativeTime } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import { entityIcon } from "../lib/icons.ts";
 import {
   CoverButtons,
@@ -106,17 +108,17 @@ function EntityDetailBody(props: { entityId: string }) {
         <div class="mb-4 flex items-end justify-between gap-3">
           <div>
             <p class="text-3xl font-semibold tracking-tight text-foreground">{formatState(st())}</p>
-            <p class="text-xs text-muted">Changed {relativeTime(st()?.last_changed)}</p>
+            <p class="text-xs text-muted">{t("devices.entity.changed", { when: relativeTime(st()?.last_changed) })}</p>
           </div>
           {TOGGLE_DOMAINS.has(domain) && <EntityToggle state={st} label={name()} size="lg" />}
         </div>
         <Tabs class="w-full">
-          <Tabs.List aria-label="Entity sections">
-            <Tabs.Tab id="controls">Controls</Tabs.Tab>
-            <Tabs.Tab id="history">History</Tabs.Tab>
-            <Tabs.Tab id="widget">Widget</Tabs.Tab>
-            <Tabs.Tab id="attributes">Attributes</Tabs.Tab>
-            <Tabs.Tab id="settings">Settings</Tabs.Tab>
+          <Tabs.List aria-label={t("devices.entity.sections")}>
+            <Tabs.Tab id="controls">{t("devices.entity.tab_controls")}</Tabs.Tab>
+            <Tabs.Tab id="history">{t("devices.entity.tab_history")}</Tabs.Tab>
+            <Tabs.Tab id="widget">{t("devices.entity.tab_widget")}</Tabs.Tab>
+            <Tabs.Tab id="attributes">{t("devices.entity.tab_attributes")}</Tabs.Tab>
+            <Tabs.Tab id="settings">{t("devices.entity.tab_settings")}</Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel id="controls" class="pt-4">
             {() => <DetailControls entityId={props.entityId} />}
@@ -137,7 +139,7 @@ function EntityDetailBody(props: { entityId: string }) {
       </Modal.Body>
       <Modal.Footer>
         <Button slot="close" variant="secondary">
-          Close
+          {t("common.action.close")}
         </Button>
       </Modal.Footer>
     </>
@@ -160,7 +162,7 @@ function DetailControls(props: { entityId: string }) {
             {coverHasPosition(st()) && <CoverPositionSlider state={st} />}
             {coverHasTilt(st()) && (
               <EntitySlider
-                label="Tilt"
+                label={t("devices.entity.tilt")}
                 value={() => num(st()?.attributes.current_tilt_position) ?? 0}
                 showOutput
                 format={(n) => `${n}%`}
@@ -226,7 +228,7 @@ function DetailControls(props: { entityId: string }) {
         );
       case "select":
       case "input_select":
-        return <SelectControl state={st} label="Option" />;
+        return <SelectControl state={st} label={t("devices.entity.option")} />;
       case "number":
       case "input_number":
         return <NumberControl state={st} showOutput />;
@@ -244,7 +246,7 @@ function DetailControls(props: { entityId: string }) {
               href={`#/automations/edit/${encodeURIComponent(String(st()?.attributes.id ?? props.entityId.split(".")[1]))}`}
               onClick={() => detailOpen.set(false)}
             >
-              Open in editor
+              {t("devices.entity.open_editor")}
             </a>
           </div>
         );
@@ -252,9 +254,9 @@ function DetailControls(props: { entityId: string }) {
         return <CameraPanel entityId={props.entityId} />;
       default:
         return TOGGLE_DOMAINS.has(domain) ? (
-          <p class="text-sm text-muted">Use the switch above to turn it on or off.</p>
+          <p class="text-sm text-muted">{t("devices.entity.toggle_hint")}</p>
         ) : (
-          <p class="text-sm text-muted">This entity is read-only. See History and Attributes for details.</p>
+          <p class="text-sm text-muted">{t("devices.entity.read_only")}</p>
         );
     }
   };
@@ -266,11 +268,11 @@ function DetailHistory(props: { entityId: string }) {
   const hours = signal<string | number | null>("24");
   return (
     <div class="flex flex-col gap-3">
-      <Segment aria-label="History range" size="sm" selectedKey={hours}>
-        <Segment.Item id="1">1 h</Segment.Item>
-        <Segment.Item id="6">6 h</Segment.Item>
-        <Segment.Item id="24">24 h</Segment.Item>
-        <Segment.Item id="168">7 d</Segment.Item>
+      <Segment aria-label={t("devices.entity.history_range")} size="sm" selectedKey={hours}>
+        <Segment.Item id="1">{t("devices.entity.range_hours", { n: 1 })}</Segment.Item>
+        <Segment.Item id="6">{t("devices.entity.range_hours", { n: 6 })}</Segment.Item>
+        <Segment.Item id="24">{t("devices.entity.range_hours", { n: 24 })}</Segment.Item>
+        <Segment.Item id="168">{t("devices.entity.range_days", { n: 7 })}</Segment.Item>
       </Segment>
       <HistoryChart
         entityId={props.entityId}
@@ -289,9 +291,9 @@ function DetailAttributes(props: { entityId: string }) {
     const s = st();
     if (!s) return [];
     return [
-      ["State", s.state],
-      ["Last changed", dateTime(s.last_changed)],
-      ["Last updated", dateTime(s.last_updated)],
+      [t("devices.entity.attr_state"), s.state],
+      [t("devices.entity.attr_last_changed"), dateTime(s.last_changed)],
+      [t("devices.entity.attr_last_updated"), dateTime(s.last_updated)],
       ...Object.entries(s.attributes).map(([k, v]) => [k, typeof v === "object" ? JSON.stringify(v) : String(v)]),
     ];
   });
@@ -316,7 +318,7 @@ function DetailSettings(props: { entityId: string }) {
   const areaId = signal(reg?.area_id ?? "");
   const hidden = signal(!!reg?.hidden);
   const saving = signal(false);
-  const areaItems = computed(() => [{ value: "", label: "No area" }, ...areas().map((a) => ({ value: a.id, label: a.name }))]);
+  const areaItems = computed(() => [{ value: "", label: t("devices.entity.no_area") }, ...areas().map((a) => ({ value: a.id, label: a.name }))]);
 
   const save = async () => {
     const updated = await attempt(
@@ -327,8 +329,8 @@ function DetailSettings(props: { entityId: string }) {
           area_id: areaId() || null,
           hidden: hidden(),
         }),
-      "Could not save entity settings",
-      "Entity settings saved",
+      t("devices.entity.save_failed"),
+      t("devices.entity.saved"),
       saving,
     );
     if (updated) upsertRegistry(updated);
@@ -338,17 +340,17 @@ function DetailSettings(props: { entityId: string }) {
     <div class="flex flex-col gap-4">
       {!reg && (
         <Chip color="warning" variant="soft" class="self-start">
-          Not in the entity registry: settings may not be saved
+          {t("devices.entity.not_registered")}
         </Chip>
       )}
-      <TextField variant={FIELD} label="Name" value={name} placeholder={entityName(props.entityId)} description="Leave empty to use the integration's name." />
-      <Pick variant={FIELD} label="Area" items={areaItems()} value={areaId} />
-      <TextField variant={FIELD} label="Icon" value={icon} placeholder="e.g. lightbulb, sofa, thermometer" description="A lucide icon name." />
-      <Switch isSelected={hidden} label="Hide from the overview" />
+      <TextField variant={FIELD} label={t("devices.entity.name")} value={name} placeholder={entityName(props.entityId)} description={t("devices.entity.name_hint")} />
+      <Pick variant={FIELD} label={t("devices.entity.area")} items={areaItems()} value={areaId} />
+      <TextField variant={FIELD} label={t("devices.entity.icon")} value={icon} placeholder={t("devices.entity.icon_placeholder")} description={t("devices.entity.icon_hint")} />
+      <Switch isSelected={hidden} label={t("devices.entity.hide")} />
       <div>
         <Button variant="primary" isPending={saving()} onPress={save}>
           <Icon icon={Save} size={16} />
-          Save
+          {t("common.action.save")}
         </Button>
       </div>
     </div>
