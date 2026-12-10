@@ -65,8 +65,33 @@ const MAX_EXCEEDED_LEVELS: [&str; 9] = ["silent", "notset", "debug", "info", "wa
 impl Automation {
     /// Runs allowed at once in queued/parallel mode.
     pub fn max_runs(&self) -> usize {
-        self.max.unwrap_or(DEFAULT_MAX_RUNS).max(1) as usize
+        max_runs(self.max)
     }
+}
+
+impl Script {
+    /// Runs allowed at once in queued/parallel mode.
+    pub fn max_runs(&self) -> usize {
+        max_runs(self.max)
+    }
+}
+
+/// HA `max` (default [`DEFAULT_MAX_RUNS`], at least 1).
+fn max_runs(max: Option<u32>) -> usize {
+    max.unwrap_or(DEFAULT_MAX_RUNS).max(1) as usize
+}
+
+/// `max` / `max_exceeded` of an automation or script.
+pub fn validate_run_limits(max: Option<u32>, max_exceeded: Option<&str>) -> Result<()> {
+    if max == Some(0) {
+        bail!("max must be at least 1");
+    }
+    if let Some(l) = max_exceeded {
+        if !MAX_EXCEEDED_LEVELS.contains(&l.to_ascii_lowercase().as_str()) {
+            bail!("max_exceeded must be one of {}", MAX_EXCEEDED_LEVELS.join(", "));
+        }
+    }
+    Ok(())
 }
 
 /// Outage handling of one automation (Alfred extension, off by default).
@@ -114,6 +139,13 @@ pub struct Script {
     pub description: String,
     #[serde(default)]
     pub mode: Mode,
+    /// HA `max`: queued/parallel runs (waiting + running) allowed at once
+    /// (default [`DEFAULT_MAX_RUNS`]); further calls are ignored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<u32>,
+    /// HA `max_exceeded`: log level for a call ignored by `max` or single mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_exceeded: Option<String>,
     #[serde(default, deserialize_with = "list_of_values")]
     pub sequence: Vec<Value>,
     #[serde(default)]
@@ -447,14 +479,7 @@ pub fn validate(a: &Automation) -> Result<()> {
     if a.triggers.is_empty() {
         bail!("automation needs at least one trigger");
     }
-    if a.max == Some(0) {
-        bail!("max must be at least 1");
-    }
-    if let Some(l) = &a.max_exceeded {
-        if !MAX_EXCEEDED_LEVELS.contains(&l.to_ascii_lowercase().as_str()) {
-            bail!("max_exceeded must be one of {}", MAX_EXCEEDED_LEVELS.join(", "));
-        }
-    }
+    validate_run_limits(a.max, a.max_exceeded.as_deref())?;
     for (i, t) in a.triggers.iter().enumerate() {
         parse_trigger(t).map_err(|e| anyhow!("trigger {}: {e}", i + 1))?;
     }

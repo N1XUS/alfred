@@ -141,7 +141,7 @@ async fn validate(State(s): State<AppState>, _u: CurrentUser, Json(r): Json<Vali
         let a = Automation { id: "preview".into(), alias: "Preview".into(), description: String::new(), enabled: true, mode: Default::default(), max: None, max_exceeded: None, triggers: vec![], conditions: vec![], actions: vec![], variables: Default::default(), trigger_variables: Default::default(), last_triggered: None, use_blueprint: ub, recovery: Default::default() };
         s.engine.resolve(&a).and_then(|x| crate::automation::model::validate(&x).map(|_| json!(x)))
     } else {
-        let sc = Script { id: "preview".into(), alias: "Preview".into(), icon: None, description: String::new(), mode: Default::default(), sequence: vec![], fields: Default::default(), use_blueprint: ub };
+        let sc = Script { id: "preview".into(), alias: "Preview".into(), icon: None, description: String::new(), mode: Default::default(), max: None, max_exceeded: None, sequence: vec![], fields: Default::default(), use_blueprint: ub };
         s.engine.resolve_script(&sc).and_then(|x| crate::automation::model::validate_actions(&x.sequence, "step").map(|_| json!(x)))
     };
     Ok(Json(match res {

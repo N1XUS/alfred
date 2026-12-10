@@ -13,9 +13,10 @@ use chrono::{DateTime, TimeZone, Timelike, Utc};
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
-use tokio::task::JoinHandle;
+use tokio::task::{AbortHandle, JoinHandle};
 
 const K_AUTO: &str = "automations/";
 /// Runs saved at a long top-level delay (`recovery.resume_within_min`).
@@ -36,7 +37,14 @@ struct AutoRuntime {
     queue: Arc<tokio::sync::Mutex<()>>,
 }
 
-type ScriptRuntime = (Script, Vec<JoinHandle<()>>);
+struct ScriptRuntime {
+    def: Script,
+    /// Runs in flight (running or waiting in the queue).
+    runs: Vec<AbortHandle>,
+    queue: Arc<tokio::sync::Mutex<()>>,
+    /// Runs past the queue; the entity is "on" while any is.
+    active: Arc<AtomicUsize>,
+}
 
 pub struct Engine {
     pub(crate) hub: Arc<Hub>,
@@ -71,7 +79,7 @@ fn stored_script(s: &Script) -> Script {
     if s.use_blueprint.is_none() {
         return s.clone();
     }
-    Script { sequence: vec![], fields: Map::new(), mode: Mode::default(), ..s.clone() }
+    Script { sequence: vec![], fields: Map::new(), mode: Mode::default(), max: None, max_exceeded: None, ..s.clone() }
 }
 
 impl Engine {
@@ -244,7 +252,7 @@ impl Engine {
         let uses = |u: &Option<super::blueprint::UseBlueprint>| u.as_ref().is_some_and(|u| u.path == path);
         let mut ids: Vec<String> = match domain {
             "automation" => self.autos.lock().values().filter(|r| uses(&r.def.use_blueprint)).map(|r| r.def.id.clone()).collect(),
-            _ => self.scripts.lock().values().filter(|(s, _)| uses(&s.use_blueprint)).map(|(s, _)| s.id.clone()).collect(),
+            _ => self.scripts.lock().values().filter(|r| uses(&r.def.use_blueprint)).map(|r| r.def.id.clone()).collect(),
         };
         ids.sort();
         ids
@@ -401,21 +409,16 @@ impl Engine {
         // so single mode does not drop the new run and queued/parallel do
         // not send the old command after the new one.
         rt.runs.retain(|(_, st)| !st.supersede());
-        match def.mode {
-            Mode::Single if !rt.runs.is_empty() => {
+        match admit(&def.mode, def.max_runs(), &mut rt.runs, |(h, _)| h.abort()) {
+            Admit::Busy => {
                 tracing::debug!("automation {id} already running (single mode), skipping");
                 return;
             }
-            Mode::Restart => {
-                for (h, _) in rt.runs.drain(..) {
-                    h.abort();
-                }
-            }
-            Mode::Queued | Mode::Parallel if rt.runs.len() >= def.max_runs() => {
-                log_max_exceeded(&def, id);
+            Admit::Full => {
+                log_dropped(def.max_exceeded.as_deref(), &format!("automation {id} ({}): already running {} times (max), trigger dropped", def.alias, def.max_runs()));
                 return;
             }
-            _ => {}
+            Admit::Run => {}
         }
         let id2 = id.to_owned();
         let st = Arc::new(RetryState::default());
@@ -646,7 +649,7 @@ impl Engine {
     // ------------------------------------------------------------------ scripts
 
     pub fn scripts(&self) -> Vec<Script> {
-        let mut v: Vec<Script> = self.scripts.lock().values().map(|(s, _)| s.clone()).collect();
+        let mut v: Vec<Script> = self.scripts.lock().values().map(|r| r.def.clone()).collect();
         v.sort_by(|a, b| a.alias.cmp(&b.alias));
         v
     }
@@ -660,6 +663,7 @@ impl Engine {
             s.alias = s.id.replace('_', " ");
         }
         let s = self.resolve_script(&s)?;
+        validate_run_limits(s.max, s.max_exceeded.as_deref())?;
         validate_actions(&s.sequence, "step")?;
         self.hub.storage.set(&format!("{K_SCRIPT}{}", s.id), &stored_script(&s))?;
         self.install_script(s.clone());
@@ -668,10 +672,8 @@ impl Engine {
 
     pub fn delete_script(&self, id: &str) -> Result<bool> {
         let existed = self.hub.storage.delete(&format!("{K_SCRIPT}{id}"))?;
-        if let Some((_, runs)) = self.scripts.lock().remove(id) {
-            for r in runs {
-                r.abort();
-            }
+        if let Some(mut rt) = self.scripts.lock().remove(id) {
+            rt.stop();
         }
         self.hub.services.unregister("script", id);
         self.hub.states.remove(&format!("script.{id}"), Context::new());
@@ -704,58 +706,78 @@ impl Engine {
             }),
         );
         let mut scripts = self.scripts.lock();
-        if let Some((_, runs)) = scripts.remove(&s.id) {
-            for r in runs {
-                r.abort();
-            }
+        if let Some(mut rt) = scripts.remove(&s.id) {
+            rt.stop();
         }
-        scripts.insert(s.id.clone(), (s, vec![]));
+        scripts.insert(s.id.clone(), ScriptRuntime { def: s, runs: vec![], queue: Arc::default(), active: Arc::default() });
     }
 
     /// Run a script. `wait` = await completion (service call) vs fire-and-forget (turn_on).
+    /// Follows the script's `mode` / `max` like automations: a call ignored by
+    /// single mode or `max` is logged (at `max_exceeded`) and returns null; a run
+    /// stopped by restart mode or `script.turn_off` returns null to a waiting caller.
     pub async fn run_script(&self, id: &str, vars_in: Map<String, Value>, ctx: Context, wait: bool) -> Result<Value> {
-        let s = self.scripts.lock().get(id).map(|(s, _)| s.clone()).ok_or_else(|| anyhow!("script {id} not found"))?;
+        let eng = self.arc();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let handle = {
+            let mut scripts = self.scripts.lock();
+            let rt = scripts.get_mut(id).ok_or_else(|| anyhow!("script {id} not found"))?;
+            rt.runs.retain(|h| !h.is_finished());
+            let s = rt.def.clone();
+            match admit(&s.mode, s.max_runs(), &mut rt.runs, |h| h.abort()) {
+                Admit::Busy => {
+                    log_dropped(s.max_exceeded.as_deref(), &format!("script {id} ({}): already running (single mode), call ignored", s.alias));
+                    return Ok(Value::Null);
+                }
+                Admit::Full => {
+                    log_dropped(s.max_exceeded.as_deref(), &format!("script {id} ({}): already running {} times (max), call ignored", s.alias, s.max_runs()));
+                    return Ok(Value::Null);
+                }
+                Admit::Run => {}
+            }
+            let (queue, active) = (rt.queue.clone(), rt.active.clone());
+            let id2 = id.to_owned();
+            let h = tokio::spawn(async move {
+                let _turn = if s.mode == Mode::Queued { Some(queue.lock().await) } else { None };
+                let r = eng.execute_script(&id2, s, vars_in, ctx, active).await;
+                if !wait {
+                    if let Err(e) = &r {
+                        tracing::warn!("script {id2} failed: {e:#}");
+                    }
+                }
+                let _ = tx.send(r);
+            });
+            rt.runs.push(h.abort_handle());
+            h
+        };
+        if !wait {
+            return Ok(Value::Null);
+        }
+        // A caller that stops waiting (its own run was stopped) stops this run too.
+        let _stop = AbortOnDrop(handle);
+        rx.await.unwrap_or(Ok(Value::Null))
+    }
+
+    /// One script run (past its queue turn).
+    async fn execute_script(&self, id: &str, s: Script, vars_in: Map<String, Value>, ctx: Context, active: Arc<AtomicUsize>) -> Result<Value> {
         let hub = self.hub.clone();
         let entity_id = format!("script.{id}");
-        let eng = self.arc();
-        let id2 = id.to_owned();
-        let fut = async move {
-            let trace = Arc::new(Mutex::new(Trace::new(json!({ "platform": "script" }))));
-            eng.store_trace(&format!("script.{id2}"), trace.clone(), false);
-            if let Some(st) = hub.states.get(&entity_id) {
-                hub.set_state(&entity_id, "on", st.attributes, ctx.clone());
+        let _running = ScriptRunning::start(hub.clone(), entity_id.clone(), ctx.clone(), active);
+        let trace = Arc::new(Mutex::new(Trace::new(json!({ "platform": "script" }))));
+        self.store_trace(&entity_id, trace.clone(), false);
+        trace.lock().variables = vars_in.clone();
+        let mut vars = vars_in;
+        let runner = Runner::new(hub, trace.clone(), ctx.child());
+        let r = runner.run(&s.sequence, &mut vars, "sequence").await;
+        {
+            let mut t = trace.lock();
+            t.finished = Some(Utc::now());
+            t.outcome = if r.is_ok() { "finished".into() } else { "error".into() };
+            if let Err(e) = &r {
+                t.error = Some(format!("{e:#}"));
             }
-            trace.lock().variables = vars_in.clone();
-            let mut vars = vars_in;
-            let runner = Runner::new(hub.clone(), trace.clone(), ctx.child());
-            let r = runner.run(&s.sequence, &mut vars, "sequence").await;
-            {
-                let mut t = trace.lock();
-                t.finished = Some(Utc::now());
-                t.outcome = if r.is_ok() { "finished".into() } else { "error".into() };
-                if let Err(e) = &r {
-                    t.error = Some(format!("{e:#}"));
-                }
-            }
-            if let Some(st) = hub.states.get(&entity_id) {
-                hub.set_state(&entity_id, "off", st.attributes, ctx);
-            }
-            r.map(|_| vars.get("response").cloned().unwrap_or(Value::Null))
-        };
-        if wait {
-            fut.await
-        } else {
-            let h = tokio::spawn(async move {
-                if let Err(e) = fut.await {
-                    tracing::warn!("script failed: {e:#}");
-                }
-            });
-            if let Some((_, runs)) = self.scripts.lock().get_mut(id) {
-                runs.retain(|r| !r.is_finished());
-                runs.push(h);
-            }
-            Ok(Value::Null)
         }
+        r.map(|_| vars.get("response").cloned().unwrap_or(Value::Null))
     }
 
     // ------------------------------------------------------------------ scenes
@@ -973,10 +995,8 @@ impl EntityOwner for ScriptOwner {
                     eng.run_script(id, vars, call.context.clone(), false).await?;
                 }
                 "turn_off" => {
-                    if let Some((_, runs)) = eng.scripts.lock().get_mut(id) {
-                        for r in runs.drain(..) {
-                            r.abort();
-                        }
+                    if let Some(rt) = eng.scripts.lock().get_mut(id) {
+                        rt.stop();
                     }
                     if let Some(st) = eng.hub.states.get(eid) {
                         eng.hub.set_state(eid, "off", st.attributes, call.context.clone());
@@ -1155,9 +1175,72 @@ impl Drop for AbortOnDrop {
     }
 }
 
-fn log_max_exceeded(def: &Automation, id: &str) {
-    let level = def.max_exceeded.as_deref().unwrap_or("warning").to_ascii_lowercase();
-    let msg = format!("automation {id} ({}): already running {} times (max), trigger dropped", def.alias, def.max_runs());
+impl ScriptRuntime {
+    /// Stop every run (running or queued).
+    fn stop(&mut self) {
+        for h in self.runs.drain(..) {
+            h.abort();
+        }
+    }
+}
+
+/// A script run past its queue turn: the entity is "on" from the first such run
+/// until the last one ends (finished or stopped).
+struct ScriptRunning {
+    hub: Arc<Hub>,
+    entity_id: String,
+    ctx: Context,
+    active: Arc<AtomicUsize>,
+}
+
+impl ScriptRunning {
+    fn start(hub: Arc<Hub>, entity_id: String, ctx: Context, active: Arc<AtomicUsize>) -> Self {
+        if active.fetch_add(1, Ordering::SeqCst) == 0 {
+            if let Some(st) = hub.states.get(&entity_id) {
+                hub.set_state(&entity_id, "on", st.attributes, ctx.clone());
+            }
+        }
+        Self { hub, entity_id, ctx, active }
+    }
+}
+
+impl Drop for ScriptRunning {
+    fn drop(&mut self) {
+        if self.active.fetch_sub(1, Ordering::SeqCst) == 1 {
+            if let Some(st) = self.hub.states.get(&self.entity_id) {
+                self.hub.set_state(&self.entity_id, "off", st.attributes, self.ctx.clone());
+            }
+        }
+    }
+}
+
+/// Whether a new run of an automation / script may start (HA `mode` / `max`).
+#[derive(Debug, PartialEq)]
+enum Admit {
+    Run,
+    /// Single mode, already running.
+    Busy,
+    /// Queued / parallel at `max`.
+    Full,
+}
+
+/// Run-mode rule shared by automations and scripts. `runs` holds the runs in
+/// flight (finished ones removed); restart mode stops them all via `stop`.
+fn admit<T>(mode: &Mode, max: usize, runs: &mut Vec<T>, stop: impl FnMut(T)) -> Admit {
+    match mode {
+        Mode::Single if !runs.is_empty() => Admit::Busy,
+        Mode::Restart => {
+            runs.drain(..).for_each(stop);
+            Admit::Run
+        }
+        Mode::Queued | Mode::Parallel if runs.len() >= max => Admit::Full,
+        _ => Admit::Run,
+    }
+}
+
+/// Log a dropped trigger / ignored call at the HA `max_exceeded` level (default warning).
+fn log_dropped(level: Option<&str>, msg: &str) {
+    let level = level.unwrap_or("warning").to_ascii_lowercase();
     match level.as_str() {
         "silent" => {}
         "notset" | "debug" => tracing::debug!("{msg}"),
@@ -1879,6 +1962,149 @@ mod tests {
         bad.max = Some(1);
         bad.max_exceeded = Some("loud".into());
         assert!(validate(&bad).is_err());
+    }
+
+    /// Log lines written while `f` runs on this thread.
+    #[derive(Clone, Default)]
+    struct LogBuf(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for LogBuf {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl LogBuf {
+        fn capture(&self) -> tracing::subscriber::DefaultGuard {
+            let w = self.clone();
+            tracing::subscriber::set_default(tracing_subscriber::fmt().with_ansi(false).with_max_level(tracing::Level::DEBUG).with_writer(move || w.clone()).finish())
+        }
+        fn text(&self) -> String {
+            String::from_utf8_lossy(&self.0.lock()).into_owned()
+        }
+    }
+
+    fn script(eng: &Engine, v: Value) {
+        eng.save_script(serde_json::from_value(v).unwrap()).unwrap();
+    }
+
+    fn var(n: i64) -> Map<String, Value> {
+        Map::from_iter([("n".to_owned(), json!(n))])
+    }
+
+    #[tokio::test]
+    async fn script_single_mode_ignores_and_logs_second_call() {
+        let (h, _d) = hub();
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        script(&eng, json!({"id": "one", "alias": "One", "sequence": [{"delay": 0.2}]}));
+        let logs = LogBuf::default();
+        let _g = logs.capture();
+        eng.run_script("one", var(1), Context::new(), false).await.unwrap();
+        assert!(wait_for(|| h.states.is_state("script.one", "on")).await);
+        // Second call while running: ignored (returns at once), logged at warning.
+        let r = h.call_service("script", "one", Target::default(), Map::new(), Context::new()).await.unwrap();
+        assert!(r.response.is_null());
+        assert!(logs.text().contains("WARN") && logs.text().contains("script one (One): already running (single mode), call ignored"), "{}", logs.text());
+        assert!(wait_for(|| h.states.is_state("script.one", "off")).await);
+        let t = eng.traces("script.one");
+        assert_eq!(t.len(), 1, "only the first call ran");
+        assert_eq!(t[0].variables["n"], json!(1));
+        // max_exceeded: silent → not logged.
+        script(&eng, json!({"id": "quiet", "max_exceeded": "silent", "sequence": [{"delay": 0.2}]}));
+        eng.run_script("quiet", Map::new(), Context::new(), false).await.unwrap();
+        eng.run_script("quiet", Map::new(), Context::new(), false).await.unwrap();
+        assert!(!logs.text().contains("script quiet"), "{}", logs.text());
+    }
+
+    #[tokio::test]
+    async fn script_restart_mode_stops_the_running_call() {
+        let (h, _d) = hub();
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        script(&eng, json!({"id": "re", "mode": "restart", "sequence": [{"delay": 0.3}, {"variables": {"response": "{{ n }}"}}]}));
+        let e2 = eng.clone();
+        let first = tokio::spawn(async move { e2.run_script("re", var(1), Context::new(), true).await });
+        assert!(wait_for(|| h.states.is_state("script.re", "on")).await);
+        let second = eng.run_script("re", var(2), Context::new(), true).await.unwrap();
+        assert_eq!(second, json!(2));
+        assert_eq!(first.await.unwrap().unwrap(), Value::Null, "restarted caller gets null");
+        let t = eng.traces("script.re");
+        assert_eq!(t.len(), 2);
+        assert!(t[0].finished.is_some() && t[0].variables["n"] == json!(2));
+        assert!(t[1].finished.is_none(), "first run was stopped");
+        assert!(wait_for(|| h.states.is_state("script.re", "off")).await);
+    }
+
+    #[tokio::test]
+    async fn script_queued_mode_runs_in_order_up_to_max() {
+        let (h, _d) = hub();
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        script(&eng, json!({"id": "q", "mode": "queued", "max": 3, "sequence": [{"delay": 0.05}]}));
+        let logs = LogBuf::default();
+        let _g = logs.capture();
+        for n in 1..=5 {
+            eng.run_script("q", var(n), Context::new(), false).await.unwrap();
+        }
+        assert!(logs.text().contains("script q (q): already running 3 times (max), call ignored"), "{}", logs.text());
+        assert!(wait_for(|| eng.traces("script.q").len() == 3 && eng.traces("script.q").iter().all(|t| t.finished.is_some())).await);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let mut order: Vec<Value> = eng.traces("script.q").into_iter().map(|t| t.variables["n"].clone()).collect();
+        order.reverse();
+        assert_eq!(order, vec![json!(1), json!(2), json!(3)], "one at a time, in call order; 4 and 5 dropped");
+        // Each run started after the previous one finished.
+        let t = eng.traces("script.q");
+        assert!(t.windows(2).all(|w| w[0].started >= w[1].finished.unwrap()), "queued runs overlap");
+        assert!(h.states.is_state("script.q", "off"));
+    }
+
+    #[tokio::test]
+    async fn script_parallel_mode_caps_runs_and_turn_off_stops_them() {
+        let (h, _d) = hub();
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        script(&eng, json!({"id": "par", "mode": "parallel", "max": 2, "sequence": [{"delay": 0.2}]}));
+        for n in 1..=4 {
+            eng.run_script("par", var(n), Context::new(), false).await.unwrap();
+        }
+        assert!(wait_for(|| eng.traces("script.par").len() == 2 && eng.traces("script.par").iter().all(|t| t.finished.is_some())).await);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(eng.traces("script.par").len(), 2, "parallel max 2");
+        assert!(h.states.is_state("script.par", "off"), "off once the last parallel run ends");
+        // Default max (10) for parallel; script.turn_off stops every run (running and queued).
+        script(&eng, json!({"id": "long", "mode": "queued", "sequence": [{"delay": 5}]}));
+        for n in 1..=3 {
+            eng.run_script("long", var(n), Context::new(), false).await.unwrap();
+        }
+        assert!(wait_for(|| h.states.is_state("script.long", "on")).await);
+        h.call_service("script", "turn_off", Target::entities(["script.long".to_owned()]), Map::new(), Context::new()).await.unwrap();
+        assert!(h.states.is_state("script.long", "off"));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(eng.traces("script.long").len(), 1, "queued runs were dropped too");
+        assert!(eng.traces("script.long")[0].finished.is_none());
+        // Max validation is shared with automations.
+        assert!(eng.save_script(serde_json::from_value(json!({"id": "bad", "max": 0, "sequence": []})).unwrap()).is_err());
+        assert!(eng.save_script(serde_json::from_value(json!({"id": "bad", "max_exceeded": "loud", "sequence": []})).unwrap()).is_err());
+        let sc: Script = serde_json::from_value(json!({"mode": "queued"})).unwrap();
+        assert_eq!(sc.max_runs(), DEFAULT_MAX_RUNS as usize);
+    }
+
+    #[test]
+    fn admit_follows_run_modes() {
+        let mut stopped = vec![];
+        let mut runs = vec![1, 2];
+        assert_eq!(admit(&Mode::Single, 10, &mut runs, |r| stopped.push(r)), Admit::Busy);
+        assert_eq!(admit(&Mode::Single, 10, &mut Vec::<i32>::new(), |_| {}), Admit::Run);
+        assert_eq!(admit(&Mode::Parallel, 2, &mut runs, |_| {}), Admit::Full);
+        assert_eq!(admit(&Mode::Queued, 3, &mut runs, |_| {}), Admit::Run);
+        assert_eq!(admit(&Mode::Restart, 1, &mut runs, |r| stopped.push(r)), Admit::Run);
+        assert!(runs.is_empty());
+        assert_eq!(stopped, vec![1, 2]);
     }
 
     #[test]

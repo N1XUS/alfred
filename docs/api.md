@@ -137,6 +137,7 @@ AI SSE stream errors: `event: error`, data `{ "message" }`.
 Automation = {
   "id": "morning_lights", "alias": "Morning lights", "description": "", "enabled": true,
   "mode": "single" | "restart" | "queued" | "parallel",
+  "max"?: 10, "max_exceeded"?: "warning",  // queued/parallel runs (running + waiting) at once; level of the log line for a dropped trigger (silent, debug, info, warning, error, critical)
   "triggers": [
     { "platform": "state", "entity_id": "binary_sensor.motion", "from"?: "off", "to"?: "on", "for"?: "00:01:00" },
     { "platform": "numeric_state", "entity_id": "sensor.temp", "above"?: 25, "below"?: 30 },
@@ -208,7 +209,10 @@ Saving (POST / PUT automations and scripts) checks the steps against the home; 4
 - templated values are skipped; nested steps (choose, if, repeat, parallel, wait_for_trigger) are checked
 - not applied to HA imports, undo or built-in planners (an imported automation may name devices not added yet)
 | GET | `/api/automations/:id/traces` | – | `[{ "run_id","started","finished","trigger","steps":[{"path","result","error"}],"error" }]` |
-| GET/POST/PUT/DELETE | `/api/scripts[/:id]` | `{ "id","alias","icon","sequence":[actions],"fields"? }` | same pattern |
+| GET/POST/PUT/DELETE | `/api/scripts[/:id]` | `{ "id","alias","icon","mode"?,"max"?,"max_exceeded"?,"sequence":[actions],"fields"? }` | same pattern |
+| POST | `/api/scripts/:id/run` | variables | `{response}` |
+
+Script `mode` / `max` / `max_exceeded`: same rules as automations for every way a script starts (`script.turn_on`, `script.<id>`, run from UI / AI): `single` ignores a call while running (logged at `max_exceeded`, default warning), `restart` stops the running call, `queued` runs calls one at a time in order, `queued` / `parallel` ignore calls past `max` (default 10). An ignored or stopped call returns `null`. `script.turn_off` stops every run (running and queued). Entity is `on` while any run is.
 | GET/POST/PUT/DELETE | `/api/scenes[/:id]` | `{ "id","name","icon","entities": { "light.x": { "state":"on","brightness":100 } } }` | same pattern |
 
 ### Blueprints (HA-compatible)

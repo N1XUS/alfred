@@ -59,7 +59,7 @@ fn blueprint_automation(args: &Value) -> Result<Option<Automation>> {
 /// `use_blueprint` with domain script: the script to save.
 fn blueprint_script(args: &Value) -> Result<Script> {
     let s = |k: &str| str_arg(args, k).unwrap_or_default();
-    Ok(Script { id: s("id"), alias: s("alias"), icon: None, description: String::new(), mode: Default::default(), sequence: vec![], fields: Default::default(), use_blueprint: use_blueprint_arg(args)? })
+    Ok(Script { id: s("id"), alias: s("alias"), icon: None, description: String::new(), mode: Default::default(), max: None, max_exceeded: None, sequence: vec![], fields: Default::default(), use_blueprint: use_blueprint_arg(args)? })
 }
 
 /// Actions a `create_automation` / `save_script` / `use_blueprint` call would
