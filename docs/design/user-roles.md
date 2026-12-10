@@ -1,0 +1,258 @@
+# Design: user roles and scoped permissions (replaces `is_admin: bool`)
+
+> **Constraint:** hub stays on Raspberry Pi 2 (armv7, 1 GiB). No policy engine, no per-request storage reads; permission check = a few hash lookups on a precompiled in-memory set.
+
+Status: draft 2026-12-10. Roadmap: Tier 3 "☐ Security: per-area/entity permissions"; Global goals pillar 3 "Trust by design". No code yet.
+
+## 1. Goal
+
+- Household with mixed trust: owner, partner, kids, cleaner/guests, external agents (MCP), voice satellites.
+- Roles small and fixed; optional per-user scope (areas / entities / domains) on top.
+- One check function used by REST, WS, service calls, AI assistant, MCP, voice → no per-surface drift.
+- Non-admins see only what they may see: states, history, logbook, events, templates.
+- Non-goals (v1): custom roles, per-attribute redaction, time-of-day rules ("kids can't turn on TV after 21:00" → automation, not permission), multi-house/tenants.
+
+## 2. Today (survey, file:line under `crates/alfred/src/` unless noted)
+
+### 2.1 Users and tokens
+- `User { id, username, name, is_admin: bool, password_hash, totp, mfa }` — `auth.rs:18-32`; on-disk `Stored` mirrors it, key `auth/users/{id}` — `auth.rs:36-44`, `auth.rs:108`.
+- First user via onboarding is admin; CLI `UserAdd --admin` forces admin when no user exists — `main.rs:160-165`.
+- Last-admin guard on demote/delete — `auth.rs:364-368`, `auth.rs:381`.
+- No owner concept, no system users, no local-only flag; trusted networks only skip 2FA (`auth.rs:481-507`).
+- Token kinds: `Session | LongLived | OauthAccess | OauthRefresh` — `auth.rs:60-67`.
+- Scoped MCP grant `TokenGrant { scope: read|control|admin, allow_sensitive, entities[], areas[], client_*, resource, family }` — `auth.rs:72-96`; scoped tokens rejected by REST/WS (`Auth::validate`, `auth.rs:707-714`), accepted only on `/api/mcp` (`validate_scoped`).
+- Cap by role at use time: `grant_for` → `role = Admin if is_admin else Control`, `scope.min(role)`; allowlisted tokens capped to Control — `mcp/mod.rs:338-358`. Creation: non-admin can't mint admin tokens — `mcp/rest.rs:89-96`; OAuth consent `max_scope` — `mcp/oauth.rs:396-402`.
+- Learning engine re-reads `is_admin` raw from storage JSON — `learning/mod.rs:1226-1233` (fragile; breaks on schema change).
+
+### 2.2 REST / WS gating
+- Extractors: `CurrentUser`, `Admin` (403 "admin only") — `api/mod.rs:171-174`, `api/mod.rs:438-452`. ~130 `Admin` vs ~70 `CurrentUser` handlers across `api/*.rs` (rest.rs 53/51, voice.rs 10/4, flows 8/0, backups 7/0, oauth2 7/0, interview 6/0, house 5/1, brief 5/4 …).
+- Inline `is_admin` checks: `ai_config` redaction `api/rest.rs:912`, `system` `api/rest.rs:1114`, `store_list` `api/rest.rs:1215`, conversation ownership `api/rest.rs:1012,1018`, HomeKit setup code `api/homekit.rs:19`.
+- Service gate: `is_sensitive_service` (rest, shell, mqtt.publish, scene.create, ai.*, zwave_js, matter, system, restart…) — `api/mod.rs:193-212`; `is_admin_only_service` (heating config, wifi_sensing, router presence, onboarding, brief undo/pause, smart_charge/mow config, savings rules, tuya cloud, z2m set_options) — `api/mod.rs:217-230`; `check_service_allowed` (non-admin → 403; `ai.ask` exempt) — `api/mod.rs:233-238`. Used by REST `call_service` `api/rest.rs:432-438` and WS `api/ws.rs:176-184`.
+- **No entity-level check anywhere for UI users**: any member may `lock.unlock`, `alarm_control_panel.alarm_disarm`, `cover.open_cover` garage via REST/WS. Only AI/MCP gate those (§2.3).
+- `fire_event`: non-admin only `tag_scanned` — `api/mod.rs:243-248`.
+- Reads unfiltered for every user: `/api/states` `api/rest.rs:398`, `/api/states/{id}` `:402`, `/api/history` `:457`, `/api/logbook` `:477`, `/api/template` `:490` (`render_untrusted` reads any state), `/api/areas` `:496`, `/api/devices` `:538`, `/api/entities` `:584`, `/api/dashboards` `:658`, automations/scripts/scenes/traces `:675-738`, statistics/energy `:1265-1290`; WS `get_states` `api/ws.rs:95`, `get_state` `:219`, `render_template` `:212`.
+- Automations/scripts: list/trace any user; save/delete admin; **trigger/run any user** with user context — `api/rest.rs:701-735`.
+- Dashboards: read any user, write admin — `api/rest.rs:658-670`. No per-user / per-role dashboard visibility.
+- Areas/floors: write admin (`create_area` `api/rest.rs:507`); read all.
+- Notifications inbox: one global list; any user can create / dismiss / mark read for everyone — `api/notifications.rs:29-75`; `Notification` has no audience field — `core/notifications.rs:24-37`.
+- Remote access: configure admin (`put_remote` `api/rest.rs:1051`); any user can pair a phone = mint own long-lived token — `api/rest.rs:1063-1076` (fine, own identity).
+- Onboarding: `POST /api/onboarding` one-time first admin (setup code unless loopback) — `api/rest.rs:143`, `auth.rs:264`; interview endpoints admin — `api/interview.rs:16-20`.
+
+### 2.3 Events / streaming
+- `subscribe_events`: non-admin limited to `USER_EVENT_TYPES` (state_changed, **call_service**, automation_triggered, registry updates…) — `api/ws.rs:102-106`, list `api/ws.rs:238-266`.
+- `visible_event`: admin sees raw; non-admin: type allowlist + `call_service` secret fields redacted (`code`, `password`, `pin`), **entity ids and who-called still visible** — `api/ws.rs:293-307`, test `:321-333`.
+- `subscribe_entities`: full initial snapshot + all diffs, no filter — `api/ws.rs:129-170`.
+- MCP resource subscriptions filter by grant (`mcp/resources.rs:92`) — only place with per-entity read filtering.
+
+### 2.4 AI assistant, MCP, approvals
+- `Caller { user_id, is_admin, read_only }` — `ai/mod.rs:157-177`; conversation ownership `owns()` admin-or-self.
+- `Level { Read, Control, Admin }` — `ai/tools/mod.rs:38-61`; `Grant { level, allow_sensitive, entities, areas, source, principal … }` — `ai/tools/mod.rs:84-100`; assistant grant from `is_admin` + `ai.allow_control` — `ai/tools/mod.rs:104-124`; UI grant — `mcp/rest.rs:30-44`.
+- Allowlist check `Grant::allows` (exact id, `domain.*`, effective area) — `ai/tools/mod.rs:126-137`. Same semantics wanted for user scopes → reuse.
+- Tool-level gate: targets resolved, each must be allowed; allowlisted grants must target explicitly; sensitive/admin-only services need Level::Admin — `ai/tools/mod.rs:617-632`; tool schema hides them — `ai/tools/schema.rs:28`.
+- AI-sensitive actions (confirmation needed): `SENSITIVE_ENTITY_DOMAINS = lock, alarm_control_panel, automation`; `SENSITIVE_SERVICE_DOMAINS` (+ rest, notify, mqtt, scene…); opening cover/valve; brief undo — `ai/mod.rs:182-198`.
+- Confirmations: held `Pending`, approve via elicitation / app card / echo token 60 s — `ai/tools/confirm.rs:1-60`; list/approve/deny by **owner-of-request or any admin** — `ai/tools/confirm.rs:130-188`, REST `mcp/rest.rs:123-135`; UI `ui/src/lib/approvals.ts` (shared pending list, card + inbox + chips).
+- Audit: every agent tool call (assistant/MCP/UI-via-tools) with user, token, client, tool, outcome; 30 d / 5000 entries — `ai/tools/audit.rs:12-30`. Plain REST/WS service calls are **not** audited there; logbook records `context_user_id` on state changes — `core/recorder.rs:108,121`.
+
+### 2.5 Voice
+- `gate_for`: refuses sensitive services for non-admin, AI-sensitive actions unless `allow_sensitive` — `voice/mod.rs:439-460`.
+- Browser mic uses the signed-in user (`voice/ws.rs:131`); ESPHome satellites run anonymous non-admin `Caller { user_id: None, is_admin: false }` — `integrations/esphome/voice.rs:126`, `docs/voice.md:195`.
+
+### 2.6 Automations
+- Run as system: `Context::new()` (no user) for triggers — `automation/engine.rs:139,189,504`. Manual trigger/run carries the user's context but executes every step with full rights.
+
+### 2.7 UI
+- `isAdmin()` sprinkled across ~15 components (`ui/src/components/*`, `Inbox.tsx:185,258,306`, `BriefCard.tsx:67,97,222`, `SmartMowing.tsx`, `Discovered.tsx`, `SecuritySection.tsx:24-25`).
+- Status line shows "Owner"/"Member" from `is_admin` — `ui/src/components/Shell.tsx:199` (label already anticipates roles).
+- Users page: "Administrator" switch on create/edit — `ui/src/pages/settings/Users.tsx:227,287`; `AdminOnly` placeholder for non-admin.
+
+### 2.8 Gaps (summary)
+- Members can operate locks/alarm/garage via REST/WS with no confirmation.
+- No read scoping: every user (and every leaked session token) sees every entity, history, camera-adjacent state, presence.
+- `call_service` events leak who-did-what to all users.
+- Three different "role" derivations (`api/mod.rs`, `mcp/mod.rs:339`, `mcp/oauth.rs:397`, `ai/tools/mod.rs:107`, `learning/mod.rs:1228`) → change in one place misses others.
+- Global inbox: no per-user targeting; members can dismiss admin alerts.
+
+## 3. Home Assistant comparison
+
+| | HA | Alfred today | Proposed |
+|---|---|---|---|
+| Roles | Groups `system-admin`, `system-users`, `system-read-only` (read-only not in UI) | `is_admin` | owner / admin / member / restricted / guest |
+| Owner | `is_owner` (first user), can't be demoted/deleted | last-admin guard only | `owner` role, exactly one, transferable |
+| System users | `system_generated` (Supervisor, add-ons, cloud), can't log in | none (satellites anonymous) | `system` principals for satellites, automations, plugins |
+| Local only | `local_only` flag: login refused from internet | none (trusted nets = skip 2FA) | `local_only` per user, enforced on relay |
+| Per-entity policy | Backend `PolicyPermissions` (entity_ids / device_ids / area_ids / domains × read/control/edit) exists, **no UI**, partial enforcement (entity services yes, many integration services/WS reads no) | MCP token allowlist only | Per-user scope, enforced on every read and write |
+| Known gap | Non-admin still sees all states/events; only admin toggle in UI | same | close it |
+
+- Lesson from HA: policy model built but never surfaced because enforcement was patchy. Build enforcement first (one choke point), UI second.
+
+## 4. Roles
+
+Built-in only, fixed set. Custom roles rejected: needs editor UI (against "no complex config UI"), test matrix explodes, users get it wrong. Flexibility comes from per-user **scope** (§5), not more roles.
+
+| Role | Who | Can | Can't |
+|---|---|---|---|
+| `owner` | Person who set up the hub (exactly 1) | Everything admin can + manage admins, transfer ownership, remote access, backups restore, factory reset, updates channel | Be deleted/demoted (transfer first) |
+| `admin` | Partner / co-owner | Configure everything (integrations, automations, users ≤ member, dashboards, areas), sensitive services, approve any pending action | Manage owner; create admins (owner only) |
+| `member` | Household adult/teen | View + control in scope; run scripts/scenes in scope; own tokens (≤ control); approve own pending actions; per-user notifications | Configure; sensitive domains unless granted (§5.3) |
+| `restricted` | Child, elderly, cleaner | View + control only in explicit scope (areas/entities); no history beyond 24 h; no AI config tools; no tokens | Anything outside scope; sensitive domains never |
+| `guest` | Visitor, babysitter, Airbnb | Restricted + **expires** (`expires_at` required), dashboard/kiosk only, no chat by default, no remote unless enabled | Persist past expiry; see presence/cameras unless scoped |
+
+- `child` = `restricted` with a preset; not its own role (same capabilities; avoids a 6th role).
+- `system` principals (not users, can't log in): `automation`, `satellite:<device>`, `plugin:<id>`, `brief`, `planner`. Carry their own `Grant`; shown in audit/logbook by name.
+- `local_only: bool` per user (default false; true default for `guest`/`restricted` created via share link): login + token use refused when `via_relay` (`api/mod.rs` `via_relay`).
+
+## 5. Permission model
+
+### 5.1 Capabilities (ordered, cumulative)
+- `view` — read state/history/logbook/events of entities in scope.
+- `control` — call entity services on entities in scope (non-sensitive).
+- `sensitive` — control sensitive domains in scope (§5.3); may still need confirmation per channel (AI/voice).
+- `configure` — create/edit automations, scripts, scenes, dashboards, areas, helpers, integrations.
+- `admin` — users, tokens of others, sensitive services (`is_sensitive_service`), system, backups, remote.
+- `approve` — approve pending confirmations of **other** users (admins/owner); own pending → anyone with `sensitive` on target.
+
+Role → capability defaults:
+
+| | view | control | sensitive | configure | admin | approve others |
+|---|---|---|---|---|---|---|
+| owner/admin | all | all | all | ✓ | ✓ | ✓ |
+| member | scope (default all) | scope | only granted domains | ✗ | ✗ | ✗ |
+| restricted | scope (required) | scope | ✗ | ✗ | ✗ | ✗ |
+| guest | scope (required) | scope | ✗ | ✗ | ✗ | ✗ |
+
+### 5.2 Scope
+```
+Scope {
+  all: bool,                 // member default true; restricted/guest false
+  areas: Vec<AreaId>,        // includes entities whose effective area matches (registry.entity_area)
+  floors: Vec<FloorId>,      // expanded to areas at compile time
+  entities: Vec<String>,     // exact ids or `domain.*` (same syntax as TokenGrant)
+  deny: Vec<String>,         // exact ids or `domain.*`; wins over allow
+  sensitive: Vec<String>,    // domains granted `sensitive` (member only): lock, alarm_control_panel, cover.garage …
+  view_only: Vec<String>,    // in view scope but not control (e.g. kid sees thermostat, can't set)
+}
+```
+- Same matching semantics as `Grant::allows` (`ai/tools/mod.rs:131-137`) → extract into `auth::perm` and reuse for tokens.
+- Entities without area: visible only with `all` or explicit entity/domain match.
+- Non-entity data (energy summary, savings, brief, presence/persons, cameras, notifications): mapped to pseudo-entities/domains (`person.*`, `camera.*`, `sensor.energy_*`) so one rule set covers them; brief/savings require `view` on `all` or admin.
+
+### 5.3 Sensitive domains (need explicit grant for members, never for restricted/guest)
+- Always sensitive: `lock`, `alarm_control_panel`, `camera` (view too — privacy), `person`/`device_tracker` (view: presence), `siren`.
+- Sensitive when opening: `cover` with device_class `garage`/`door`/`gate`, `valve` (water main) — reuse `opening()` rule from `ai/mod.rs:190`.
+- Sensitive when exceeding limits: `climate` setpoint outside per-zone min/max (heating config already has limits → reuse; reject not prompt), `water_heater` away/boost off.
+- Not a role thing: `automation` enable/disable = `configure`.
+- One table `perm::sensitive(domain, service, entity) -> bool` replaces the three lists (`ai/mod.rs:182-198`, parts of `api/mod.rs:193`). AI confirmation stays a separate, additional gate.
+
+### 5.4 Evaluation (cheap)
+- `Permissions` compiled per user on login / user edit / registry change: `HashSet<EntityId>` view + control + sensitive sets, plus `all` flags. ~1–3k entities × 3 sets ≈ <100 KiB per restricted user; `all` users store nothing.
+- Recompile trigger: `entity_registry_updated`, `area_registry_updated`, `device_registry_updated`, user change → debounce 1 s, swap `Arc<Permissions>` (ArcSwap or `RwLock<Arc<_>>`).
+- New entity with no area: not visible to scoped users until placed (safe default; notify admin "new device hidden from Anna").
+- Check = `O(1)` set lookup; admin/owner short-circuit. No regex, no storage read on hot path.
+- `Principal { user_id, role, perms: Arc<Permissions>, source }` built once per request/connection; `Caller`, `Grant`, `CurrentUser` carry it.
+
+## 6. Enforcement points (one module: `auth/perm.rs`)
+
+- `fn can(&Principal, Cap, &EntityId) -> bool`, `fn filter_states(&Principal, Vec<State>)`, `fn check_call(&Principal, domain, service, &[EntityId]) -> Result<(), Deny>`.
+- **REST**: replace `Admin` extractor with `Require<Cap>` (`Require<Configure>`, `Require<AdminCap>`, `Require<Owner>`); keep `Admin` as alias = `Require<Configure>` during migration. Read handlers (`/api/states`, history, logbook, statistics, entities, devices, areas, related, traces) filter by `view`. Areas list: only areas with ≥1 visible entity (+ areas explicitly in scope).
+- **WS**: `get_states`/`get_state`/`subscribe_entities` filter initial + diffs by `view` (one set lookup per diff; diffs already coalesced 100 ms, `api/ws.rs:142`). `subscribe_events` → `visible_event(ev, &Principal)` (§7).
+- **Service calls** (single choke point in `Hub::call_service` wrapper, not handlers): resolve target (`entity_id`, `device_id`, `area_id`, `floor_id`, `label_id`, `all`) → entity list via `hub.resolve_target` (`core/hub.rs:343`) → each must pass `control` (+ `sensitive` if §5.3). Scoped principals: `entity_id: all` and untargeted entity services rejected (like `ai/tools/mod.rs:625`). Partial-allowed target → **reject whole call** (no silent subset), message lists denied ids count only (no names outside view).
+  - Non-entity services (`notify.*`, `heating.*`, `energy.*`, `brief.*`): service-level table (`admin_only`, `configure`, `member`) replacing `is_admin_only_service` + per-integration `is_admin_only(service)` hooks (keep hooks, return a `Cap` instead of bool).
+- **Templates**: `render_untrusted` gets principal; `states()`/`state_attr()`/`expand()`/`area_entities()` see only `view` set. Admin unchanged.
+- **Automations/scripts**: run as `system:automation` with full rights (owner-created config; HA does same). Manual run/trigger by a user: user needs `control` on `script.x`/`automation.x` entity; steps then run as system (script = curated capability, like a sudo wrapper). Exception: script fields that take entity targets (`fields` with entity selector) → targets checked against caller. Brief "why" keeps triggering user.
+- **AI assistant**: `Caller::user` → `Grant` from `Principal` (level from role, entities/areas from scope); system prompt branch by capability not `is_admin` (`ai/mod.rs:607`). Read tools (`get_entities`, `search`, `get_history`, `get_device`) filter by `view` — today assistant reads everything.
+- **MCP tokens**: effective = token grant ∩ user permissions (scope intersect, level min) at use time — extends `grant_for` (`mcp/mod.rs:338`). Role downgrade instantly narrows existing tokens; no reissue.
+- **Voice**: browser mic = signed-in user. Satellites = `system:satellite:<id>` with configurable default role (default `restricted` scoped to the satellite's area + "common" areas; kid's room satellite = that area only). Speaker ID out of scope (no reliable local model on Pi 2); optional later via phone-in-hand / PIN phrase for sensitive.
+- **Notifications**: add `audience: all | admins | users[]` to `Notification`; list/dismiss per user (dismiss = per-user read marker for `all`, global only for admins). `notify.alfred_ui` gets optional `target` user. Hub/repair notices → `admins`.
+- **Dashboards**: add `visible_to: roles[] | users[]`; cards referencing out-of-scope entities render "hidden". Guest/kiosk → one assigned dashboard.
+- **Remote/relay**: `local_only` users and guest without `remote: true` rejected when `via_relay`; pairing allowed only for users allowed remote.
+- **Approvals**: `confirmations.list/approve/deny` take `Principal`: own pending if caller has `sensitive` on targets; others' pending require `approve` (admin/owner). Replaces `is_admin` args in `ai/tools/confirm.rs:130-188`.
+- **fire_event**: unchanged rule, keyed on `admin` cap.
+
+## 7. Event visibility (call_service and friends)
+
+- Recommendation:
+  - `state_changed`: only if `view` on entity (same filter as `subscribe_entities`).
+  - `call_service`: **admin only**. Reveals who did what, service data, targets outside scope. Members don't need it (UI uses state diffs). Removing from `USER_EVENT_TYPES` (`api/ws.rs:238`) is a one-line phase-1 change.
+  - `automation_triggered`, `script_started`: only if `view` on the automation/script entity.
+  - Registry `*_updated`: pass through (payload = ids only; client refetches filtered list).
+  - `persistent_notifications_updated`: pass; list endpoint filters by audience.
+  - `mcp_confirmation_*`: ids only already (`ai/tools/confirm.rs:26-28`); list filtered.
+- Logbook entries: filter by `view` on `entity_id`; entries without entity (hub messages) admin only; `context_user_id` name shown only to admins or to self ("You").
+
+## 8. Guest access
+
+- Share link: admin creates guest → `POST /api/users/guest {name, scope, dashboard, expires_at, pin?, remote}` → one-time link `…/#invite=<code>` (QR). Redeem → session token bound to guest, `expires_at` ≤ user expiry; code single-use, 24 h.
+- Optional PIN (4–6 digits) for kiosk: tablet on the wall signs in as guest/restricted by PIN; PIN throttled by existing login backoff (`auth.rs` failures map). PIN never grants sensitive.
+- Expiry: user `expires_at`; auth rejects after; nightly sweep deletes expired guests + their tokens; brief line "Guest access for Anna ended".
+- Kiosk mode: `kiosk: true` → UI shows assigned dashboard only, no nav, no chat, no settings; screen stays signed in (long-lived token, local_only).
+- Guest never gets MCP tokens, AI config, history > 24 h, presence, cameras (unless scoped).
+
+## 9. Migration
+
+- Storage: `Stored` gets `role: Role` (`#[serde(default)]`), `scope: Option<Scope>`, `local_only: bool`, `expires_at: Option<DateTime>`, `kiosk_dashboard: Option<String>`; keep reading `is_admin`.
+- On load: no `role` → `is_admin=true → admin`, `false → member` (scope `all`). Oldest admin by ULID (= onboarding user) → `owner` if none exists. Write back once (single migration flag `auth/schema = 2`).
+- Keep `is_admin` field **serialized** in `User` API output (derived: role ≥ admin) for one release → old UI / scripts / HA-style clients keep working. `POST/PUT /api/users` accept `is_admin` (maps to admin/member) or `role`.
+- Tokens: unchanged on disk; effective rights derived from user at use time, so all existing session/long-lived/MCP tokens keep working, auto-capped.
+- `learning/mod.rs:1228` raw JSON read → replace with `Auth::principal(uid)` (otherwise silently breaks).
+- AI tool `create_user` (`ai/tools/config.rs:713`, schema `ai/tools/mod.rs:389`): add `role`, keep `is_admin` alias.
+- Behaviour change on upgrade: members lose `call_service` events and must get `sensitive` grant for locks/alarm/garage via REST/WS. Mitigation: migration grants existing members `sensitive: [lock, alarm_control_panel, cover]` (preserves today's de-facto access) + one repair notice for owner "Review what household members can unlock". Open question Q2.
+
+## 10. UI
+
+- Users page (`ui/src/pages/settings/Users.tsx`): "Administrator" switch → role picker (segmented: Admin · Member · Restricted · Guest; Owner shown, transfer via menu). Guest: expiry picker + "Share link"/QR.
+- Scope editor (phase 2, one sheet, no tables): "Can use" → area chips by floor (tap to toggle), "Also" entity search chips, "Never" deny chips; "Can unlock / disarm / open garage" toggles for sensitive domains (member only). Preview count "Anna sees 4 rooms, 37 devices".
+- Nav for non-admins: hide Settings except Account/Security, hide Advanced, Discovered, Integrations, Automations editor; home 3D house shows only visible rooms (others greyed silhouette, no labels). Replace `isAdmin()` with `can("configure")` / `can("admin")` helpers in `ui/src/api/store.ts`; `/api/auth/me` returns role + capability summary (not full sets).
+- Chat for restricted: assistant still available (read + control in scope), tools filtered server-side.
+- "View as" (admin): `GET /api/…` with header `X-View-As: <user_id>` honoured only for admins, **read-only** (all writes 403 while impersonating); UI banner "Viewing as Anna — read only". Cheap because filters already take a `Principal`.
+- Status line `Shell.tsx:199`: show role name.
+
+## 11. Audit
+
+- Today: agent tool calls audited (`ai/tools/audit.rs`); logbook has `context_user_id` for state changes; denied REST/WS calls not logged.
+- Add: `auth/audit` ring (same storage pattern, 30 d / 5000) for: role/scope changes, guest links created/redeemed, denied service calls (principal, service, target count, surface), denied subscriptions, impersonation start/stop, owner transfer. Sensitive service calls by humans (REST/WS) logged too — closes gap vs AI path.
+- Denials rate-limited per principal (1/min/key) so a misbehaving dashboard can't flood the SD card.
+- Surface: Settings → Security "Recent access" (admin); exportable with the existing audit export (pillar 3).
+
+## 12. Phased plan
+
+### Phase 1 — roles + enforcement (no new UI beyond role picker)
+- `auth.rs`: `Role` enum, `Scope`, migration, owner guard (replace last-admin guard), `local_only`, `expires_at`.
+- New `auth/perm.rs`: `Principal`, `Permissions` compile/cache, `can`, `check_call`, `filter_states`, sensitive table; move `Grant::allows` matcher here.
+- `api/mod.rs`: `Require<Cap>` extractors, `Admin` alias; `check_service_allowed` → `perm::check_call` with targets.
+- `core/hub.rs`: `call_service_as(principal, …)` choke point; REST `api/rest.rs:432` + WS `api/ws.rs:176-200` use it.
+- `api/ws.rs`: filtered `get_states`/`subscribe_entities`/`visible_event`; drop `call_service` from `USER_EVENT_TYPES`.
+- `api/rest.rs`: filter states/history/logbook/statistics/entities/devices/areas/template; `ai_config`/`system`/`store_list` by cap.
+- `template.rs`: principal-aware `render_untrusted`.
+- `ai/mod.rs`, `ai/tools/mod.rs`, `ai/tools/confirm.rs`, `ai/tools/schema.rs`: `Caller`/`Grant` from `Principal`; read tools filtered; approvals by cap.
+- `mcp/mod.rs`, `mcp/rest.rs`, `mcp/oauth.rs`: grant ∩ user permissions; single `max_level(role)`.
+- `voice/mod.rs`, `integrations/esphome/voice.rs`: satellite principal with default role/scope.
+- `learning/mod.rs:1228`: use `Auth`.
+- UI: role picker in `Users.tsx`, `can()` helper, `Shell.tsx` label.
+- Docs: `docs/api.md` users section, `docs/mcp.md` capping, `docs/voice.md:195,248`.
+
+### Phase 2 — scopes UI, guests, notifications
+- Scope editor sheet, "view as", guest links + PIN + kiosk, notification audience, dashboard `visible_to`, satellite area binding UI (Advanced → Voice).
+- Files: `ui/src/pages/settings/Users.tsx` (+ `ScopeSheet.tsx`), `api/notifications.rs`, `core/notifications.rs`, `api/rest.rs` dashboards, new `api/guests.rs`.
+
+### Phase 3 — polish
+- Access audit view + export; history depth limits per role; sensitive-action step-up (re-enter PIN/2FA for unlock from relay); time-boxed temporary grants ("let the plumber open the garage today") as guest variant; presence-aware defaults (guest scope only while owner away?) only if asked.
+
+## 13. Test plan
+
+- Unit (`auth/perm.rs`): matcher (exact, `domain.*`, area, floor, deny wins, view_only), sensitive table (garage cover open vs close, climate limits), compile/recompile on registry change, `all` short-circuit.
+- Migration: old `Stored` JSON (is_admin true/false) → role; owner pick; idempotent; `is_admin` still in API output.
+- API matrix (`api/tests.rs`): role × endpoint table-driven (owner/admin/member/restricted/guest × ~30 representative routes) → expected status; filtered `/api/states`, history, logbook, template (`{{ states.lock.front.state }}` → unknown for restricted).
+- Service calls: area target expanding partly outside scope → 403; `entity_id: all` scoped → 403; member lock without grant → 403, with grant → ok; script run in scope runs out-of-scope steps (system) ok.
+- WS: restricted `subscribe_entities` receives only scoped diffs; `call_service` event not delivered to member; `subscribe_events(call_service)` → unauthorized.
+- AI/MCP (`mcp/tests.rs`, `ai/tools/tests.rs`): token admin-scope for member → capped; user scope narrows token allowlist; restricted assistant `get_entities` filtered; approvals: member can't approve others.
+- Voice: satellite default role refuses lock; offline intents gate.
+- Guest: expiry rejects token; invite single-use; `local_only` via relay → 401.
+- Perf: 3k entities, 10 restricted users, 100 diffs/s → filter overhead < 1% CPU on armv7 (bench under `cargo test --release -- --ignored`).
+
+## 14. Open questions (only those that change the design)
+
+- Q1 Roles: is `owner` vs `admin` split wanted, or one `admin` role (owner = just first admin)? Affects user management and transfer flow.
+- Q2 Upgrade behaviour: existing members keep lock/alarm/garage control (grant on migration) or lose it until granted? Security vs. surprise.
+- Q3 Scripts run by a member: run as system (script = curated capability, proposed) or as the user (each step checked)?
+- Q4 Voice satellites: default role `restricted` + satellite's area, or `member` with full scope (today's behaviour minus sensitive)?
+- Q5 Guests: needed in phase 2 at all (personal-grade vs product, see roadmap "Open")? If personal-grade only, drop share links/kiosk and keep just `restricted`.
