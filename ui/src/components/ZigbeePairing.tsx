@@ -12,6 +12,7 @@ import { CircleCheck, CircleX, Radio, TimerOff } from "lucide";
 import { attempt } from "../api/store.ts";
 import { connection, subscribeEvents } from "../api/ws.ts";
 import { PERMIT_JOIN_MAX, refreshZigbee, zigbeeApi, type Z2mLiveEvent } from "../api/zigbee.ts";
+import { mmss } from "../lib/format.ts";
 
 export type JoinStatus = "joined" | "interviewing" | "successful" | "failed";
 
@@ -51,11 +52,6 @@ export function applyJoinEvent(list: JoinedDevice[], ev: Z2mLiveEvent): JoinedDe
     supported: typeof d.supported === "boolean" ? d.supported : (prev?.supported ?? null),
   };
   return prev ? list.map((x) => (x.ieee === ieee ? next : x)) : [next, ...list];
-}
-
-function fmtCountdown(s: number): string {
-  const m = Math.floor(s / 60);
-  return `${m}:${String(s % 60).padStart(2, "0")}`;
 }
 
 export function ZigbeePairingDialog(props: { open: Signal<boolean>; remaining: () => number }) {
@@ -103,7 +99,7 @@ export function ZigbeePairingDialog(props: { open: Signal<boolean>; remaining: (
                 <p class="font-medium">Pairing is open</p>
                 <p class="text-sm opacity-80">Put the device in pairing mode (usually a long press or a reset).</p>
               </div>
-              <span class="font-mono text-2xl font-semibold tabular-nums">{fmtCountdown(props.remaining())}</span>
+              <span class="font-mono text-2xl font-semibold tabular-nums">{mmss(props.remaining())}</span>
             </div>
           ) : (
             <div class="flex items-center gap-4 rounded-xl bg-default p-4">

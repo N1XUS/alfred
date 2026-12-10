@@ -27,16 +27,11 @@ import {
 } from "../api/bluetooth.ts";
 import { Empty, FIELD_CLASS, LoadError, Loading, PageHeader, SectionTitle } from "../components/common.tsx";
 import { createDiscoveryFlow, DiscoveryFlowDialog } from "../components/DiscoveryFlow.tsx";
-import { dateTime, now, relativeTime } from "../lib/format.ts";
+import { dateTime, now, relativeTime, timeOnly } from "../lib/format.ts";
 import type { IconData } from "../lib/icons.ts";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
 
 const POLL_MS = 3000;
-
-function clock(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-}
 
 const STATE: Record<BtScannerState, { label: string; color: "success" | "default" | "danger" | "warning" }> = {
   scanning: { label: "Scanning", color: "success" },
@@ -584,7 +579,7 @@ function DeviceDetail(props: { detail: () => BtDeviceDetail; onSetUp: (discovery
                 <li class="flex flex-col gap-1 rounded-xl border border-separator px-3 py-2">
                   <span class="flex items-center justify-between gap-2 text-xs">
                     <span class="text-muted">
-                      <span class="font-mono tabular-nums text-foreground">{clock(h().time)}</span> · {sourceName(h().source)}
+                      <span class="font-mono tabular-nums text-foreground">{timeOnly(h().time, true)}</span> · {sourceName(h().source)}
                     </span>
                     <Rssi rssi={h().rssi} />
                   </span>

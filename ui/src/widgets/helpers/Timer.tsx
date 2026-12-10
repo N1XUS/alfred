@@ -9,32 +9,10 @@ import type { State } from "../../api/types.ts";
 import { entity } from "../../api/ws.ts";
 import { EntityTitle, WidgetFrame } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
+import { mmss, parseDuration } from "../../lib/format.ts";
 
-/** Seconds of an HA duration string ("0:05:00", "1 day, 2:00:00"). */
-export function durationSeconds(v: unknown): number {
-  if (typeof v === "number") return v;
-  if (typeof v !== "string") return 0;
-  let days = 0;
-  let rest = v;
-  const m = /^(\d+) days?, (.*)$/.exec(v);
-  if (m) {
-    days = Number(m[1]);
-    rest = m[2];
-  }
-  const parts = rest.split(":").map(Number);
-  if (parts.some((p) => Number.isNaN(p))) return 0;
-  const [h, mi, s] = parts.length === 3 ? parts : parts.length === 2 ? [0, parts[0], parts[1]] : [0, 0, parts[0]];
-  return days * 86400 + h * 3600 + mi * 60 + s;
-}
-
-/** 75 → "1:15", 3725 → "1:02:05". */
-export function clock(sec: number): string {
-  const s = Math.max(0, Math.ceil(sec));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
-}
+/** Seconds of an HA duration ("0:05:00", "1 day, 2:00:00"); 0 when unreadable. */
+const durationSeconds = (v: unknown): number => parseDuration(v) ?? 0;
 
 /** Remaining seconds, ticking while the timer runs. */
 function useRemaining(st: () => State | undefined) {
@@ -106,7 +84,7 @@ export function TimerDisplay(props: { entityId: string; large?: boolean }) {
         role="timer"
         aria-live="off"
       >
-        {clock(remaining())}
+        {mmss(Math.ceil(remaining()))}
       </span>
       <div class="h-1.5 w-full overflow-hidden rounded-full bg-default" aria-hidden="true">
         <div class="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${pct()}%` }} />

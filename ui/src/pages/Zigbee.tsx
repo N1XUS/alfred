@@ -24,7 +24,7 @@ import { Empty, FIELD, FIELD_CLASS, LoadError, Loading, PageHeader, Panel } from
 import { confirm } from "../components/confirm.tsx";
 import { ZigbeeNetworkMap } from "../components/ZigbeeNetworkMap.tsx";
 import { startPairing, ZigbeePairingDialog } from "../components/ZigbeePairing.tsx";
-import { now, relativeTime } from "../lib/format.ts";
+import { mmss, now, relativeTime } from "../lib/format.ts";
 import { navigate } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
 
@@ -68,11 +68,6 @@ function toRow(d: Z2mDevice): Row {
     disabled: d.disabled,
     frontendUrl: d.frontend_url,
   };
-}
-
-function fmtCountdown(s: number): string {
-  const m = Math.floor(s / 60);
-  return `${m}:${String(s % 60).padStart(2, "0")}`;
 }
 
 function hex16(n: number | null | undefined): string {
@@ -430,7 +425,7 @@ function BridgeCard(props: { bridge: () => Z2mBridge | null; remaining: number; 
               <>
                 <span class="flex items-center gap-2 rounded-full bg-accent-soft px-3 py-1 text-sm font-medium text-accent-soft-foreground">
                   <Icon icon={Radio} size={14} />
-                  Pairing · <span class="font-mono tabular-nums">{fmtCountdown(props.remaining)}</span>
+                  Pairing · <span class="font-mono tabular-nums">{mmss(props.remaining)}</span>
                 </span>
                 <Button variant="secondary" size="sm" isPending={props.busy} onPress={() => props.onStop()}>
                   <Icon icon={Square} size={14} />

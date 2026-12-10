@@ -9,7 +9,7 @@ import { Button } from "@rivetjs/ui/button";
 import { Segment } from "@rivetjs/ui/segment";
 import { Skeleton } from "@rivetjs/ui/skeleton";
 import { BellRing, Box, ChevronDown, ChevronRight, DoorOpen, FileUp, Flame, House, Lightbulb, Map as MapIcon, ShieldCheck, Sparkles, User, Workflow } from "lucide";
-import { fmtMoney, fmtPower, heating, watchHeating } from "../api/heating.ts";
+import { fmtPower, heating, watchHeating } from "../api/heating.ts";
 import { house, houseError, loadHouse, type HouseResponse } from "../api/house.ts";
 import { callService, entityName, isAdmin } from "../api/store.ts";
 import { ideas, refreshIdeas } from "../lib/ideas.ts";
@@ -31,6 +31,7 @@ import { chunkLoaded } from "../lib/chunks.ts";
 import { activeId, ask, loadConversations, openConversation, sheetOpen } from "../lib/chat.ts";
 import { navigate, route } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
+import { money } from "../lib/format.ts";
 
 // The renderer (and anything heavy it pulls in) is its own chunk: the summary + composer paint first.
 const HouseScene = lazyComponent(
@@ -508,11 +509,11 @@ function SummaryCard(props: { card: CardSignal; live: () => Map<string, RoomLive
             </div>
             <div>
               <dt class="text-muted">Cost</dt>
-              <dd class="font-medium tabular-nums text-foreground">{fmtMoney(h()!.today.cost, h()!.price.unit)}</dd>
+              <dd class="font-medium tabular-nums text-foreground">{money(h()!.today.cost, h()!.price.unit)}</dd>
             </div>
             <div>
               <dt class="text-muted">Saved</dt>
-              <dd class="font-medium tabular-nums text-success">{fmtMoney(h()!.today.saved, h()!.price.unit)}</dd>
+              <dd class="font-medium tabular-nums text-success">{money(h()!.today.saved, h()!.price.unit)}</dd>
             </div>
           </dl>
         </section>
@@ -602,11 +603,11 @@ function HeatingCard(props: { onClose: () => void }) {
         </div>
         <div>
           <dt class="text-muted">Cost</dt>
-          <dd class="font-medium tabular-nums text-foreground">{fmtMoney(h()?.today.cost ?? 0, h()?.price.unit)}</dd>
+          <dd class="font-medium tabular-nums text-foreground">{money(h()?.today.cost ?? 0, h()?.price.unit)}</dd>
         </div>
         <div>
           <dt class="text-muted">Saved</dt>
-          <dd class="font-medium tabular-nums text-success">{fmtMoney(h()?.today.saved ?? 0, h()?.price.unit)}</dd>
+          <dd class="font-medium tabular-nums text-success">{money(h()?.today.saved ?? 0, h()?.price.unit)}</dd>
         </div>
       </dl>
       <Button size="sm" variant="ghost" class="-ml-2 mt-2" onPress={() => navigate("/heating")}>

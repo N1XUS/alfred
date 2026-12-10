@@ -1,10 +1,11 @@
 // Plain-language room status for the room card and the summary line: one honest sentence derived from the heating
 // status (zone state, plan forecast, next schedule change) and Wi-Fi sensing occupancy. No invented numbers: when the
 // plan has no forecast the line says what the zone is doing, not when it will be done.
-import { clock, fmtTemp, type HeatingStatus } from "../../api/heating.ts";
+import { fmtTemp, type HeatingStatus } from "../../api/heating.ts";
 import { domainOf } from "../../api/store.ts";
 import type { State } from "../../api/types.ts";
 import type { RoomLive } from "../house/live.ts";
+import { timeOnly } from "../../lib/format.ts";
 
 export type StatusTone = "heat" | "cool" | "warn" | "calm" | "muted";
 export interface RoomStatus {
@@ -31,7 +32,7 @@ export function reachesAt(h: HeatingStatus | null, zoneId: string, target: numbe
   for (let i = 0; i < z.operative.length && i < plan.times.length; i++) {
     const at = Date.parse(plan.times[i]!);
     if (!Number.isFinite(at) || at + 30 * 60_000 < now) continue;
-    if (z.operative[i]! >= target - 0.05) return clock(new Date(Math.max(at, now)).toISOString());
+    if (z.operative[i]! >= target - 0.05) return timeOnly(new Date(Math.max(at, now)).toISOString());
   }
   return null;
 }
@@ -50,7 +51,7 @@ export function roomStatus(live: RoomLive | undefined, h: HeatingStatus | null, 
     }
     if (live.action === "cooling") return { text: `Cooling to ${fmtTemp(target)}`, tone: "cool" };
     if (z.state === "away") return { text: `Away · holding ${fmtTemp(target)}`, tone: "calm" };
-    const next = z.next_change && Date.parse(z.next_change.at) - now < 12 * 3600_000 ? ` · ${fmtTemp(z.next_change.temperature)} at ${clock(z.next_change.at)}` : "";
+    const next = z.next_change && Date.parse(z.next_change.at) - now < 12 * 3600_000 ? ` · ${fmtTemp(z.next_change.temperature)} at ${timeOnly(z.next_change.at)}` : "";
     if (empty) return { text: `Empty for ${empty} · holding ${fmtTemp(target)}`, tone: "calm" };
     return { text: `Comfortable · ${fmtTemp(target)} target${next}`, tone: "calm" };
   }

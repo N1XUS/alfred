@@ -6,6 +6,7 @@ import { entity, entityIds } from "../../api/ws.ts";
 import { brief } from "../../lib/brief.ts";
 import { ideas } from "../../lib/ideas.ts";
 import { repairs } from "../../lib/repairs.ts";
+import { money } from "../../lib/format.ts";
 
 const OPENING = new Set(["door", "window", "garage_door", "opening"]);
 const ALERT = new Set(["problem", "smoke", "gas", "moisture", "safety", "carbon_monoxide", "tamper"]);
@@ -86,11 +87,6 @@ export function summaryParts(occupiedRooms: number | null): SummaryPart[] {
   if (b?.new) out.push({ key: "brief", text: b.new === 1 ? "Alfred did 1 thing" : `Alfred did ${b.new} things` });
   const n = ideas().length;
   if (n > 0) out.push({ key: "ideas", text: n === 1 ? "1 idea" : `${n} ideas` });
-  if (h?.configured && h.today.kwh > 0) out.push({ key: "cost", text: `${h.today.cost.toLocaleString(undefined, { style: "currency", currency: currencyOf(h.price.unit) })} today` });
+  if (h?.configured && h.today.kwh > 0) out.push({ key: "cost", text: `${money(h.today.cost, h.price.unit)} today` });
   return out;
-}
-
-function currencyOf(unit: string): string {
-  const c = unit.split("/")[0] ?? "€";
-  return c === "€" ? "EUR" : c === "$" ? "USD" : c === "£" ? "GBP" : /^[A-Z]{3}$/.test(c) ? c : "EUR";
 }

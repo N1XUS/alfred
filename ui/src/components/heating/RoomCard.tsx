@@ -4,17 +4,18 @@ import { Icon } from "@rivetjs/kit/icon";
 import { computed } from "@rivetjs/reactivity";
 import { Button } from "@rivetjs/ui/button";
 import { Droplets, Sparkles, Wind, X, Zap } from "lucide";
-import { clock, fmtMoney, fmtPower, fmtTemp, heating, type ZoneStatus } from "../../api/heating.ts";
+import { fmtPower, fmtTemp, heating, type ZoneStatus } from "../../api/heating.ts";
 import { entity } from "../../api/ws.ts";
 import { COOL, EmitterIcons, HEAT, Pill, QuickChips, Sparkline, STATE_LABEL, stateSurface, stateText, zoneView } from "./parts.tsx";
 import { Tip } from "../Tip.tsx";
+import { money, timeOnly } from "../../lib/format.ts";
 
 /** One-line "why" for a zone: its first status line, else a plan decision about it, else the next change. */
 export function zoneWhy(z: ZoneStatus): string {
   if (z.status_lines.length) return z.status_lines[0];
   const d = heating()?.plan?.decisions.find((x) => x.subject === z.id || x.subject === z.name);
   if (d) return d.text;
-  return z.next_change ? `Next: ${fmtTemp(z.next_change.temperature)} at ${clock(z.next_change.at)}` : "";
+  return z.next_change ? `Next: ${fmtTemp(z.next_change.temperature)} at ${timeOnly(z.next_change.at)}` : "";
 }
 
 export function HeatingRoomCard(props: { zoneId: string; onClose?: () => void; class?: string }) {
@@ -84,7 +85,7 @@ function RoomCardBody(props: { zone: ZoneStatus; onClose?: () => void; class?: s
           {fmtPower(props.zone.power_w, props.zone.power_measured)}
         </Pill>
         <Pill>
-          today {Number(props.zone.today_kwh.toFixed(1))} kWh · {fmtMoney(props.zone.today_cost, unit())}
+          today {Number(props.zone.today_kwh.toFixed(1))} kWh · {money(props.zone.today_cost, unit())}
         </Pill>
         {v().windowOpen && (
           <Pill icon={Wind} tone="cool">

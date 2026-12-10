@@ -29,9 +29,13 @@ export function dateTime(iso: string | null | undefined): string {
   });
 }
 
-export function timeOnly(iso: string): string {
+/** Local clock time ("14:05", or "14:05:09" with seconds); "" for no time, the input when unparsable. */
+export function timeOnly(iso: string | null | undefined, seconds = false): string {
+  if (!iso) return "";
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return Number.isNaN(d.getTime())
+    ? iso
+    : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}) });
 }
 
 export function duration(seconds: number): string {
@@ -41,6 +45,54 @@ export function duration(seconds: number): string {
   if (d) return `${d}d ${h}h`;
   if (h) return `${h}h ${m}m`;
   return `${m}m`;
+}
+
+const DURATION_KEYS = ["days", "hours", "minutes", "seconds", "milliseconds"];
+
+/** Seconds of a Home Assistant duration: a number of seconds, "SS", "HH:MM", "HH:MM:SS",
+ *  "N days, HH:MM:SS", or `{days, hours, minutes, seconds, milliseconds}`. null when it is none of these. */
+export function parseDuration(v: unknown): number | null {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v === "string") {
+    if (!v.trim()) return null;
+    const m = /^(\d+) days?, (.*)$/.exec(v.trim());
+    const parts = (m ? m[2] : v).split(":").map(Number);
+    if (parts.length > 3 || parts.some((p) => Number.isNaN(p))) return null;
+    const [h, mi, s] = parts.length === 3 ? parts : parts.length === 2 ? [parts[0], parts[1], 0] : [0, 0, parts[0]];
+    return (m ? Number(m[1]) : 0) * 86400 + h * 3600 + mi * 60 + s;
+  }
+  if (v && typeof v === "object" && !Array.isArray(v)) {
+    const o = v as Record<string, unknown>;
+    if (!Object.keys(o).every((k) => DURATION_KEYS.includes(k))) return null;
+    const n = (k: string) => Number(o[k] ?? 0) || 0;
+    return n("days") * 86400 + n("hours") * 3600 + n("minutes") * 60 + n("seconds") + n("milliseconds") / 1000;
+  }
+  return null;
+}
+
+/** A duration as `HH:MM:SS` (hours may pass 24); values that are not durations as JSON. */
+export function durationText(v: unknown): string {
+  const total = parseDuration(v);
+  if (total === null) return JSON.stringify(v);
+  const p = (x: number) => String(Math.floor(x)).padStart(2, "0");
+  return `${p(total / 3600)}:${p((total % 3600) / 60)}:${p(total % 60)}`;
+}
+
+/** Clock-style length: 75 → "1:15", 3725 → "1:02:05". Fractions round down; negatives show 0:00. */
+export function mmss(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+}
+
+/** Money with a unit such as "€", "€/kWh", "kr" or "SEK": "€3.30", "12.00 kr". A one-character
+ *  symbol goes in front, anything else after; "/kWh"-style suffixes are dropped. */
+export function money(value: number, unit = "€", digits = 2): string {
+  const cur = unit.split("/")[0]!.trim() || "€";
+  const n = new Intl.NumberFormat(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
+  return cur.length === 1 && !/\p{L}/u.test(cur) ? `${cur}${n}` : `${n} ${cur}`;
 }
 
 export function bytes(n: number): string {

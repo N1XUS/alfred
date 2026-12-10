@@ -6,10 +6,11 @@ import { For } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Modal } from "@rivetjs/ui/modal";
 import { Droplets, ShowerHead, Wind } from "lucide";
-import { clock, fmtMoney, fmtPower, fmtTemp, heating, heatingCall, type DhwStatus, type ZoneStatus } from "../../api/heating.ts";
+import { fmtPower, fmtTemp, heating, heatingCall, type DhwStatus, type ZoneStatus } from "../../api/heating.ts";
 import { entity } from "../../api/ws.ts";
 import { COOL, EmitterIcons, HEAT, Sparkline, STATE_LABEL, stateSurface, stateText, zoneView } from "./parts.tsx";
 import { HeatingRoomCard } from "./RoomCard.tsx";
+import { money, timeOnly } from "../../lib/format.ts";
 
 export function HeatingTiles(props: { compact?: boolean; class?: string }) {
   const zones = computed(() => (heating()?.configured ? heating()!.zones : []));
@@ -101,16 +102,16 @@ function RoomTile(props: { zone: ZoneStatus; compact?: boolean; onPick: (id: str
           {fmtPower(props.zone.power_w, props.zone.power_measured)}
         </span>
         {props.compact ? (
-          v().next && <span>{`${fmtTemp(v().next!.temperature)} at ${clock(v().next!.at)}`}</span>
+          v().next && <span>{`${fmtTemp(v().next!.temperature)} at ${timeOnly(v().next!.at)}`}</span>
         ) : (
           <span>
-            {Number(props.zone.today_kwh.toFixed(1))} kWh · {fmtMoney(props.zone.today_cost, unit())}
+            {Number(props.zone.today_kwh.toFixed(1))} kWh · {money(props.zone.today_cost, unit())}
           </span>
         )}
       </div>
       {!props.compact && v().next && (
         <p class="text-[11px] text-muted">
-          next <span class="font-medium tabular-nums text-foreground">{fmtTemp(v().next!.temperature)}</span> at {clock(v().next!.at)}
+          next <span class="font-medium tabular-nums text-foreground">{fmtTemp(v().next!.temperature)}</span> at {timeOnly(v().next!.at)}
         </p>
       )}
     </button>
@@ -122,9 +123,9 @@ const DHW_LABEL: Record<DhwStatus["state"], string> = { charging: "Charging", re
 /** "Next charge 23:30–01:00" / "Ready for 06:30" — the plan in one line. */
 function dhwNext(d: DhwStatus): string {
   if (d.state === "off") return d.reason;
-  if (d.charging && d.next_charge) return `Charging until ${clock(d.next_charge.to)}`;
-  if (d.next_charge) return `Next charge ${clock(d.next_charge.from)}–${clock(d.next_charge.to)}${d.next_charge.kind === "legionella" ? " (legionella)" : ""}`;
-  return d.ready_by ? `Ready for ${clock(d.ready_by)}` : d.reason;
+  if (d.charging && d.next_charge) return `Charging until ${timeOnly(d.next_charge.to)}`;
+  if (d.next_charge) return `Next charge ${timeOnly(d.next_charge.from)}–${timeOnly(d.next_charge.to)}${d.next_charge.kind === "legionella" ? " (legionella)" : ""}`;
+  return d.ready_by ? `Ready for ${timeOnly(d.ready_by)}` : d.reason;
 }
 
 export function HotWaterTile(props: { cylinder: DhwStatus; compact?: boolean }) {

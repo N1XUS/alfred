@@ -14,7 +14,7 @@ import { api } from "../../api/client.ts";
 import { analyzeSavings, dismissTip, getSavings, type SavedAmount, type SavingsPeriod, type SavingsReport, type SavingsTip } from "../../api/savings.ts";
 import { attempt, isAdmin } from "../../api/store.ts";
 import { ask } from "../../lib/chat.ts";
-import { formatNumber } from "../../lib/format.ts";
+import { formatNumber, money, relativeTime } from "../../lib/format.ts";
 import type { IconData } from "../../lib/icons.ts";
 import { navigate } from "../../router.ts";
 import { Panel, SectionTitle } from "../common.tsx";
@@ -34,19 +34,7 @@ function span(from: string, to: string): string {
   return min < 60 ? `${min} min` : `${formatNumber(min / 60, min < 600 ? 1 : 0)} h`;
 }
 
-/** "€3.30", "12 kr", "900 L". */
-export function money(value: number, unit: string, digits = 2): string {
-  const n = formatNumber(value, digits);
-  return unit.length === 1 && !/\p{L}/u.test(unit) ? `${unit}${n}` : `${n} ${unit}`;
-}
-
 const amount = (a: SavedAmount) => (a.money ? money(a.value, a.unit) : `${formatNumber(a.value, 0)} ${a.unit}`);
-
-/** "today", "yesterday", "3 days ago". */
-function ago(iso: string): string {
-  const days = Math.floor((Date.now() - Date.parse(iso)) / 86_400_000);
-  return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
-}
 
 function shortDate(iso: string): string {
   const [, m, d] = iso.split("-");
@@ -211,7 +199,7 @@ export function Savings() {
                   {(e) => (
                     <li class="text-xs leading-snug text-muted">
                       <span class="text-foreground">{e().name}</span> · {e().label.toLowerCase()} · {span(e().start, e().end)}
-                      {e().ongoing ? " · now" : ` · ${ago(e().end)}`}
+                      {e().ongoing ? " · now" : ` · ${relativeTime(e().end)}`}
                       {e().estimated ? " (estimated)" : ""}
                     </li>
                   )}
@@ -240,7 +228,7 @@ export function Savings() {
                 </Show>
               </div>
               <Show when={report()!.ai?.at}>
-                <p class="text-xs text-muted">AI looked at your data {ago(report()!.ai!.at!)}; it looks again every week.</p>
+                <p class="text-xs text-muted">AI looked at your data {relativeTime(report()!.ai!.at!)}; it looks again every week.</p>
               </Show>
               <Show when={report()!.tips.length === 0}>
                 <p class="py-2 text-sm text-muted">No tips right now. The AI can look for more in your heating, meters, devices and the coming week's weather.</p>

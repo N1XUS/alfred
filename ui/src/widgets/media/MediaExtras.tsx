@@ -7,10 +7,11 @@ import { Button } from "@rivetjs/ui/button";
 import { Drawer } from "@rivetjs/ui/drawer";
 import { Slider } from "@rivetjs/ui/slider";
 import { LibraryBig } from "lucide";
-import { canBrowseMedia, canPlayMedia, canSeek, formatDuration } from "../../api/media.ts";
+import { canBrowseMedia, canPlayMedia, canSeek } from "../../api/media.ts";
 import { callService, entityName, isUnavailable } from "../../api/store.ts";
 import { entity } from "../../api/ws.ts";
 import { MediaBrowser } from "../../components/MediaBrowser.tsx";
+import { mmss } from "../../lib/format.ts";
 
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
@@ -66,8 +67,8 @@ export function MediaProgress(props: { entityId: string }) {
             </Slider.Track>
           </Slider>
           <div class="flex justify-between text-xs tabular-nums text-muted">
-            <span>{formatDuration(local())}</span>
-            <span>-{formatDuration(duration() - local())}</span>
+            <span>{mmss(local())}</span>
+            <span>-{mmss(duration() - local())}</span>
           </div>
         </div>
       )}

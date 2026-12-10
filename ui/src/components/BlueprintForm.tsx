@@ -20,6 +20,7 @@ import type { Blueprint, BlueprintInput, Dict, Selector } from "../api/types.ts"
 import { entity, entityIds } from "../api/ws.ts";
 import { FIELD } from "./common.tsx";
 import { JsonField, StepList, TemplateField, type StepKind } from "./StepEditor.tsx";
+import { parseDuration } from "../lib/format.ts";
 
 type Opts = Dict;
 
@@ -438,14 +439,11 @@ function SelectControl(props: { id: string; opts: Opts; multiple: boolean; value
   );
 }
 
+/** Duration as editable {hours, minutes, seconds}; an object is kept as typed. */
 function toParts(v: unknown): Dict {
   if (v && typeof v === "object") return v as Dict;
-  if (typeof v === "number") return { hours: Math.floor(v / 3600), minutes: Math.floor((v % 3600) / 60), seconds: v % 60 };
-  if (typeof v === "string" && v.includes(":")) {
-    const [h, m, s] = v.split(":").map(Number);
-    return { hours: h || 0, minutes: m || 0, seconds: s || 0 };
-  }
-  return {};
+  const s = parseDuration(v);
+  return s === null ? {} : { hours: Math.floor(s / 3600), minutes: Math.floor((s % 3600) / 60), seconds: s % 60 };
 }
 
 function DurationControl(props: { id: string; value: () => unknown; onChange: (v: unknown) => void; fallback?: unknown }) {

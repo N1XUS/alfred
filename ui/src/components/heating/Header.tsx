@@ -4,8 +4,9 @@
 import { Icon } from "@rivetjs/kit/icon";
 import { computed } from "@rivetjs/reactivity";
 import { Cylinder, Flame, PiggyBank, Repeat, Sparkles, Zap } from "lucide";
-import { fmtMoney, fmtPower, heating, heatingError, type SourceStatus } from "../../api/heating.ts";
+import { fmtPower, heating, heatingError, type SourceStatus } from "../../api/heating.ts";
 import { HEAT, ModeChip, Pill, QuickChips, Sparkline, TariffChip } from "./parts.tsx";
+import { money } from "../../lib/format.ts";
 
 /** "Boiler · stage 2/3 · 64% · 48° flow" */
 function sourceLine(s: SourceStatus): string {
@@ -63,18 +64,18 @@ export function HeatingHeader(props: { class?: string; compact?: boolean }) {
               <div>
                 <p class="text-[11px] font-medium uppercase tracking-wider text-muted">Today</p>
                 <p class="font-display text-xl font-light tabular-nums text-foreground sm:text-2xl">
-                  {fmtMoney(s()!.today.cost, unit())}
+                  {money(s()!.today.cost, unit())}
                   <span class="ml-1.5 text-sm text-muted">{Number(s()!.today.kwh.toFixed(1))} kWh</span>
                 </p>
               </div>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
               {s()!.today.saved > 0.005 && (
-                <Pill icon={PiggyBank} tone="good" title={`Naive baseline ${fmtMoney(s()!.today.baseline_cost, unit())}`}>
-                  saved {fmtMoney(s()!.today.saved, unit())} today
+                <Pill icon={PiggyBank} tone="good" title={`Naive baseline ${money(s()!.today.baseline_cost, unit())}`}>
+                  saved {money(s()!.today.saved, unit())} today
                 </Pill>
               )}
-              <TariffChip level={s()!.tariff.level} price={`${fmtMoney(s()!.tariff.price, unit())}/kWh`} />
+              <TariffChip level={s()!.tariff.level} price={`${money(s()!.tariff.price, unit())}/kWh`} />
               <ModeChip mode={s()!.effective_mode} />
             </div>
           </div>

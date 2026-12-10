@@ -284,21 +284,10 @@ export function fmtTemp(v: number | null | undefined, digits = 1): string {
   return `${Number(v.toFixed(digits))}°`;
 }
 
-export function clock(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-}
-
 /** "≈1.2 kW" / "640 W"; estimated values get the ≈ prefix. */
 export function fmtPower(w: number, measured = true): string {
   const s = Math.abs(w) >= 1000 ? `${Number((w / 1000).toFixed(1))} kW` : `${Math.round(w)} W`;
   return measured ? s : `≈${s}`;
-}
-
-export function fmtMoney(v: number, unit = "€/kWh"): string {
-  const cur = unit.split("/")[0] || "€";
-  return cur === "€" || cur === "$" || cur === "£" ? `${cur}${v.toFixed(2)}` : `${v.toFixed(2)} ${cur}`;
 }
 
 export const MODE_LABEL: Record<SystemMode, string> = { home: "Home", away: "Away", vacation: "Vacation", off: "Off" };

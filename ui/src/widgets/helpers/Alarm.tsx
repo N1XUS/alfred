@@ -8,12 +8,11 @@ import { Delete, House, LogOut, Luggage, Moon, ShieldEllipsis, ShieldOff, Siren 
 import { callService, isUnavailable } from "../../api/store.ts";
 import { entity } from "../../api/ws.ts";
 import { FIELD } from "../../components/common.tsx";
-import { cap } from "../../lib/format.ts";
+import { cap, mmss } from "../../lib/format.ts";
 import type { IconData } from "../../lib/icons.ts";
 import { num } from "../caps.ts";
 import { EntityTitle, WidgetFrame } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
-import { clock } from "./Timer.tsx";
 import { Tip } from "../../components/Tip.tsx";
 
 /** Arm modes: [service suffix, label, supported_features bit, icon]. */
@@ -69,7 +68,7 @@ export function AlarmPanel(props: { entityId: string; compact?: boolean }) {
     <div class="flex flex-col gap-3">
       <div class={["flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm font-medium", tone(st()?.state)]} aria-live="polite">
         <span>{alarmLabel(st()?.state, a().next_state)}</span>
-        {left() !== undefined && <span class="tabular-nums">{clock(left()!)}</span>}
+        {left() !== undefined && <span class="tabular-nums">{mmss(Math.ceil(left()!))}</span>}
       </div>
       {() =>
         needCode() ? (

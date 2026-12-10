@@ -8,7 +8,8 @@ import type { Device, DeviceAutomations, DeviceStepField, DeviceStepOption, Dict
 import { deviceStepLabels } from "../pages/automationText.ts";
 import { FIELD } from "./common.tsx";
 import { Pick } from "./Pick.tsx";
-import { durationText, Field } from "./StepEditor.tsx";
+import { Field } from "./StepEditor.tsx";
+import { durationText } from "../lib/format.ts";
 
 type Kind = "trigger" | "condition" | "action";
 const LIST: Record<Kind, "triggers" | "conditions" | "actions"> = { trigger: "triggers", condition: "conditions", action: "actions" };
@@ -153,7 +154,7 @@ function StepFieldInputs(props: { fields: DeviceStepField[]; value: () => Dict; 
   const base = `dev${++uid}`;
   const text = (k: string) => () => {
     const x = props.value()[k];
-    if (x && typeof x === "object" && !Array.isArray(x)) return durationText(x as Dict);
+    if (x && typeof x === "object" && !Array.isArray(x)) return durationText(x);
     return x === undefined || x === null ? "" : String(x);
   };
   const num = (k: string) => (s: string) => props.patch({ [k]: s.trim() === "" || Number.isNaN(Number(s)) ? undefined : Number(s) });
