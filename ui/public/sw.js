@@ -1,6 +1,9 @@
 // Alfred service worker: caches the app shell so the UI opens offline / instantly.
 // Never caches anything under api/ (live data, auth, backups). Scope-relative so it works under any path prefix.
-const CACHE = "alfred-shell-v4";
+// The hub sends text assets br/gzip-encoded (`Vary: accept-encoding`); the Cache API stores the decoded body, so
+// cached entries match regardless of encoding (`ignoreVary`).
+const CACHE = "alfred-shell-v5";
+const MATCH = { ignoreVary: true };
 const SCOPE = new URL(self.registration.scope);
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./icon-maskable.svg", "./apple-touch-icon.png", "./icon-192.png", "./theme-init.js"].map(
   (p) => new URL(p, SCOPE).toString(),
@@ -45,7 +48,7 @@ self.addEventListener("fetch", (event) => {
           }
           return res;
         })
-        .catch(() => caches.match(new URL("./index.html", SCOPE).toString()).then((r) => r || caches.match(SCOPE.toString()))),
+        .catch(() => caches.match(new URL("./index.html", SCOPE).toString(), MATCH).then((r) => r || caches.match(SCOPE.toString(), MATCH))),
     );
     return;
   }
@@ -53,7 +56,7 @@ self.addEventListener("fetch", (event) => {
   // Hashed build assets are immutable: cache first. Other shell files: stale-while-revalidate.
   const immutable = url.pathname.includes("/assets/");
   event.respondWith(
-    caches.match(req).then((cached) => {
+    caches.match(req, MATCH).then((cached) => {
       const network = fetch(req)
         .then((res) => {
           if (res.ok && res.type === "basic") {
