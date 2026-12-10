@@ -525,3 +525,76 @@ async fn oauth2_plugin_signs_in_through_the_hub() {
     assert!(crate::integrations::oauth2::token(&hub, &eid).is_none());
     mgr.stop("cloudy").await.unwrap();
 }
+
+fn has_node() -> bool {
+    std::process::Command::new("node").arg("--version").output().is_ok_and(|o| o.status.success())
+}
+
+const NODE_MAIN: &str = r#"
+import { Plugin, Flow, AuthFailed } from './alfred-plugin.mjs';
+const p = new Plugin();
+p.onSetupEntry(async (entry) => {
+  if (entry.options.key !== 'good') throw new AuthFailed('key rejected');
+  const t = await entry.entity({ domain: 'sensor', unique_id: 'level', name: 'Level', device_class: 'battery', unit_of_measurement: '%', state: 80,
+    device: { id: `tank_${entry.entry_id}`, name: entry.title } });
+  await p.setStates([[t, 81]]);
+});
+p.flowStep('user', async (flow, input) => {
+  if (!input) return Flow.form('user', { type: 'object', required: ['key'], properties: { key: { type: 'string', format: 'password' } } });
+  return Flow.createEntry('Tank', input);
+});
+p.flowStep('reconfigure', async (flow, input) => input ? flow.updateEntry({ label: input.label }) : Flow.form('reconfigure', { type: 'object', properties: { label: { type: 'string' } } }));
+p.onDiagnostics(async (entry) => ({ title: entry?.title, key: entry?.options.key }));
+p.run();
+"#;
+
+/// The Node SDK speaks v2 against the real hub: flow → entry → entity v2 +
+/// set_states; rejected key → reauth_required → hub default reauth form;
+/// plugin-answered reconfigure; diagnostics redacted.
+#[tokio::test]
+async fn node_sdk_v2_plugin_runs_on_the_hub() {
+    if !has_node() {
+        return;
+    }
+    let (s, d) = Storage::temp();
+    let hub = Hub::new(s, d.path().to_owned()).unwrap();
+    let pdir = d.path().join("plugins").join("tank");
+    std::fs::create_dir_all(&pdir).unwrap();
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/node/alfred-plugin.mjs"), pdir.join("alfred-plugin.mjs")).unwrap();
+    std::fs::write(pdir.join("main.mjs"), NODE_MAIN).unwrap();
+    std::fs::write(
+        pdir.join("plugin.toml"),
+        "id = \"tank\"\nname = \"Tank\"\ncommand = [\"node\", \"main.mjs\"]\napi = \"2\"\nmulti_entry = true\nconfig_flow = true\nentry_flows = [\"reconfigure\"]\n\
+         [config_schema]\ntype = \"object\"\nrequired = [\"key\"]\n[config_schema.properties.key]\ntype = \"string\"\nformat = \"password\"\n[config_schema.properties.label]\ntype = \"string\"\n",
+    )
+    .unwrap();
+    let mgr = PluginManager::new(hub.clone());
+    mgr.start().await;
+    let logs = || format!("{:?}", mgr.logs("tank"));
+    until("plugin running", || mgr.info("tank").is_some_and(|i| i.status == Status::Running), logs).await;
+    let fm = FlowManager::new(crate::integrations::IntegrationManager::new(hub.clone()), mgr.clone());
+    assert_eq!(fm.capabilities("tank"), json!({"reauth": true, "reconfigure": true, "options": false}));
+    let input = |v: Value| StepInput { input: Some(obj(v)), next_step_id: None };
+
+    let v = fm.start("tank", "user", Map::new()).await.unwrap();
+    let st = fm.step(&v.flow_id, input(json!({"key": "old"}))).await.unwrap().entry.unwrap_or_else(|| panic!("{}", logs()));
+    let eid = st.entry.entry_id.clone();
+    assert_eq!(st.state, "reauth_required", "{st:?}");
+
+    let v = fm.start_entry(&eid, "reauth", None).await.unwrap();
+    let st = fm.step(&v.flow_id, input(json!({"key": "good"}))).await.unwrap().entry.unwrap();
+    assert_eq!((st.entry.entry_id.as_str(), st.state), (eid.as_str(), "loaded"), "{st:?} {}", logs());
+    until("level published", || hub.states.is_state("sensor.level", "81"), logs).await;
+    let lv = hub.states.get("sensor.level").unwrap();
+    assert_eq!((lv.attributes["device_class"].as_str(), lv.attributes["unit_of_measurement"].as_str()), (Some("battery"), Some("%")));
+
+    let v = fm.start_entry(&eid, "reconfigure", None).await.unwrap();
+    assert!(matches!(&v.result, FlowResult::Form { step_id, .. } if step_id == "reconfigure"), "{v:?}");
+    let st = fm.step(&v.flow_id, input(json!({"label": "Cellar"}))).await.unwrap().entry.unwrap();
+    assert_eq!((st.entry.options["label"].as_str(), st.entry.options["key"].as_str(), st.state), (Some("Cellar"), Some("good"), "loaded"));
+
+    let diag = mgr.diagnostics("tank", Some(&eid)).await.unwrap();
+    assert_eq!(diag["data"]["title"], "Tank", "{diag}");
+    assert!(!diag.to_string().contains("\"good\""), "{diag}");
+    mgr.stop("tank").await.unwrap();
+}
