@@ -196,6 +196,6 @@ Errors: JSON-RPC error object `{ "code": -32000, "message": "..." }`.
 - Python: `sdk/python/alfred_plugin.py` (single file, stdlib only, asyncio). v2: entries, flows (incl. entry flows: `flow.entry`, `flow.update_entry`), `set_states`, diagnostics, `oauth2_token`, `request_reauth`, `AuthFailed`.
 - Node: `sdk/node/alfred-plugin.mjs` (single file, no deps, Node ≥ 18). v2 parity: `onSetupEntry`, `flowStep`, entity v2 fields, `setStates`, `onDiagnostics`, `oauth2Token`, `requestReauth`, `AuthFailed`. Tests: `node --test sdk/node/test/*.test.mjs`.
 - Rust: `crates/alfred-plugin` (tokio). v2: `on_setup_entry`, `on_flow` (`Flow::entry`), `on_diagnostics`, `set_states`, `oauth2_token`, `flow_oauth2_token`, `request_reauth`, `auth_failed()`.
-- Fake hub `sdk/testing/fake_hub.py` speaks v2 (`flow`, `flow-step`, `entry-add`, `diag`).
+- Fake hub `sdk/testing/fake_hub.py` speaks v2 (`flow`, `flow-step`, `entry-add`, `diag`; `[oauth2]`: `oauth2_token`, `revoke`, `reauth`; `request_reauth`). Tests: `python3 -m unittest discover -s sdk/testing`.
 
 Example plugins: `plugins/examples/` (`openweather` = SDK v2 reference).

@@ -6,12 +6,14 @@ import { signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
+import { Input } from "@rivetjs/ui/input";
 import { Modal } from "@rivetjs/ui/modal";
 import { Spinner } from "@rivetjs/ui/spinner";
 import { ChevronRight, CircleCheck, ExternalLink } from "lucide";
 import { errorMessage } from "../api/client.ts";
 import { abortText, flowsApi, type EntryFlowSource, type FlowStep } from "../api/flows.ts";
 import type { ConfigEntry, Dict } from "../api/types.ts";
+import { FIELD } from "./common.tsx";
 import { cleanValues, SchemaForm, schemaDefaults, validateSchema } from "./SchemaForm.tsx";
 
 /** `{name}` placeholders in step descriptions. */
@@ -20,6 +22,12 @@ const fill = (text: string | undefined, values?: Record<string, unknown>) =>
 
 /** What a finished flow did, by source. */
 const DONE_TEXT: Record<string, string> = { reauth: "reconnected", reconfigure: "updated", options: "saved" };
+/** Title of a request error, by source (new entries: "Setup failed"). */
+const FAIL_TITLE: Record<string, string> = { reauth: "Reconnect failed", reconfigure: "Reconfigure failed", options: "Could not save the options" };
+/** Label of a last-step form's submit button in an entry flow. */
+const SAVE_LABEL: Record<string, string> = { reauth: "Reconnect", reconfigure: "Save", options: "Save" };
+/** The hub's OAuth sign-in step (external, provider consent page). */
+const OAUTH_STEP = "oauth";
 
 export function SetupFlow(props: {
   /** Integration or plugin domain (new entries). */
@@ -37,8 +45,16 @@ export function SetupFlow(props: {
   const busy = signal(false);
   const values = signal<Dict>({});
   const clientErrors = signal<Record<string, string>>({});
+  /** Paste fallback of the OAuth step: the provider's final URL when it could not reach the hub. */
+  const pasted = signal("");
+  // Closed (Cancel / Done): a step that arrives afterwards (slow start) is aborted, not shown.
+  let closed = false;
 
   const apply = (r: FlowStep) => {
+    if (closed) {
+      if (r.type !== "create_entry" && r.type !== "abort") void flowsApi.abort(r.flow_id).catch(() => undefined);
+      return;
+    }
     const prev = untrack(step);
     // New form (or same step re-shown with errors): keep what the user typed on errors.
     if (r.type === "form" && !(prev?.type === "form" && prev.step_id === r.step_id && prev.flow_id === r.flow_id)) {
@@ -63,7 +79,8 @@ export function SetupFlow(props: {
   clientEffect(() => {
     const entryId = untrack(() => props.entryId);
     const source = untrack(() => props.source);
-    void run(() => (entryId && source ? flowsApi.startEntry(entryId, source) : flowsApi.start(untrack(() => props.handler) ?? "", untrack(() => props.prefill))));
+    const handler = untrack(() => props.handler);
+    void run(() => (entryId && source ? flowsApi.startEntry(entryId, source, handler) : flowsApi.start(handler ?? "", untrack(() => props.prefill))));
   });
 
   // External (sign-in in another tab): the hub moves on when the provider redirects back; poll for it.
@@ -116,13 +133,27 @@ export function SetupFlow(props: {
 
   const cancel = () => {
     const s = step();
+    closed = true;
     if (s && s.type !== "create_entry" && s.type !== "abort") void flowsApi.abort(s.flow_id).catch(() => undefined);
     props.onDone(null);
   };
 
   const finish = () => {
     const s = step();
+    closed = true;
     props.onDone(s?.type === "create_entry" ? (s.entry ?? null) : null);
+  };
+
+  // The provider sent the browser to an address the hub can't be reached at: finish with the pasted URL.
+  const finishPasted = () => {
+    const s = step();
+    const url = pasted().trim();
+    if (s?.type !== "external" || !url || busy()) return;
+    void run(async () => {
+      await flowsApi.completeSignIn(url);
+      pasted.set("");
+      return flowsApi.get(s.flow_id);
+    });
   };
 
   const fieldErrors = () => {
@@ -141,7 +172,7 @@ export function SetupFlow(props: {
           <Alert status="danger">
             <Alert.Indicator />
             <Alert.Content>
-              <Alert.Title>Setup failed</Alert.Title>
+              <Alert.Title>{FAIL_TITLE[props.source ?? ""] ?? "Setup failed"}</Alert.Title>
               <Alert.Description>{error()}</Alert.Description>
             </Alert.Content>
           </Alert>
@@ -220,6 +251,26 @@ export function SetupFlow(props: {
                   <Icon icon={ExternalLink} size={16} />
                   Open {new URL(s.url).host}
                 </a>
+                {s.step_id === OAUTH_STEP && (
+                  <div class="flex flex-col gap-2">
+                    <p class="text-xs text-muted">
+                      If the sign-in ends on a page that can’t load (the provider could not reach Alfred at its address), copy that page’s full address here.
+                    </p>
+                    <div class="flex gap-2">
+                      <Input
+                        variant={FIELD}
+                        class="min-w-0 flex-1"
+                        aria-label="Address of the page after signing in"
+                        placeholder="https://…/api/oauth2/callback?state=…&code=…"
+                        value={() => pasted()}
+                        onInput={(e) => pasted.set(e.currentTarget.value)}
+                      />
+                      <Button variant="secondary" isPending={busy()} isDisabled={!pasted().trim()} onPress={finishPasted}>
+                        Finish
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </div>
             );
           if (s.type === "create_entry") {
@@ -265,7 +316,7 @@ export function SetupFlow(props: {
                   ? "Continue"
                   : step()?.type === "form" && (step() as { last_step?: boolean }).last_step
                     ? props.source
-                      ? "Save"
+                      ? (SAVE_LABEL[props.source] ?? "Save")
                       : "Add"
                     : "Next"}
               </Button>

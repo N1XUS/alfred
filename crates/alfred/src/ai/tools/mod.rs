@@ -743,7 +743,10 @@ fn step_sensitive(engine: &Engine, step: &Value, seen: &mut std::collections::Ha
             return Some(format!("{svc} on a templated target"));
         }
         let ids = step_entity_ids(o);
-        let doms: Vec<&str> = ids.iter().filter_map(|e| split_entity_id(e).map(|x| x.0)).collect();
+        // Literal area / device targets act on their entities (a lock in the hall):
+        // judge those like explicit entity ids, as `call_service` does.
+        let expanded = engine.hub.resolve_target(&step_area_device_target(o));
+        let doms: Vec<&str> = ids.iter().chain(expanded.iter()).filter_map(|e| split_entity_id(e).map(|x| x.0)).collect();
         if super::ai_sensitive_action(domain, service, &doms) {
             return Some(svc.to_owned());
         }
@@ -817,6 +820,21 @@ fn templated_target(o: &serde_json::Map<String, Value>) -> bool {
     o.get("target").is_some_and(has_template)
         || TARGET_KEYS.iter().any(|k| o.get(*k).is_some_and(has_template))
         || ["data", "data_template"].iter().filter_map(|k| o.get(*k)).any(|d| (d.is_string() && has_template(d)) || keys(d))
+}
+
+/// The literal `area_id` / `device_id` targets of a service step (top level,
+/// `target`, `data`, `data_template`), for expansion through the registry.
+fn step_area_device_target(o: &serde_json::Map<String, Value>) -> crate::core::Target {
+    let mut t = crate::core::Target::default();
+    let scopes = std::iter::once(Some(o)).chain(["target", "data", "data_template"].iter().map(|k| o.get(*k).and_then(Value::as_object)));
+    for m in scopes.flatten() {
+        for (k, list) in [("area_id", &mut t.area_id), ("device_id", &mut t.device_id)] {
+            if let Some(v) = m.get(k) {
+                list.extend(crate::core::value_to_list(v).into_iter().map(|x| x.trim().to_owned()).filter(|x| !x.is_empty()));
+            }
+        }
+    }
+    t
 }
 
 fn step_entity_ids(o: &serde_json::Map<String, Value>) -> Vec<String> {

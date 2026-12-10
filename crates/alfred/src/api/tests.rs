@@ -21,10 +21,18 @@ struct T {
 }
 
 fn setup_with(users: bool) -> T {
+    setup_full(users, None)
+}
+
+/// `only`: run with just these integrations (instead of the built-ins).
+fn setup_full(users: bool, only: Option<Vec<Arc<dyn crate::integrations::Integration>>>) -> T {
     let (storage, dir) = Storage::temp();
     let hub = Hub::new(storage.clone(), dir.path().to_owned()).unwrap();
     let engine = crate::automation::Engine::new(hub.clone());
-    let integrations = crate::integrations::IntegrationManager::new(hub.clone());
+    let integrations = match only {
+        Some(list) => crate::integrations::IntegrationManager::with_integrations(hub.clone(), list),
+        None => crate::integrations::IntegrationManager::new(hub.clone()),
+    };
     let plugins = crate::plugins::PluginManager::new(hub.clone());
     let store = crate::plugins::registry::Registry::new(plugins.clone());
     let ai = crate::ai::Assistant::new(hub.clone(), engine.clone());
@@ -718,4 +726,127 @@ async fn entry_diagnostics_are_redacted() {
     assert!(!v.to_string().contains("hunter2"));
     let (st, _) = call(&t, "GET", "/api/integrations/entries/nope/diagnostics", Some(&t.admin), None, None).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
+}
+
+// ------------------------------------------------ OAuth2 reauth (Reconnect)
+
+type Forms = Arc<parking_lot::Mutex<Vec<std::collections::HashMap<String, String>>>>;
+
+/// Token endpoint of the fake provider: code `good` → a grant (records the form).
+async fn fake_token_endpoint(axum::extract::State(forms): axum::extract::State<Forms>, axum::Form(f): axum::Form<std::collections::HashMap<String, String>>) -> axum::response::Response {
+    use axum::response::IntoResponse as _;
+    let n = {
+        let mut v = forms.lock();
+        v.push(f.clone());
+        v.len()
+    };
+    let ok = f.get("grant_type").map(String::as_str) == Some("authorization_code") && f.get("code").map(String::as_str) == Some("good") && f.get("client_id").map(String::as_str) == Some("cid");
+    if !ok {
+        return (StatusCode::BAD_REQUEST, axum::Json(json!({"error": "invalid_grant"}))).into_response();
+    }
+    axum::Json(json!({"access_token": format!("fresh-{n}"), "refresh_token": "r1", "expires_in": 3600, "token_type": "Bearer"})).into_response()
+}
+
+/// OAuth built-in (like Spotify): its setup needs a valid token.
+struct CloudSvc(String);
+const CLOUD_SVC: crate::integrations::Meta = crate::integrations::Meta::new("cloudy", "Cloudy", "oauth test");
+
+#[async_trait::async_trait]
+impl crate::integrations::Integration for CloudSvc {
+    fn meta(&self) -> &crate::integrations::Meta {
+        &CLOUD_SVC
+    }
+    fn oauth2(&self) -> Option<crate::integrations::oauth2::Spec> {
+        Some(crate::integrations::oauth2::Spec { authorize_url: "https://auth.example/authorize".into(), token_url: format!("{}/token", self.0), pkce: true, ..Default::default() })
+    }
+    async fn setup(&self, ctx: &mut crate::integrations::SetupCtx) -> anyhow::Result<()> {
+        let s = crate::integrations::oauth2::Session::for_entry(&ctx.hub, &ctx.entry, self.oauth2().unwrap())?;
+        s.access_token().await?;
+        ctx.add_entity("status", "sensor", "Cloudy", None, None, None);
+        Ok(())
+    }
+}
+
+async fn get_html(t: &T, uri: &str) -> String {
+    let res = t.app.clone().oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK, "{uri}");
+    String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap()
+}
+
+fn entry_state(list: &Value, domain: &str, entry_id: &str) -> String {
+    let i = list.as_array().unwrap().iter().find(|i| i["domain"] == domain).unwrap();
+    i["entries"].as_array().unwrap().iter().find(|e| e["entry_id"] == entry_id).unwrap()["state"].as_str().unwrap().to_owned()
+}
+
+fn url_state(url: &Value) -> String {
+    url::Url::parse(url.as_str().unwrap()).unwrap().query_pairs().find(|(k, _)| k == "state").unwrap().1.into_owned()
+}
+
+/// Reconnect of a built-in OAuth entry runs the reauth flow end to end over
+/// the API: `reauth_required` → consent page → provider redirect to the
+/// legacy Spotify callback (or the pasted URL) → same entry `loaded`.
+#[tokio::test]
+async fn reauth_flow_relinks_through_legacy_and_pasted_callbacks() {
+    use crate::integrations::oauth2;
+    let forms: Forms = Default::default();
+    let base = crate::testkit::serve_url(axum::Router::new().route("/token", axum::routing::post(fake_token_endpoint)).with_state(forms.clone())).await;
+    let t = setup_full(true, Some(vec![Arc::new(CloudSvc(base))]));
+    let hub = t.state.hub.clone();
+    oauth2::set_credential(&hub, "cloudy", &oauth2::AppCredential { client_id: "cid".into(), client_secret: "sec".into() }).unwrap();
+    oauth2::store_token(&hub, "c1", &oauth2::Token { access_token: "old".into(), reauth: true, ..Default::default() }).unwrap();
+    let _ = t.state.integrations.create_entry_with_id("c1", "cloudy", "Cloudy", Default::default()).await;
+
+    let (_, list) = call(&t, "GET", "/api/integrations", Some(&t.admin), None, None).await;
+    assert_eq!(entry_state(&list, "cloudy", "c1"), "reauth_required");
+    let cloudy = list.as_array().unwrap().iter().find(|i| i["domain"] == "cloudy").unwrap();
+    assert_eq!(cloudy["flows"]["reauth"], true, "the UI's Reconnect starts the reauth flow");
+
+    // Existing Spotify apps are registered with the legacy callback: the flow keeps it.
+    let legacy = "http://127.0.0.1:8125/api/spotify/callback";
+    let start = json!({"source": "reauth", "entry_id": "c1", "redirect_uri": legacy});
+    let (st, _) = call(&t, "POST", "/api/flows", Some(&t.user), Some(start.clone()), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "admin only");
+    let (st, v) = call(&t, "POST", "/api/flows", Some(&t.admin), Some(start), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!((v["type"].as_str(), v["step_id"].as_str(), v["source"].as_str()), (Some("external"), Some("oauth"), Some("reauth")), "{v}");
+    let flow_id = v["flow_id"].as_str().unwrap().to_owned();
+    let q: std::collections::HashMap<String, String> = url::Url::parse(v["url"].as_str().unwrap()).unwrap().query_pairs().into_owned().collect();
+    assert_eq!(q["redirect_uri"], legacy);
+
+    // "Continue" before signing in: still waiting (with a fresh consent URL).
+    let (_, w) = call(&t, "POST", &format!("/api/flows/{flow_id}"), Some(&t.admin), Some(json!({"input": {}})), None).await;
+    assert_eq!(w["type"], "external", "{w}");
+    let state = url_state(&w["url"]);
+
+    // The provider redirects to the legacy callback (no session: the state is the credential).
+    let body = get_html(&t, &format!("/api/spotify/callback?code=good&state={state}")).await;
+    assert!(body.contains("Signed in"), "{body}");
+    assert_eq!(forms.lock().last().unwrap()["redirect_uri"], legacy, "code exchanged with the registered redirect URI");
+    let (st, done) = call(&t, "GET", &format!("/api/flows/{flow_id}"), Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(done["type"], "create_entry", "{done}");
+    assert_eq!((done["entry"]["entry_id"].as_str(), done["entry"]["state"].as_str()), (Some("c1"), Some("loaded")), "{done}");
+    let (_, list) = call(&t, "GET", "/api/integrations", Some(&t.admin), None, None).await;
+    assert_eq!(entry_state(&list, "cloudy", "c1"), "loaded");
+    assert_eq!(oauth2::link_state(&hub, "c1"), "linked");
+    assert_eq!(t.state.integrations.entries().len(), 1, "same entry, no duplicate");
+    // Single use.
+    let body = get_html(&t, &format!("/api/spotify/callback?code=good&state={state}")).await;
+    assert!(body.contains("unknown or expired"), "{body}");
+
+    // Revoked again; this time the browser can't reach the hub: the pasted URL finishes the flow.
+    let mut tok = oauth2::token(&hub, "c1").unwrap();
+    tok.reauth = true;
+    oauth2::store_token(&hub, "c1", &tok).unwrap();
+    let _ = t.state.integrations.update_entry("c1", None, None, None).await;
+    let (_, list) = call(&t, "GET", "/api/integrations", Some(&t.admin), None, None).await;
+    assert_eq!(entry_state(&list, "cloudy", "c1"), "reauth_required");
+    let (_, v) = call(&t, "POST", "/api/flows", Some(&t.admin), Some(json!({"source": "reauth", "entry_id": "c1", "redirect_uri": "https://hub.example/api/oauth2/callback"})), None).await;
+    let flow_id = v["flow_id"].as_str().unwrap().to_owned();
+    let pasted = format!("https://hub.example/api/oauth2/callback?state={}&code=good", url_state(&v["url"]));
+    let (st, r) = call(&t, "POST", "/api/oauth2/complete", Some(&t.admin), Some(json!({ "url": pasted })), None).await;
+    assert_eq!((st, r["flow"].as_bool()), (StatusCode::OK, Some(true)), "{r}");
+    let (_, done) = call(&t, "GET", &format!("/api/flows/{flow_id}"), Some(&t.admin), None, None).await;
+    assert_eq!((done["type"].as_str(), done["entry"]["state"].as_str()), (Some("create_entry"), Some("loaded")), "{done}");
+    assert_eq!(oauth2::token(&hub, "c1").unwrap().refresh_token.as_deref(), Some("r1"));
 }
