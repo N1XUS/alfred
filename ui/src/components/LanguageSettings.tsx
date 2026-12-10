@@ -28,11 +28,17 @@ const enabledCodes = computed(() => {
 export function MyLanguage() {
   const choice = signal(untrack(() => user()?.language ?? ""));
   const saving = signal(false);
-  const hubName = computed(() => localeInfo(config()?.language ?? hubLocales().find((l) => l.enabled && l.code !== "en")?.code ?? "en").name);
-  const items = computed(() => [
-    { value: "", label: t("settings.language.follow_hub", { name: localeInfo(config()?.language || "en").name }) },
-    ...enabledCodes().map((code) => ({ value: code, label: languageLabel(code) })),
-  ]);
+  const hubName = computed(() => localeInfo(config()?.language || "en").name);
+  // A saved language the admin disabled since stays listed (greyed) so the picker does not go blank.
+  const items = computed(() => {
+    const saved = user()?.language;
+    const codes = enabledCodes();
+    return [
+      { value: "", label: t("settings.language.follow_hub", { name: hubName() }) },
+      ...codes.map((code) => ({ value: code, label: languageLabel(code) })),
+      ...(saved && !codes.includes(saved) ? [{ value: saved, label: languageLabel(saved), isDisabled: true }] : []),
+    ];
+  });
   const save = async (v: string) => {
     const me = await attempt(() => api.patchMe({ language: v || null }), t("settings.language.save_failed"), undefined, saving);
     if (!me) return;
