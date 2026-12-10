@@ -45,6 +45,7 @@ Alfred is configurable and controllable by AI agents. One tool registry (`crates
   1. MCP elicitation — stateless: `resultType: "input_required"` + HMAC-signed `requestState` (principal, 5 min TTL, call digest); legacy: `elicitation/create` on the POST SSE stream (120 s).
   2. Echo: result `status: confirmation_required` + `confirm_token`; agent calls `confirm_action` within 60 s after the user agreed (same token/principal only, single use).
   3. In-app approval card (5 min): floating approve/deny card; `GET /api/mcp/confirmations`, `POST …/{id}/approve|deny`; bus events `mcp_confirmation_created` / `mcp_confirmation_resolved` (`{id}`) and `ai_confirmations` (`{count}`).
+- From away (request through the remote relay, Security setting "step-up" on): unlocking, disarming and opening entry covers / valves are always held, even with `allow_sensitive`, and only the in-app card runs them (no elicitation, no echo token; result `approve_in_app: true`). Approving from away asks for the password or an authenticator code first (docs/api.md "Step-up from away"). Approvals and declines go to the access log.
 - Admin-only services stay admin-only; `ai.*` never callable by agents.
 - Rate limit: 120 write calls/min per token (`rate_limited`).
 - Audit: every tool call (time, source, user, token, client, tool, redacted args, status, error, duration); 30 days / 5000 entries; `GET /api/mcp/audit?limit=&tool=&status=&user_id=` (admin).

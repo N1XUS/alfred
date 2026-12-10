@@ -58,11 +58,11 @@ All paths relative to hub base. UI must call them **relative** (`api/...`, never
 ### Users and roles
 
 - Roles: `owner` (one; created at onboarding; can't be demoted or deleted; hands over with transfer) > `admin` (settings, integrations, users up to member) > `member` (whole home) > `restricted` (only its scope) > `guest` (restricted + `expires_at`; expired guests can't sign in, tokens stop).
-- `Scope = { "all", "areas", "floors", "entities", "deny", "sensitive", "view_only" }`: `all` (members) = every entity; `areas` / `floors` (ids or names) / `entities` (ids, `domain.*`) add; `deny` always wins; `view_only` = visible, not controllable; `sensitive` = domains a member may operate (`lock`, `alarm_control_panel`, `siren`, `cover` (garage/door/gate opening), `valve` (opening), `camera`, `person`, `device_tracker`). Restricted / guest: never `all`, never sensitive. Owner / admin: scope ignored.
+- `Scope = { "all", "areas", "floors", "entities", "deny", "sensitive", "view_only", "temporary"? }` (`temporary`: see "Temporary access"): `all` (members) = every entity; `areas` / `floors` (ids or names) / `entities` (ids, `domain.*`) add; `deny` always wins; `view_only` = visible, not controllable; `sensitive` = domains a member may operate (`lock`, `alarm_control_panel`, `siren`, `cover` (garage/door/gate opening), `valve` (opening), `camera`, `person`, `device_tracker`). Restricted / guest: never `all`, never sensitive. Owner / admin: scope ignored.
 - Hidden without a grant: cameras, persons, device trackers (also for members).
 - `local_only`: requests through the remote relay → 401.
 - Upgrade (schema 2, once): `is_admin: true` → admin (the oldest one → owner), `false` → member with `sensitive: ["lock","alarm_control_panel","cover"]` (keeps what they had) + inbox notice for the owner "Review what household members can unlock". Records keep `is_admin`, so an older hub still reads them. Existing tokens keep working, capped by the role.
-- Enforced everywhere (REST, WS, assistant, MCP, voice, templates): reads filtered (states, entities, devices, areas, history, logbook, statistics, automations / scripts / scenes lists, templates see only visible entities); out-of-scope single-entity reads → 404. History / logbook for restricted / guest: last 24 h. Logbook entries without an entity: admins only. Energy config / summary: `all` scope only.
+- Enforced everywhere (REST, WS, assistant, MCP, voice, templates): reads filtered (states, entities, devices, areas, history, logbook, statistics, automations / scripts / scenes lists, templates see only visible entities); out-of-scope single-entity reads → 404. History / logbook / statistics look-back per role: `history_hours` in Security settings (restricted / guest 24 h, members unlimited by default; admins always unlimited). Logbook entries without an entity: admins only. Energy config / summary: `all` scope only.
 - Guest links: see "Guest links" below.
 - Service calls (one choke point): targets expanded (`area_id`, `device_id`, `entity_id: all`); expanded entities count only when the service acts on their domain (`light.turn_on` on a room with a lock acts on the light), except cross-domain services (`homeassistant.*`, `scene.*`, `script.*`, services with their own handler), which count every expanded entity. Any denied target → whole call 403 (message names visible ids only). Explicit ids count as listed. Untargeted calls and `all` need `all` scope. Script runs: the caller needs control of `script.<id>` (+ entities passed as fields); steps run as the system. Automations run as the system. Configuring services (`*.reload`, `automation.turn_on|off|toggle`, `scene.apply`, `homeassistant.*` other than turn_on/off/toggle/update_entity, `persistent_notification.dismiss|dismiss_all|mark_read`) are admin-only.
 
@@ -466,6 +466,57 @@ Time-limited access for visitors without an account to type in. An admin creates
 
 Sessions from a link: kind `session`, expiry = the link's (or the guest's, if earlier), never slides; carry the link's limits: home only unless `remote` (relay → 401), `chat: false` → 403 on `/api/ai/*`, `/api/services/ai/*`, `/api/voice/*` and WS `ai.*` calls / voice runs; never accepted by `/api/mcp`. The UI link is `<ui url>#guest=<code>` (fragment: never sent to the server, removed from the address bar on open); `kiosk` sessions get the dashboard only.
 
+Guest accounts are deleted `guest_cleanup_days` (Security settings, default 7) after they ended, with their links and tokens; logged as `guest_cleanup`.
+
+### Access log
+
+Who signed in, what they unlocked, which links were opened, who changed access. Admins only.
+
+| Method | Path | Query | Response |
+|---|---|---|---|
+| GET | `/api/audit` (admin) | `user_id`, `kind` (comma list), `outcome` (`ok` / `denied` / `failed`), `since`, `until` (RFC 3339), `limit` (default 50, ≤ 200), `before` (the previous page's `next`) | `{ "entries": [AccessEntry] newest first, "next": id \| null, "kinds": [kind] }` |
+
+`AccessEntry = { id, at, kind, outcome, user_id?, user?, source: "local"\|"relay"\|"system", ip?, surface? (rest, ws, assistant, mcp, link, camera), target?, target_id?, action?, reason? }`.
+
+Kinds: `sign_in` (ok / failed; an unknown username is not recorded, only "unknown account"), `sign_out`, `token_create`, `token_revoke`, `password_change`, `mfa_change`, `guest_link_create`, `guest_link_redeem` (ok / failed: wrong PIN, used, expired, home only, too many attempts), `guest_link_revoke`, `user_create`, `user_update` (role, scope, name, password set, home only, end date), `user_delete`, `guest_cleanup`, `ownership_transfer`, `grant_add`, `grant_remove`, `grant_expired`, `service_call` (sensitive actions only: locks, alarm, entry covers / valves, sirens; from REST, WS, the assistant and MCP; ok / failed / denied), `approval` (assistant approvals and declines in the app), `camera_view` (snapshot / stream / live view; one entry per user and camera per 10 min), `step_up`, `access_denied` (admin-only endpoints refused), `security_settings`.
+
+- Never logged: passwords, PINs, codes, tokens, link codes. Free text is cut to 200 characters and token-like words are replaced by `[redacted]`.
+- Refusals (`denied`) are rate-limited: one per person and action per minute.
+- Storage: entries buffered in memory and written in batches (every 15 s or 64 entries, no fsync per entry; at most 15 s lost on power loss). Kept `audit_days` (default 90), at most 20,000 entries; pruned hourly.
+
+### Security settings
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/security` (admin) | – | `SecuritySettings` + `audit_entries` (count) |
+| PUT | `/api/security` (admin) | `SecuritySettings` | same; 400 out of range. Logged as `security_settings` |
+
+`SecuritySettings = { "step_up": true, "step_up_minutes": 5 (1–60), "audit_days": 90 (7–365), "history_hours": { "member": null (unlimited) \| 1–8760, "restricted": 24 (1–720), "guest": 24 (1–720) }, "guest_cleanup_days": 7 (1–90) }`. `history_hours` limits how far back history, logbook and statistics go per role (admins: unlimited).
+
+### Step-up from away
+
+Unlocking (`lock.*` except `lock.lock`), disarming (`alarm_control_panel.*` except `alarm_arm_*`) and opening entry covers (garage / gate / door) or valves through the remote relay need the password or an authenticator code entered within the last `step_up_minutes` on that session. At home nothing changes. Off with `step_up: false`.
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/auth/step_up` | – | `{ enabled, window_minutes, remote, required_here, fresh_until, methods: ["password", "totp"?] }` |
+| POST | `/api/auth/step_up` | `{ "password" }` or `{ "code" }` (6-digit authenticator code; recovery codes not accepted) | `{ "fresh_until" }`; 400 wrong password / code (never 401: the app stays signed in); 429 backoff (as sign-in) |
+
+- Without a fresh step-up, REST `POST /api/services/…` → 401 `{ "error": "step_up_required", "code": "step_up_required", "message", "step_up": { "action": "lock.unlock", "window_minutes", "methods" } }`; WS `call_service` → error code `step_up_required` with the same `step_up` object. Nothing runs. Retry after `POST /api/auth/step_up`.
+- Bound to the session token, kept in memory (a hub restart asks again).
+- Assistant / MCP: such an action requested from away (in-app chat through the relay, or an MCP client through the relay) is always held for approval, even for tokens allowed to act without confirmation; the `confirm_action` echo token and MCP elicitation are refused for it (result `approve_in_app: true`). Approving it in the app from away (`POST /api/mcp/confirmations/{id}/approve`) needs a fresh step-up (401 `step_up_required`; the item stays pending).
+
+### Temporary access
+
+Extra access that ends on its own (members, restricted users, guests; not admins).
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| POST | `/api/users/:id/grants` (admin) | `{ "kind": "area"\|"entity"\|"sensitive", "value", "hours"? \| "expires_at"?, "note"? }` | `{ "user": User, "grant": TempGrant }`; 400 past / more than 30 days, beyond the account's end, 20 grants already, restricted / guest `sensitive` not one exact entity or longer than 24 h |
+| DELETE | `/api/users/:id/grants/:grant` (admin) | – | `{ "user": User }` |
+
+`TempGrant = { id, kind, value, expires_at, note, created_by, created_at }`, stored in `scope.temporary` (scope edits keep it; only these endpoints change it). `area`: a room; `entity`: an entity id or `domain.*`; `sensitive`: unlock / open — for members a domain or an entity, for restricted users and guests one exact entity (and its visibility). Permissions use active grants only; a timer rebuilds them the moment a grant ends (open WebSockets and subscriptions follow). Logged as `grant_add`, `grant_remove`, `grant_expired`.
+
 ## WebSocket `GET /api/websocket`
 
 JSON text frames. HA-compatible flavour.
@@ -477,7 +528,7 @@ S→C {"type":"auth_ok"} | {"type":"auth_invalid","message":"..."}
 ```
 Token also accepted as `?access_token=` query (browser) — first frame then skipped and server sends `auth_ok` directly. `local_only` accounts and home-only guest-link sessions get `auth_invalid` through the relay. A connection re-checks its token every 30 s and closes with `{"type":"auth_invalid","message":"session ended"}` once it was revoked or expired.
 
-Limits per connection: 256 subscriptions (`too_many_subscriptions`); reusing a subscription `id` replaces (stops) the previous one; 32 concurrent `call_service` (`too_many_calls`). `call_service` of a sensitive service, or of a target outside the caller's role / scope, by a non-admin → `unauthorized` (same rules as REST, "Users and roles"). `render_template` has the `/api/template` limits.
+Limits per connection: 256 subscriptions (`too_many_subscriptions`); reusing a subscription `id` replaces (stops) the previous one; 32 concurrent `call_service` (`too_many_calls`). `call_service` of a sensitive service, or of a target outside the caller's role / scope, by a non-admin → `unauthorized` (same rules as REST, "Users and roles"); unlock / disarm / open through the relay without a fresh step-up → `step_up_required` (see "Step-up from away"). Role, scope and temporary-access changes apply to open connections at once. `render_template` has the `/api/template` limits.
 
 Non-admins (WS):
 - `fire_event` → `unauthorized` except `tag_scanned` (as `POST /api/events`).

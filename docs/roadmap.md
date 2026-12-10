@@ -50,7 +50,7 @@ Tier 3 — appliance
 - ☐ Firmware update entities (ESPHome, Shelly, Tuya OTA, Z2M)
 - ☑ Security: TOTP two-factor (QR enrol, recovery codes, admin reset), failed-login backoff visible + clearable (Settings → Security, Repairs warning)
 - ☑ Security: trusted home networks skip the 2FA code (never via relay)
-- ◐ Security: per-area/entity permissions (phases 1–2 done: roles, scopes enforced everywhere, role picker, scope editor + view as, guest links with PIN / kiosk, satellite rooms; phase 3 next: access audit, step-up, temporary grants — docs/design/user-roles.md)
+- ◐ Security: per-area/entity permissions (phases 1–3 done: roles, scopes enforced everywhere, role picker, scope editor + view as, guest links with PIN / kiosk, satellite rooms, access log, step-up from away, temporary access — docs/design/user-roles.md)
 - ☐ Data export: Prometheus `/metrics`, InfluxDB, MQTT statestream
 
 Tier 4 — ecosystem
