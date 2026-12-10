@@ -23,14 +23,14 @@ import {
   type BriefEvening,
   type BriefItem,
 } from "../../lib/brief.ts";
+import { dayLabel, houseDay, timeOnly } from "../../lib/format.ts";
 import { GlassCard } from "./Cards.tsx";
 import { startDraft } from "./Composer.tsx";
 
+/** "14:05" today, "Yesterday 14:05" otherwise (house time zone). */
 const time = (iso: string) => {
-  const d = new Date(iso);
-  const today = new Date().toDateString() === d.toDateString();
-  const hm = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  return today ? hm : `Yesterday ${hm}`;
+  const day = houseDay(iso);
+  return day === houseDay(Date.now()) ? timeOnly(iso) : `${dayLabel(day)} ${timeOnly(iso)}`;
 };
 
 function ItemRow(props: { item: BriefItem }) {

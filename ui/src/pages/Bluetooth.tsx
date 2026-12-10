@@ -27,7 +27,7 @@ import {
 } from "../api/bluetooth.ts";
 import { Empty, FIELD_CLASS, LoadError, Loading, PageHeader, SectionTitle, StatusChip, type Tone } from "../components/common.tsx";
 import { createDiscoveryFlow, DiscoveryFlowDialog } from "../components/DiscoveryFlow.tsx";
-import { dateTime, now, relativeTime, timeOnly } from "../lib/format.ts";
+import { count, dateTime, now, relativeTime, timeOnly } from "../lib/format.ts";
 import type { IconData } from "../lib/icons.ts";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
 
@@ -338,7 +338,7 @@ function ScannerCard(props: { scanner: () => BtScanner }) {
         </div>
         <div>
           <dt class="text-xs text-muted">Advertisements</dt>
-          <dd class="tabular-nums text-foreground">{s().advertisements.toLocaleString()}</dd>
+          <dd class="tabular-nums text-foreground">{count(s().advertisements)}</dd>
         </div>
         <div>
           <dt class="text-xs text-muted">Last seen</dt>

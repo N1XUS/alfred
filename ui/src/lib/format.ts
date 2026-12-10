@@ -1,5 +1,87 @@
+// The one place for date / number formatting. Instants (ISO strings, ms, Date) are shown in the house time zone
+// (config.time_zone), not the browser's: via the remote relay the two can differ. Locale: the browser's (undefined).
 import { signal } from "@rivetjs/reactivity";
+import { config } from "../api/store.ts";
 import type { State } from "../api/types.ts";
+
+/** The house's IANA time zone; undefined (the browser's) until config loads. */
+export function houseTimeZone(): string | undefined {
+  return config()?.time_zone || undefined;
+}
+
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/** Cached `Intl.DateTimeFormat` (an unknown zone falls back to the browser's). */
+function dtf(opts: Intl.DateTimeFormatOptions, timeZone: string | undefined): Intl.DateTimeFormat {
+  const key = `${timeZone ?? ""}|${JSON.stringify(opts)}`;
+  let f = formatters.get(key);
+  if (!f) {
+    try {
+      f = new Intl.DateTimeFormat(undefined, { ...opts, timeZone });
+    } catch {
+      f = new Intl.DateTimeFormat(undefined, opts);
+    }
+    formatters.set(key, f);
+  }
+  return f;
+}
+
+function toTime(v: string | number | Date): number {
+  return typeof v === "number" ? v : typeof v === "string" ? Date.parse(v) : v.getTime();
+}
+
+/** An instant in the house time zone with the given fields; the input itself when unparsable. */
+export function formatInstant(v: string | number | Date, opts: Intl.DateTimeFormatOptions): string {
+  const t = toTime(v);
+  return Number.isNaN(t) ? String(v) : dtf(opts, houseTimeZone()).format(t);
+}
+
+/** A calendar date built from local fields (`new Date(y, m, d)`, a picked day): formatted without a zone shift. */
+export function formatCalendarDate(d: Date, opts: Intl.DateTimeFormatOptions): string {
+  return dtf(opts, undefined).format(d);
+}
+
+/** `YYYY-MM-DD` of an instant in the house time zone ("" when unparsable). */
+export function houseDay(v: string | number | Date): string {
+  const t = toTime(v);
+  if (Number.isNaN(t)) return "";
+  const parts = dtf({ year: "numeric", month: "2-digit", day: "2-digit" }, houseTimeZone()).formatToParts(t);
+  const get = (k: string) => parts.find((p) => p.type === k)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+/** "Today", "Tomorrow", "Yesterday" or "Monday, 12 Jan" for a `YYYY-MM-DD` day, relative to `ref` in the house zone. */
+export function dayLabel(day: string, ref: number = Date.now()): string {
+  const d = Date.parse(`${day}T00:00:00Z`);
+  if (Number.isNaN(d)) return day;
+  const diff = Math.round((d - Date.parse(`${houseDay(ref)}T00:00:00Z`)) / 86_400_000);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Tomorrow";
+  if (diff === -1) return "Yesterday";
+  return dtf({ weekday: "long", day: "numeric", month: "short" }, "UTC").format(d);
+}
+
+/** Weekday of an instant in the house zone ("Mon"; `long`: "Monday"). */
+export function weekday(v: string | number | Date, style: "short" | "long" = "short"): string {
+  return formatInstant(v, { weekday: style });
+}
+
+/** "UTC+02:00" for an IANA zone right now ("UTC" for zero offset, "" for an unknown zone). */
+export function zoneOffsetLabel(tz: string): string {
+  try {
+    const part = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "longOffset" })
+      .formatToParts(Date.now())
+      .find((p) => p.type === "timeZoneName")?.value;
+    return part === "GMT" ? "UTC" : (part ?? "").replace("GMT", "UTC");
+  } catch {
+    return "";
+  }
+}
+
+/** A whole count with digit grouping ("12,345"). */
+export function count(n: number): string {
+  return Number.isFinite(n) ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(n) : String(n);
+}
 
 /** Ticks every 30 s so relative times stay fresh. */
 export const now = signal(Date.now());
@@ -16,26 +98,18 @@ export function relativeTime(iso: string | null | undefined, ref = now()): strin
   if (abs < 3600) return fmt.format(-Math.round(diff / 60), "minute");
   if (abs < 86400) return fmt.format(-Math.round(diff / 3600), "hour");
   if (abs < 86400 * 30) return fmt.format(-Math.round(diff / 86400), "day");
-  return new Date(t).toLocaleDateString();
+  return formatInstant(t, { dateStyle: "medium" });
 }
 
 export function dateTime(iso: string | null | undefined): string {
   if (!iso) return "–";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
+  return formatInstant(iso, { dateStyle: "medium", timeStyle: "short" });
 }
 
-/** Local clock time ("14:05", or "14:05:09" with seconds); "" for no time, the input when unparsable. */
-export function timeOnly(iso: string | null | undefined, seconds = false): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime())
-    ? iso
-    : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}) });
+/** House clock time ("14:05", or "14:05:09" with seconds); "" for no time, the input when unparsable. */
+export function timeOnly(iso: string | number | Date | null | undefined, seconds = false): string {
+  if (iso === null || iso === undefined || iso === "") return "";
+  return formatInstant(iso, { hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}) });
 }
 
 export function duration(seconds: number): string {

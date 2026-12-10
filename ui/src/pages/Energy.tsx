@@ -15,7 +15,7 @@ import { attempt, entityName, isAdmin } from "../api/store.ts";
 import { ENERGY_KEYS, type EnergyConfig, type EnergyKey, type EnergyPeriod, type EnergySummary, type StatMeta } from "../api/types.ts";
 import { Empty, LoadError, PageHeader, Panel, SectionTitle, FIELD, FormDialog } from "../components/common.tsx";
 import { periodLabel, statisticsMeta } from "../components/StatisticsChart.tsx";
-import { formatNumber } from "../lib/format.ts";
+import { formatCalendarDate, formatNumber } from "../lib/format.ts";
 import type { IconData } from "../lib/icons.ts";
 import { Tip } from "../components/Tip.tsx";
 import { Savings } from "../components/energy/Savings.tsx";
@@ -62,21 +62,13 @@ function rangeBounds(kind: RangeKind, offset: number): { start: Date; end: Date 
 }
 
 function rangeLabel(kind: RangeKind, start: Date, end: Date): string {
-  if (kind === "day")
-    return start.toLocaleDateString(undefined, {
-      weekday: "long",
-      day: "numeric",
-      month: "long",
-    });
+  // Range bounds are local calendar dates (rangeBounds): formatted without a zone shift.
+  if (kind === "day") return formatCalendarDate(start, { weekday: "long", day: "numeric", month: "long" });
   if (kind === "week") {
     const last = new Date(end.getTime() - 86400_000);
-    return `${start.toLocaleDateString(undefined, { day: "numeric", month: "short" })} – ${last.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
+    return `${formatCalendarDate(start, { day: "numeric", month: "short" })} – ${formatCalendarDate(last, { day: "numeric", month: "short", year: "numeric" })}`;
   }
-  if (kind === "month")
-    return start.toLocaleDateString(undefined, {
-      month: "long",
-      year: "numeric",
-    });
+  if (kind === "month") return formatCalendarDate(start, { month: "long", year: "numeric" });
   return String(start.getFullYear());
 }
 

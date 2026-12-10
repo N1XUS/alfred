@@ -4,6 +4,7 @@ import { computed, signal } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { api } from "../../api/client.ts";
 import { entity } from "../../api/ws.ts";
+import { dayLabel, houseDay, timeOnly } from "../../lib/format.ts";
 import { EntityTitle, WidgetFrame } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
 
@@ -19,16 +20,8 @@ interface CalendarEvent {
 const isDate = (s: string) => s.length === 10;
 /** Local Date of a wire value (dates are local midnight). */
 const toDate = (s: string) => (isDate(s) ? new Date(`${s}T00:00:00`) : new Date(s));
-const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-
-function dayLabel(d: Date, now: Date): string {
-  const diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86_400_000);
-  if (diff <= 0) return "Today";
-  if (diff === 1) return "Tomorrow";
-  return d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" });
-}
-
-const timeOf = (d: Date) => d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+/** `YYYY-MM-DD` the event belongs to: all-day dates as given, timed events in the house time zone. */
+const dayOf = (s: string) => (isDate(s) ? s : houseDay(s));
 
 export function Agenda(props: { entityId: string; preview?: boolean; maxHeight?: string }) {
   const st = entity(props.entityId);
@@ -48,14 +41,14 @@ export function Agenda(props: { entityId: string; preview?: boolean; maxHeight?:
     void load();
   });
   const groups = computed(() => {
-    const now = new Date();
+    const now = Date.now();
+    const today = houseDay(now);
     const out: { key: string; label: string; items: CalendarEvent[] }[] = [];
     for (const ev of events() ?? []) {
-      const s = toDate(ev.start);
-      const d = s < now ? now : s; // in-progress events sit under today
-      const key = dayKey(d);
+      const day = dayOf(ev.start);
+      const key = day < today ? today : day; // in-progress events sit under today
       let g = out.find((x) => x.key === key);
-      if (!g) out.push((g = { key, label: dayLabel(d, now), items: [] }));
+      if (!g) out.push((g = { key, label: dayLabel(key, now), items: [] }));
       g.items.push(ev);
     }
     return out;
@@ -80,7 +73,7 @@ export function Agenda(props: { entityId: string; preview?: boolean; maxHeight?:
             <ul class="flex flex-col gap-1">
               {g().items.map((ev) => (
                 <li class="flex items-baseline gap-2.5">
-                  <span class="w-12 shrink-0 text-xs tabular-nums text-muted">{isDate(ev.start) ? "All day" : timeOf(toDate(ev.start))}</span>
+                  <span class="w-12 shrink-0 text-xs tabular-nums text-muted">{isDate(ev.start) ? "All day" : timeOnly(ev.start)}</span>
                   <span class={["mt-1 size-1.5 shrink-0 self-start rounded-full", live(ev) ? "bg-accent" : "bg-separator"]} aria-hidden="true" />
                   <span class="min-w-0 flex-1">
                     <span class={["block truncate text-sm", live(ev) ? "font-medium text-foreground" : "text-foreground"]}>{ev.summary}</span>
