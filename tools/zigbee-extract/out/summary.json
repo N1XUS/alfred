@@ -1,0 +1,1022 @@
+{
+ "meta": {
+  "package": "zigbee-herdsman-converters",
+  "version": "26.141.0",
+  "herdsman": "^11.4.0",
+  "node": "v26.5.1",
+  "definitions": 4765
+ },
+ "overall": {
+  "definitions": 4765,
+  "a": 468,
+  "b": 1613,
+  "c": 305,
+  "d1": 1780,
+  "d2": 599,
+  "abc": 2386,
+  "abcPct": 50.1
+ },
+ "greedyVendorBlocks": [
+  {
+   "step": 1,
+   "block": "philips.m.light",
+   "unlocked": 586,
+   "coverage": "62.4"
+  },
+  {
+   "step": 2,
+   "block": "ledvance.ledvanceLight",
+   "unlocked": 689,
+   "coverage": "64.5"
+  },
+  {
+   "step": 3,
+   "block": "tuya.modernExtend.tuyaOnOff",
+   "unlocked": 787,
+   "coverage": "66.6"
+  },
+  {
+   "step": 4,
+   "block": "ikea.ikeaLight",
+   "unlocked": 853,
+   "coverage": "68.0"
+  },
+  {
+   "step": 5,
+   "block": "tuya.modernExtend.tuyaLight",
+   "unlocked": 889,
+   "coverage": "68.7"
+  },
+  {
+   "step": 6,
+   "block": "lumi.lumiModernExtend.lumiZigbeeOTA",
+   "unlocked": 895,
+   "coverage": "68.9"
+  },
+  {
+   "step": 7,
+   "block": "local:yale:fromZigbee+toZigbee+meta+exposes+configure:3721fc",
+   "unlocked": 916,
+   "coverage": "69.3"
+  },
+  {
+   "step": 8,
+   "block": "tuya.valueConverter.coverPosition",
+   "unlocked": 929,
+   "coverage": "69.6"
+  },
+  {
+   "step": 9,
+   "block": "lumi.lumiModernExtend.lumiLight",
+   "unlocked": 947,
+   "coverage": "69.9"
+  },
+  {
+   "step": 10,
+   "block": "tuya.valueConverter.tubularMotorDirection",
+   "unlocked": 963,
+   "coverage": "70.3"
+  },
+  {
+   "step": 11,
+   "block": "lumi:fromZigbee.lumi_specific",
+   "unlocked": 966,
+   "coverage": "70.3"
+  },
+  {
+   "step": 12,
+   "block": "sunricher.extend.externalSwitchType",
+   "unlocked": 977,
+   "coverage": "70.6"
+  },
+  {
+   "step": 13,
+   "block": "tuya:fz.on_off_action",
+   "unlocked": 990,
+   "coverage": "70.8"
+  },
+  {
+   "step": 14,
+   "block": "sunricher.extend.minimumPWM",
+   "unlocked": 1004,
+   "coverage": "71.1"
+  },
+  {
+   "step": 15,
+   "block": "lumi.lumiModernExtend.lumiPreventReset",
+   "unlocked": 1004,
+   "coverage": "71.1"
+  },
+  {
+   "step": 16,
+   "block": "lumi:fromZigbee.lumi_action_multistate",
+   "unlocked": 1006,
+   "coverage": "71.2"
+  },
+  {
+   "step": 17,
+   "block": "lumi:fromZigbee.lumi_basic",
+   "unlocked": 1010,
+   "coverage": "71.3"
+  },
+  {
+   "step": 18,
+   "block": "lumi.lumiModernExtend.lumiOnOff",
+   "unlocked": 1016,
+   "coverage": "71.4"
+  },
+  {
+   "step": 19,
+   "block": "lumi.lumiModernExtend.lumiElectricityMeter",
+   "unlocked": 1023,
+   "coverage": "71.5"
+  },
+  {
+   "step": 20,
+   "block": "develco.develcoModernExtend.readGenBasicPrimaryVersions",
+   "unlocked": 1032,
+   "coverage": "71.7"
+  },
+  {
+   "step": 21,
+   "block": "local:orvibo:exposes+fromZigbee+toZigbee:df11bf",
+   "unlocked": 1044,
+   "coverage": "72.0"
+  },
+  {
+   "step": 22,
+   "block": "local:shinasystem:genOnOff:46c0af",
+   "unlocked": 1056,
+   "coverage": "72.2"
+  },
+  {
+   "step": 23,
+   "block": "local:slacky_diy:exposes+fromZigbee+configure:e55e68",
+   "unlocked": 1067,
+   "coverage": "72.5"
+  },
+  {
+   "step": 24,
+   "block": "lumi:fromZigbee.lumi_action",
+   "unlocked": 1075,
+   "coverage": "72.6"
+  },
+  {
+   "step": 25,
+   "block": "lumi:toZigbee.lumi_switch_power_outage_memory",
+   "unlocked": 1075,
+   "coverage": "72.6"
+  },
+  {
+   "step": 26,
+   "block": "adurosmart.extend.onOffReporting",
+   "unlocked": 1084,
+   "coverage": "72.8"
+  },
+  {
+   "step": 27,
+   "block": "philips.m.onOff",
+   "unlocked": 1092,
+   "coverage": "73.0"
+  },
+  {
+   "step": 28,
+   "block": "lumi:fromZigbee.lumi_power",
+   "unlocked": 1093,
+   "coverage": "73.0"
+  },
+  {
+   "step": 29,
+   "block": "tuya.valueConverter.coverPositionInverted",
+   "unlocked": 1100,
+   "coverage": "73.2"
+  },
+  {
+   "step": 30,
+   "block": "lumi:toZigbee.lumi_switch_operation_mode_opple",
+   "unlocked": 1100,
+   "coverage": "73.2"
+  },
+  {
+   "step": 31,
+   "block": "lumi:toZigbee.lumi_flip_indicator_light",
+   "unlocked": 1102,
+   "coverage": "73.2"
+  },
+  {
+   "step": 32,
+   "block": "lumi:toZigbee.lumi_led_disabled_night",
+   "unlocked": 1110,
+   "coverage": "73.4"
+  },
+  {
+   "step": 33,
+   "block": "lumi:toZigbee.lumi_switch_mode_switch",
+   "unlocked": 1121,
+   "coverage": "73.6"
+  },
+  {
+   "step": 34,
+   "block": "lumi:toZigbee.lumi_power",
+   "unlocked": 1127,
+   "coverage": "73.7"
+  },
+  {
+   "step": 35,
+   "block": "legacy:tz.tuya_switch_state",
+   "unlocked": 1127,
+   "coverage": "73.7"
+  },
+  {
+   "step": 36,
+   "block": "legacy:fz.tuya_switch",
+   "unlocked": 1139,
+   "coverage": "74.0"
+  },
+  {
+   "step": 37,
+   "block": "tuya.modernExtend.tuyaLedIndicator",
+   "unlocked": 1146,
+   "coverage": "74.1"
+  },
+  {
+   "step": 38,
+   "block": "tuya.modernExtend.electricityMeasurementPoll",
+   "unlocked": 1152,
+   "coverage": "74.2"
+  },
+  {
+   "step": 39,
+   "block": "ikea.ikeaBattery",
+   "unlocked": 1154,
+   "coverage": "74.3"
+  },
+  {
+   "step": 40,
+   "block": "legrand:tzLegrand.identify",
+   "unlocked": 1156,
+   "coverage": "74.3"
+  },
+  {
+   "step": 41,
+   "block": "legrand:fzLegrand.cluster_fc01",
+   "unlocked": 1156,
+   "coverage": "74.3"
+  },
+  {
+   "step": 42,
+   "block": "legrand:tzLegrand.led_mode",
+   "unlocked": 1160,
+   "coverage": "74.4"
+  },
+  {
+   "step": 43,
+   "block": "legrand:tzLegrand.legrand_device_mode",
+   "unlocked": 1164,
+   "coverage": "74.5"
+  },
+  {
+   "step": 44,
+   "block": "lumi.lumiModernExtend.lumiSetEventMode",
+   "unlocked": 1169,
+   "coverage": "74.6"
+  },
+  {
+   "step": 45,
+   "block": "tuya.valueConverter.phaseVariant2",
+   "unlocked": 1172,
+   "coverage": "74.7"
+  },
+  {
+   "step": 46,
+   "block": "legrand.readInitialBatteryState",
+   "unlocked": 1176,
+   "coverage": "74.8"
+  },
+  {
+   "step": 47,
+   "block": "nodon.nodonPilotWire",
+   "unlocked": 1181,
+   "coverage": "74.9"
+  },
+  {
+   "step": 48,
+   "block": "local:gledopto:configure:80d459",
+   "unlocked": 1186,
+   "coverage": "75.0"
+  },
+  {
+   "step": 49,
+   "block": "local:heiman:exposes+fromZigbee+toZigbee:6780c2",
+   "unlocked": 1188,
+   "coverage": "75.0"
+  },
+  {
+   "step": 50,
+   "block": "local:heiman:heimanClusterSpecial:92d470",
+   "unlocked": 1192,
+   "coverage": "75.1"
+  },
+  {
+   "step": 51,
+   "block": "lumi:toZigbee.lumi_switch_click_mode",
+   "unlocked": 1195,
+   "coverage": "75.2"
+  },
+  {
+   "step": 52,
+   "block": "tuya.valueConverter.trueFalseInvert",
+   "unlocked": 1199,
+   "coverage": "75.2"
+  },
+  {
+   "step": 53,
+   "block": "local:shelly:exposes+fromZigbee+toZigbee+configure+options:d62604",
+   "unlocked": 1203,
+   "coverage": "75.3"
+  },
+  {
+   "step": 54,
+   "block": "local:tuya:genOnOff:ec17ca",
+   "unlocked": 1205,
+   "coverage": "75.4"
+  },
+  {
+   "step": 55,
+   "block": "local:easyiot:genOnOff:b183db",
+   "unlocked": 1209,
+   "coverage": "75.4"
+  },
+  {
+   "step": 56,
+   "block": "ikea.ikeaConfigureGenPollCtrl",
+   "unlocked": 1213,
+   "coverage": "75.5"
+  },
+  {
+   "step": 57,
+   "block": "legrand:fzLegrand.binary_input_on_off",
+   "unlocked": 1217,
+   "coverage": "75.6"
+  },
+  {
+   "step": 58,
+   "block": "lumi:toZigbee.lumi_switch_type",
+   "unlocked": 1221,
+   "coverage": "75.7"
+  },
+  {
+   "step": 59,
+   "block": "lumi.lumiModernExtend.lumiSlider",
+   "unlocked": 1225,
+   "coverage": "75.8"
+  },
+  {
+   "step": 60,
+   "block": "local:nodon:options+onEvent+configure:49064a",
+   "unlocked": 1229,
+   "coverage": "75.9"
+  }
+ ],
+ "d2Reasons": {
+  "inline converter": 249,
+  "inline DP converter": 133,
+  "fn-valued extend arg": 131,
+  "function exposes": 84,
+  "inline extend (one-off)": 71,
+  "inline onEvent": 27,
+  "complex configure": 23
+ },
+ "vendors": {
+  "IKEA": {
+   "defs": 101,
+   "a": 0,
+   "b": 16,
+   "c": 0,
+   "d1": 84,
+   "d2": 1
+  },
+  "Philips/Signify": {
+   "defs": 613,
+   "a": 0,
+   "b": 2,
+   "c": 0,
+   "d1": 610,
+   "d2": 1
+  },
+  "Aqara/Xiaomi": {
+   "defs": 195,
+   "a": 0,
+   "b": 6,
+   "c": 0,
+   "d1": 181,
+   "d2": 8
+  },
+  "Tuya (vendor=Tuya)": {
+   "defs": 453,
+   "a": 12,
+   "b": 19,
+   "c": 131,
+   "d1": 174,
+   "d2": 117
+  },
+  "Tuya platform (_TZ*/_TYZB* fp, any vendor)": {
+   "defs": 943,
+   "a": 20,
+   "b": 48,
+   "c": 286,
+   "d1": 359,
+   "d2": 230
+  },
+  "Sonoff": {
+   "defs": 69,
+   "a": 2,
+   "b": 28,
+   "c": 0,
+   "d1": 8,
+   "d2": 31
+  },
+  "Innr": {
+   "defs": 120,
+   "a": 0,
+   "b": 119,
+   "c": 0,
+   "d1": 0,
+   "d2": 1
+  },
+  "Ledvance/Osram": {
+   "defs": 99,
+   "a": 3,
+   "b": 6,
+   "c": 0,
+   "d1": 88,
+   "d2": 2
+  },
+  "Bosch": {
+   "defs": 19,
+   "a": 1,
+   "b": 1,
+   "c": 0,
+   "d1": 14,
+   "d2": 3
+  },
+  "Danfoss": {
+   "defs": 3,
+   "a": 0,
+   "b": 0,
+   "c": 0,
+   "d1": 0,
+   "d2": 3
+  },
+  "Schneider": {
+   "defs": 76,
+   "a": 6,
+   "b": 37,
+   "c": 0,
+   "d1": 21,
+   "d2": 12
+  },
+  "Heiman": {
+   "defs": 84,
+   "a": 36,
+   "b": 13,
+   "c": 1,
+   "d1": 28,
+   "d2": 6
+  },
+  "Moes": {
+   "defs": 51,
+   "a": 0,
+   "b": 4,
+   "c": 10,
+   "d1": 25,
+   "d2": 12
+  }
+ },
+ "deviceTypes": {
+  "light": {
+   "defs": 1759,
+   "a": 3,
+   "b": 779,
+   "c": 18,
+   "d1": 914,
+   "d2": 45
+  },
+  "switch/relay": {
+   "defs": 712,
+   "a": 20,
+   "b": 291,
+   "c": 79,
+   "d1": 233,
+   "d2": 89
+  },
+  "remote/button": {
+   "defs": 421,
+   "a": 101,
+   "b": 82,
+   "c": 7,
+   "d1": 153,
+   "d2": 78
+  },
+  "plug/switch w/ metering": {
+   "defs": 316,
+   "a": 56,
+   "b": 63,
+   "c": 11,
+   "d1": 124,
+   "d2": 62
+  },
+  "temp/humidity/air": {
+   "defs": 293,
+   "a": 28,
+   "b": 158,
+   "c": 41,
+   "d1": 30,
+   "d2": 36
+  },
+  "climate/TRV/thermostat": {
+   "defs": 255,
+   "a": 25,
+   "b": 23,
+   "c": 24,
+   "d1": 76,
+   "d2": 107
+  },
+  "motion/presence": {
+   "defs": 229,
+   "a": 55,
+   "b": 48,
+   "c": 56,
+   "d1": 32,
+   "d2": 38
+  },
+  "other": {
+   "defs": 177,
+   "a": 34,
+   "b": 51,
+   "c": 21,
+   "d1": 30,
+   "d2": 41
+  },
+  "cover": {
+   "defs": 174,
+   "a": 26,
+   "b": 35,
+   "c": 0,
+   "d1": 79,
+   "d2": 34
+  },
+  "contact": {
+   "defs": 124,
+   "a": 49,
+   "b": 36,
+   "c": 0,
+   "d1": 30,
+   "d2": 9
+  },
+  "smoke/CO/gas": {
+   "defs": 94,
+   "a": 24,
+   "b": 10,
+   "c": 24,
+   "d1": 22,
+   "d2": 14
+  },
+  "water leak": {
+   "defs": 69,
+   "a": 30,
+   "b": 21,
+   "c": 3,
+   "d1": 9,
+   "d2": 6
+  },
+  "lock": {
+   "defs": 54,
+   "a": 12,
+   "b": 5,
+   "c": 0,
+   "d1": 26,
+   "d2": 11
+  },
+  "energy meter": {
+   "defs": 53,
+   "a": 0,
+   "b": 6,
+   "c": 10,
+   "d1": 13,
+   "d2": 24
+  },
+  "siren/alarm": {
+   "defs": 17,
+   "a": 0,
+   "b": 4,
+   "c": 5,
+   "d1": 7,
+   "d2": 1
+  },
+  "vibration": {
+   "defs": 10,
+   "a": 3,
+   "b": 1,
+   "c": 5,
+   "d1": 0,
+   "d2": 1
+  },
+  "fan": {
+   "defs": 8,
+   "a": 2,
+   "b": 0,
+   "c": 1,
+   "d1": 2,
+   "d2": 3
+  }
+ },
+ "userDevices": {
+  "SNZB-02P": {
+   "id": "sonoff#28",
+   "cat": "b",
+   "vendor": [],
+   "custom": []
+  },
+  "MCCGQ11LM": {
+   "id": "lumi#68",
+   "cat": "d1",
+   "vendor": [
+    "lumi:fromZigbee.lumi_basic",
+    "lumi:fromZigbee.lumi_contact"
+   ],
+   "custom": []
+  },
+  "RTCGQ11LM": {
+   "id": "lumi#60",
+   "cat": "d1",
+   "vendor": [
+    "lumi:fromZigbee.lumi_basic",
+    "lumi:fromZigbee.lumi_illuminance"
+   ],
+   "custom": []
+  },
+  "324131092621": {
+   "id": "philips#379",
+   "cat": "d1",
+   "vendor": [
+    "philips:fz.hue_dimmer_switch"
+   ],
+   "custom": []
+  },
+  "LED1545G12": {
+   "id": "ikea#0",
+   "cat": "d1",
+   "vendor": [
+    "ikea.ikeaLight"
+   ],
+   "custom": []
+  },
+  "TS011F_plug_1": {
+   "id": "tuya#245",
+   "cat": "d1",
+   "vendor": [
+    "tuya.modernExtend.tuyaOnOff"
+   ],
+   "custom": []
+  }
+ },
+ "baseBlocks": {
+  "m.identify": 999,
+  "m.light": 864,
+  "m.deviceAddCustomCluster": 838,
+  "m.onOff": 522,
+  "m.battery": 513,
+  "conv:battery": 456,
+  "m.deviceEndpoints": 423,
+  "m.numeric": 404,
+  "m.enumLookup": 382,
+  "m.binary": 281,
+  "m.temperature": 239,
+  "conv:on_off": 235,
+  "m.electricityMeter": 218,
+  "m.iasZoneAlarm": 180,
+  "m.humidity": 157,
+  "conv:temperature": 150,
+  "conv:command_on": 130,
+  "conv:command_off": 128,
+  "m.commandsOnOff": 127,
+  "m.illuminance": 119,
+  "conv:command_stop": 104,
+  "m.forcePowerSource": 102,
+  "conv:thermostat_occupied_heating_setpoint": 100,
+  "conv:command_move": 100,
+  "conv:thermostat_local_temperature": 96,
+  "conv:thermostat_system_mode": 90,
+  "m.commandsLevelCtrl": 86,
+  "conv:metering": 85,
+  "conv:humidity": 80,
+  "conv:electrical_measurement": 78,
+  "conv:thermostat": 76,
+  "conv:ias_contact_alarm_1": 71,
+  "m.quirkCheckinInterval": 62,
+  "conv:thermostat_running_state": 58,
+  "conv:ias_occupancy_alarm_1": 58,
+  "m.occupancy": 52,
+  "conv:identify": 52,
+  "conv:command_step": 51,
+  "m.windowCovering": 51,
+  "conv:command_recall": 48,
+  "conv:thermostat_local_temperature_calibration": 44,
+  "conv:cover_position_tilt": 43,
+  "m.thermostat": 42,
+  "conv:cover_state": 40,
+  "m.actionEnumLookup": 40,
+  "m.commandsColorCtrl": 38,
+  "conv:ias_water_leak_alarm_1": 36,
+  "conv:power_on_behavior": 34,
+  "m.commandsScenes": 34,
+  "conv:fan": 33,
+  "m.co2": 33,
+  "conv:hvac_user_interface": 32,
+  "m.pressure": 32,
+  "conv:thermostat_keypad_lockout": 32,
+  "conv:thermostat_weekly_schedule": 32,
+  "m.bindCluster": 31,
+  "conv:fan_mode": 30,
+  "conv:thermostat_control_sequence_of_operation": 29,
+  "conv:command_move_to_color_temp": 29,
+  "conv:thermostat_unoccupied_heating_setpoint": 28,
+  "conv:command_toggle": 28,
+  "conv:warning": 27,
+  "conv:thermostat_max_heat_setpoint_limit": 25,
+  "m.commandsWindowCovering": 24,
+  "conv:brightness": 24,
+  "conv:thermostat_min_heat_setpoint_limit": 24,
+  "conv:occupancy": 22,
+  "conv:thermostat_occupied_cooling_setpoint": 21,
+  "m.soilMoisture": 21,
+  "conv:command_move_to_color": 21,
+  "conv:thermostat_temperature_display_mode": 20,
+  "conv:lock": 20,
+  "conv:thermostat_clear_weekly_schedule": 20,
+  "m.iasWarning": 19,
+  "conv:linkquality_from_basic": 19,
+  "conv:ballast_config": 19,
+  "m.deviceTemperature": 18,
+  "conv:light_onoff_brightness": 17,
+  "conv:ignore_tuya_set_time": 17,
+  "conv:thermostat_programming_operation_mode": 16,
+  "m.forceDeviceType": 16,
+  "conv:thermostat_outdoor_temperature": 16,
+  "conv:ias_smoke_alarm_1": 15,
+  "conv:lock_operation_event": 15,
+  "conv:thermostat_occupancy": 15,
+  "conv:command_step_color_temperature": 14,
+  "conv:ignore_transition": 14,
+  "conv:thermostat_setpoint_raise_lower": 14,
+  "conv:level_config": 14,
+  "conv:currentsummdelivered": 13,
+  "conv:ias_occupancy_alarm_1_with_timeout": 13,
+  "conv:light_brightness_move": 13,
+  "conv:pincode_lock": 13,
+  "conv:command_move_hue": 13,
+  "conv:thermostat_running_mode": 13,
+  "conv:command_arm": 12,
+  "conv:cover_position_via_brightness": 12,
+  "conv:cover_via_brightness": 12,
+  "conv:thermostat_temperature_setpoint_hold": 12,
+  "conv:lock_programming_event": 12,
+  "conv:command_move_to_level": 12,
+  "conv:electrical_measurement_power": 12,
+  "conv:ias_occupancy_alarm_2": 11,
+  "conv:lock_pin_code_response": 11,
+  "conv:ias_contact_alarm_1_report": 11,
+  "m.skipDefaultResponse": 11,
+  "conv:lighting_ballast_configuration": 10,
+  "conv:ias_occupancy_alarm_1_report": 10,
+  "conv:thermostat_temperature_setpoint_hold_duration": 10,
+  "conv:device_temperature": 9,
+  "conv:cover_state_via_onoff": 9,
+  "conv:thermostat_remote_sensing": 9,
+  "conv:command_emergency": 9,
+  "conv:command_panic": 8,
+  "conv:thermostat_relay_status_log": 8,
+  "conv:occupancy_timeout": 8,
+  "conv:metering_power": 8,
+  "conv:ignore_occupancy_report": 8,
+  "conv:ignore_temperature_report": 8,
+  "m.text": 7,
+  "conv:light_brightness_step": 7,
+  "conv:command_arm_with_transaction": 7,
+  "m.iasGetPanelStatusResponse": 7,
+  "conv:ias_enroll": 7,
+  "conv:co2": 7,
+  "conv:color_colortemp": 7,
+  "conv:lock_sound_volume": 7,
+  "m.pm25": 7,
+  "conv:command_cover_open": 7,
+  "conv:command_cover_close": 7,
+  "m.iasArmCommandDefaultResponse": 6,
+  "conv:ignore_iaszone_report": 6,
+  "conv:command_enhanced_move_to_hue_and_saturation": 6,
+  "conv:ias_ace_occupancy_with_timeout": 6,
+  "conv:arm_mode": 6,
+  "m.lightingBallast": 6,
+  "conv:ias_gas_alarm_1": 6,
+  "conv:command_cover_stop": 6,
+  "conv:ignore_rate": 6,
+  "conv:ias_carbon_monoxide_alarm_1": 5,
+  "conv:light_color": 5,
+  "m.quirkAddEndpointCluster": 5,
+  "conv:thermostat_pi_heating_demand": 5,
+  "m.ignoreClusterReport": 5,
+  "conv:command_status_change_notification_action": 5,
+  "conv:command_color_loop_set": 5,
+  "conv:ignore_onoff_report": 5,
+  "conv:thermostat_unoccupied_cooling_setpoint": 5,
+  "conv:command_move_color_temperature": 5,
+  "conv:light_color_mode": 5,
+  "conv:light_color_options": 5,
+  "conv:light_hue_saturation_move": 5,
+  "conv:light_hue_saturation_step": 5,
+  "m.lock": 5,
+  "conv:command_store": 4,
+  "conv:TYZB01_on_off": 4,
+  "conv:power_source": 4,
+  "conv:battery_percentage_remaining": 4,
+  "m.linkQuality": 4,
+  "conv:lock_userstatus": 4,
+  "conv:ias_vibration_alarm_1": 4,
+  "conv:ignore_iaszone_attreport": 4,
+  "conv:pressure": 4,
+  "conv:ias_gas_alarm_2": 4,
+  "m.writeTimeDaily": 4,
+  "conv:ignore_illuminance_report": 4,
+  "m.customLocalTemperatureCalibrationRange": 4,
+  "m.thermostatUi": 3,
+  "conv:soil_moisture": 3,
+  "conv:lock_user_status_response": 3,
+  "conv:command_off_with_effect": 3,
+  "conv:light_color_colortemp": 3,
+  "conv:light_colortemp_move": 3,
+  "conv:light_colortemp_step": 3,
+  "conv:light_colortemp_startup": 3,
+  "conv:effect": 3,
+  "conv:occupancy_with_timeout": 3,
+  "m.customTimeResponse": 3,
+  "conv:command_move_to_hue": 3,
+  "conv:ignore_power_report": 3,
+  "conv:ignore_genIdentify": 3,
+  "conv:ias_occupancy_only_alarm_2": 3,
+  "conv:ignore_command_step": 3,
+  "conv:ignore_genLevelCtrl_report": 3,
+  "conv:ignore_haDiagnostic": 3,
+  "m.pollControl": 3,
+  "conv:ias_siren": 2,
+  "conv:ias_no_alarm": 2,
+  "conv:ias_alarm_only_alarm_1": 2,
+  "conv:factory_reset": 2,
+  "conv:ias_water_leak_alarm_1_report": 2,
+  "conv:ewelink_action": 2,
+  "conv:meter_identification": 2,
+  "conv:pm25": 2,
+  "conv:lock_auto_relock_time": 2,
+  "conv:ignore_iaszone_statuschange": 2,
+  "conv:thermostat_min_cool_setpoint_limit": 2,
+  "conv:thermostat_max_cool_setpoint_limit": 2,
+  "conv:ignore_multistate_report": 2,
+  "conv:lock_set_pin_code_response": 2,
+  "conv:curtain_position_analog_output": 2,
+  "conv:command_move_to_saturation": 2,
+  "conv:thermostat_ac_louver_position": 2,
+  "conv:ignore_command_on": 2,
+  "conv:ignore_command_off_with_effect": 2,
+  "conv:ignore_command_stop": 2,
+  "conv:on_off_skip_duplicate_transaction": 2,
+  "conv:command_step_hue": 1,
+  "conv:command_step_saturation": 1,
+  "conv:squawk": 1,
+  "conv:battery_voltage": 1,
+  "conv:fan_speed": 1,
+  "m.gasMeter": 1,
+  "conv:hw_version": 1,
+  "conv:lock_programming_event_read_pincode": 1,
+  "conv:ignore_iasace_commandgetpanelstatus": 1,
+  "conv:light_colortemp": 1,
+  "conv:ias_sos_alarm_2": 1,
+  "conv:checkin_presence": 1,
+  "conv:command_on_state": 1,
+  "conv:command_off_state": 1,
+  "conv:on_off_force_multiendpoint": 1,
+  "conv:ignore_metering": 1,
+  "conv:ignore_electrical_measurement": 1,
+  "conv:ias_carbon_monoxide_alarm_1_gas_alarm_2": 1,
+  "conv:command_move_to_hue_and_saturation": 1,
+  "conv:ignore_light_brightness_report": 1,
+  "conv:flow": 1,
+  "conv:ignore_tuya_raw": 1,
+  "conv:ias_vibration_alarm_1_with_timeout": 1
+ },
+ "clusters": {
+  "genPowerCfg": 348,
+  "genOnOff": 252,
+  "ssIasZone": 213,
+  "msTemperatureMeasurement": 171,
+  "genLevelCtrl": 113,
+  "msRelativeHumidity": 87,
+  "genBasic": 74,
+  "hvacThermostat": 61,
+  "genTime": 61,
+  "seMetering": 54,
+  "haElectricalMeasurement": 42,
+  "genScenes": 40,
+  "genIdentify": 35,
+  "hvacFanCtrl": 34,
+  "msOccupancySensing": 32,
+  "metering": 31,
+  "lightingColorCtrl": 31,
+  "closuresWindowCovering": 29,
+  "msCO2": 26,
+  "hvacUserInterfaceCfg": 24,
+  "msIlluminanceMeasurement": 20,
+  "ssIasAce": 19,
+  "genAnalogInput": 19,
+  "msPressureMeasurement": 16,
+  "msSoilMoisture": 13,
+  "closuresDoorLock": 12,
+  "genMultistateInput": 11,
+  "genBinaryInput": 8,
+  "genAnalogOutput": 8,
+  "genDeviceTempCfg": 8,
+  "genAlarms": 8,
+  "genGroups": 8,
+  "manuSpecificSchneiderLightSwitchConfiguration": 8,
+  "visaConfiguration": 8,
+  "genPollCtrl": 7,
+  "genMultistateOutput": 7,
+  "lightingBallastCfg": 6,
+  "pm25Measurement": 6,
+  "genOnOffSwitchCfg": 6,
+  "genBinaryOutput": 5,
+  "manuSpecificYokisTemperatureMeasurement": 5,
+  "electrical": 4,
+  "genMultistateValue": 4,
+  "msFormaldehyde": 3,
+  "heimanClusterSpecial": 3,
+  "msIlluminanceLevelSensing": 2,
+  "gewissLed": 2,
+  "haDiagnostic": 2,
+  "manuSpecificIkeaSmartPlug": 2,
+  "both": 2,
+  "genOta": 2,
+  "manuSpecificTuya": 2,
+  "neoValve": 2,
+  "genAnalogValue": 2,
+  "shellyLightLevel": 2,
+  "manuSpecificSinope": 2,
+  "manuSpecificYandex": 2,
+  "h2ActionEvent": 1,
+  "ramsesTxCluster": 1,
+  "msOzone": 1,
+  "manuSpecificTuya2": 1,
+  "ssIasWd": 1,
+  "manuSpecificIkeaVocIndexMeasurement": 1,
+  "manuSpecificLumi": 1,
+  "genBinaryValue": 1,
+  "repenicPrivateE00B": 1,
+  "rtiTekFd22": 1,
+  "manuSpecificSalus": 1,
+  "manuSpecificSchneiderFanSwitchConfiguration": 1,
+  "schneiderCycleTime": 1,
+  "manuSpecificSengledMotionSensor": 1,
+  "SlackyDiyCustomCluster": 1,
+  "seMeterIdentification": 1,
+  "customSonoffSnzb02d": 1,
+  "customSonoffSnzb02ld": 1,
+  "customSonoffSnzb02wd": 1,
+  "customSonoffSnzb02p": 1,
+  "msCarbonMonoxide": 1,
+  "aircubeAirQuality": 1,
+  "teelichtFlicker": 1,
+  "SprutDevice": 1,
+  "LeakController": 1,
+  "LeakLine": 1,
+  "LeakSensor": 1,
+  "3rWaterSensorcluster": 1,
+  "3rMotionSpecialCluster": 1,
+  "3rMotionV2SpecialCluster": 1,
+  "3rAirQualitySensorCluster": 1,
+  "3r60gRadarSpecialCluster": 1,
+  "3rDoorSpecialCluster": 1,
+  "3rGarageDoorSpecialCluster": 1,
+  "3rSmartBlindGen2SpecialCluster": 1,
+  "3rSpecialCluster": 1,
+  "3rSoilGen2SpecialCluster": 1,
+  "3rWateringSpecialCluster": 1,
+  "3rPlugGen2SpecialCluster": 1,
+  "3rPlugGen3Specialcluster": 1,
+  "3rDualPlugSpecialcluster": 1,
+  "3rVirationSpecialcluster": 1,
+  "3rColorLightSpecialCluster": 1,
+  "3rPlugE2Specialcluster": 1,
+  "3r24gRadarcluster": 1,
+  "haApplianceEventsAlerts": 1,
+  "wbVoc": 1
+ }
+}
