@@ -304,7 +304,7 @@ pub struct Auth {
 const K_SCHEMA: &str = "auth/schema";
 const SCHEMA: u32 = 2;
 /// Sensitive domains existing members keep after the upgrade (design decision Q2).
-pub const MIGRATED_MEMBER_SENSITIVE: [&str; 3] = ["lock", "alarm_control_panel", "cover"];
+pub const MIGRATED_MEMBER_SENSITIVE: [&str; 8] = ["lock", "alarm_control_panel", "cover", "valve", "siren", "camera", "person", "device_tracker"];
 
 /// Parse `addr/prefix` (or a bare address = single host) into (network, prefix, is_v4).
 fn parse_cidr(s: &str) -> Option<(u128, u32, bool)> {
@@ -387,8 +387,9 @@ impl Auth {
     }
 
     /// Schema 1 → 2: `is_admin` → role (admin / member), the oldest admin (the
-    /// onboarding user) becomes the owner, existing members keep control of locks,
-    /// alarms and covers ([`MIGRATED_MEMBER_SENSITIVE`]). Runs once; idempotent.
+    /// onboarding user) becomes the owner, existing members keep everything they
+    /// could do before: locks, alarms, covers, valves, sirens, cameras and presence
+    /// ([`MIGRATED_MEMBER_SENSITIVE`]). Runs once; idempotent.
     fn migrate(&self) -> Result<()> {
         let version: u32 = self.storage.get(K_SCHEMA)?.unwrap_or(1);
         if version >= SCHEMA {
@@ -1329,7 +1330,7 @@ mod tests {
         assert_eq!(role("01c"), Role::Member);
         let kid = a.user("01c").unwrap();
         assert!(kid.scope.all);
-        assert_eq!(kid.scope.sensitive, vec!["lock", "alarm_control_panel", "cover"], "existing members keep locks / alarm / garage");
+        assert_eq!(kid.scope.sensitive, MIGRATED_MEMBER_SENSITIVE.to_vec(), "existing members keep everything they could do before");
         assert!(a.take_review_notice(), "owner asked to review");
         assert!(!a.take_review_notice(), "once");
         // API output keeps the derived is_admin flag for one release.

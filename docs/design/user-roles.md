@@ -195,7 +195,7 @@ Scope {
 - Tokens: unchanged on disk; effective rights derived from user at use time, so all existing session/long-lived/MCP tokens keep working, auto-capped.
 - `learning/mod.rs:1228` raw JSON read → replace with `Auth::principal(uid)` (otherwise silently breaks).
 - AI tool `create_user` (`ai/tools/config.rs:713`, schema `ai/tools/mod.rs:389`): add `role`, keep `is_admin` alias.
-- Behaviour change on upgrade: members lose `call_service` events and must get `sensitive` grant for locks/alarm/garage via REST/WS. Mitigation: migration grants existing members `sensitive: [lock, alarm_control_panel, cover]` (preserves today's de-facto access) + one repair notice for owner "Review what household members can unlock". Open question Q2.
+- Behaviour change on upgrade: members lose `call_service` events and must get `sensitive` grant for locks/alarm/garage via REST/WS. Mitigation: migration grants existing members `sensitive: [lock, alarm_control_panel, cover, valve, siren, camera, person, device_tracker]` (preserves today's de-facto access) + one repair notice for owner "Review what household members can unlock". Open question Q2.
 
 ## 10. UI
 
@@ -253,7 +253,7 @@ Scope {
 ## 14. Decisions (2026-12-10)
 
 - Q1 Owner: separate `owner` role (created at onboarding, can't be demoted/deleted by admins, can transfer ownership).
-- Q2 Upgrade: existing members keep lock/alarm/garage control (migration grants `sensitive`) + repair notice for owner.
+- Q2 Upgrade: existing members keep everything they could do (migration grants `sensitive` for lock, alarm, cover, valve, siren, camera, person, device_tracker) + repair notice for owner.
 - Q3 Scripts run by a member: run as system; member needs `control` on the script entity.
 - Q4 Voice satellites: still open; phase 1 default = `restricted` + satellite's own area (doc proposal), revisit with voice work.
 - Q5 Guests: keep `guest` role in phase 1; share links + PIN + kiosk mode in phase 2.
