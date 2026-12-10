@@ -1,7 +1,7 @@
 //! ONVIF device / media / PTZ operations and their response parsers.
 
 use super::soap::{self, Soap, NS_DEVICE, NS_EVENTS, NS_MEDIA, NS_MEDIA2, NS_PTZ};
-use super::xml::{escape, Element};
+use crate::util::xml::{escape, Element};
 use anyhow::{anyhow, Result};
 use serde::Serialize;
 use std::sync::atomic::{AtomicU64, Ordering};

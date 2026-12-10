@@ -10,7 +10,7 @@
 
 use super::{CalEvent, Source};
 use crate::core::Hub;
-use crate::integrations::upnp::xml;
+use crate::util::xml;
 use crate::integrations::{Integration, SetupCtx};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
@@ -137,9 +137,8 @@ struct DavResponse {
 
 /// Parse a WebDAV multistatus body (only `200` propstats).
 fn multistatus(body: &str) -> Result<Vec<DavResponse>> {
-    let root = xml::parse(body)?;
-    let mut responses = vec![];
-    root.find_all("response", &mut responses);
+    let root = xml::parse_ci(body)?;
+    let responses = root.find_all("response");
     Ok(responses
         .into_iter()
         .map(|r| {

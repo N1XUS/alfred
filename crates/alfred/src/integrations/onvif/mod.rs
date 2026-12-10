@@ -9,7 +9,6 @@ pub mod device;
 pub mod discovery;
 pub mod events;
 pub mod soap;
-pub mod xml;
 
 use super::camera::http::{AuthMode, CamHttp, Credentials};
 use super::camera::{self, CameraSource, Image};

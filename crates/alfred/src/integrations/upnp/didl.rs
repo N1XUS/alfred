@@ -1,6 +1,6 @@
 //! DIDL-Lite: parse ContentDirectory / track metadata, build play metadata.
 
-use super::xml::{self, Element};
+use crate::util::xml::{self, Element};
 use anyhow::Result;
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -72,7 +72,7 @@ pub fn parse(didl: &str) -> Result<Vec<Object>> {
     if t.is_empty() || t == "NOT_IMPLEMENTED" {
         return Ok(vec![]);
     }
-    let root = xml::parse(t)?;
+    let root = xml::parse_ci(t)?;
     Ok(root.children.iter().filter(|c| c.name.eq_ignore_ascii_case("item") || c.name.eq_ignore_ascii_case("container")).map(object).collect())
 }
 

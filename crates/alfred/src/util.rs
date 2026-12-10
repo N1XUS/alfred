@@ -1,5 +1,7 @@
 //! Small shared string helpers.
 
+pub mod xml;
+
 /// Decode XML / HTML entity references in one pass: the five predefined
 /// entities and numeric references (`&#9731;`, `&#x2603;`). Unknown or
 /// malformed references are kept verbatim.

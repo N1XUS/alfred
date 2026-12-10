@@ -1,6 +1,6 @@
 //! UPnP SOAP control: envelope building, response / fault parsing, calls.
 
-use super::xml;
+use crate::util::xml;
 use anyhow::{anyhow, bail, Result};
 use std::collections::BTreeMap;
 
@@ -36,7 +36,7 @@ impl std::error::Error for UpnpError {}
 
 /// Out arguments of an `<u:ActionResponse>` (or the fault as an error).
 pub fn parse_response(body: &str, action: &str) -> Result<BTreeMap<String, String>> {
-    let root = xml::parse(body)?;
+    let root = xml::parse_ci(body)?;
     let b = root.find("Body").ok_or_else(|| anyhow!("SOAP response without Body"))?;
     if let Some(f) = b.find("Fault") {
         let code = f.find("errorCode").and_then(|e| e.text.trim().parse().ok());
@@ -85,7 +85,7 @@ mod tests {
         assert!(e.contains("<CurrentURI>http://x/a?b=1&amp;c=2</CurrentURI>"));
         assert!(e.contains("<CurrentURIMetaData>&lt;DIDL-Lite/&gt;</CurrentURIMetaData>"));
         // Round trip through the parser.
-        let root = xml::parse(&e).unwrap();
+        let root = xml::parse_ci(&e).unwrap();
         assert_eq!(root.find("CurrentURIMetaData").unwrap().text, "<DIDL-Lite/>");
 
         let ok = include_str!("fixtures/soap_get_position_info.xml");

@@ -2,7 +2,8 @@
 //! NOTIFY) and a hub-side GENA callback server. Used by the Sonos and DLNA
 //! end-to-end tests.
 
-use super::{gena, xml};
+use super::gena;
+use crate::util::xml;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
@@ -121,11 +122,11 @@ async fn handle(State(inner): State<Arc<Mutex<Inner>>>, method: Method, uri: Uri
         }
         "POST" => {
             let text = String::from_utf8_lossy(&body).into_owned();
-            let Ok(root) = xml::parse(&text) else { return StatusCode::BAD_REQUEST.into_response() };
+            let Ok(root) = xml::parse_ci(&text) else { return StatusCode::BAD_REQUEST.into_response() };
             let Some(act) = root.find("Body").and_then(|b| b.children.first()) else { return StatusCode::BAD_REQUEST.into_response() };
             let action = act.name.clone();
             let args: BTreeMap<String, String> = act.children.iter().map(|c| (c.name.clone(), c.text.clone())).collect();
-            let st = act.qname.split(':').next().and_then(|p| act.attr(p)).unwrap_or("urn:x").to_owned();
+            let st = act.prefix.as_deref().and_then(|p| act.attr(p)).unwrap_or("urn:x").to_owned();
             let mut g = inner.lock();
             g.calls.push((path, action.clone(), args.clone()));
             if let Some((code, d)) = g.faults.get(&action) {

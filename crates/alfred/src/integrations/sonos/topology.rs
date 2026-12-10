@@ -1,6 +1,6 @@
 //! ZoneGroupTopology: `ZoneGroupState` XML → groups.
 
-use crate::integrations::upnp::xml;
+use crate::util::xml;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Member {
@@ -31,9 +31,8 @@ fn base_of(location: &str) -> String {
 /// the older bare `<ZoneGroups>` forms). Invisible (bonded) members and
 /// satellites are skipped.
 pub fn parse(xml_text: &str) -> Vec<Group> {
-    let Ok(root) = xml::parse(xml_text) else { return vec![] };
-    let mut groups = vec![];
-    root.find_all("ZoneGroup", &mut groups);
+    let Ok(root) = xml::parse_ci(xml_text) else { return vec![] };
+    let groups = root.find_all("ZoneGroup");
     groups
         .into_iter()
         .filter_map(|g| {

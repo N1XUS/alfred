@@ -6,7 +6,6 @@ pub mod description;
 pub mod didl;
 pub mod gena;
 pub mod soap;
-pub mod xml;
 #[cfg(test)]
 pub mod testdev;
 

@@ -3,7 +3,7 @@
 
 use super::device::{rewrite_xaddr, OnvifDevice};
 use super::soap::NS_EVENTS;
-use super::xml::Element;
+use crate::util::xml::Element;
 use crate::core::{Attributes, Context, Hub, STATE_UNAVAILABLE};
 use anyhow::{anyhow, Result};
 use once_cell::sync::Lazy;
