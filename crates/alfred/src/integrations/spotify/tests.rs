@@ -460,6 +460,62 @@ async fn e2e_revoked_refresh_token_asks_to_reconnect() {
     assert!(call(&hub, "media_player.spotify_bob", "media_play", json!({})).await.unwrap_err().to_string().contains("Reconnect"));
 }
 
+/// Reconnect of a revoked link runs the hub's reauth flow: it signs in again
+/// with the redirect URI the user's Spotify app was registered with (the
+/// legacy `/api/spotify/callback`), keeps the entry, and the player comes
+/// back; the new grant then refreshes as usual.
+#[tokio::test]
+async fn e2e_reauth_flow_reconnects_a_revoked_link() {
+    use crate::flows::{FlowManager, FlowResult};
+    let (fake, base) = fake_spotify().await;
+    let (hub, _d) = test_hub();
+    let mgr = IntegrationManager::new(hub.clone());
+    let fm = FlowManager::new(mgr.clone(), crate::plugins::PluginManager::new(hub.clone()));
+    *fake.valid_refresh.lock() = "rt-good".into();
+    let entry = mgr.create_entry(DOMAIN, "Spotify", legacy_options(&base, "rt-revoked")).await.unwrap();
+    let state = || mgr.entry_status(&mgr.entry(&entry.entry_id).unwrap()).state;
+    for _ in 0..50 {
+        if state() == "reauth_required" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(state(), "reauth_required");
+    assert_eq!(fm.capabilities(DOMAIN)["reauth"], true, "Reconnect runs the reauth flow");
+
+    // The migrated application credentials are reused: straight to the provider's page.
+    let v = fm.start_entry(&entry.entry_id, "reauth", Some(LEGACY_REDIRECT_URI.into())).await.unwrap();
+    let FlowResult::External { step_id, url, .. } = &v.result else { panic!("{v:?}") };
+    assert_eq!(step_id, crate::flows::OAUTH_STEP);
+    let u = url::Url::parse(url).unwrap();
+    assert_eq!(u.host_str(), Some("accounts.spotify.com"), "consent page URL only built, never fetched");
+    let q: std::collections::HashMap<String, String> = u.query_pairs().into_owned().collect();
+    assert_eq!((q["client_id"].as_str(), q["redirect_uri"].as_str()), ("abc123", LEGACY_REDIRECT_URI));
+    let pending = oauth2::take_pending(&hub, &q["state"]).unwrap();
+    assert_eq!((pending.flow_id.as_deref(), pending.redirect_uri.as_str()), (Some(v.flow_id.as_str()), LEGACY_REDIRECT_URI));
+
+    // The callback exchanged the code (new grant): the flow re-links the same entry.
+    let exp = chrono::Utc::now().timestamp() + 3600;
+    let grant = oauth2::Token { access_token: "at-new".into(), refresh_token: Some("rt-good".into()), expires_at: exp, ..Default::default() };
+    let view = fm.oauth_done(&v.flow_id, DOMAIN, grant).await.unwrap();
+    assert!(matches!(view.result, FlowResult::CreateEntry { .. }), "{view:?}");
+    let done = fm.get(&v.flow_id).await.unwrap().entry.unwrap();
+    assert_eq!((done.entry.entry_id.as_str(), done.state), (entry.entry_id.as_str(), "loaded"));
+    assert_eq!(state(), "loaded");
+    assert_eq!(mgr.entries().len(), 1);
+    assert_eq!(oauth2::link_state(&hub, &entry.entry_id), "linked");
+    wait_state(&hub, "media_player.spotify_bob", "playing").await;
+
+    // The new grant expires: refreshed with its refresh token, still loaded.
+    let mut t = oauth2::token(&hub, &entry.entry_id).unwrap();
+    t.expires_at = 1;
+    oauth2::store_token(&hub, &entry.entry_id, &t).unwrap();
+    call(&hub, "media_player.spotify_bob", "media_pause", json!({})).await.unwrap();
+    assert_eq!(fake.refreshes.load(Ordering::SeqCst), 1);
+    assert_eq!(oauth2::token(&hub, &entry.entry_id).unwrap().refresh_token.as_deref(), Some("rt-2"));
+    assert_eq!(state(), "loaded");
+}
+
 #[tokio::test]
 async fn rate_limit_is_surfaced_with_retry_after() {
     let (fake, base) = fake_spotify().await;
