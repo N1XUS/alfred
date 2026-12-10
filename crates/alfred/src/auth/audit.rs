@@ -55,10 +55,12 @@ pub mod kind {
     pub const STEP_UP: &str = "step_up";
     pub const DENIED: &str = "access_denied";
     pub const SETTINGS: &str = "security_settings";
+    /// Selective factory reset (written as the first entry after the erase).
+    pub const RESET: &str = "factory_reset";
 
     pub const ALL: &[&str] = &[
         SIGN_IN, SIGN_OUT, TOKEN_CREATE, TOKEN_REVOKE, PASSWORD_CHANGE, MFA_CHANGE, LINK_CREATE, LINK_REDEEM, LINK_REVOKE, USER_CREATE, USER_UPDATE, USER_DELETE, GUEST_CLEANUP, OWNERSHIP, GRANT_ADD, GRANT_REMOVE,
-        GRANT_EXPIRED, SERVICE, APPROVAL, CAMERA, STEP_UP, DENIED, SETTINGS,
+        GRANT_EXPIRED, SERVICE, APPROVAL, CAMERA, STEP_UP, DENIED, SETTINGS, RESET,
     ];
 }
 

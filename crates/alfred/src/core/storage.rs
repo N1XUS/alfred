@@ -500,6 +500,71 @@ impl Storage {
         }
     }
 
+    /// Every settings key with the size of its value (selective reset: sizes per category).
+    pub fn kv_sizes(&self) -> Result<Vec<(String, usize)>> {
+        let r = self.db.begin_read()?;
+        let t = r.open_table(KV)?;
+        let mut out = Vec::new();
+        for e in t.iter()? {
+            let (k, v) = e?;
+            out.push((k.value().to_owned(), v.value().len()));
+        }
+        Ok(out)
+    }
+
+    /// Rows in the history, logbook and statistics tables.
+    pub fn bulk_counts(&self) -> Result<(u64, u64, u64)> {
+        use redb::ReadableTableMetadata;
+        let r = self.db.begin_read()?;
+        Ok((r.open_table(HISTORY)?.len()?, r.open_table(LOGBOOK)?.len()?, r.open_table(STATS)?.len()?))
+    }
+
+    /// Copy this database into `dest` in one write transaction (selective reset): every
+    /// settings key goes through `keep` (`None` drops it, `Some(bytes)` writes those
+    /// bytes), and the history / logbook / statistics tables are copied only when
+    /// `bulk`. Returns (keys copied, keys dropped). Nothing reaches `dest` if it fails.
+    pub fn copy_filtered_into(&self, dest: &Storage, bulk: bool, mut keep: impl FnMut(&str, &[u8]) -> Option<Vec<u8>>) -> Result<(usize, usize)> {
+        let r = self.db.begin_read()?;
+        let w = dest.db.begin_write()?;
+        let (mut kept, mut dropped) = (0, 0);
+        {
+            let src = r.open_table(KV)?;
+            let mut dst = w.open_table(KV)?;
+            for e in src.iter()? {
+                let (k, v) = e?;
+                match keep(k.value(), v.value()) {
+                    Some(bytes) => {
+                        dst.insert(k.value(), bytes.as_slice())?;
+                        kept += 1;
+                    }
+                    None => dropped += 1,
+                }
+            }
+            if bulk {
+                let src = r.open_table(HISTORY)?;
+                let mut dst = w.open_table(HISTORY)?;
+                for e in src.iter()? {
+                    let (k, v) = e?;
+                    dst.insert(k.value(), v.value())?;
+                }
+                let src = r.open_table(LOGBOOK)?;
+                let mut dst = w.open_table(LOGBOOK)?;
+                for e in src.iter()? {
+                    let (k, v) = e?;
+                    dst.insert(k.value(), v.value())?;
+                }
+                let src = r.open_table(STATS)?;
+                let mut dst = w.open_table(STATS)?;
+                for e in src.iter()? {
+                    let (k, v) = e?;
+                    dst.insert(k.value(), v.value())?;
+                }
+            }
+        }
+        commit(w, &dest.writes, Durability::Immediate)?;
+        Ok((kept, dropped))
+    }
+
     /// Remove history + logbook older than `before`. Returns rows removed.
     pub fn purge(&self, before: DateTime<Utc>) -> Result<usize> {
         let cutoff = before.timestamp_millis();

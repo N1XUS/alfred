@@ -310,7 +310,7 @@ fn write_archive(hub: &Hub, path: &Path) -> Result<()> {
         for entry in std::fs::read_dir(cfg_dir)? {
             let e = entry?;
             let n = e.file_name().to_string_lossy().to_string();
-            if n.starts_with('.') || n == "logs" || n.ends_with(".redb") || n.ends_with(".pre-restore") {
+            if n.starts_with('.') || n == "logs" || n.ends_with(".redb") || n.ends_with(".pre-restore") || n.ends_with(".pre-reset") {
                 continue;
             }
             if e.file_type()?.is_dir() {

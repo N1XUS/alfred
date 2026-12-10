@@ -279,6 +279,8 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
         }
         let _ = std::fs::remove_file(&pending);
     }
+    // A selective reset staged from Settings → System → Reset (docs/reset.md).
+    alfred::core::reset::apply_pending(&dir);
     // Counts this start; after repeated starts that did not last, start without integrations.
     let safe = alfred::keepalive::begin(&dir, std::env::var("ALFRED_SAFE_MODE").is_ok_and(|v| v == "1")).is_some();
     let storage = Storage::open(&dir.join("alfred.redb")).context("opening database")?;
@@ -396,6 +398,7 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
         }));
         alfred::keepalive::ready();
     }
+    alfred::core::reset::spawn_cleanup(hub.clone());
 
     hub.bus.fire(Event::new(EVENT_STARTED, json!({}), Context::new()));
 

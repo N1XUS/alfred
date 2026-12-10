@@ -6,6 +6,7 @@ pub mod hub;
 pub mod notifications;
 pub mod recorder;
 pub mod registry;
+pub mod reset;
 pub mod services;
 pub mod statistics;
 pub mod states;
