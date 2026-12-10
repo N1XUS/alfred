@@ -29,7 +29,7 @@ export function Logbook(props: { tab: "logbook" | "history" }) {
   const tab = signal<string | number | null>(untrack(() => props.tab));
   return (
     <div>
-      <PageHeader title="Logbook & History" subtitle="What changed in your home, and how values evolved." />
+      <PageHeader title="Logbook & history" subtitle="What changed in your home, and how values evolved." />
       <Tabs class="w-full" selectedKey={tab}>
         <Tabs.List aria-label="Logbook or history">
           <Tabs.Tab id="logbook">Logbook</Tabs.Tab>

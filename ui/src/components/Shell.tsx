@@ -11,7 +11,7 @@ import { Label } from "@rivetjs/ui/label";
 import { Sidebar, useSidebar } from "@rivetjs/ui/sidebar";
 import { Status } from "@rivetjs/ui/status";
 import { Button } from "@rivetjs/ui/button";
-import { Bell, Check, ChevronRight, ChevronsUpDown, House, LogOut, Monitor, Moon, Search, Settings, SquarePen, Sun, Wrench } from "lucide";
+import { Bell, Check, ChevronRight, ChevronsUpDown, House, LogOut, MessagesSquare, Monitor, Moon, Search, Settings, SquarePen, Sun, Wrench } from "lucide";
 import { heating } from "../api/heating.ts";
 import { house, loadHouse } from "../api/house.ts";
 import { config, displayName, isAdmin, logout, user } from "../api/store.ts";
@@ -74,11 +74,19 @@ function initials(name: string): string {
     .join("");
 }
 
+/** "New chat": a fresh conversation where the user is chatting (the Chats page), else on the home screen. */
 function startNewChat(): void {
   newChat();
-  if (section() !== "" || route().query.has("chat")) navigate("/");
-  // focus after the home route (and its composer) is in the DOM
-  requestAnimationFrame(() => document.getElementById("home-composer-input")?.focus());
+  const onChats = section() === "assistant";
+  if (onChats) navigate("/assistant", { replace: true });
+  else if (section() !== "" || route().query.has("chat")) navigate("/");
+  // focus after the route (and its composer) is in the DOM
+  requestAnimationFrame(() => document.getElementById(onChats ? "assistant-input" : "home-composer-input")?.focus());
+}
+
+/** A recent conversation opens where the user is chatting: in the Chats page there, in the home sheet elsewhere. */
+function chatHref(id: string): string {
+  return href(section() === "assistant" ? `/assistant/${encodeURIComponent(id)}` : `/?chat=${encodeURIComponent(id)}`);
 }
 
 function Recents() {
@@ -93,8 +101,8 @@ function Recents() {
             {(c) => (
               <Sidebar.MenuItem>
                 <Sidebar.MenuButton
-                  href={href(`/?chat=${encodeURIComponent(c().id)}`)}
-                  isCurrent={() => section() === "" && activeId() === c().id}
+                  href={chatHref(c().id)}
+                  isCurrent={() => (section() === "" || section() === "assistant") && activeId() === c().id}
                   onPress={() => sb.setOpenMobile(false)}
                 >
                   <span class="truncate">{c().title || "Untitled"}</span>
@@ -102,6 +110,18 @@ function Recents() {
               </Sidebar.MenuItem>
             )}
           </For>
+          <Sidebar.MenuItem>
+            <Sidebar.MenuButton
+              id="shell-all-chats"
+              href="#/assistant"
+              isCurrent={() => section() === "assistant" && !activeId()}
+              onPress={() => sb.setOpenMobile(false)}
+              class="text-muted"
+            >
+              <Icon icon={MessagesSquare} size={14} />
+              <span>All chats</span>
+            </Sidebar.MenuButton>
+          </Sidebar.MenuItem>
         </Sidebar.Menu>
       </Sidebar.Group>
     </Show>
