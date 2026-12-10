@@ -2,7 +2,7 @@
 
 > **Constraint:** hub stays on Raspberry Pi 2 (armv7, 1 GiB). No policy engine, no per-request storage reads; permission check = a few hash lookups on a precompiled in-memory set.
 
-Status: draft 2026-12-10. Roadmap: Tier 3 "☐ Security: per-area/entity permissions"; Global goals pillar 3 "Trust by design". No code yet.
+Status: phase 1 done 2026-12-10 (roles, migration, enforcement, role picker); phases 2–3 open. Roadmap: Tier 3 "☐ Security: per-area/entity permissions"; Global goals pillar 3 "Trust by design".
 
 ## 1. Goal
 
@@ -215,7 +215,8 @@ Scope {
 
 ## 12. Phased plan
 
-### Phase 1 — roles + enforcement (no new UI beyond role picker)
+### Phase 1 — roles + enforcement (no new UI beyond role picker) — DONE 2026-12-10
+- As built: `Admin` / `Owner` extractors instead of a generic `Require<Cap>`; permissions recompile lazily on registry generation change (no debounce); expanded area/device targets count only entities of the service's domain (cross-domain services: all); notification audience + per-user read/dismiss pulled in from phase 2 (no audience UI); floor targets unsupported by the hub (`Target` has no `floor_id`), floors only in scopes; guest creation API only (UI: phase 2).
 - `auth.rs`: `Role` enum, `Scope`, migration, owner guard (replace last-admin guard), `local_only`, `expires_at`.
 - New `auth/perm.rs`: `Principal`, `Permissions` compile/cache, `can`, `check_call`, `filter_states`, sensitive table; move `Grant::allows` matcher here.
 - `api/mod.rs`: `Require<Cap>` extractors, `Admin` alias; `check_service_allowed` → `perm::check_call` with targets.

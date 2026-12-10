@@ -192,7 +192,7 @@ tts_url_ttl_secs = 900
 - On connect, Alfred subscribes with the API_AUDIO flag and creates `assist_satellite.<device>_assist_satellite` (`idle` / `listening` / `processing` / `responding`).
 - Wake word: on-device (microWakeWord). The device sends `VoiceAssistantRequest`, then audio over the API connection, and Alfred runs the preferred pipeline. TTS goes back over the API (`VoiceAssistantAudio`, paced), or as a URL when the device lacks the speaker flag.
 - `assist_satellite.announce {entity_id, message | media_id}`: plays on the satellite.
-- Satellites run as a **non-admin** caller, so they can't trigger sensitive or admin-only services.
+- Satellites run as a **restricted** caller scoped to their own area (the area of the `assist_satellite` entity, else of its device): they control only that room, never sensitive or admin-only services. A satellite without an area controls nothing; put it in a room.
 - Minimal YAML:
   ```yaml
   api:

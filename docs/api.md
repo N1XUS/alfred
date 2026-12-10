@@ -39,19 +39,30 @@ All paths relative to hub base. UI must call them **relative** (`api/...`, never
 | GET | `/api/auth/blocked` (admin) | – | `[{ "key","failures","last_failure","retry_in" }]`; `key` = `ip`, `ip\|username` or `mfa\|user_id`; last 24 h, in memory. Active backoffs also raise a `security:logins:*` repair |
 | DELETE | `/api/auth/blocked/:key` (admin) | – | `{ "cleared": n }`; an ip key also clears its `ip\|username` pairs |
 | POST | `/api/auth/logout` | – | `{}` |
-| GET | `/api/auth/me` | – | `User` |
+| GET | `/api/auth/me` | – | `User` + `capabilities: { configure, admin, approve, owner, sensitive, all_entities }` (what the UI may offer) |
 | GET | `/api/auth/tokens` | – | `[{ "id","name","created_at","last_used_at","kind":"session"\|"long_lived" }]` |
 | POST | `/api/auth/tokens` | `{ "name" }` | `{ "id","name","token" }` (token shown once) |
 | DELETE | `/api/auth/tokens/:id` | – | `{}` |
 | POST | `/api/auth/password` | `{ "password" }` | `{}`; revokes all other tokens of the caller (sessions + long-lived) |
 | POST | `/api/auth/revoke_all` | – | `{ "revoked": n }`; revokes all of the caller's tokens except the one used |
 | GET | `/api/users` (admin) | – | `[User]` |
-| POST | `/api/users` (admin) | `{ "username","password","name","is_admin" }` | `User` |
-| PUT | `/api/users/:id` (admin) | `{ "name"?, "is_admin"?, "password"? }` | `User`; 400 `cannot demote the last admin`; password change revokes all that user's tokens (sessions + long-lived) |
-| DELETE | `/api/users/:id` (admin) | – | `{}` |
-| DELETE | `/api/users/:id/mfa` (admin) | – | `{}`; turns off that user's two-factor (lost phone + codes) |
+| POST | `/api/users` (admin) | `{ "username","password","name","role"?, "scope"?, "local_only"?, "expires_at"? }` (`is_admin` still accepted: true → admin) | `User`; 403 when the caller may not hand out that role (admins: member / restricted / guest; owner: admin too; never a second owner); 400 guest without `expires_at` |
+| PUT | `/api/users/:id` (admin) | `{ "name"?, "role"?, "is_admin"?, "scope"?, "password"?, "local_only"?, "expires_at"? }` | `User`; 403 on the owner (by anyone else), on admins (by admins), own role change, promotion to admin by an admin, `role: "owner"` (use transfer); 400 `cannot demote the last admin`; password change revokes all that user's tokens (sessions + long-lived) |
+| DELETE | `/api/users/:id` (admin) | – | `{}`; 403 owner, self, admins (by admins) |
+| DELETE | `/api/users/:id/mfa` (admin) | – | `{}`; turns off that user's two-factor (lost phone + codes); same who-manages-whom rule |
+| POST | `/api/users/:id/transfer_ownership` (owner) | – | new owner `User`; target must be an admin; caller becomes admin |
 
-`User = { "id","username","name","is_admin","mfa" }` (the TOTP secret is never serialized)
+`User = { "id","username","name","role","is_admin","scope","local_only"?,"expires_at"?,"mfa" }` (the TOTP secret is never serialized). `is_admin` = role is owner or admin; kept for one release for older clients.
+
+### Users and roles
+
+- Roles: `owner` (one; created at onboarding; can't be demoted or deleted; hands over with transfer) > `admin` (settings, integrations, users up to member) > `member` (whole home) > `restricted` (only its scope) > `guest` (restricted + `expires_at`; expired guests can't sign in, tokens stop).
+- `Scope = { "all", "areas", "floors", "entities", "deny", "sensitive", "view_only" }`: `all` (members) = every entity; `areas` / `floors` (ids or names) / `entities` (ids, `domain.*`) add; `deny` always wins; `view_only` = visible, not controllable; `sensitive` = domains a member may operate (`lock`, `alarm_control_panel`, `siren`, `cover` (garage/door/gate opening), `valve` (opening), `camera`, `person`, `device_tracker`). Restricted / guest: never `all`, never sensitive. Owner / admin: scope ignored.
+- Hidden without a grant: cameras, persons, device trackers (also for members).
+- `local_only`: requests through the remote relay → 401.
+- Upgrade (schema 2, once): `is_admin: true` → admin (the oldest one → owner), `false` → member with `sensitive: ["lock","alarm_control_panel","cover"]` (keeps what they had) + inbox notice for the owner "Review what household members can unlock". Records keep `is_admin`, so an older hub still reads them. Existing tokens keep working, capped by the role.
+- Enforced everywhere (REST, WS, assistant, MCP, voice, templates): reads filtered (states, entities, devices, areas, history, logbook, statistics, automations / scripts / scenes lists, templates see only visible entities); out-of-scope single-entity reads → 404. History / logbook for restricted / guest: last 24 h. Logbook entries without an entity: admins only. Energy config / summary: `all` scope only.
+- Service calls (one choke point): targets expanded (`area_id`, `device_id`, `entity_id: all`); expanded entities count only when the service acts on their domain (`light.turn_on` on a room with a lock acts on the light), except cross-domain services (`homeassistant.*`, `scene.*`, `script.*`, services with their own handler), which count every expanded entity. Any denied target → whole call 403 (message names visible ids only). Explicit ids count as listed. Untargeted calls and `all` need `all` scope. Script runs: the caller needs control of `script.<id>` (+ entities passed as fields); steps run as the system. Automations run as the system. Configuring services (`*.reload`, `automation.turn_on|off|toggle`, `scene.apply`, `homeassistant.*` other than turn_on/off/toggle/update_entity, `persistent_notification.dismiss|dismiss_all|mark_read`) are admin-only.
 
 ## Core model
 
@@ -114,7 +125,7 @@ AI SSE stream errors: `event: error`, data `{ "message" }`.
 | POST | `/api/states/:entity_id` (admin) | `{ "state","attributes"? }` | `State` |
 | DELETE | `/api/states/:entity_id` (admin) | – | `{}` |
 | GET | `/api/services` | – | `[ServiceDesc]` |
-| POST | `/api/services/:domain/:service` | `{ "entity_id"?: string\|[string], "area_id"?: string\|[string], ...data }` | `{ "changed_states": [State], "response": any }`; 403 for non-admins on sensitive services (below) |
+| POST | `/api/services/:domain/:service` | `{ "entity_id"?: string\|[string], "area_id"?: string\|[string], ...data }` | `{ "changed_states": [State], "response": any }`; 403 for non-admins on sensitive services (below) and on any target outside the caller's role / scope ("Users and roles") |
 | POST | `/api/events/:event_type` (admin; users: `tag_scanned` only) | data object | `{}`; 403 otherwise (forged `state_changed` etc.) |
 | GET | `/api/history?entity_id=a,b&start=ISO&end=ISO` | – | `{ "<entity_id>": [ { "state","attributes","last_changed" } ] }` |
 | GET | `/api/logbook?start=ISO&end=ISO&entity_id=` | – | `[{ "when","entity_id","name","message","domain","context_user_id" }]` |
@@ -407,9 +418,9 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
 ### Notifications (inbox; any signed-in user)
 
 - Store: persistent, newest first, max 200 (oldest dropped); `notification_id` replaces an earlier one (HA semantics); an id-less repeat of the newest (same title + message) only refreshes it; title ≤200 / message ≤4000 chars; `link` only `#/…`, `/…` or http(s)
-- `GET /api/notifications` → `{ notifications: [{ notification_id, title, message, created_at, read, source: "hub"|"service"|"api"|…, link? }], unread }`
-- `POST /api/notifications {message, title?, notification_id?, link?}` → the notification (`source: "api"`); 400 on empty message
-- `POST /api/notifications/{id}/dismiss` · `POST /api/notifications/{id}/read` (404 unknown id) · `POST /api/notifications/read_all` · `POST /api/notifications/dismiss_all` → `{notifications, unread}`
+- `GET /api/notifications` → `{ notifications: [{ notification_id, title, message, created_at, read, source: "hub"|"service"|"api"|…, link?, audience? }], unread }`: the caller's view (`audience`: `all` default, `admins`, `{users: [id]}`; `read` per user for non-admins)
+- `POST /api/notifications {message, title?, notification_id?, link?}` → the notification (`source: "api"`); 400 on empty message; 403 restricted / guest
+- `POST /api/notifications/{id}/dismiss` · `POST /api/notifications/{id}/read` (404 unknown or not visible to the caller) · `POST /api/notifications/read_all` · `POST /api/notifications/dismiss_all` → `{notifications, unread}`. Admins dismiss / mark read for everyone; other users only hide / mark read their own view.
 - Every change fires `persistent_notifications_updated` `{count, unread}` (websocket, user-visible); every create also fires `persistent_notification` `{title, message}` (logbook row)
 - Services (HA names): `persistent_notification.create {message, title?, notification_id?, link?}` → `{notification_id}`, `.dismiss {notification_id}`, `.dismiss_all`, `.mark_read {notification_id?}` (all without id); `notify.persistent_notification`, `notify.notify`, `notify.send_message` → `notify.alfred_ui` and hub-internal `hub.notify()` all feed the store
 - AI tools: `list_notifications` (read), `dismiss_notification {notification_id | all}` (control)
@@ -449,12 +460,12 @@ S→C {"type":"auth_ok"} | {"type":"auth_invalid","message":"..."}
 ```
 Token also accepted as `?access_token=` query (browser) — first frame then skipped and server sends `auth_ok` directly.
 
-Limits per connection: 256 subscriptions (`too_many_subscriptions`); reusing a subscription `id` replaces (stops) the previous one; 32 concurrent `call_service` (`too_many_calls`). `call_service` of a sensitive service by a non-admin → `unauthorized`. `render_template` has the `/api/template` limits.
+Limits per connection: 256 subscriptions (`too_many_subscriptions`); reusing a subscription `id` replaces (stops) the previous one; 32 concurrent `call_service` (`too_many_calls`). `call_service` of a sensitive service, or of a target outside the caller's role / scope, by a non-admin → `unauthorized` (same rules as REST, "Users and roles"). `render_template` has the `/api/template` limits.
 
 Non-admins (WS):
 - `fire_event` → `unauthorized` except `tag_scanned` (as `POST /api/events`).
-- `subscribe_events` limited to: `state_changed`, `call_service`, `automation_triggered`, `automation_reloaded`, `script_started`, `scene_reloaded`, `component_loaded`, `core_config_updated`, `service_registered`, `service_removed`, `themes_updated`, `panels_updated`, `lovelace_updated`, `*_registry_updated` (area, device, entity, floor, label, category, repairs_issue), `persistent_notifications_updated`, `homeassistant_started`, `homeassistant_stop`, `house_updated`, `heating_updated`, `mcp_confirmation_created`, `mcp_confirmation_resolved`. Other type → `unauthorized`; no `event_type` → only these.
-- `call_service` events: secret fields in the data (`code`, `*_code`, `pin`, `password`, `token`, `*_key`, …) are `"********"`.
+- `subscribe_events` limited to (non-admins): `state_changed`, `automation_triggered`, `automation_reloaded`, `script_started`, `scene_reloaded`, `component_loaded`, `core_config_updated`, `service_registered`, `service_removed`, `themes_updated`, `panels_updated`, `lovelace_updated`, `*_registry_updated` (area, device, entity, floor, label, category, repairs_issue), `persistent_notifications_updated`, `homeassistant_started`, `homeassistant_stop`, `house_updated`, `heating_updated`, `mcp_confirmation_created`, `mcp_confirmation_resolved`. Other type → `unauthorized`; no `event_type` → only these.
+- `call_service` events (who did what, with codes): admins only. `state_changed`, `automation_triggered`, `script_started` events and `get_states` / `subscribe_entities`: only entities the caller can see.
 
 Commands (every command carries an integer `id`, response echoes it):
 
