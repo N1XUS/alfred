@@ -1,17 +1,24 @@
-// Dashboard cards that fetch their own data: today's energy summary and long-term statistics charts.
-// Loaded on demand by the Overview so the main dashboard chunk stays small.
+// Dashboard cards that fetch their own data: today's energy summary, long-term statistics charts, recent activity
+// (logbook + what Alfred did) and single-number KPIs. Loaded on demand by the Overview so the main dashboard chunk stays
+// small.
 import { Icon } from "@rivetjs/kit/icon";
-import { signal } from "@rivetjs/reactivity";
-import { clientEffect } from "@rivetjs/runtime/dom";
+import { computed, signal } from "@rivetjs/reactivity";
+import { clientEffect, For } from "@rivetjs/runtime/dom";
+import { Chip } from "@rivetjs/ui/chip";
+import { Kpi } from "@rivetjs/ui/kpi";
 import { Skeleton } from "@rivetjs/ui/skeleton";
-import { ArrowRight, PlugZap, Sun, Upload, Wallet, Zap } from "lucide";
+import { TrendChip } from "@rivetjs/ui/trend-chip";
+import { ArrowRight, History, PlugZap, Sparkles, Sun, Upload, Wallet, Zap } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
-import { entityName } from "../api/store.ts";
-import type { DashboardCard, EnergyConfig, EnergySummary, StatPeriod } from "../api/types.ts";
+import { entityAreaId, entityName } from "../api/store.ts";
+import type { DashboardCard, EnergyConfig, EnergySummary, LogbookEntry, StatPeriod, StatRow } from "../api/types.ts";
 import { entity } from "../api/ws.ts";
-import { formatNumber } from "../lib/format.ts";
-import type { IconData } from "../lib/icons.ts";
+import { brief, refreshBrief } from "../lib/brief.ts";
+import { formatNumber, formatState, isNumeric, now, relativeTime } from "../lib/format.ts";
+import { entityIcon, namedIcon, type IconData } from "../lib/icons.ts";
 import { href } from "../router.ts";
+import { COMPARE_LABEL, kpiFigures, kpiGranularity, kpiWindows, PERIOD_NOUN, trendOf, type KpiFigures } from "./dashboard/kpi.ts";
+import { openEntity } from "./entityDialog.ts";
 import { StatisticsChart, defaultRange } from "./StatisticsChart.tsx";
 
 function Figure(props: { icon: IconData; label: string; value: string; tone: string }) {
@@ -107,5 +114,208 @@ export function StatisticsCard(props: { card: DashboardCard }) {
         </div>
       ))}
     </div>
+  );
+}
+
+interface ActivityRow {
+  key: string;
+  when: string;
+  entityId: string | null;
+  title: string;
+  text: string;
+  /** Something Alfred did (daily brief item), not a plain logbook row. */
+  alfred: boolean;
+}
+
+/**
+ * Last N logbook rows for the card's entities / area (all when none are set), plus what Alfred did (brief items that
+ * touched them). The hub filters both to the signed-in user's scope.
+ */
+export function ActivityCard(props: { card: DashboardCard }) {
+  const hours = () => (typeof props.card.hours === "number" && props.card.hours > 0 ? Math.min(props.card.hours, 24 * 7) : 24);
+  const limit = () => (typeof props.card.limit === "number" && props.card.limit > 0 ? Math.min(Math.round(props.card.limit), 50) : 8);
+  const log = signal<LogbookEntry[] | null>(null);
+  const error = signal("");
+  clientEffect(() => {
+    const back = hours();
+    const load = () =>
+      api
+        .logbook(new Date(Date.now() - back * 3600_000).toISOString())
+        .then((rows) => {
+          log.set(Array.isArray(rows) ? rows : []);
+          error.set("");
+        })
+        .catch((err) => error.set(errorMessage(err)));
+    void load();
+    if (props.card.alfred !== false) void refreshBrief();
+    const id = setInterval(() => void load(), 60_000);
+    return () => clearInterval(id);
+  });
+  const filtered = () => !!(props.card.entities?.length || props.card.area_id);
+  const matches = (id: string | null | undefined): boolean => {
+    if (!filtered()) return true;
+    if (!id) return false;
+    const area = props.card.area_id;
+    return (props.card.entities ?? []).includes(id) || (!!area && entityAreaId(id) === area);
+  };
+  const rows = computed<ActivityRow[]>(() => {
+    const out: ActivityRow[] = [];
+    for (const [i, e] of (log() ?? []).entries()) {
+      if (!matches(e.entity_id)) continue;
+      out.push({ key: `l${i}:${e.when}`, when: e.when, entityId: e.entity_id, title: e.name, text: e.message, alfred: false });
+    }
+    if (props.card.alfred !== false) {
+      const since = now() - hours() * 3600_000;
+      for (const item of brief()?.items ?? []) {
+        if (Date.parse(item.at) < since) continue;
+        const touched = item.changes.map((c) => c.entity_id);
+        if (filtered() && !touched.some(matches)) continue;
+        out.push({ key: `b:${item.id}`, when: item.at, entityId: touched[0] ?? null, title: item.text, text: item.why, alfred: true });
+      }
+    }
+    return out.sort((a, b) => Date.parse(b.when) - Date.parse(a.when)).slice(0, limit());
+  });
+  return (
+    <div class="col-span-full rounded-2xl border border-separator bg-surface p-4 shadow-xs">
+      <div class="mb-2 flex items-center justify-between gap-2">
+        <h3 class="flex items-center gap-2 font-semibold">
+          <Icon icon={History} size={16} class="text-muted" />
+          {props.card.title || "Recent activity"}
+        </h3>
+        <a href={href("/logbook")} class="inline-flex items-center gap-1 text-xs text-accent hover:underline">
+          Logbook
+          <Icon icon={ArrowRight} size={12} />
+        </a>
+      </div>
+      {() =>
+        error() && !log() ? (
+          <p class="text-sm text-muted">Activity unavailable: {error()}</p>
+        ) : !log() ? (
+          <div class="flex flex-col gap-2">
+            <Skeleton class="h-9 rounded-xl" />
+            <Skeleton class="h-9 rounded-xl" />
+            <Skeleton class="h-9 rounded-xl" />
+          </div>
+        ) : !rows().length ? (
+          <p class="py-3 text-sm text-muted">Nothing happened in the last {hours() === 24 ? "day" : `${hours()} hours`}.</p>
+        ) : null
+      }
+      <ul class="-mx-2 flex flex-col">
+        <For each={rows()} by={(r) => r.key}>
+          {(r) => (
+            <li>
+              <button
+                type="button"
+                class="flex w-full items-start gap-3 rounded-xl px-2 py-2 text-left outline-none hover:bg-surface-secondary focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-default disabled:hover:bg-transparent"
+                disabled={!r().entityId}
+                onClick={() => {
+                  const id = r().entityId;
+                  if (id) openEntity(id);
+                }}
+              >
+                <span
+                  class={[
+                    "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full",
+                    r().alfred ? "bg-accent-soft text-accent-soft-foreground" : "bg-surface-secondary text-muted",
+                  ]}
+                >
+                  <Icon icon={r().alfred ? Sparkles : r().entityId ? entityIcon(r().entityId!, entity(r().entityId!)()) : History} size={14} />
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="flex items-center gap-2">
+                    <span class="truncate text-sm font-medium">{r().title}</span>
+                    {r().alfred && (
+                      <Chip size="sm" variant="soft" color="accent">
+                        Alfred
+                      </Chip>
+                    )}
+                  </span>
+                  {r().text && <span class="line-clamp-2 block text-xs text-muted">{r().text}</span>}
+                </span>
+                <span class="shrink-0 pt-0.5 text-xs tabular-nums text-muted">{relativeTime(r().when)}</span>
+              </button>
+            </li>
+          )}
+        </For>
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * One number with its trend: a counter's amount this period so far (kWh today) or a measurement's live value, and the
+ * change against the same stretch of the previous period (from long-term statistics).
+ */
+export function KpiCard(props: { card: DashboardCard }) {
+  const id = () => props.card.entity ?? props.card.entities?.[0] ?? "";
+  const period = (): StatPeriod => props.card.period ?? "day";
+  const figures = signal<KpiFigures | null>(null);
+  clientEffect(() => {
+    const eid = id();
+    const p = period();
+    if (!eid) return;
+    const load = () => {
+      const w = kpiWindows(Date.now(), p);
+      api
+        .statistics([eid], new Date(w.start).toISOString(), new Date(w.end).toISOString(), kpiGranularity(p))
+        .then((res) => figures.set(kpiFigures((res[eid] ?? []) as StatRow[], w)))
+        .catch(() => figures.set({ kind: "mean", current: null, previous: null, delta: null }));
+    };
+    load();
+    const t = setInterval(load, 5 * 60_000);
+    return () => clearInterval(t);
+  });
+  const st = () => entity(id())();
+  const counter = () => figures()?.kind === "change" && figures()!.current !== null;
+  const numeric = () => counter() || isNumeric(st()?.state ?? "");
+  const unit = () => {
+    const u = st()?.attributes.unit_of_measurement;
+    return typeof u === "string" && numeric() ? u : "";
+  };
+  const value = () => {
+    if (counter()) return formatNumber(figures()!.current!, 1);
+    const s = st();
+    if (!s) return "–";
+    return isNumeric(s.state) ? formatNumber(s.state, 1) : formatState(s);
+  };
+  const delta = () => figures()?.delta ?? null;
+  const description = () => {
+    if (!id()) return "No entity chosen";
+    const f = figures();
+    if (!f) return "Loading the trend…";
+    const soFar = counter() ? `${PERIOD_NOUN[period()]} so far` : "";
+    if (delta() !== null) return soFar ? `${soFar}, ${COMPARE_LABEL[period()]}` : `Average ${COMPARE_LABEL[period()]}`;
+    return soFar || "No history to compare yet";
+  };
+  return (
+    <button
+      type="button"
+      class="col-span-2 rounded-[min(28px,var(--radius-3xl))] text-left outline-none focus-visible:ring-2 focus-visible:ring-focus"
+      aria-label={`${props.card.title || entityName(id(), st())}: ${value()} ${unit()}`}
+      onClick={() => {
+        if (id()) openEntity(id());
+      }}
+    >
+      <Kpi class="h-full border border-separator shadow-xs">
+        <Kpi.Header>
+          <Kpi.Title>{props.card.title || (id() ? entityName(id(), st()) : "KPI")}</Kpi.Title>
+          <Kpi.Icon>
+            <Icon icon={namedIcon(props.card.icon) ?? entityIcon(id(), st())} size={16} />
+          </Kpi.Icon>
+        </Kpi.Header>
+        <Kpi.Content>
+          <Kpi.Value>
+            <span class="font-display text-3xl font-semibold tabular-nums tracking-[-0.03em]">{value()}</span>
+            {unit() && <span class="ml-1 text-base font-normal text-muted">{unit()}</span>}
+          </Kpi.Value>
+          {delta() !== null && (
+            <TrendChip trend={trendOf(delta())} isInverted={props.card.invert === true}>
+              {formatNumber(Math.abs(delta()! * 100), 0)}%
+            </TrendChip>
+          )}
+        </Kpi.Content>
+        <Kpi.Description>{description()}</Kpi.Description>
+      </Kpi>
+    </button>
   );
 }

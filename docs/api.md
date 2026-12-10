@@ -142,7 +142,11 @@ AI SSE stream errors: `event: error`, data `{ "message" }`.
 | GET | `/api/dashboards` | – | `[Dashboard]` |
 | PUT | `/api/dashboards/:id` | `Dashboard` | `Dashboard` |
 
-`Dashboard = { "id","title","icon","views":[ { "title","cards":[ { "type":"entities"\|"tile"\|"sensor_graph"\|"area"\|"markdown", "entities":[...], "title"?, "content"? } ] } ] }`. When no dashboard stored, UI renders an auto-generated one grouped by area.
+`Dashboard = { "id","title","icon","views":[ { "title","badges"?,"visibility"?,"cards":[ Card ] } ] }`; stored as-is (unknown fields kept). When no dashboard stored, UI renders an auto-generated one grouped by area. A dashboard with top-level `cards` (older saves) renders as one view.
+
+- `Card = { "type", "title"?, "visibility"?, … }`: `tile`/`entities` `{entities}` · `area` `{area_id}` · `widget` `{entity, widget?, size?, options?}` · `sensor_graph`/`statistics` `{entities, period?}` · `energy` · `markdown` `{content}` · `heading` `{title, heading_style?: "title"|"subtitle", icon?, badges?}` · `activity` `{entities?, area_id?, hours? = 24, limit? = 8, alfred? = true}` (logbook rows + brief items) · `kpi` `{entity, period? = "day" (compare: hour/day/week/month), invert?, icon?}`. HA `conditional` cards render as their inner `card` with `conditions` as `visibility`.
+- `badges = [ entity_id | { "entity","name"?,"icon"?,"visibility"? } ]`: chips above the view (tap → entity dialog).
+- `visibility = [Condition]`, all must hold (HA shape): `{condition:"state", entity, state?|state_not? (string or list)}`, `{condition:"numeric_state", entity, above?, below?}`, `{condition:"screen", media_query? | min_width?/max_width? (px)}`, `{condition:"user", users:[id], roles?}`, `{condition:"role", roles:[Role]}`, `{condition:"and"|"or", conditions}`. Evaluated in the browser; unknown conditions hide. Presentation only: entities outside a user's scope never reach the browser, and cards / badges for them are left out.
 
 ### Automations
 
