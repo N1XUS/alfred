@@ -574,6 +574,35 @@ async fn register_user(host: &str) -> std::result::Result<String, LinkError> {
     }
 }
 
+/// Does the bridge at `host` (still) accept `user`? `Ok(false)` = it answers
+/// but refuses the key ("unauthorized user": pair again with the link button).
+async fn key_accepted(host: &str, user: &str) -> Result<bool> {
+    let (status, body) = super::rest::request("GET", &format!("http://{host}/api/{user}/lights"), &[], None, true, Some(TIMEOUT)).await.map_err(|e| anyhow!("no Hue bridge answers at {host}: {e:#}"))?;
+    if status != 200 {
+        bail!("{host} answered HTTP {status}; is it a Hue bridge?");
+    }
+    let v: Value = serde_json::from_str(&body).map_err(|_| anyhow!("{host} is not a Hue bridge (unexpected answer)"))?;
+    let unauthorized = v.as_array().is_some_and(|a| a.iter().any(|i| i["error"]["type"].as_i64() == Some(1)));
+    if !unauthorized && !v.is_object() {
+        bail!("{host} is not a Hue bridge (unexpected answer)");
+    }
+    Ok(!unauthorized)
+}
+
+/// Entry flows end by updating the entry (same id, entities kept).
+fn link_done(ctx: &FlowCtx, host: String, username: Option<String>) -> FlowResult {
+    let title = match &ctx.entry {
+        Some(e) => e.title.clone(),
+        None => ctx.ctx_str("title").unwrap_or_else(|| format!("Philips Hue ({host})")),
+    };
+    let mut data = Map::new();
+    data.insert("host".into(), json!(host));
+    if let Some(u) = username {
+        data.insert("username".into(), json!(u));
+    }
+    FlowResult::create(title, data)
+}
+
 fn link_form() -> FlowResult {
     FlowResult::form("link", json!({ "type": "object", "properties": {} }))
         .last_step()
@@ -602,6 +631,34 @@ impl Integration for Hue {
         true
     }
 
+    /// Reauth = press the link button again (the bridge forgot Alfred's key);
+    /// reconfigure = a new bridge address (DHCP moved it, or a replacement bridge).
+    fn entry_flows(&self) -> &'static [&'static str] {
+        &["reauth", "reconfigure"]
+    }
+
+    /// Bridge identity and firmware (one request; the API key is masked by the hub).
+    async fn diagnostics(&self, _hub: &Arc<Hub>, entry: &super::ConfigEntry) -> Result<Value> {
+        let opt = |k: &str| entry.options.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
+        let (host, user) = (opt("host"), opt("username"));
+        if host.contains('/') || user.contains('/') {
+            bail!("invalid host / username");
+        }
+        let (status, body) = super::rest::request("GET", &format!("http://{host}/api/{user}/config"), &[], None, true, Some(TIMEOUT)).await?;
+        let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+        let pick = |k: &str| v.get(k).cloned().unwrap_or(Value::Null);
+        Ok(json!({
+            "http_status": status,
+            "bridge": {
+                "name": pick("name"), "modelid": pick("modelid"), "bridgeid": pick("bridgeid"), "swversion": pick("swversion"),
+                "apiversion": pick("apiversion"), "datastoreversion": pick("datastoreversion"), "zigbeechannel": pick("zigbeechannel"),
+                // Only answered with a valid key: the bridge still knows Alfred.
+                "key_accepted": v.get("whitelist").is_some(),
+            },
+            "api_error": api_error(&v),
+        }))
+    }
+
     async fn flow_step(&self, ctx: &mut FlowCtx, step_id: &str, input: Option<Map<String, Value>>) -> Result<FlowResult> {
         let host_schema = json!({
             "type": "object",
@@ -609,6 +666,35 @@ impl Integration for Hue {
             "properties": { "host": { "type": "string", "title": "Bridge host / IP", "examples": ["192.168.1.30"] } }
         });
         match step_id {
+            "reauth" => {
+                let host = ctx.entry_str("host").ok_or_else(|| anyhow!("the entry has no bridge address"))?;
+                ctx.context.insert("host".into(), json!(host));
+                Ok(link_form().with_description(format!("The bridge at {host} no longer accepts Alfred's key. Press its round link button, then press Add within 30 seconds.")))
+            }
+            "reconfigure" => {
+                let Some(input) = input else {
+                    let cur = ctx.entry.as_ref().map(|e| e.options.clone()).unwrap_or_default();
+                    return Ok(FlowResult::form("reconfigure", schema_with_defaults(&host_schema, &cur)).last_step().with_description("New address of the Hue bridge (its lights, rooms and automations stay as they are)."));
+                };
+                let host = input.get("host").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_owned();
+                let form = |msg: String| FlowResult::form("reconfigure", schema_with_defaults(&host_schema, &input)).last_step().with_error("host", msg);
+                if host.is_empty() || host.contains('/') || host.contains(' ') {
+                    return Ok(form("Enter the bridge's IP address or host name".into()));
+                }
+                if ctx.configured("host", &host) {
+                    return Ok(form(format!("Another Hue entry uses {host} already")));
+                }
+                let user = ctx.entry_str("username").unwrap_or_default();
+                match key_accepted(&host, &user).await {
+                    Ok(true) => Ok(link_done(ctx, host, None)),
+                    // A different (replacement) bridge: pair with it.
+                    Ok(false) => {
+                        ctx.context.insert("host".into(), json!(host));
+                        Ok(link_form().with_description(format!("The bridge at {host} does not know Alfred yet. Press its round link button, then press Add within 30 seconds.")))
+                    }
+                    Err(e) => Ok(form(format!("{e:#}"))),
+                }
+            }
             "user" => {
                 let Some(input) = input else {
                     return Ok(FlowResult::form("user", schema_with_defaults(&host_schema, &ctx.discovery)).with_description("Address of the Hue bridge on your network. Next you press its link button."));
@@ -629,13 +715,7 @@ impl Integration for Hue {
                     return Ok(link_form());
                 }
                 match register_user(&host).await {
-                    Ok(username) => {
-                        let title = ctx.ctx_str("title").unwrap_or_else(|| format!("Philips Hue ({host})"));
-                        let mut data = Map::new();
-                        data.insert("host".into(), json!(host));
-                        data.insert("username".into(), json!(username));
-                        Ok(FlowResult::create(title, data))
-                    }
+                    Ok(username) => Ok(link_done(ctx, host, Some(username))),
                     Err(LinkError::NotPressed) => Ok(link_form().with_error("base", "The link button was not pressed. Press it, then Submit within 30 seconds.")),
                     Err(LinkError::Other(e)) => Ok(link_form().with_error("base", format!("Cannot pair with the bridge at {host}: {e}"))),
                 }
@@ -975,6 +1055,8 @@ mod tests {
                 "/api/user1/groups" => json!({"1": {"name": "Living room", "type": "Room", "lights": ["1", "2"]}}),
                 "/api/user1/scenes" => json!({"abc123": {"name": "Relax", "type": "GroupScene", "group": "1", "lights": ["1", "2"]}}),
                 "/clip/v2/resource/light" if s.v2 => super::v2_fixture(),
+                "/api/user1/config" => json!({"name": "Hue Bridge", "modelid": "BSB002", "bridgeid": "001788FFFE000001", "swversion": "1967054020", "apiversion": "1.67.0", "zigbeechannel": 25, "whitelist": {"user1": {"name": "alfred#hub"}}}),
+                p if p.starts_with("/api/") && p.ends_with("/lights") => json!([{"error": {"type": 1, "address": "/lights", "description": "unauthorized user"}}]),
                 _ => return (axum::http::StatusCode::NOT_FOUND, "{}".into()),
             };
             (axum::http::StatusCode::OK, v.to_string())
@@ -1026,6 +1108,60 @@ mod tests {
         let again = fm.start("hue", "user", Map::new()).await.unwrap();
         let dup = fm.step(&again.flow_id, input(json!({"host": addr.to_string()}))).await.unwrap();
         assert!(matches!(&dup.result, FlowResult::Abort { reason, .. } if reason == "already_configured"), "{dup:?}");
+    }
+
+    /// Reauth (the bridge forgot the key → link button again) and reconfigure
+    /// (new address; a bridge that does not know the key → link button) keep
+    /// the entry id and its entities.
+    #[tokio::test]
+    async fn reauth_and_reconfigure_keep_the_entry() {
+        use crate::flows::{FlowManager, FlowResult, StepInput};
+        let (addr, _log) = fake::start(false).await;
+        let (s, d) = crate::core::storage::Storage::temp();
+        let hub = Hub::new(s, d.path().to_owned()).unwrap();
+        let im = crate::integrations::IntegrationManager::new(hub.clone());
+        let fm = FlowManager::new(im.clone(), crate::plugins::PluginManager::new(hub.clone()));
+        let input = |v: Value| StepInput { input: Some(obj(v)), next_step_id: None };
+        assert_eq!(fm.capabilities("hue"), json!({"reauth": true, "reconfigure": true, "options": false}));
+
+        // The bridge does not know this key: setup waits for the user.
+        let opts = obj(json!({"host": addr.to_string(), "username": "forgotten", "_test_v2_base": format!("http://{addr}/clip/v2")}));
+        assert!(im.create_entry_with_id("e1", "hue", "Hue", opts).await.is_err());
+        assert_eq!(im.entry_status(&im.entry("e1").unwrap()).state, "reauth_required");
+
+        let v = fm.start_entry("e1", "reauth", None).await.unwrap();
+        assert!(matches!(&v.result, FlowResult::Form { step_id, description: Some(d), .. } if step_id == "link" && d.contains("no longer accepts")), "{v:?}");
+        let missed = fm.step(&v.flow_id, input(json!({}))).await.unwrap();
+        assert!(matches!(&missed.result, FlowResult::Form { errors, .. } if errors.contains_key("base")), "{missed:?}");
+        let done = fm.step(&v.flow_id, input(json!({}))).await.unwrap();
+        let st = done.entry.unwrap_or_else(|| panic!("{:?}", done.result));
+        assert_eq!((st.entry.entry_id.as_str(), st.state, st.entry.title.as_str()), ("e1", "loaded", "Hue"));
+        assert_eq!(st.entry.options["username"], "user1");
+        assert_eq!(im.entries().len(), 1, "no second entry");
+        let strip = hub.registry.entity("light.strip").expect("entities created on reload");
+
+        // Reconfigure: unreachable → field error; a second bridge that knows the key → address updated.
+        let v = fm.start_entry("e1", "reconfigure", None).await.unwrap();
+        let FlowResult::Form { step_id, schema, .. } = &v.result else { panic!("{v:?}") };
+        assert_eq!((step_id.as_str(), &schema["properties"]["host"]["default"]), ("reconfigure", &json!(addr.to_string())));
+        let bad = fm.step(&v.flow_id, input(json!({"host": "127.0.0.1:1"}))).await.unwrap();
+        assert!(matches!(&bad.result, FlowResult::Form { errors, .. } if errors["host"].as_str().unwrap().contains("no Hue bridge")), "{bad:?}");
+        let (addr2, _log2) = fake::start(false).await;
+        let moved = fm.step(&v.flow_id, input(json!({"host": addr2.to_string()}))).await.unwrap();
+        let st = moved.entry.unwrap_or_else(|| panic!("{:?}", moved.result));
+        assert_eq!((st.entry.entry_id.as_str(), st.state), ("e1", "loaded"));
+        assert_eq!((st.entry.options["host"].as_str(), st.entry.options["username"].as_str()), (Some(addr2.to_string().as_str()), Some("user1")));
+        assert_eq!(hub.registry.entity("light.strip").unwrap().unique_id, strip.unique_id, "same entity");
+        assert!(fm.start_entry("e1", "options", None).await.unwrap_err().to_string().contains("no options flow"));
+
+        // Diagnostics: bridge identity; the key never shows.
+        let diag = im.diagnostics("e1").await.unwrap();
+        assert_eq!(diag["data"]["bridge"]["bridgeid"], "001788FFFE000001", "{diag}");
+        assert_eq!(diag["data"]["bridge"]["key_accepted"], true);
+        assert_eq!(diag["entry"]["options"]["username"], crate::api::REDACTED);
+        assert!(diag["entities"].as_array().unwrap().iter().any(|e| e["entity_id"] == "light.strip"));
+        assert!(!diag["devices"].as_array().unwrap().is_empty());
+        assert!(!diag.to_string().contains("user1\""), "{diag}");
     }
 
     async fn setup_hub(v2: bool) -> (Arc<Hub>, fake::Log, tempfile::TempDir) {
