@@ -1,3 +1,4 @@
+// i18n: strict
 // Settings › System: hub info, logs, safe mode, repairs, updates, HTTPS, backups and restart.
 import { Icon } from "@rivetjs/kit/icon";
 import { Tip } from "../../components/Tip.tsx";
@@ -18,7 +19,8 @@ import { HttpsPanel } from "../../components/HttpsPanel.tsx";
 import { UpdatePanel } from "../../components/UpdatePanel.tsx";
 import { BackupsPanel } from "../../components/BackupsPanel.tsx";
 import { RepairsPanel } from "../../components/RepairsPanel.tsx";
-import { bytes, duration, timeOnly } from "../../lib/format.ts";
+import { bytes, count, duration, timeOnly } from "../../lib/format.ts";
+import { t } from "../../lib/i18n.ts";
 
 interface LogLine {
   time?: string;
@@ -54,25 +56,23 @@ function SafeModePanel(props: {
   return (
     <Alert status="danger">
       <Alert.Content>
-        <Alert.Title>Alfred is in safe mode</Alert.Title>
+        <Alert.Title>{t("admin.system.safe_mode.title")}</Alert.Title>
         <Alert.Description>
           <p>{m.reason}</p>
-          <p class="mt-1">
-            Devices, automations and plugins are off. Backups, updates and
-            remote access still work.
-          </p>
+          <p class="mt-1">{t("admin.system.safe_mode.body")}</p>
           {m.crash && (
             <details class="mt-2">
-              <summary class="cursor-pointer">Crash note</summary>
-              <pre class="mt-2 max-h-64 overflow-auto whitespace-pre-wrap text-xs">
+              <summary class="cursor-pointer">{t("admin.system.safe_mode.crash_note")}</summary>
+              <pre class="mt-2 max-h-64 overflow-auto whitespace-pre-wrap text-xs" dir="ltr">
                 {m.crash}
               </pre>
             </details>
           )}
           {m.forced ? (
             <p class="mt-1">
-              To leave it, remove ALFRED_SAFE_MODE from the service settings and
-              restart.
+              {t("admin.system.safe_mode.forced", {
+                name: "ALFRED_SAFE_MODE", // i18n-ignore
+              })}
             </p>
           ) : (
             isAdmin() && (
@@ -84,7 +84,7 @@ function SafeModePanel(props: {
                   onPress={props.onStart}
                 >
                   <Icon icon={Power} size={14} />
-                  Start normally
+                  {t("admin.system.safe_mode.start")}
                 </Button>
               </div>
             )
@@ -115,21 +115,25 @@ export function SystemSection() {
   });
 
   const backup = async () => {
-    await attempt(() => downloadBackup(), "Backup failed", "Backup downloaded", downloading);
+    await attempt(() => downloadBackup(),
+      t("admin.backups.create_failed"),
+      t("admin.system.backup_downloaded"),
+      downloading,
+    );
   };
 
   const restart = async () => {
     const yes = await confirm({
-      title: "Restart the hub?",
-      body: "Automations pause and the app reconnects in a few seconds.",
-      confirmLabel: "Restart",
+      title: t("admin.system.restart_q"),
+      body: t("admin.system.restart_body"),
+      confirmLabel: t("admin.system.restart"),
     });
     if (!yes) return;
     restarting.set(true);
     const ok = await attempt(
       () => api.restart(),
-      "Could not restart",
-      "Restarting…",
+      t("admin.system.restart_failed"),
+      t("admin.system.restarting"),
     );
     if (!ok) restarting.set(false);
     else setTimeout(() => restarting.set(false), 8000);
@@ -140,8 +144,8 @@ export function SystemSection() {
     restarting.set(true);
     const ok = await attempt(
       () => api.restart(),
-      "Could not restart",
-      "Starting normally…",
+      t("admin.system.restart_failed"),
+      t("admin.system.starting_normally"),
     );
     if (!ok) restarting.set(false);
     else setTimeout(() => restarting.set(false), 8000);
@@ -151,26 +155,47 @@ export function SystemSection() {
     const i = info();
     if (!i) return [];
     return [
-      ["Version", i.version],
-      ["Uptime", duration(i.uptime_s)],
-      ["Memory", i.memory_rss_kb ? bytes(i.memory_rss_kb * 1024) : "–"],
-      ["Platform", `${i.os} · ${i.arch} · ${i.cpu_count} CPU`],
-      ["Entities", String(i.entities)],
-      ["Automations", String(i.automations)],
-      ["Plugins", String(i.plugins)],
-      ["Database", bytes(i.db_size_bytes)],
+      [t("admin.system.info.version"), i.version],
+      [t("admin.system.info.uptime"), duration(i.uptime_s)],
+      [
+        t("admin.system.info.memory"),
+        i.memory_rss_kb ? bytes(i.memory_rss_kb * 1024) : "–",
+      ],
+      [
+        t("admin.system.info.platform"),
+        t("admin.system.info.platform_value", {
+          os: i.os,
+          arch: i.arch,
+          n: i.cpu_count,
+        }),
+      ],
+      [t("admin.system.info.entities"), count(i.entities)],
+      [t("admin.system.info.automations"), count(i.automations)],
+      [t("admin.system.info.plugins"), count(i.plugins)],
+      [t("admin.system.info.database"), bytes(i.db_size_bytes)],
       ...(i.disk_writes
         ? [
             [
-              "Disk syncs",
+              t("admin.system.info.disk_syncs"),
               i.disk_writes.since_s < 600
-                ? `${i.disk_writes.synced} since start`
-                : `${i.disk_writes.synced_per_hour} per hour`,
+                ? t("admin.system.info.syncs_since_start", {
+                    n: i.disk_writes.synced,
+                  })
+                : t("admin.system.info.syncs_per_hour", {
+                    n: i.disk_writes.synced_per_hour,
+                  }),
             ],
           ]
         : []),
       ...(i.keepalive
-        ? [["Watchdog", i.keepalive.watchdog ? "On" : "Off (needs systemd)"]]
+        ? [
+            [
+              t("admin.system.info.watchdog"),
+              i.keepalive.watchdog
+                ? t("common.state.on")
+                : t("admin.system.info.watchdog_off"),
+            ],
+          ]
         : []),
     ];
   });
@@ -191,13 +216,13 @@ export function SystemSection() {
         {isAdmin() && <RepairsPanel />}
         <Panel>
           <div class="mb-3 flex items-center justify-between">
-            <h2 class="font-semibold">System</h2>
-            <Tip label="Refresh">
+            <h2 class="font-semibold">{t("admin.system.title")}</h2>
+            <Tip label={t("admin.system.refresh")}>
               <Button
                 isIconOnly
                 size="sm"
                 variant="ghost"
-                aria-label="Refresh"
+                aria-label={t("admin.system.refresh")}
                 onPress={load}
               >
                 <Icon icon={RefreshCw} size={14} />
@@ -220,9 +245,9 @@ export function SystemSection() {
           </Loaded>
         </Panel>
         <Panel>
-          <h2 class="mb-1 font-semibold">Maintenance</h2>
+          <h2 class="mb-1 font-semibold">{t("admin.system.maintenance.title")}</h2>
           <p class="mb-3 text-sm text-muted">
-            Download a fresh backup archive, or restart the hub process.
+            {t("admin.system.maintenance.intro")}
           </p>
           <div class="flex flex-wrap gap-2">
             <Button
@@ -231,7 +256,7 @@ export function SystemSection() {
               onPress={backup}
             >
               <Icon icon={Download} size={16} />
-              Download backup
+              {t("admin.system.maintenance.download")}
             </Button>
             {isAdmin() && (
               <Button
@@ -240,7 +265,7 @@ export function SystemSection() {
                 onPress={restart}
               >
                 <Icon icon={Power} size={16} />
-                Restart hub
+                {t("admin.system.maintenance.restart")}
               </Button>
             )}
           </div>
@@ -252,19 +277,21 @@ export function SystemSection() {
       </div>
       <Panel>
         <div class="mb-3 flex items-center justify-between">
-          <h2 class="font-semibold">Logs</h2>
+          <h2 class="font-semibold">{t("admin.system.logs.title")}</h2>
           <Button size="sm" variant="ghost" onPress={loadLogs}>
             <Icon icon={RefreshCw} size={14} />
-            Refresh
+            {t("admin.system.refresh")}
           </Button>
         </div>
         {() =>
           logs() === null ? (
             <Loading />
           ) : !logs()!.length ? (
-            <p class="py-6 text-center text-sm text-muted">No log lines.</p>
+            <p class="py-6 text-center text-sm text-muted">
+              {t("admin.system.logs.empty")}
+            </p>
           ) : (
-            <CodeBlock>
+            <CodeBlock dir="ltr">
               <CodeBlock.Code
                 language="log"
                 code={logs()!

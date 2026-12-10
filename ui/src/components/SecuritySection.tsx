@@ -1,3 +1,4 @@
+// i18n: strict
 // Settings → Security: two-factor sign-in (TOTP enrol, recovery codes, turn off) and, for admins, protection settings
 // (step-up from away, history windows, log retention, guest cleanup), home networks, the access log and login sources
 // that are being slowed down after failed sign-ins.
@@ -17,9 +18,10 @@ import type { AccessEntry, BlockedLogin, HistoryWindows, SecuritySettings } from
 import { FIELD, Panel, Loaded, useLoad, FormDialog } from "./common.tsx";
 import { OtpField } from "./OtpField.tsx";
 import { Pick } from "./Pick.tsx";
-import { count, dateTime, relativeTime } from "../lib/format.ts";
+import { dateTime, relativeTime } from "../lib/format.ts";
 import { accessSentence, KIND_LABEL, outcomeColor } from "../lib/access.ts";
 import { copy } from "../lib/clipboard.ts";
+import { t } from "../lib/i18n.ts";
 
 export function SecuritySection() {
   return (
@@ -39,8 +41,10 @@ function choices(values: readonly (number | null)[], current: number | null, lab
   return all.map((v) => ({ value: v === null ? "" : String(v), label: label(v) }));
 }
 
-const hoursLabel = (h: number | null): string => (h === null ? "Unlimited" : h < 24 ? `${h} h` : h % 24 === 0 ? `${h / 24} ${h === 24 ? "day" : "days"}` : `${h} h`);
-const daysLabel = (d: number | null): string => `${d} ${d === 1 ? "day" : "days"}`;
+const hoursLabel = (h: number | null): string =>
+  h === null ? t("admin.security.unit.unlimited") : h >= 24 && h % 24 === 0 ? t("admin.security.unit.days", { n: h / 24 }) : t("admin.security.unit.hours", { n: h });
+const daysLabel = (d: number | null): string => t("admin.security.unit.days", { n: d ?? 0 });
+const minutesLabel = (m: number | null): string => t("admin.security.unit.minutes", { n: m ?? 0 });
 
 /** Admins: step-up from away, log retention, history window per role, guest cleanup. */
 function SecuritySettingsPanel() {
@@ -51,7 +55,7 @@ function SecuritySettingsPanel() {
     const cur = data();
     if (!cur) return;
     const { audit_entries: _, ...rest } = cur;
-    const r = await attempt(() => api.saveSecurity({ ...rest, ...patch }), "Could not save", "Saved", saving);
+    const r = await attempt(() => api.saveSecurity({ ...rest, ...patch }), t("admin.security.save_failed"), t("common.status.saved"), saving);
     if (r) data.set(r);
   };
   const setWindow = (role: keyof HistoryWindows, v: string) => {
@@ -60,8 +64,8 @@ function SecuritySettingsPanel() {
   };
   return (
     <Panel>
-      <h2 class="mb-1 font-semibold">Protection</h2>
-      <p class="mb-4 text-sm text-muted">How Alfred guards locks, the alarm and doors, and how long it remembers who did what.</p>
+      <h2 class="mb-1 font-semibold">{t("admin.security.protection.title")}</h2>
+      <p class="mb-4 text-sm text-muted">{t("admin.security.protection.intro")}</p>
       <Loaded of={loader}>
         {() => (
           <div class="flex flex-col gap-5">
@@ -70,17 +74,14 @@ function SecuritySettingsPanel() {
                 isSelected={() => data()!.step_up}
                 isDisabled={saving()}
                 onChange={(v: boolean) => void save({ step_up: v })}
-                label="Ask for the password from away"
+                label={t("admin.security.step_up.label")}
               />
-              <p class="-mt-1 text-xs text-muted">
-                Unlocking, disarming the alarm or opening the garage, a gate or a valve through remote access asks for the password or an authenticator code
-                first. At home nothing changes.
-              </p>
+              <p class="-mt-1 text-xs text-muted">{t("admin.security.step_up.hint")}</p>
               {data()!.step_up && (
                 <Pick
                   class="max-w-xs"
-                  label="Don't ask again for"
-                  items={choices([1, 2, 5, 10, 15, 30, 60], data()!.step_up_minutes, (m) => `${m} min`)}
+                  label={t("admin.security.step_up.minutes")}
+                  items={choices([1, 2, 5, 10, 15, 30, 60], data()!.step_up_minutes, minutesLabel)}
                   value={String(data()!.step_up_minutes)}
                   isDisabled={saving()}
                   onChange={(v) => void save({ step_up_minutes: Number(v) })}
@@ -88,25 +89,25 @@ function SecuritySettingsPanel() {
               )}
             </div>
             <div class="flex flex-col gap-2">
-              <h3 class="text-sm font-medium">History people can look back on</h3>
-              <p class="text-xs text-muted">History, logbook and charts. Admins always see everything.</p>
+              <h3 class="text-sm font-medium">{t("admin.security.history.title")}</h3>
+              <p class="text-xs text-muted">{t("admin.security.history.hint")}</p>
               <div class="grid gap-3 sm:grid-cols-3">
                 <Pick
-                  label="Members"
+                  label={t("admin.security.history.members")}
                   items={choices([null, 24, 72, 168, 720, 8760], data()!.history_hours.member, hoursLabel)}
                   value={data()!.history_hours.member === null ? "" : String(data()!.history_hours.member)}
                   isDisabled={saving()}
                   onChange={(v) => setWindow("member", v)}
                 />
                 <Pick
-                  label="Restricted"
+                  label={t("admin.security.history.restricted")}
                   items={choices([1, 6, 12, 24, 72, 168, 720], data()!.history_hours.restricted, hoursLabel)}
                   value={String(data()!.history_hours.restricted)}
                   isDisabled={saving()}
                   onChange={(v) => setWindow("restricted", v)}
                 />
                 <Pick
-                  label="Guests"
+                  label={t("admin.security.history.guests")}
                   items={choices([1, 6, 12, 24, 72, 168, 720], data()!.history_hours.guest, hoursLabel)}
                   value={String(data()!.history_hours.guest)}
                   isDisabled={saving()}
@@ -116,18 +117,18 @@ function SecuritySettingsPanel() {
             </div>
             <div class="grid gap-3 sm:grid-cols-2">
               <Pick
-                label="Keep the access log for"
+                label={t("admin.security.audit_days")}
                 items={choices([7, 30, 90, 180, 365], data()!.audit_days, daysLabel)}
                 value={String(data()!.audit_days)}
-                description={`${count(data()!.audit_entries ?? 0)} entries now (at most 20,000).`}
+                description={t("admin.security.audit_entries", { n: data()!.audit_entries ?? 0, max: 20000 })}
                 isDisabled={saving()}
                 onChange={(v) => void save({ audit_days: Number(v) })}
               />
               <Pick
-                label="Remove ended guest accounts after"
+                label={t("admin.security.guest_cleanup")}
                 items={choices([1, 3, 7, 14, 30, 90], data()!.guest_cleanup_days, daysLabel)}
                 value={String(data()!.guest_cleanup_days)}
-                description="Their links stay listed until then."
+                description={t("admin.security.guest_cleanup_hint")}
                 isDisabled={saving()}
                 onChange={(v) => void save({ guest_cleanup_days: Number(v) })}
               />
@@ -139,14 +140,17 @@ function SecuritySettingsPanel() {
   );
 }
 
-const OUTCOMES = [
-  { value: "", label: "Any result" },
-  { value: "ok", label: "Allowed" },
-  { value: "denied", label: "Refused" },
-  { value: "failed", label: "Failed" },
-];
+/** Outcome → label key. */
+const OUTCOME_LABEL: Record<AccessEntry["outcome"], string> = {
+  ok: "admin.security.log.allowed",
+  denied: "admin.security.log.refused",
+  failed: "admin.security.log.failed",
+};
 
-const OUTCOME_LABEL: Record<AccessEntry["outcome"], string> = { ok: "Allowed", denied: "Refused", failed: "Failed" };
+const outcomeItems = () => [
+  { value: "", label: t("admin.security.log.any_result") },
+  ...(["ok", "denied", "failed"] as const).map((o) => ({ value: o, label: t(OUTCOME_LABEL[o]) })),
+];
 
 /** Admins: who signed in, unlocked, opened links, changed access… newest first, filterable, paged. */
 function AccessLogPanel() {
@@ -185,27 +189,27 @@ function AccessLogPanel() {
     outcome();
     void untrack(() => load());
   });
-  const userItems = () => [{ value: "", label: "Everyone" }, ...(people.data() ?? []).map((u) => ({ value: u.id, label: u.name || u.username }))];
-  const kindItems = () => [{ value: "", label: "Everything" }, ...kinds().map((k) => ({ value: k, label: KIND_LABEL[k] ?? k.replace(/_/g, " ") }))];
+  const userItems = () => [{ value: "", label: t("admin.security.log.everyone") }, ...(people.data() ?? []).map((u) => ({ value: u.id, label: u.name || u.username }))];
+  const kindItems = () => [{ value: "", label: t("admin.security.log.everything") }, ...kinds().map((k) => ({ value: k, label: KIND_LABEL[k] ?? k.replace(/_/g, " ") }))];
   return (
     <Panel>
       <div class="mb-3 flex items-start justify-between gap-3">
         <div>
-          <h2 class="mb-1 font-semibold">Access log</h2>
-          <p class="text-sm text-muted">Sign-ins, guest links, access changes, and every lock, alarm, door and camera action, including refused ones.</p>
+          <h2 class="mb-1 font-semibold">{t("admin.security.log.title")}</h2>
+          <p class="text-sm text-muted">{t("admin.security.log.intro")}</p>
         </div>
-        <Button isIconOnly size="sm" variant="ghost" aria-label="Refresh" isDisabled={loading()} onPress={() => void load()}>
+        <Button isIconOnly size="sm" variant="ghost" aria-label={t("admin.security.refresh")} isDisabled={loading()} onPress={() => void load()}>
           <Icon icon={RefreshCw} size={14} />
         </Button>
       </div>
       <div class="mb-3 grid gap-2 sm:grid-cols-3">
-        <Pick aria-label="Person" items={userItems()} value={who} />
-        <Pick aria-label="What" items={kindItems()} value={kind} />
-        <Pick aria-label="Result" items={OUTCOMES} value={outcome} />
+        <Pick aria-label={t("admin.security.log.person")} items={userItems()} value={who} />
+        <Pick aria-label={t("admin.security.log.what")} items={kindItems()} value={kind} />
+        <Pick aria-label={t("admin.security.log.result")} items={outcomeItems()} value={outcome} />
       </div>
       {error() && <p class="py-2 text-sm text-danger">{error()}</p>}
       {rows().length === 0 && !loading() && !error() ? (
-        <p class="py-4 text-center text-sm text-muted">Nothing logged{who() || kind() || outcome() ? " for these filters" : " yet"}.</p>
+        <p class="py-4 text-center text-sm text-muted">{who() || kind() || outcome() ? t("admin.security.log.empty_filtered") : t("admin.security.log.empty")}</p>
       ) : (
         <ul class="divide-y divide-separator">
           <For each={rows()} by={(e) => e.id}>
@@ -214,14 +218,12 @@ function AccessLogPanel() {
                 <div class="min-w-0 flex-1">
                   <p class="text-sm">{accessSentence(e(), (id) => entityName(id), (iso) => dateTime(iso))}</p>
                   <p class="text-xs text-muted" title={dateTime(e().at)}>
-                    {relativeTime(e().at)}
-                    {e().source === "relay" ? " · from away" : ""}
-                    {e().ip ? ` · ${e().ip}` : ""}
+                    {[relativeTime(e().at), e().source === "relay" ? t("admin.security.log.from_away") : "", e().ip ?? ""].filter(Boolean).join(" · ")}
                   </p>
                 </div>
                 {e().outcome !== "ok" && (
                   <Chip size="sm" variant="soft" color={outcomeColor(e().outcome)}>
-                    {OUTCOME_LABEL[e().outcome]}
+                    {t(OUTCOME_LABEL[e().outcome])}
                   </Chip>
                 )}
               </li>
@@ -231,7 +233,7 @@ function AccessLogPanel() {
       )}
       {next() && (
         <Button variant="secondary" size="sm" class="mt-3 self-start" isPending={loading()} onPress={() => void load(true)}>
-          Show older
+          {t("admin.security.log.show_older")}
         </Button>
       )}
     </Panel>
@@ -252,7 +254,7 @@ function TwoFactorPanel() {
   const codesOpen = signal(false);
 
   const startSetup = async () => {
-    const r = await attempt(() => api.mfaSetup(), "Could not start setup");
+    const r = await attempt(() => api.mfaSetup(), t("admin.security.mfa.setup_failed"));
     if (!r) return;
     secret.set(r.secret);
     uri.set(r.uri);
@@ -262,7 +264,7 @@ function TwoFactorPanel() {
 
   const finishSetup = async () => {
     if (!code().trim()) return;
-    const r = await attempt(() => api.mfaEnable(code().trim()), "Could not turn on two-factor sign-in", "Two-factor sign-in is on", busy);
+    const r = await attempt(() => api.mfaEnable(code().trim()), t("admin.security.mfa.enable_failed"), t("admin.security.mfa.enabled"), busy);
     if (!r) return;
     setupOpen.set(false);
     secret.set("");
@@ -283,7 +285,7 @@ function TwoFactorPanel() {
   const regenCode = signal("");
   const regenerate = async () => {
     if (!regenCode().trim()) return;
-    const r = await attempt(() => api.mfaRecoveryCodes(regenCode().trim()), "Could not make new recovery codes", undefined, busy);
+    const r = await attempt(() => api.mfaRecoveryCodes(regenCode().trim()), t("admin.security.mfa.regen_failed"), undefined, busy);
     if (!r) return;
     regenOpen.set(false);
     regenCode.set("");
@@ -296,7 +298,7 @@ function TwoFactorPanel() {
   const password = signal("");
   const turnOff = async () => {
     if (!password()) return;
-    const r = await attempt(() => api.mfaDisable(password()), "Could not turn off two-factor sign-in", "Two-factor sign-in is off", busy);
+    const r = await attempt(() => api.mfaDisable(password()), t("admin.security.mfa.disable_failed"), t("admin.security.mfa.disabled"), busy);
     if (!r) return;
     offOpen.set(false);
     password.set("");
@@ -306,12 +308,14 @@ function TwoFactorPanel() {
   };
 
   const codesText = () => codes().join("\n");
-  const copyCodes = () => copy(codesText(), "Copied", "Copy failed: select the codes and copy them manually");
+  const copyCodes = () => copy(codesText(), t("common.action.copied"), t("admin.security.codes.copy_failed"));
   const downloadCodes = () => {
-    const blob = new Blob([`Alfred recovery codes for ${user()?.username ?? ""}\nEach code works once.\n\n${codesText()}\n`], { type: "text/plain" });
+    const blob = new Blob([`${t("admin.security.codes.file_title", { name: user()?.username ?? "" })}\n${t("admin.security.codes.file_once")}\n\n${codesText()}\n`], {
+      type: "text/plain",
+    });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "alfred-recovery-codes.txt";
+    a.download = "alfred-recovery-codes.txt"; // i18n-ignore
     a.click();
     URL.revokeObjectURL(a.href);
   };
@@ -323,48 +327,48 @@ function TwoFactorPanel() {
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="min-w-[14rem] flex-1">
               <h2 class="mb-1 flex items-center gap-2 font-semibold">
-                Two-factor sign-in
+                {t("admin.security.mfa.title")}
                 {status()!.enabled ? (
                   <Chip size="sm" variant="soft" color="success">
-                    On
+                    {t("common.state.on")}
                   </Chip>
                 ) : (
                   <Chip size="sm" variant="soft">
-                    Off
+                    {t("common.state.off")}
                   </Chip>
                 )}
               </h2>
               <p class="text-sm text-muted">
                 {status()!.enabled
-                  ? `Signing in asks for a code from your authenticator app. ${status()!.recovery_codes_left ?? 0} recovery codes left.`
-                  : "Ask for a code from an authenticator app (1Password, Google Authenticator, Aegis…) after your password. Recommended if Alfred is reachable from the internet."}
+                  ? t("admin.security.mfa.on_body", { n: status()!.recovery_codes_left ?? 0 })
+                  : t("admin.security.mfa.off_body")}
               </p>
               {status()!.enabled && (status()!.recovery_codes_left ?? 0) <= 2 && (
-                <p class="mt-1 text-xs text-warning">Few recovery codes left: make new ones so a lost phone doesn't lock you out.</p>
+                <p class="mt-1 text-xs text-warning">{t("admin.security.mfa.few_codes")}</p>
               )}
             </div>
             {status()!.enabled ? (
               <div class="flex flex-wrap gap-2">
                 <Button variant="secondary" size="sm" onPress={() => regenOpen.set(true)}>
                   <Icon icon={RefreshCw} size={14} />
-                  New recovery codes
+                  {t("admin.security.codes.new")}
                 </Button>
                 <Button variant="danger-soft" size="sm" onPress={() => offOpen.set(true)}>
                   <Icon icon={ShieldOff} size={14} />
-                  Turn off
+                  {t("admin.security.mfa.turn_off")}
                 </Button>
               </div>
             ) : (
               <Button variant="primary" onPress={startSetup}>
                 <Icon icon={ShieldCheck} size={16} />
-                Turn on
+                {t("admin.security.mfa.turn_on")}
               </Button>
             )}
           </div>
         )}
       </Loaded>
 
-      <FormDialog open={setupOpen} title="Set up your authenticator" size="sm" placement="center" saveLabel="Turn on" pending={busy()} onSave={finishSetup}>
+      <FormDialog open={setupOpen} title={t("admin.security.mfa.setup_title")} size="sm" placement="center" saveLabel={t("admin.security.mfa.turn_on")} pending={busy()} onSave={finishSetup}>
         <form
           class="flex flex-col items-center gap-4"
           onSubmit={(e) => {
@@ -372,29 +376,26 @@ function TwoFactorPanel() {
             void finishSetup();
           }}
         >
-          <p class="text-center text-sm text-muted">Scan this with your authenticator app, then enter the 6-digit code it shows.</p>
+          <p class="text-center text-sm text-muted">{t("admin.security.mfa.scan")}</p>
           <div class="rounded-2xl bg-white p-3">
-            <QRCode value={() => uri()} size={200} aria-label="Authenticator setup QR code" />
+            <QRCode value={() => uri()} size={200} aria-label={t("admin.security.mfa.qr_label")} />
           </div>
           <details class="w-full text-center text-xs text-muted">
-            <summary class="cursor-pointer">Can't scan? Enter the key</summary>
-            <p class="mt-2 break-all font-mono text-sm text-foreground select-all">{secret().replace(/(.{4})/g, "$1 ").trim()}</p>
+            <summary class="cursor-pointer">{t("admin.security.mfa.cant_scan")}</summary>
+            <p class="mt-2 break-all font-mono text-sm text-foreground select-all" dir="ltr">{secret().replace(/(.{4})/g, "$1 ").trim()}</p>
           </details>
-          <OtpField label="Code from the app" value={code} isDisabled={busy()} onComplete={() => void finishSetup()} />
+          <OtpField label={t("admin.security.mfa.code_label")} value={code} isDisabled={busy()} onComplete={() => void finishSetup()} />
           <button type="submit" class="hidden" />
         </form>
       </FormDialog>
 
       <Modal.Content isOpen={codesOpen} size="sm" placement="center" isDismissable={false}>
         <Modal.Header>
-          <Modal.Heading>Save your recovery codes</Modal.Heading>
+          <Modal.Heading>{t("admin.security.codes.save_title")}</Modal.Heading>
         </Modal.Header>
         <Modal.Body>
-          <p class="mb-3 text-sm text-muted">
-            If you lose your phone, sign in with one of these instead of a code. Each works once. Keep them somewhere safe, like a password manager. They are not
-            shown again.
-          </p>
-          <ul class="grid grid-cols-2 gap-x-4 gap-y-1 rounded-xl bg-default p-3 font-mono text-sm select-all">
+          <p class="mb-3 text-sm text-muted">{t("admin.security.codes.save_body")}</p>
+          <ul class="grid grid-cols-2 gap-x-4 gap-y-1 rounded-xl bg-default p-3 font-mono text-sm select-all" dir="ltr">
             <For each={codes()} by={(c) => c}>
               {(c) => <li>{c()}</li>}
             </For>
@@ -403,11 +404,11 @@ function TwoFactorPanel() {
         <Modal.Footer>
           <Button variant="ghost" onPress={copyCodes}>
             <Icon icon={Copy} size={14} />
-            Copy
+            {t("common.action.copy")}
           </Button>
           <Button variant="ghost" onPress={downloadCodes}>
             <Icon icon={Download} size={14} />
-            Download
+            {t("admin.security.codes.download")}
           </Button>
           <Button
             slot="close"
@@ -416,12 +417,12 @@ function TwoFactorPanel() {
               codes.set([]);
             }}
           >
-            I saved them
+            {t("admin.security.codes.saved_them")}
           </Button>
         </Modal.Footer>
       </Modal.Content>
 
-      <FormDialog open={regenOpen} title="New recovery codes" size="sm" saveIcon={KeyRound} saveLabel="Make new codes" pending={busy()} onSave={regenerate}>
+      <FormDialog open={regenOpen} title={t("admin.security.codes.new")} size="sm" saveIcon={KeyRound} saveLabel={t("admin.security.codes.make_new")} pending={busy()} onSave={regenerate}>
         <form
           class="flex flex-col gap-4"
           onSubmit={(e) => {
@@ -429,13 +430,13 @@ function TwoFactorPanel() {
             void regenerate();
           }}
         >
-          <p class="text-sm text-muted">Your old recovery codes stop working.</p>
-          <OtpField label="Code from your app" value={regenCode} autoFocus isDisabled={busy()} onComplete={() => void regenerate()} />
+          <p class="text-sm text-muted">{t("admin.security.codes.old_stop")}</p>
+          <OtpField label={t("admin.security.codes.code_label")} value={regenCode} autoFocus isDisabled={busy()} onComplete={() => void regenerate()} />
           <button type="submit" class="hidden" />
         </form>
       </FormDialog>
 
-      <FormDialog open={offOpen} title="Turn off two-factor sign-in?" size="sm" saveLabel="Turn off" danger pending={busy()} onSave={turnOff}>
+      <FormDialog open={offOpen} title={t("admin.security.mfa.turn_off_q")} size="sm" saveLabel={t("admin.security.mfa.turn_off")} danger pending={busy()} onSave={turnOff}>
         <form
           class="flex flex-col gap-4"
           onSubmit={(e) => {
@@ -443,8 +444,8 @@ function TwoFactorPanel() {
             void turnOff();
           }}
         >
-          <p class="text-sm text-muted">Signing in will only need your password. Your recovery codes stop working.</p>
-          <TextField variant={FIELD} label="Your password" type="password" value={password} autoComplete="current-password" isRequired />
+          <p class="text-sm text-muted">{t("admin.security.mfa.turn_off_body")}</p>
+          <TextField variant={FIELD} label={t("admin.security.mfa.password")} type="password" value={password} autoComplete="current-password" isRequired />
           <button type="submit" class="hidden" />
         </form>
       </FormDialog>
@@ -468,7 +469,7 @@ function TrustedNetworksPanel() {
   const saving = signal(false);
 
   const save = async (networks: string[]) => {
-    const r = await attempt(() => api.setTrustedNetworks(networks), "Could not save networks", "Saved", saving);
+    const r = await attempt(() => api.setTrustedNetworks(networks), t("admin.security.networks.save_failed"), t("common.status.saved"), saving);
     if (r) {
       data.set(r);
       draft.set("");
@@ -487,10 +488,8 @@ function TrustedNetworksPanel() {
 
   return (
     <Panel>
-      <h2 class="mb-1 font-semibold">Home networks</h2>
-      <p class="mb-3 text-sm text-muted">
-        Signing in from these networks skips the two-factor code; the password is still needed. Connections through remote access never count as home.
-      </p>
+      <h2 class="mb-1 font-semibold">{t("admin.security.networks.title")}</h2>
+      <p class="mb-3 text-sm text-muted">{t("admin.security.networks.intro")}</p>
       <Loaded of={loader}>
         {() => (
           <div class="flex flex-col gap-3">
@@ -498,14 +497,14 @@ function TrustedNetworksPanel() {
               <ul class="flex flex-wrap gap-2">
                 <For each={data()!.networks} by={(n) => n}>
                   {(n) => (
-                    <li class="flex items-center gap-1 rounded-full bg-default py-1 pr-1 pl-3 font-mono text-sm">
+                    <li class="flex items-center gap-1 rounded-full bg-default py-1 ps-3 pe-1 font-mono text-sm" dir="ltr">
                       {n()}
                       <Button
                         isIconOnly
                         size="sm"
                         variant="ghost"
                         class="size-6 min-w-6"
-                        aria-label={`Remove ${n()}`}
+                        aria-label={t("admin.security.networks.remove", { network: n() })}
                         isDisabled={saving()}
                         onPress={() => save(data()!.networks.filter((x) => x !== n()))}
                       >
@@ -516,7 +515,7 @@ function TrustedNetworksPanel() {
                 </For>
               </ul>
             ) : (
-              <p class="text-sm text-muted">None: the code is asked everywhere.</p>
+              <p class="text-sm text-muted">{t("admin.security.networks.none")}</p>
             )}
             <form
               class="flex items-end gap-2"
@@ -525,20 +524,36 @@ function TrustedNetworksPanel() {
                 add(draft());
               }}
             >
-              <TextField class="flex-1" variant={FIELD} label="Add a network" value={draft} placeholder="192.168.1.0/24" spellCheck={false} autoComplete="off" />
+              <TextField
+                class="flex-1"
+                variant={FIELD}
+                label={t("admin.security.networks.add_label")}
+                value={draft}
+                // i18n-ignore
+                placeholder="192.168.1.0/24"
+                dir="ltr"
+                spellCheck={false}
+                autoComplete="off"
+              />
               <Button type="submit" variant="secondary" isPending={saving()} isDisabled={!draft().trim()}>
                 <Icon icon={Plus} size={14} />
-                Add
+                {t("common.action.add")}
               </Button>
             </form>
             <p class="text-xs text-muted">
-              You're connecting from <span class="font-mono">{data()!.your_ip}</span>
-              {data()!.via_relay ? " through remote access." : data()!.trusted_here ? ", a home network." : ", not a home network."}
+              {t(
+                data()!.via_relay
+                  ? "admin.security.networks.you_relay"
+                  : data()!.trusted_here
+                    ? "admin.security.networks.you_home"
+                    : "admin.security.networks.you_other",
+                { ip: data()!.your_ip },
+              )}
             </p>
             {suggestion() && (
               <Button variant="tertiary" size="sm" class="self-start" isDisabled={saving()} onPress={() => add(suggestion()!)}>
                 <Icon icon={House} size={14} />
-                Add this network ({suggestion()})
+                {t("admin.security.networks.add_this", { network: suggestion()! })}
               </Button>
             )}
           </div>
@@ -550,9 +565,9 @@ function TrustedNetworksPanel() {
 
 /** `ip|username` → "username from ip"; `mfa|id` → two-factor codes. */
 function describe(b: BlockedLogin): string {
-  if (b.key.startsWith("mfa|")) return "Two-factor codes for one account";
+  if (b.key.startsWith("mfa|")) return t("admin.security.failed.mfa_key");
   const [ip, name] = b.key.split("|");
-  return name ? `“${name}” from ${ip}` : `Any account from ${ip}`;
+  return name ? t("admin.security.failed.account_from", { name, ip }) : t("admin.security.failed.any_from", { ip });
 }
 
 function FailedLoginsPanel() {
@@ -560,7 +575,7 @@ function FailedLoginsPanel() {
   const load = loader.reload;
 
   const unblock = async (b: BlockedLogin) => {
-    const r = await attempt(() => api.unblockLogin(b.key), "Could not clear the block", "Block cleared");
+    const r = await attempt(() => api.unblockLogin(b.key), t("admin.security.failed.clear_failed"), t("admin.security.failed.cleared"));
     if (r) void load();
   };
 
@@ -568,14 +583,14 @@ function FailedLoginsPanel() {
     <Panel>
       <div class="mb-3 flex items-start justify-between gap-3">
         <div>
-          <h2 class="mb-1 font-semibold">Failed sign-ins</h2>
-          <p class="text-sm text-muted">After 5 wrong passwords for one account (or 20 for any account) from one address, Alfred waits 30 s before the next try, doubling up to an hour. Cleared on restart.</p>
+          <h2 class="mb-1 font-semibold">{t("admin.security.failed.title")}</h2>
+          <p class="text-sm text-muted">{t("admin.security.failed.intro")}</p>
         </div>
-        <Button isIconOnly size="sm" variant="ghost" aria-label="Refresh" onPress={load}>
+        <Button isIconOnly size="sm" variant="ghost" aria-label={t("admin.security.refresh")} onPress={load}>
           <Icon icon={RefreshCw} size={14} />
         </Button>
       </div>
-      <Loaded of={loader} empty={() => <p class="py-4 text-center text-sm text-muted">No failed sign-ins in the last 24 hours.</p>}>
+      <Loaded of={loader} empty={() => <p class="py-4 text-center text-sm text-muted">{t("admin.security.failed.empty")}</p>}>
         {(list) => (
           <ul class="divide-y divide-separator">
             <For each={list()} by={(b) => b.key}>
@@ -584,17 +599,19 @@ function FailedLoginsPanel() {
                   <div class="min-w-0 flex-1">
                     <p class="truncate text-sm font-medium">{describe(b())}</p>
                     <p class="text-xs text-muted">
-                      {b().failures} failed · last {relativeTime(b().last_failure)}
+                      {t("admin.security.failed.count", { n: b().failures, when: relativeTime(b().last_failure) })}
                     </p>
                   </div>
                   {b().retry_in > 0 && (
                     <Chip size="sm" variant="soft" color="warning">
-                      Waiting {b().retry_in < 120 ? `${b().retry_in} s` : `${Math.round(b().retry_in / 60)} min`}
+                      {b().retry_in < 120
+                        ? t("admin.security.failed.wait_s", { n: b().retry_in })
+                        : t("admin.security.failed.wait_min", { n: Math.round(b().retry_in / 60) })}
                     </Chip>
                   )}
                   <Button size="sm" variant="ghost" onPress={() => unblock(b())}>
                     <Icon icon={Unlock} size={14} />
-                    Clear
+                    {t("admin.security.failed.clear")}
                   </Button>
                 </li>
               )}
