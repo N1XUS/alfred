@@ -14,7 +14,7 @@ import { Button } from "@rivetjs/ui/button";
 import { Bell, Check, ChevronRight, ChevronsUpDown, House, LogOut, MessagesSquare, Monitor, Moon, Search, Settings, SquarePen, Sun, Wrench } from "lucide";
 import { heating } from "../api/heating.ts";
 import { house, loadHouse } from "../api/house.ts";
-import { config, displayName, isAdmin, logout, role, ROLE_LABEL } from "../api/store.ts";
+import { chatAllowed, config, displayName, isAdmin, logout, role, ROLE_LABEL } from "../api/store.ts";
 import { connection } from "../api/ws.ts";
 import { activeId, conversations, loadConversations, newChat } from "../lib/chat.ts";
 import { chunkLoaded } from "../lib/chunks.ts";
@@ -316,6 +316,7 @@ function AppSidebar() {
                 <span>Home</span>
               </Sidebar.MenuButton>
             </Sidebar.MenuItem>
+            <Show when={chatAllowed()}>
             <Sidebar.MenuItem>
               <Sidebar.MenuButton
                 id="shell-new-chat"
@@ -329,10 +330,11 @@ function AppSidebar() {
                 <span>New chat</span>
               </Sidebar.MenuButton>
             </Sidebar.MenuItem>
+            </Show>
           </Sidebar.Menu>
         </Sidebar.Group>
         <RoomsNav />
-        <Recents />
+        {chatAllowed() && <Recents />}
         <AdvancedNav />
       </Sidebar.Content>
       <Sidebar.Footer>
@@ -424,7 +426,7 @@ function TopBarActions() {
 export function Shell() {
   const isHome = computed(() => section() === "");
   clientEffect(() => {
-    void loadConversations();
+    if (chatAllowed()) void loadConversations();
   });
   // Inbox sources that live outside any page: messages (push) and repairs (admins, slow poll).
   onHubEvent("persistent_notifications_updated", () => void refreshNotifications(), { refresh: true });

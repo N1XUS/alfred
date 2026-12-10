@@ -1,5 +1,5 @@
 // Settings → Voice: setup wizard (hardware + Wyoming discovery + presets), voice pipelines (create / edit /
-// preferred), per-pipeline test (TTS, record, full run) and benchmark, closed-vocabulary grammar.
+// preferred), per-pipeline test (TTS, record, full run) and benchmark, satellite rooms, closed-vocabulary grammar.
 import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
@@ -13,6 +13,7 @@ import { SetupWizard } from "./voice/SetupWizard.tsx";
 import { PipelineCard } from "./voice/PipelineCard.tsx";
 import { PipelineEditor } from "./voice/PipelineEditor.tsx";
 import { GrammarPanel } from "./voice/Grammar.tsx";
+import { SatellitesPanel } from "./voice/Satellites.tsx";
 
 export function VoiceSection() {
   const providers = signal<Providers | null>(null);
@@ -84,6 +85,8 @@ export function VoiceSection() {
         }
         {!isAdmin() && <p class="mt-3 text-xs text-muted">Only administrators can change voice pipelines.</p>}
       </Panel>
+
+      {isAdmin() && <SatellitesPanel />}
 
       {isAdmin() && <GrammarPanel />}
 

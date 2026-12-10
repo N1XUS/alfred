@@ -11,7 +11,7 @@ import { Skeleton } from "@rivetjs/ui/skeleton";
 import { BellRing, Box, ChevronDown, ChevronRight, DoorOpen, FileUp, Flame, House, Lightbulb, Map as MapIcon, ShieldCheck, Sparkles, User, Workflow } from "lucide";
 import { fmtPower, heating, watchHeating } from "../api/heating.ts";
 import { house, houseError, loadHouse, type HouseResponse } from "../api/house.ts";
-import { callService, entityName, isAdmin } from "../api/store.ts";
+import { callService, chatAllowed, entityName, isAdmin } from "../api/store.ts";
 import { ideas, refreshIdeas } from "../lib/ideas.ts";
 import { refreshRepairs, repairs } from "../lib/repairs.ts";
 import { IdeasCard } from "../components/home/IdeasCard.tsx";
@@ -189,11 +189,13 @@ export function Home() {
                   <InterviewCard />
                 </div>
               ))
-            : untrack(() => (
-                <div class="home-composer-slot">
-                  <Composer suggestions={() => suggestions(view() === "none")} hideSuggestions={!!card()} />
-                </div>
-              ))
+            : !chatAllowed()
+              ? null
+              : untrack(() => (
+                  <div class="home-composer-slot">
+                    <Composer suggestions={() => suggestions(view() === "none")} hideSuggestions={!!card()} />
+                  </div>
+                ))
         }
       </div>
     </div>

@@ -63,7 +63,11 @@ import type {
   TokenInfo,
   Trace,
   Role,
+  Scope,
   User,
+  GuestLink,
+  NewGuestLink,
+  ViewAs,
 } from "./types.ts";
 
 const TOKEN_KEY = "alfred.token";
@@ -234,8 +238,16 @@ export const api = {
   revokeAllTokens: () => request<Dict>("auth/revoke_all", { method: "POST" }),
   deleteToken: (id: string) => request<Dict>(`auth/tokens/${enc(id)}`, { method: "DELETE" }),
   users: () => request<User[]>("users"),
-  createUser: (body: { username: string; password: string; name: string; role: Role }) => request<User>("users", { method: "POST", body }),
-  updateUser: (id: string, body: { name?: string; role?: Role; password?: string }) => request<User>(`users/${enc(id)}`, { method: "PUT", body }),
+  createUser: (body: { username: string; password: string; name: string; role: Role; scope?: Scope; expires_at?: string }) => request<User>("users", { method: "POST", body }),
+  updateUser: (id: string, body: { name?: string; role?: Role; password?: string; scope?: Scope; expires_at?: string | null; local_only?: boolean }) =>
+    request<User>(`users/${enc(id)}`, { method: "PUT", body }),
+  viewAs: (id: string) => request<ViewAs>(`users/${enc(id)}/view_as`),
+  guestLinks: () => request<GuestLink[]>("guest_links"),
+  createGuestLink: (body: NewGuestLink) => request<{ code: string; link: GuestLink; user: User | null }>("guest_links", { method: "POST", body }),
+  revokeGuestLink: (id: string) => request<Dict>(`guest_links/${enc(id)}`, { method: "DELETE" }),
+  /** Unauthenticated: a 401 here means a wrong / missing PIN or a dead link, not an expired session. */
+  redeemGuest: (code: string, pin?: string) =>
+    request<{ token: string; user: User; link: { name: string; expires_at: string; kiosk: boolean; chat: boolean } }>("guest/redeem", { method: "POST", body: { code, pin }, auth: false }),
   /** Owner only: `id` (an admin) becomes the owner, the caller an admin. */
   transferOwnership: (id: string) => request<User>(`users/${enc(id)}/transfer_ownership`, { method: "POST" }),
   deleteUser: (id: string) => request<Dict>(`users/${enc(id)}`, { method: "DELETE" }),
@@ -453,6 +465,11 @@ export async function downloadBackup(stored?: string): Promise<void> {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+/** The hub's machine-readable error code (e.g. `pin_required`), when it sent one. */
+export function errorCode(err: unknown): string | undefined {
+  return err instanceof ApiError ? err.code : undefined;
 }
 
 /** Human message for any thrown value. */

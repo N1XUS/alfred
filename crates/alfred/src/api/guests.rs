@@ -60,7 +60,7 @@ async fn redeem(State(s): State<AppState>, ClientIp(ip): ClientIp, headers: Head
     let res = tokio::task::spawn_blocking(move || auth.redeem_guest_link(&r.code, r.pin.as_deref(), &ip, relay)).await.map_err(|e| blocking_err(e).into_response())?;
     match res {
         Ok(red) => Ok(Json(json!({ "token": red.token, "user": red.user, "link": { "name": red.link.name, "expires_at": red.link.expires_at, "kiosk": red.link.kiosk, "chat": red.link.chat } }))),
-        Err(e) if e.downcast_ref::<PinRequired>().is_some() => Err((StatusCode::UNAUTHORIZED, Json(json!({ "error": "pin_required", "pin_required": true, "message": e.to_string() }))).into_response()),
+        Err(e) if e.downcast_ref::<PinRequired>().is_some() => Err((StatusCode::UNAUTHORIZED, Json(json!({ "error": "pin_required", "code": "pin_required", "pin_required": true, "message": e.to_string() }))).into_response()),
         Err(e) => {
             let m = e.to_string();
             let status = if m.contains("too many") { StatusCode::TOO_MANY_REQUESTS } else { StatusCode::UNAUTHORIZED };

@@ -2,7 +2,7 @@
 import { computed, untrack } from "@rivetjs/reactivity";
 import { Spinner } from "@rivetjs/ui/spinner";
 import { Toast } from "@rivetjs/ui/toast";
-import { boot } from "./api/store.ts";
+import { boot, isKiosk } from "./api/store.ts";
 import { Shell } from "./components/Shell.tsx";
 import { lazyComponent } from "@rivetjs/runtime/dom";
 import { lazyOptions } from "./components/common.tsx";
@@ -26,6 +26,16 @@ const Offline = lazyComponent(
   (m) => chunkLoaded(m).Offline,
   authOpts,
 );
+const GuestRedeem = lazyComponent(
+  () => import("./pages/Auth.tsx"),
+  (m) => chunkLoaded(m).GuestRedeem,
+  authOpts,
+);
+const Kiosk = lazyComponent(
+  () => import("./components/Kiosk.tsx"),
+  (m) => chunkLoaded(m).Kiosk,
+  authOpts,
+);
 const OAuthConsent = lazyComponent(
   () => import("./pages/OAuthConsent.tsx"),
   (m) => chunkLoaded(m).OAuthConsent,
@@ -35,7 +45,8 @@ const OAuthConsent = lazyComponent(
 // `#/oauth?request=<id>`: MCP OAuth consent, full-screen instead of the shell (login gates it like any page).
 const isOAuth = computed(() => section() === "oauth");
 function Ready() {
-  return <>{() => (isOAuth() ? untrack(() => <OAuthConsent />) : untrack(() => <Shell />))}</>;
+  // Kiosk sessions (guest links) get the dashboard only, whatever the URL says.
+  return <>{() => (isKiosk() ? untrack(() => <Kiosk />) : isOAuth() ? untrack(() => <OAuthConsent />) : untrack(() => <Shell />))}</>;
 }
 
 function Splash() {
@@ -59,6 +70,8 @@ export function App() {
               return <Ready />;
             case "login":
               return <Login />;
+            case "guest":
+              return <GuestRedeem />;
             case "onboarding":
               return <Onboarding />;
             case "offline":

@@ -30,8 +30,56 @@ export interface User {
   scope?: Scope;
   /** Two-factor sign-in is on. */
   mfa?: boolean;
+  /** Sign-in and tokens refused through the remote-access relay. */
+  local_only?: boolean;
+  /** The account ends (guests). */
+  expires_at?: string;
+  /** `GET /api/auth/me` only: the session was opened from a guest link. */
+  session?: { guest_link: string; kiosk: boolean; chat: boolean; expires_at: string | null };
   /** `GET /api/auth/me` only. */
   capabilities?: { configure: boolean; admin: boolean; approve: boolean; owner: boolean; sensitive: boolean; all_entities: boolean };
+}
+
+/** A guest access link (docs/api.md "Guest links"); the code itself is only returned once, on creation. */
+export interface GuestLink {
+  id: string;
+  name: string;
+  user_id: string;
+  expires_at: string;
+  kiosk: boolean;
+  chat: boolean;
+  remote: boolean;
+  single_use: boolean;
+  has_pin: boolean;
+  created_at: string;
+  uses: number;
+  last_used_at: string | null;
+  /** Open sessions. */
+  sessions: number;
+  expired: boolean;
+}
+
+export interface NewGuestLink {
+  name: string;
+  user_id?: string;
+  scope?: Scope;
+  expires_at: string;
+  pin?: string;
+  kiosk: boolean;
+  chat: boolean;
+  remote: boolean;
+  single_use: boolean;
+}
+
+/** `GET /api/users/{id}/view_as`: what a user may see and do, evaluated by the hub. */
+export interface ViewAs {
+  user: { id: string; name: string; role: Role; expired: boolean };
+  role: Role;
+  all: boolean;
+  counts: { total: number; visible: number; controllable: number; sensitive: number; hidden: number };
+  areas: { id: string; name: string; visible: number }[];
+  sensitive: string[];
+  entities: { entity_id: string; name: string; area_id?: string; control: boolean; sensitive: boolean; sensitive_control: boolean }[];
 }
 
 export interface AuthResponse {

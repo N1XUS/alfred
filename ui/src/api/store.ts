@@ -5,7 +5,7 @@ import { api, errorMessage, onUnauthorized, setToken, token } from "./client.ts"
 import { applyStates, entity, onAuthFailed, start as startSocket, stop as stopSocket } from "./ws.ts";
 import type { Area, Config, Device, Dict, EntityEntry, Role, State, User } from "./types.ts";
 
-type BootStatus = "loading" | "onboarding" | "login" | "ready" | "offline";
+type BootStatus = "loading" | "onboarding" | "login" | "guest" | "ready" | "offline";
 
 export const boot = signal<BootStatus>("loading");
 export const bootError = signal<string>("");
@@ -47,6 +47,12 @@ export const role = computed<Role>(() => {
 /** Owner or admin: may change settings, integrations, users. */
 export const isAdmin = computed(() => isAdminRole(role()));
 export const isOwner = computed(() => role() === "owner");
+/** Signed in from a guest link in kiosk mode: the dashboard only, no navigation. */
+export const isKiosk = computed(() => !!user()?.session?.kiosk);
+/** The assistant (chat, voice) is available to this session (guest links may turn it off). */
+export const chatAllowed = computed(() => user()?.session?.chat ?? true);
+/** Code of a guest link opened in this tab (`#guest=…`), waiting to be redeemed. */
+export const guestCode = signal<string | null>(null);
 
 export function isAdminRole(r: Role): boolean {
   return r === "owner" || r === "admin";
@@ -171,11 +177,33 @@ export function consumeFragmentToken(): void {
   window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
+/** `#guest=<code>` from a guest link: keep it in memory and strip it from the URL (it must not stay in history). */
+export function consumeGuestCode(): void {
+  const hash = location.hash;
+  const m = /[#&]guest=([^&]+)/.exec(hash);
+  if (!m) return;
+  guestCode.set(decodeURIComponent(m[1]));
+  history.replaceState(null, "", location.pathname + location.search + "#/");
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+}
+
+/** Redeem the pending guest link (with its PIN, when it has one) and sign this tab in as the guest. */
+export async function redeemGuest(pin?: string): Promise<void> {
+  const code = guestCode();
+  if (!code) return;
+  const res = await api.redeemGuest(code, pin);
+  guestCode.set(null);
+  setToken(res.token);
+  // `me` carries the session's kiosk / chat limits.
+  const me = await api.me().catch(() => res.user);
+  await completeAuth(res.token, me);
+}
+
 function toLogin(): void {
   stopSocket();
   setToken(null);
   user.set(null);
-  if (boot() !== "onboarding") boot.set("login");
+  if (boot() !== "onboarding" && boot() !== "guest") boot.set("login");
 }
 
 onUnauthorized(() => {
@@ -192,6 +220,10 @@ export async function startApp(): Promise<void> {
     if (ob.needs_onboarding) {
       setupCodeRequired.set(!!ob.setup_code_required);
       boot.set("onboarding");
+      return;
+    }
+    if (guestCode()) {
+      boot.set("guest");
       return;
     }
     if (!token()) {

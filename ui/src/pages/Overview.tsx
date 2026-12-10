@@ -8,7 +8,7 @@ import { Segment } from "@rivetjs/ui/segment";
 import { Skeleton } from "@rivetjs/ui/skeleton";
 import { Pencil, Shapes, SlidersHorizontal, Workflow } from "lucide";
 import { api } from "../api/client.ts";
-import { areaById, areas, attempt, config, displayName, domainOf, entityAreaId, entityName, registryById } from "../api/store.ts";
+import { areaById, areas, attempt, config, displayName, isAdmin, domainOf, entityAreaId, entityName, registryById } from "../api/store.ts";
 import type { Dashboard, DashboardCard } from "../api/types.ts";
 import { entity, entityIds, entitiesLoaded } from "../api/ws.ts";
 import { Empty, lazyOptions, Loading } from "../components/common.tsx";
@@ -425,7 +425,8 @@ export function Overview() {
         <div class="flex items-center justify-between gap-3">
           <p class="text-sm font-medium text-muted">{config()?.location_name ?? "Home"}</p>
           {() =>
-            editing() ? null : (
+            // Dashboards are saved by admins only: no edit / customize for anyone else (kiosk included).
+            editing() || !isAdmin() ? null : (
               <div class="shrink-0">
                 {current() ? (
                   <Button size="sm" variant="ghost" onPress={() => editing.set(true)}>

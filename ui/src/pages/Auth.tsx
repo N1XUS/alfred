@@ -6,9 +6,9 @@ import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Card } from "@rivetjs/ui/card";
 import { TextField } from "@rivetjs/ui/textfield";
-import { ArrowLeft, CloudOff, KeyRound, LogIn, MapPin, RefreshCw, ShieldCheck, Sparkles } from "lucide";
-import { api, errorMessage } from "../api/client.ts";
-import { bootError, completeAuth, setupCodeRequired, startApp } from "../api/store.ts";
+import { ArrowLeft, CloudOff, DoorOpen, KeyRound, LogIn, MapPin, RefreshCw, ShieldCheck, Sparkles } from "lucide";
+import { api, errorCode, errorMessage, token } from "../api/client.ts";
+import { bootError, completeAuth, guestCode, redeemGuest, setupCodeRequired, startApp } from "../api/store.ts";
 import { FIELD } from "../components/common.tsx";
 import { LocateButton } from "../components/LocateButton.tsx";
 import { OtpField } from "../components/OtpField.tsx";
@@ -260,6 +260,83 @@ export function Offline() {
           Try again
         </Button>
       </div>
+    </AuthFrame>
+  );
+}
+
+/** A guest link was opened (`#guest=…`): redeem it, asking for the PIN when the link has one. */
+export function GuestRedeem() {
+  const pin = signal("");
+  const needsPin = signal(false);
+  const error = signal("");
+  const busy = signal(false);
+  // Opening a guest link in a browser that is already signed in replaces that session here.
+  const signedIn = signal(!!token());
+
+  const submit = async (e?: Event) => {
+    e?.preventDefault();
+    if (busy()) return;
+    if (needsPin() && !/^\d{4,8}$/.test(pin().trim())) {
+      error.set("The PIN is 4 to 8 digits");
+      return;
+    }
+    error.set("");
+    busy.set(true);
+    try {
+      await redeemGuest(needsPin() ? pin().trim() : undefined);
+    } catch (err) {
+      if (errorCode(err) === "pin_required") {
+        needsPin.set(true);
+      } else {
+        error.set(errorMessage(err));
+        pin.set("");
+      }
+    } finally {
+      busy.set(false);
+    }
+  };
+
+  const cancel = () => {
+    guestCode.set(null);
+    void startApp();
+  };
+
+  return (
+    <AuthFrame title="Guest access" subtitle={needsPin() ? "Enter the PIN you were given" : "You were invited to use this home"}>
+      <form class="flex flex-col gap-4" onSubmit={submit}>
+        {error() && (
+          <Alert status="danger">
+            <Alert.Indicator />
+            <Alert.Content>
+              <Alert.Description>{error()}</Alert.Description>
+            </Alert.Content>
+          </Alert>
+        )}
+        {signedIn() && !needsPin() && (
+          <p class="text-sm text-muted">This browser is signed in already. Continuing signs it in as the guest instead; use a private window to keep your own session.</p>
+        )}
+        {needsPin() && (
+          <TextField
+            isReadOnly={busy()}
+            variant={FIELD}
+            label="PIN"
+            type="password"
+            inputMode="numeric"
+            autoComplete="off"
+            value={pin}
+            autoFocus
+            isRequired
+            maxLength={8}
+          />
+        )}
+        <Button type="submit" variant="primary" class="w-full" isPending={busy()}>
+          <Icon icon={DoorOpen} size={16} />
+          {needsPin() ? "Continue" : "Open"}
+        </Button>
+        <Button variant="ghost" size="sm" class="self-center" isDisabled={busy()} onPress={cancel}>
+          Cancel
+        </Button>
+      </form>
     </AuthFrame>
   );
 }
