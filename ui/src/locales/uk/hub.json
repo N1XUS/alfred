@@ -64,5 +64,12 @@
   "flows.hue.reconfigure": "Нова адреса моста Hue (його світильники, кімнати й автоматизації залишаться без змін).",
   "flows.hue.unknown_app": "Міст за адресою {host} ще не знає Alfred. Натисніть на ньому круглу кнопку зв’язку, а потім протягом 30 секунд натисніть «Додати».",
   "flows.hue.user": "Адреса моста Hue у вашій мережі. Далі потрібно буде натиснути на ньому кнопку зв’язку.",
-  "flows.hue.already_configured": "Міст за адресою {host} уже налаштовано."
+  "flows.hue.already_configured": "Міст за адресою {host} уже налаштовано.",
+  "repairs.fix.try_again": "Спробувати ще раз",
+  "repairs.reset_copy.description": "Alfred зберігає її на хабі до {until, datetime} ({file}), потім видаляє. Щоб скасувати скидання до цього часу, див. посібник зі скидання.",
+  "repairs.reset_copy.title": "Копію даних до скидання збережено",
+  "repairs.reset_failed.description": "Нічого не видалено; ваші дані без змін. Причина: {reason}",
+  "repairs.reset_failed.title": "Скидання не завершилося",
+  "repairs.reset_leftovers.description": "Скидання завершено, але не вдалося видалити: {files}.",
+  "repairs.reset_leftovers.title": "Після скидання залишилися деякі файли"
 }

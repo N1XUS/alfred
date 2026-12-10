@@ -64,5 +64,12 @@
   "flows.hue.reconfigure": "New address of the Hue bridge (its lights, rooms and automations stay as they are).",
   "flows.hue.unknown_app": "The bridge at {host} does not know Alfred yet. Press its round link button, then press Add within 30 seconds.",
   "flows.hue.user": "Address of the Hue bridge on your network. Next you press its link button.",
-  "flows.hue.already_configured": "The bridge at {host} is already set up."
+  "flows.hue.already_configured": "The bridge at {host} is already set up.",
+  "repairs.fix.try_again": "Try again",
+  "repairs.reset_copy.description": "Alfred keeps it on the hub until {until, datetime} ({file}), then deletes it. To undo the reset before then, see the reset guide.",
+  "repairs.reset_copy.title": "A copy of the data from before the reset is kept",
+  "repairs.reset_failed.description": "Nothing was erased; your data is as it was. Reason: {reason}",
+  "repairs.reset_failed.title": "The reset didn't finish",
+  "repairs.reset_leftovers.description": "The reset finished, but these could not be removed: {files}.",
+  "repairs.reset_leftovers.title": "Some files were left after the reset"
 }

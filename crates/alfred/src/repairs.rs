@@ -234,17 +234,17 @@ fn system_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
     if let Some(o) = crate::core::reset::last_outcome(&hub.config_dir) {
         if !o.ok {
             out.push(
-                Issue::new("system:reset", Severity::Error, "The reset didn't finish", format!("Nothing was erased; your data is as it was. Reason: {}", o.error.unwrap_or_default()))
-                    .fix(link("#/settings/system", "Try again")),
+                Issue::msg("system:reset", Severity::Error, Msg::new("repairs.reset_failed.title"), Msg::new("repairs.reset_failed.description").p("reason", o.error.unwrap_or_default()))
+                    .fix(link("#/settings/system", "repairs.fix.try_again")),
             );
         } else if !o.warnings.is_empty() {
-            out.push(Issue::new("system:reset", Severity::Warning, "Some files were left after the reset", format!("The reset finished, but these could not be removed: {}.", o.warnings.join("; "))));
+            out.push(Issue::msg("system:reset", Severity::Warning, Msg::new("repairs.reset_leftovers.title"), Msg::new("repairs.reset_leftovers.description").p("files", o.warnings.join("; "))));
         } else if let Some(until) = o.copy_until {
-            out.push(Issue::new(
+            out.push(Issue::msg(
                 "system:reset",
                 Severity::Info,
-                "A copy of the data from before the reset is kept",
-                format!("Alfred keeps it on the hub until {} ({}), then deletes it. To undo the reset before then, see the reset guide.", until.format("%Y-%m-%d %H:%M UTC"), crate::core::reset::PRE_RESET_DB),
+                Msg::new("repairs.reset_copy.title"),
+                Msg::new("repairs.reset_copy.description").p("until", until.to_rfc3339()).p("file", crate::core::reset::PRE_RESET_DB),
             ));
         }
     }

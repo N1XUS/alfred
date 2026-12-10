@@ -64,5 +64,12 @@
   "flows.hue.reconfigure": "כתובת חדשה של גשר ה־Hue (התאורה, החדרים והאוטומציות שלו יישארו כפי שהם).",
   "flows.hue.unknown_app": "הגשר בכתובת {host} עדיין לא מכיר את Alfred. לחצו על לחצן הקישור העגול שלו, ואז לחצו על \"הוספה\" תוך 30 שניות.",
   "flows.hue.user": "הכתובת של גשר ה־Hue ברשת שלכם. בשלב הבא תלחצו על לחצן הקישור שלו.",
-  "flows.hue.already_configured": "הגשר בכתובת {host} כבר מוגדר."
+  "flows.hue.already_configured": "הגשר בכתובת {host} כבר מוגדר.",
+  "repairs.fix.try_again": "לנסות שוב",
+  "repairs.reset_copy.description": "Alfred שומר אותו ברכזת עד {until, datetime} ({file}), ואז מוחק אותו. כדי לבטל את האיפוס לפני כן, ראו את מדריך האיפוס.",
+  "repairs.reset_copy.title": "נשמר עותק של הנתונים מלפני האיפוס",
+  "repairs.reset_failed.description": "שום דבר לא נמחק; הנתונים שלך לא השתנו. סיבה: {reason}",
+  "repairs.reset_failed.title": "האיפוס לא הושלם",
+  "repairs.reset_leftovers.description": "האיפוס הסתיים, אבל לא ניתן היה להסיר את אלה: {files}.",
+  "repairs.reset_leftovers.title": "נשארו קבצים אחרי האיפוס"
 }
