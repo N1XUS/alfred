@@ -3,6 +3,7 @@ pub mod backups;
 pub mod climate_schedule;
 pub mod features;
 pub mod hub;
+pub mod notifications;
 pub mod recorder;
 pub mod registry;
 pub mod services;

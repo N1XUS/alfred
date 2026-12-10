@@ -117,10 +117,67 @@ fn fields() -> Value {
     })
 }
 
+/// HA's `persistent_notification.create / dismiss / dismiss_all / mark_read` over the hub's notification store.
+fn register_persistent_notification_services(hub: &Arc<Hub>) {
+    use crate::core::notifications::NewNotification;
+    let id_field = || json!({ "description": "Id: a new notification with the same id replaces the old one", "example": "washer_done" });
+    hub.register_service(
+        "persistent_notification",
+        "create",
+        "Create notification",
+        "Show a notification in the Alfred inbox until it is dismissed",
+        json!({
+            "message": { "description": "Message text", "example": "The washing machine is done", "required": true },
+            "title": { "description": "Title", "example": "Laundry" },
+            "notification_id": id_field(),
+            "link": { "description": "Where to look: a UI route (#/energy) or a web link", "example": "#/energy" }
+        }),
+        crate::service_fn!(|hub, call| {
+            let m = message_from(&call)?;
+            let n = hub.notify_with(NewNotification {
+                id: call.get_str("notification_id").map(str::to_owned),
+                title: m.title.unwrap_or_else(|| "Notification".into()),
+                message: m.message,
+                source: "service".into(),
+                link: call.get_str("link").map(str::to_owned),
+            });
+            Ok(json!({ "notification_id": n.notification_id }))
+        }),
+    );
+    hub.register_service(
+        "persistent_notification",
+        "dismiss",
+        "Dismiss notification",
+        "Remove a notification from the inbox",
+        json!({ "notification_id": { "description": "Id of the notification", "example": "washer_done", "required": true } }),
+        crate::service_fn!(|hub, call| {
+            let id = call.get_str("notification_id").ok_or_else(|| anyhow!("notification_id required"))?;
+            Ok(json!({ "dismissed": hub.notifications.dismiss(id) }))
+        }),
+    );
+    hub.register_service(
+        "persistent_notification",
+        "dismiss_all",
+        "Dismiss all notifications",
+        "Remove every notification from the inbox",
+        json!({}),
+        crate::service_fn!(|hub, _call| Ok(json!({ "dismissed": hub.notifications.dismiss_all() }))),
+    );
+    hub.register_service(
+        "persistent_notification",
+        "mark_read",
+        "Mark notification read",
+        "Mark one notification (or all, without an id) as read",
+        json!({ "notification_id": { "description": "Id of the notification; all when empty", "example": "washer_done" } }),
+        crate::service_fn!(|hub, call| Ok(json!({ "marked": hub.notifications.mark_read(call.get_str("notification_id")) }))),
+    );
+}
+
 fn register_base_services(hub: &Arc<Hub>) {
     if hub.services.handler("notify", "notify").is_some() {
         return;
     }
+    register_persistent_notification_services(hub);
     hub.register_service(
         "notify",
         "persistent_notification",
@@ -341,5 +398,27 @@ mod tests {
         let st = state(&hub, "notify.alfred_ui");
         assert!(chrono::DateTime::parse_from_rfc3339(&st).is_ok(), "{st}");
         assert!(call(&hub, "notify", "send_message", json!({"entity_id": "notify.alfred_ui"})).await.is_err());
+        // The UI target lands in the inbox.
+        assert_eq!(hub.notifications.list()[0].message, "Door left open");
+    }
+
+    #[tokio::test]
+    async fn persistent_notification_services() {
+        use crate::integrations::helpers_ext::testutil::{call, hub, setup};
+        let (hub, _d) = hub();
+        let _ctx = setup(&hub, &Notify, "notify", "base", json!({})).await.unwrap();
+        call(&hub, "persistent_notification", "create", json!({"message": "Washer done", "title": "Laundry", "notification_id": "washer", "link": "#/energy"})).await.unwrap();
+        call(&hub, "persistent_notification", "create", json!({"message": "Dryer done"})).await.unwrap();
+        let l = hub.notifications.list();
+        assert_eq!(l.len(), 2);
+        assert_eq!((l[1].notification_id.as_str(), l[1].title.as_str(), l[1].link.as_deref(), l[1].source.as_str()), ("washer", "Laundry", Some("#/energy"), "service"));
+        assert_eq!(l[0].title, "Notification");
+        call(&hub, "persistent_notification", "mark_read", json!({})).await.unwrap();
+        assert_eq!(hub.notifications.unread(), 0);
+        call(&hub, "persistent_notification", "dismiss", json!({"notification_id": "washer"})).await.unwrap();
+        assert_eq!(hub.notifications.list().len(), 1);
+        assert!(call(&hub, "persistent_notification", "dismiss", json!({})).await.is_err());
+        call(&hub, "persistent_notification", "dismiss_all", json!({})).await.unwrap();
+        assert!(hub.notifications.list().is_empty());
     }
 }

@@ -377,6 +377,16 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
 - Integration entries that fail setup retry automatically: 30 s, 1, 2, 5, 10, 15, then every 30 min; login/credential errors (401/403/unauthorized/password/API key…) are not retried (account lockouts)
 - AI tools: `list_repairs`, `retry_integration`; `system_health` includes disk + open repairs
 
+### Notifications (inbox; any signed-in user)
+
+- Store: persistent, newest first, max 200 (oldest dropped); `notification_id` replaces an earlier one (HA semantics); an id-less repeat of the newest (same title + message) only refreshes it; title ≤200 / message ≤4000 chars; `link` only `#/…`, `/…` or http(s)
+- `GET /api/notifications` → `{ notifications: [{ notification_id, title, message, created_at, read, source: "hub"|"service"|"api"|…, link? }], unread }`
+- `POST /api/notifications {message, title?, notification_id?, link?}` → the notification (`source: "api"`); 400 on empty message
+- `POST /api/notifications/{id}/dismiss` · `POST /api/notifications/{id}/read` (404 unknown id) · `POST /api/notifications/read_all` · `POST /api/notifications/dismiss_all` → `{notifications, unread}`
+- Every change fires `persistent_notifications_updated` `{count, unread}` (websocket, user-visible); every create also fires `persistent_notification` `{title, message}` (logbook row)
+- Services (HA names): `persistent_notification.create {message, title?, notification_id?, link?}` → `{notification_id}`, `.dismiss {notification_id}`, `.dismiss_all`, `.mark_read {notification_id?}` (all without id); `notify.persistent_notification`, `notify.notify`, `notify.send_message` → `notify.alfred_ui` and hub-internal `hub.notify()` all feed the store
+- AI tools: `list_notifications` (read), `dismiss_notification {notification_id | all}` (control)
+
 ### Heating (see docs/heating.md)
 
 - `GET /api/heating` → full glance status:
