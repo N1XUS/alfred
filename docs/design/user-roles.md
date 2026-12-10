@@ -2,7 +2,7 @@
 
 > **Constraint:** hub stays on Raspberry Pi 2 (armv7, 1 GiB). No policy engine, no per-request storage reads; permission check = a few hash lookups on a precompiled in-memory set.
 
-Status: phase 1 done 2026-12-10 (roles, migration, enforcement, role picker); phases 2–3 open. Roadmap: Tier 3 "☐ Security: per-area/entity permissions"; Global goals pillar 3 "Trust by design".
+Status: phase 1 done 2026-12-10 (roles, migration, enforcement, role picker); phase 2 done 2026-12-10 (scope editor, view as, guest links + PIN + kiosk, notification audience API, satellite rooms); phase 3 open. Roadmap: Tier 3 "☐ Security: per-area/entity permissions"; Global goals pillar 3 "Trust by design".
 
 ## 1. Goal
 
@@ -203,7 +203,7 @@ Scope {
 - Scope editor (phase 2, one sheet, no tables): "Can use" → area chips by floor (tap to toggle), "Also" entity search chips, "Never" deny chips; "Can unlock / disarm / open garage" toggles for sensitive domains (member only). Preview count "Anna sees 4 rooms, 37 devices".
 - Nav for non-admins: hide Settings except Account/Security, hide Advanced, Discovered, Integrations, Automations editor; home 3D house shows only visible rooms (others greyed silhouette, no labels). Replace `isAdmin()` with `can("configure")` / `can("admin")` helpers in `ui/src/api/store.ts`; `/api/auth/me` returns role + capability summary (not full sets).
 - Chat for restricted: assistant still available (read + control in scope), tools filtered server-side.
-- "View as" (admin): `GET /api/…` with header `X-View-As: <user_id>` honoured only for admins, **read-only** (all writes 403 while impersonating); UI banner "Viewing as Anna — read only". Cheap because filters already take a `Principal`.
+- "View as" (admin): ~~`X-View-As` header~~ → as built: `GET /api/users/{id}/view_as` evaluates the user's compiled permissions and returns visible / controllable / sensitive entities + counts; no impersonation, no token, nothing writable (phase 2).
 - Status line `Shell.tsx:199`: show role name.
 
 ## 11. Audit
@@ -231,9 +231,18 @@ Scope {
 - UI: role picker in `Users.tsx`, `can()` helper, `Shell.tsx` label.
 - Docs: `docs/api.md` users section, `docs/mcp.md` capping, `docs/voice.md:195,248`.
 
-### Phase 2 — scopes UI, guests, notifications
+### Phase 2 — scopes UI, guests, notifications — DONE 2026-12-10
 - Scope editor sheet, "view as", guest links + PIN + kiosk, notification audience, dashboard `visible_to`, satellite area binding UI (Advanced → Voice).
 - Files: `ui/src/pages/settings/Users.tsx` (+ `ScopeSheet.tsx`), `api/notifications.rs`, `core/notifications.rs`, `api/rest.rs` dashboards, new `api/guests.rs`.
+- As built:
+  - Scope editor: `ui/src/pages/settings/ScopeSheet.tsx` (drawer from Users › key icon): "Everything" (members), rooms by floor (whole-floor toggle), extra devices (exact ids or "every light" = `light.*`), see-but-not-control, never, sensitive grants in plain words (members only; restricted / guest get an explanation instead). Live summary computed in the browser by `ui/src/lib/scope.ts` (mirror of `Permissions`, unit-tested); the hub stays the authority. Creating a restricted user / guest, or switching someone to those roles, opens the sheet at once with a warning; users whose scope grants nothing show "Sees nothing" in the list. The role picker offers guest with an end-date preset.
+  - View as: read-only endpoint (above) shown as a panel inside the sheet; it reflects the saved scope (refreshes after Save).
+  - Guest links (`auth/guest.rs`, `api/guests.rs`): a link points at a guest account (new one by default, or an existing guest via `user_id`); expiry required, ≤ 30 days; code = 256 random bits stored as sha256; optional PIN 4–8 digits (argon2); `kiosk`, `chat`, `remote`, `single_use` flags copied onto each session token (`TokenInfo.link`). Sessions never slide and end with the link; revoke deletes the link and its sessions; WebSockets re-validate every 30 s. Redeem throttled per client ip (unknown codes) and per link (wrong PINs, any address) with the login backoff. Link sessions never reach MCP; without `chat` the assistant (REST `/api/ai/*`, `ai.*`, voice) is refused. UI: `#guest=<code>` (fragment, stripped on open) → PIN screen → kiosk (`components/Kiosk.tsx`: dashboard only, hash route ignored, sign out is the only way out) or the normal shell without chat.
+  - Hardening found on the way: WS now refuses `local_only` accounts through the relay (REST already did); MCP too; restricted users / guests can no longer mint long-lived tokens or pair phones (a token would survive the link's revocation); dashboard edit / customize hidden for non-admins.
+  - Notification audience: `POST /api/notifications` takes `audience` (admins only). No UI surface posts notifications (the inbox only reads them; notify integrations have no per-user target), so no audience picker was added.
+  - Satellites: Settings › Voice › Voice satellites lists `assist_satellite.*` with a room picker (sets the entity's area) and flags satellites without one.
+  - Safer choices where the design was open: links single-use by default; chat off by default; home-only by default (also for the guest account a link creates: `local_only = !remote`); a wrong PIN locks the link for everyone after 5 tries (backoff), not only the trying address; redeeming in a browser that is already signed in replaces its session there (the screen says so; use a private window).
+  - Not done (phase 3 or later): dashboard `visible_to` / per-guest assigned dashboard (kiosk shows the normal dashboard, filtered by scope); nightly sweep deleting expired guest accounts (expired guests already can't sign in; ended links are dropped from the list after a day); access audit of link creation / redemption (logged to the hub log only).
 
 ### Phase 3 — polish
 - Access audit view + export; history depth limits per role; sensitive-action step-up (re-enter PIN/2FA for unlock from relay); time-boxed temporary grants ("let the plumber open the garage today") as guest variant; presence-aware defaults (guest scope only while owner away?) only if asked.
@@ -256,4 +265,4 @@ Scope {
 - Q2 Upgrade: existing members keep everything they could do (migration grants `sensitive` for lock, alarm, cover, valve, siren, camera, person, device_tracker) + repair notice for owner.
 - Q3 Scripts run by a member: run as system; member needs `control` on the script entity.
 - Q4 Voice satellites: still open; phase 1 default = `restricted` + satellite's own area (doc proposal), revisit with voice work.
-- Q5 Guests: keep `guest` role in phase 1; share links + PIN + kiosk mode in phase 2.
+- Q5 Guests: keep `guest` role in phase 1; share links + PIN + kiosk mode in phase 2 (done; §12 as-built notes).

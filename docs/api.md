@@ -5,9 +5,9 @@ All paths relative to hub base. UI must call them **relative** (`api/...`, never
 
 ## Auth
 
-- Header `Authorization: Bearer <token>` on every `/api/*` call except: `GET /api/onboarding`, `POST /api/onboarding`, `POST /api/auth/login`, `GET /api/health`, `POST /api/webhook/:id`.
+- Header `Authorization: Bearer <token>` on every `/api/*` call except: `GET /api/onboarding`, `POST /api/onboarding`, `POST /api/auth/login`, `POST /api/guest/redeem`, `GET /api/health`, `POST /api/webhook/:id`.
 - `?access_token=<token>` query is accepted **only** on `GET /api/websocket` and `POST /api/ai/conversation/stream`; elsewhere it is ignored (→ 401).
-- Token types: session (from login, 30 day sliding) and long-lived (created by user, for scripts/mobile).
+- Token types: session (from login, 30 day sliding; from a guest link: fixed, ends with the link) and long-lived (created by user, for scripts/mobile; not for restricted users / guests).
 - Password change (own or admin reset) revokes **all** of the user's tokens incl. long-lived; a self-change keeps the token used for the request.
 - Login throttling: per (client IP, username) 5 free failures, per client IP 20; then backoff 30 s doubling to 1 h → 429. Client IP = TCP peer, or last `X-Forwarded-For` hop from `http.trusted_proxies`.
 - 401 → UI shows login.
@@ -39,9 +39,9 @@ All paths relative to hub base. UI must call them **relative** (`api/...`, never
 | GET | `/api/auth/blocked` (admin) | – | `[{ "key","failures","last_failure","retry_in" }]`; `key` = `ip`, `ip\|username` or `mfa\|user_id`; last 24 h, in memory. Active backoffs also raise a `security:logins:*` repair |
 | DELETE | `/api/auth/blocked/:key` (admin) | – | `{ "cleared": n }`; an ip key also clears its `ip\|username` pairs |
 | POST | `/api/auth/logout` | – | `{}` |
-| GET | `/api/auth/me` | – | `User` + `capabilities: { configure, admin, approve, owner, sensitive, all_entities }` (what the UI may offer) |
+| GET | `/api/auth/me` | – | `User` + `capabilities: { configure, admin, approve, owner, sensitive, all_entities }` (what the UI may offer) + `session: { guest_link, kiosk, chat, expires_at }` when signed in from a guest link |
 | GET | `/api/auth/tokens` | – | `[{ "id","name","created_at","last_used_at","kind":"session"\|"long_lived" }]` |
-| POST | `/api/auth/tokens` | `{ "name" }` | `{ "id","name","token" }` (token shown once) |
+| POST | `/api/auth/tokens` | `{ "name" }` | `{ "id","name","token" }` (token shown once); 403 restricted / guest (also `POST /api/remote/pair`) |
 | DELETE | `/api/auth/tokens/:id` | – | `{}` |
 | POST | `/api/auth/password` | `{ "password" }` | `{}`; revokes all other tokens of the caller (sessions + long-lived) |
 | POST | `/api/auth/revoke_all` | – | `{ "revoked": n }`; revokes all of the caller's tokens except the one used |
@@ -51,6 +51,7 @@ All paths relative to hub base. UI must call them **relative** (`api/...`, never
 | DELETE | `/api/users/:id` (admin) | – | `{}`; 403 owner, self, admins (by admins) |
 | DELETE | `/api/users/:id/mfa` (admin) | – | `{}`; turns off that user's two-factor (lost phone + codes); same who-manages-whom rule |
 | POST | `/api/users/:id/transfer_ownership` (owner) | – | new owner `User`; target must be an admin; caller becomes admin |
+| GET | `/api/users/:id/view_as` (admin) | – | What that user may see and do, evaluated read-only with the same compiled permissions every request uses (no token minted, no impersonation): `{ user:{id,name,role,expired}, role, all, counts:{total,visible,controllable,sensitive,hidden}, areas:[{id,name,visible}], sensitive:[entity_id], entities:[{entity_id,name,area_id?,control,sensitive,sensitive_control}] }` (visible entities only; `control` = ordinary actions, `sensitive_control` = unlock / disarm / open) |
 
 `User = { "id","username","name","role","is_admin","scope","local_only"?,"expires_at"?,"mfa" }` (the TOTP secret is never serialized). `is_admin` = role is owner or admin; kept for one release for older clients.
 
@@ -62,6 +63,7 @@ All paths relative to hub base. UI must call them **relative** (`api/...`, never
 - `local_only`: requests through the remote relay → 401.
 - Upgrade (schema 2, once): `is_admin: true` → admin (the oldest one → owner), `false` → member with `sensitive: ["lock","alarm_control_panel","cover"]` (keeps what they had) + inbox notice for the owner "Review what household members can unlock". Records keep `is_admin`, so an older hub still reads them. Existing tokens keep working, capped by the role.
 - Enforced everywhere (REST, WS, assistant, MCP, voice, templates): reads filtered (states, entities, devices, areas, history, logbook, statistics, automations / scripts / scenes lists, templates see only visible entities); out-of-scope single-entity reads → 404. History / logbook for restricted / guest: last 24 h. Logbook entries without an entity: admins only. Energy config / summary: `all` scope only.
+- Guest links: see "Guest links" below.
 - Service calls (one choke point): targets expanded (`area_id`, `device_id`, `entity_id: all`); expanded entities count only when the service acts on their domain (`light.turn_on` on a room with a lock acts on the light), except cross-domain services (`homeassistant.*`, `scene.*`, `script.*`, services with their own handler), which count every expanded entity. Any denied target → whole call 403 (message names visible ids only). Explicit ids count as listed. Untargeted calls and `all` need `all` scope. Script runs: the caller needs control of `script.<id>` (+ entities passed as fields); steps run as the system. Automations run as the system. Configuring services (`*.reload`, `automation.turn_on|off|toggle`, `scene.apply`, `homeassistant.*` other than turn_on/off/toggle/update_entity, `persistent_notification.dismiss|dismiss_all|mark_read`) are admin-only.
 
 ## Core model
@@ -419,7 +421,7 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
 
 - Store: persistent, newest first, max 200 (oldest dropped); `notification_id` replaces an earlier one (HA semantics); an id-less repeat of the newest (same title + message) only refreshes it; title ≤200 / message ≤4000 chars; `link` only `#/…`, `/…` or http(s)
 - `GET /api/notifications` → `{ notifications: [{ notification_id, title, message, created_at, read, source: "hub"|"service"|"api"|…, link?, audience? }], unread }`: the caller's view (`audience`: `all` default, `admins`, `{users: [id]}`; `read` per user for non-admins)
-- `POST /api/notifications {message, title?, notification_id?, link?}` → the notification (`source: "api"`); 400 on empty message; 403 restricted / guest
+- `POST /api/notifications {message, title?, notification_id?, link?, audience?}` → the notification (`source: "api"`); `audience` as above (default `all`; anything else admins only → 403; `{users: []}` or unknown ids → 400); 400 on empty message; 403 restricted / guest
 - `POST /api/notifications/{id}/dismiss` · `POST /api/notifications/{id}/read` (404 unknown or not visible to the caller) · `POST /api/notifications/read_all` · `POST /api/notifications/dismiss_all` → `{notifications, unread}`. Admins dismiss / mark read for everyone; other users only hide / mark read their own view.
 - Every change fires `persistent_notifications_updated` `{count, unread}` (websocket, user-visible); every create also fires `persistent_notification` `{title, message}` (logbook row)
 - Services (HA names): `persistent_notification.create {message, title?, notification_id?, link?}` → `{notification_id}`, `.dismiss {notification_id}`, `.dismiss_all`, `.mark_read {notification_id?}` (all without id); `notify.persistent_notification`, `notify.notify`, `notify.send_message` → `notify.alfred_ui` and hub-internal `hub.notify()` all feed the store
@@ -449,6 +451,21 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
 - `/api/mcp` (MCP Streamable HTTP), `/api/mcp/{info,tokens,audit,confirmations}`, `/api/ai/undo`, `/api/oauth/requests/{id}`, `/oauth/*`, `/.well-known/oauth-*`: see docs/mcp.md
 - Scoped MCP / OAuth tokens are rejected by every other endpoint
 
+### Guest links
+
+Time-limited access for visitors without an account to type in. An admin creates a link; opening it (and entering its PIN, when it has one) signs that browser in as a `guest` user until the link ends or is revoked.
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/guest_links` (admin) | – | `[GuestLink]` newest first; links that ended more than a day ago are dropped |
+| POST | `/api/guest_links` (admin) | `{ "name", "expires_at", "user_id"?, "scope"?, "pin"?, "kiosk"?, "chat"?, "remote"?, "single_use"? }` | `{ "code", "link": GuestLink, "user": User }`; `code` shown once (only its sha256 is stored). 400: `expires_at` missing, past or more than 30 days ahead; PIN not 4–8 digits; `user_id` not a guest, expired, or ending before the link. Without `user_id` a guest account is created (`guest-xxxxxxxx`, random unusable password, `scope` normalized, `local_only = !remote`, `expires_at` = the link's). Defaults: `kiosk` false, `chat` false, `remote` false (home only), `single_use` true |
+| DELETE | `/api/guest_links/:id` (admin) | – | `{}`; the link stops working and every session it opened is revoked at once (open WebSockets end within 30 s); 404 unknown |
+| POST | `/api/guest/redeem` (no auth) | `{ "code", "pin"? }` | `{ "token", "user": User, "link": { name, expires_at, kiosk, chat } }`; 401 `{ "error":"pin_required", "code":"pin_required", "pin_required": true }` when the link has a PIN and none was sent; 401 wrong PIN / unknown, expired, revoked or already used link / home-only link through the relay; 429 backoff (unknown codes: 20 free per client ip; wrong PINs: 5 free per link from any address, plus the ip counter; then 30 s doubling to 1 h) |
+
+`GuestLink = { id, name, user_id, expires_at, kiosk, chat, remote, single_use, has_pin, created_at, created_by, uses, last_used_at, sessions, expired }` (never the code or PIN).
+
+Sessions from a link: kind `session`, expiry = the link's (or the guest's, if earlier), never slides; carry the link's limits: home only unless `remote` (relay → 401), `chat: false` → 403 on `/api/ai/*`, `/api/services/ai/*`, `/api/voice/*` and WS `ai.*` calls / voice runs; never accepted by `/api/mcp`. The UI link is `<ui url>#guest=<code>` (fragment: never sent to the server, removed from the address bar on open); `kiosk` sessions get the dashboard only.
+
 ## WebSocket `GET /api/websocket`
 
 JSON text frames. HA-compatible flavour.
@@ -458,7 +475,7 @@ S→C {"type":"auth_required","version":"..."}
 C→S {"type":"auth","access_token":"..."}
 S→C {"type":"auth_ok"} | {"type":"auth_invalid","message":"..."}
 ```
-Token also accepted as `?access_token=` query (browser) — first frame then skipped and server sends `auth_ok` directly.
+Token also accepted as `?access_token=` query (browser) — first frame then skipped and server sends `auth_ok` directly. `local_only` accounts and home-only guest-link sessions get `auth_invalid` through the relay. A connection re-checks its token every 30 s and closes with `{"type":"auth_invalid","message":"session ended"}` once it was revoked or expired.
 
 Limits per connection: 256 subscriptions (`too_many_subscriptions`); reusing a subscription `id` replaces (stops) the previous one; 32 concurrent `call_service` (`too_many_calls`). `call_service` of a sensitive service, or of a target outside the caller's role / scope, by a non-admin → `unauthorized` (same rules as REST, "Users and roles"). `render_template` has the `/api/template` limits.
 

@@ -22,6 +22,7 @@ The hub UI keeps its login token in `localStorage` of the page's origin. Browser
 - With `--domain`, `/h/<hub_id>/…` links redirect (308) to `https://<hub_id>.<domain>/…` (unless `--allow-path-mode`).
 - Path mode: relay strips `Set-Cookie`, `Service-Worker-Allowed` and `Clear-Site-Data` from hub responses (they would act on the shared origin). Subdomain mode: `Set-Cookie` with a `Domain=` attribute is stripped (it would reach sibling hubs). These reduce, but cannot remove, the shared-origin risk of path mode.
 - Subdomain mode needs wildcard DNS (`*.relay.example.com`) and a wildcard certificate (e.g. Caddy with a DNS challenge). Consider adding the relay domain to the Public Suffix List for a public multi-tenant relay.
+- Who may come in through the relay: `local_only` users never (REST, WebSocket, MCP → 401); guest links only when the admin ticked "Works away from home" for that link (default: home network only; redeem and every request of its sessions are refused through the relay otherwise). Restricted users and guests cannot pair phones. See `docs/api.md` "Guest links".
 - The hub learns its public URL from the relay on connect (`X-Alfred-Public-Url`), so `public_url` and the pairing QR code use the subdomain form automatically.
 
 ## Relay abuse limits
