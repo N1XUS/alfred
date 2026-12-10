@@ -5,13 +5,12 @@ import { signal } from "@rivetjs/reactivity";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
 import { For } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
-import { toast } from "@rivetjs/ui/toast";
 import { Check, CircleCheck, Lightbulb, Settings2, ShieldAlert, Undo2, Workflow, X } from "lucide";
-import { errorMessage } from "../api/client.ts";
 import { aiApi, type UiHint } from "../api/mcp.ts";
 import { href } from "../router.ts";
 import { decideConfirmation } from "./McpConfirmations.tsx";
 import { HousePlanCard } from "./HousePlanCard.tsx";
+import { attempt } from "../api/store.ts";
 
 const PILL = "inline-flex max-w-full items-center gap-1.5 rounded-full border border-separator bg-surface/80 py-1 pl-2.5 pr-2.5 text-xs shadow-xs backdrop-blur";
 const MINI = "h-6 min-w-0 gap-1 rounded-full px-2 text-xs";
@@ -96,15 +95,14 @@ function UndoPill(props: { undoId: string | null; icon: typeof Workflow; childre
     const id = props.undoId;
     if (!id || state() !== "idle") return;
     state.set("busy");
-    try {
+    const ok = await attempt(async () => {
       const r = await aiApi.undo(id);
       if (!r.ok) throw new Error(r.summary || "Nothing to undo");
       summary.set(r.summary);
       state.set("undone");
-    } catch (err) {
-      state.set("idle");
-      toast.danger("Undo failed", { description: errorMessage(err), timeout: 7000 });
-    }
+      return true;
+    }, "Undo failed");
+    if (!ok) state.set("idle");
   };
   return (
     <>

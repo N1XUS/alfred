@@ -319,7 +319,6 @@ function DetailSettings(props: { entityId: string }) {
   const areaItems = computed(() => [{ value: "", label: "No area" }, ...areas().map((a) => ({ value: a.id, label: a.name }))]);
 
   const save = async () => {
-    saving.set(true);
     const updated = await attempt(
       () =>
         api.updateEntity(props.entityId, {
@@ -330,9 +329,9 @@ function DetailSettings(props: { entityId: string }) {
         }),
       "Could not save entity settings",
       "Entity settings saved",
+      saving,
     );
     if (updated) upsertRegistry(updated);
-    saving.set(false);
   };
 
   return (

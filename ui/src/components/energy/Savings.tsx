@@ -10,9 +10,9 @@ import { BarChart } from "@rivetjs/ui/chart";
 import { Segment } from "@rivetjs/ui/segment";
 import { toast } from "@rivetjs/ui/toast";
 import { Car, Droplets, Flame, Lightbulb, Moon, PiggyBank, Plug, Sparkles, Sprout, ThermometerSun, Wind, X } from "lucide";
-import { api, errorMessage } from "../../api/client.ts";
+import { api } from "../../api/client.ts";
 import { analyzeSavings, dismissTip, getSavings, type SavedAmount, type SavingsPeriod, type SavingsReport, type SavingsTip } from "../../api/savings.ts";
-import { isAdmin } from "../../api/store.ts";
+import { attempt, isAdmin } from "../../api/store.ts";
 import { ask } from "../../lib/chat.ts";
 import { formatNumber } from "../../lib/format.ts";
 import type { IconData } from "../../lib/icons.ts";
@@ -96,35 +96,31 @@ export function Savings() {
     }
     if (!t.action.service) return;
     const [domain, service] = t.action.service.split(".");
-    try {
+    await attempt(async () => {
       await api.callService(domain, service, t.action.data ?? {});
       window.dispatchEvent(new CustomEvent(`alfred:${domain}`));
       toast.success(`${t.title}: done`);
       await load();
-    } catch (err) {
-      toast.danger(`Could not apply “${t.title}”`, { description: errorMessage(err) });
-    }
+    }, `Could not apply “${t.title}”`);
   };
   const analyzing = signal(false);
   const runAi = async () => {
-    analyzing.set(true);
-    try {
-      await analyzeSavings();
-      await load();
-      toast.success("AI looked at your data", { description: "Its tips are marked with a sparkle." });
-    } catch (err) {
-      toast.danger("Could not get AI tips", { description: errorMessage(err) });
-    } finally {
-      analyzing.set(false);
-    }
+    await attempt(
+      async () => {
+        await analyzeSavings();
+        await load();
+        toast.success("AI looked at your data", { description: "Its tips are marked with a sparkle." });
+      },
+      "Could not get AI tips",
+      undefined,
+      analyzing,
+    );
   };
   const hide = async (t: SavingsTip) => {
-    try {
+    await attempt(async () => {
       await dismissTip(t.id);
       report.update((r) => (r ? { ...r, tips: r.tips.filter((x) => x.id !== t.id) } : r));
-    } catch (err) {
-      toast.danger("Could not hide the tip", { description: errorMessage(err) });
-    }
+    }, "Could not hide the tip");
   };
 
   return (

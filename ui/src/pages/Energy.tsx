@@ -13,7 +13,7 @@ import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
 import { ChevronLeft, ChevronRight, Droplet, Flame, PlugZap, Settings2, SolarPanel, Sun, Upload, Wallet, X, Zap } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
-import { entityName, isAdmin } from "../api/store.ts";
+import { attempt, entityName, isAdmin } from "../api/store.ts";
 import { ENERGY_KEYS, type EnergyConfig, type EnergyKey, type EnergyPeriod, type EnergySummary, type StatMeta } from "../api/types.ts";
 import { Empty, LoadError, PageHeader, Panel, SectionTitle, FIELD } from "../components/common.tsx";
 import { periodLabel, statisticsMeta } from "../components/StatisticsChart.tsx";
@@ -415,24 +415,24 @@ function EnergyConfigModal(props: { open: ReturnType<typeof signal<boolean>>; co
       toast.danger(t);
       return;
     }
-    saving.set(true);
-    try {
-      if (t) await setTariff(t);
-      const body: EnergyConfig = {
-        ...draft(),
-        // Standard price: the energy cost uses it when there are no cheaper hours.
-        price_per_kwh: t ? t.price : tariff.mode() === "flat" || tariff.mode() === "tou" ? null : (init?.price_per_kwh ?? null),
-        currency: currency().trim() || null,
-      };
-      const saved = await api.saveEnergyConfig(body);
-      props.onSaved(saved);
-      props.open.set(false);
-      toast.success("Energy settings saved");
-    } catch (err) {
-      toast.danger("Could not save", { description: errorMessage(err) });
-    } finally {
-      saving.set(false);
-    }
+    await attempt(
+      async () => {
+        if (t) await setTariff(t);
+        const body: EnergyConfig = {
+          ...draft(),
+          // Standard price: the energy cost uses it when there are no cheaper hours.
+          price_per_kwh: t ? t.price : tariff.mode() === "flat" || tariff.mode() === "tou" ? null : (init?.price_per_kwh ?? null),
+          currency: currency().trim() || null,
+        };
+        const saved = await api.saveEnergyConfig(body);
+        props.onSaved(saved);
+        props.open.set(false);
+        toast.success("Energy settings saved");
+      },
+      "Could not save",
+      undefined,
+      saving,
+    );
   };
 
   const keys = [...ENERGY_KEYS, "devices"] as (EnergyKey | "devices")[];

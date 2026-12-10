@@ -62,9 +62,7 @@ function TwoFactorPanel() {
 
   const finishSetup = async () => {
     if (!code().trim()) return;
-    busy.set(true);
-    const r = await attempt(() => api.mfaEnable(code().trim()), "Could not turn on two-factor sign-in", "Two-factor sign-in is on");
-    busy.set(false);
+    const r = await attempt(() => api.mfaEnable(code().trim()), "Could not turn on two-factor sign-in", "Two-factor sign-in is on", busy);
     if (!r) return;
     setupOpen.set(false);
     secret.set("");
@@ -85,9 +83,7 @@ function TwoFactorPanel() {
   const regenCode = signal("");
   const regenerate = async () => {
     if (!regenCode().trim()) return;
-    busy.set(true);
-    const r = await attempt(() => api.mfaRecoveryCodes(regenCode().trim()), "Could not make new recovery codes");
-    busy.set(false);
+    const r = await attempt(() => api.mfaRecoveryCodes(regenCode().trim()), "Could not make new recovery codes", undefined, busy);
     if (!r) return;
     regenOpen.set(false);
     regenCode.set("");
@@ -100,9 +96,7 @@ function TwoFactorPanel() {
   const password = signal("");
   const turnOff = async () => {
     if (!password()) return;
-    busy.set(true);
-    const r = await attempt(() => api.mfaDisable(password()), "Could not turn off two-factor sign-in", "Two-factor sign-in is off");
-    busy.set(false);
+    const r = await attempt(() => api.mfaDisable(password()), "Could not turn off two-factor sign-in", "Two-factor sign-in is off", busy);
     if (!r) return;
     offOpen.set(false);
     password.set("");
@@ -336,9 +330,7 @@ function TrustedNetworksPanel() {
   });
 
   const save = async (networks: string[]) => {
-    saving.set(true);
-    const r = await attempt(() => api.setTrustedNetworks(networks), "Could not save networks", "Saved");
-    saving.set(false);
+    const r = await attempt(() => api.setTrustedNetworks(networks), "Could not save networks", "Saved", saving);
     if (r) {
       data.set(r);
       draft.set("");

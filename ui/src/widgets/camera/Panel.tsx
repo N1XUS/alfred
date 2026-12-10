@@ -16,9 +16,7 @@ export function CameraPanel(props: { entityId: string }) {
   const call = (service: string) => void callService("camera", service, { entity_id: props.entityId });
   const model = () => [st()?.attributes.brand, st()?.attributes.model_name].filter(Boolean).join(" · ");
   const snapshot = async () => {
-    saving.set(true);
-    await attempt(() => downloadSnapshot(props.entityId), "Could not save the snapshot");
-    saving.set(false);
+    await attempt(() => downloadSnapshot(props.entityId), "Could not save the snapshot", undefined, saving);
   };
   return (
     <div class="flex flex-col gap-4">

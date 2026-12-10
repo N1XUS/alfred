@@ -10,8 +10,7 @@ import { BellRing, Car, Droplets, Flame, Hand, MessageCircle, Plug, Sparkles, Sp
 import { Switch } from "@rivetjs/ui/switch";
 import { TimeInput } from "../DateTimeInputs.tsx";
 import { Pick } from "../Pick.tsx";
-import { errorMessage } from "../../api/client.ts";
-import { isAdmin } from "../../api/store.ts";
+import { attempt, isAdmin } from "../../api/store.ts";
 import {
   brief,
   keepFromBrief,
@@ -38,15 +37,15 @@ function ItemRow(props: { item: BriefItem }) {
   const busy = signal(false);
   const i = props.item;
   const undo = async () => {
-    busy.set(true);
-    try {
-      await undoBrief(i.id);
-      toast.success("Put back", { description: i.changes.length === 1 ? i.changes[0]!.name : `${i.changes.length} devices` });
-    } catch (err) {
-      toast.danger("Could not undo", { description: errorMessage(err) });
-    } finally {
-      busy.set(false);
-    }
+    await attempt(
+      async () => {
+        await undoBrief(i.id);
+        toast.success("Put back", { description: i.changes.length === 1 ? i.changes[0]!.name : `${i.changes.length} devices` });
+      },
+      "Could not undo",
+      undefined,
+      busy,
+    );
   };
   const state = i.undone ? "Undone" : i.reverted ? "You changed it back" : "";
   return (
@@ -80,15 +79,14 @@ function AttentionRow(props: { a: BriefAttention; onClose: () => void }) {
   const a = props.a;
   const run = async (what: "pause" | "keep") => {
     busy.set(what);
-    try {
+    const ok = await attempt(async () => {
       if (what === "pause") {
         await pauseFromBrief(a.automation);
         toast.success(`Paused “${a.name}”`, { description: "Turn it back on under Automations." });
       } else await keepFromBrief(a.automation);
-    } catch (err) {
-      toast.danger("Could not update the automation", { description: errorMessage(err) });
-      busy.set("");
-    }
+      return true;
+    }, "Could not update the automation");
+    if (!ok) busy.set("");
   };
   return (
     <li class="home-brief__attention flex flex-col gap-2 rounded-2xl p-3">
@@ -125,25 +123,18 @@ function AttentionRow(props: { a: BriefAttention; onClose: () => void }) {
 /** Evening summary (admins): on/off, time, where it goes, and "Send now" with today's text as a preview. */
 function EveningRow(props: { e: BriefEvening }) {
   const sending = signal(false);
-  const save = async (patch: { enabled?: boolean; at?: string; service?: string }) => {
-    try {
-      await setEvening(patch);
-    } catch (err) {
-      toast.danger("Could not save the evening summary", { description: errorMessage(err) });
-    }
-  };
-  const sendNow = async () => {
-    sending.set(true);
-    try {
-      const r = await sendEveningNow();
-      if (r.sent) toast.success("Summary sent", { description: r.message });
-      else toast("Nothing new today", { description: "Alfred sends the summary only when there is something to tell." });
-    } catch (err) {
-      toast.danger("Could not send the summary", { description: errorMessage(err) });
-    } finally {
-      sending.set(false);
-    }
-  };
+  const save = (patch: { enabled?: boolean; at?: string; service?: string }) => attempt(() => setEvening(patch), "Could not save the evening summary");
+  const sendNow = () =>
+    attempt(
+      async () => {
+        const r = await sendEveningNow();
+        if (r.sent) toast.success("Summary sent", { description: r.message });
+        else toast("Nothing new today", { description: "Alfred sends the summary only when there is something to tell." });
+      },
+      "Could not send the summary",
+      undefined,
+      sending,
+    );
   return (
     <section class="mt-1 flex flex-col gap-3 border-t border-separator/60 pt-3" aria-label="Evening summary">
       <div class="flex items-center gap-2.5">

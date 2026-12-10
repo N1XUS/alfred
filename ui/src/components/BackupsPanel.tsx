@@ -95,20 +95,13 @@ export function BackupsPanel() {
     if (password()) body.password = password();
     else if (clearPassword()) body.password = null;
     busy.set("saving");
-    try {
-      seed(await api.saveBackupConfig(body));
-      toast.success("Backup settings saved");
-    } catch (err) {
-      toast.danger("Could not save backup settings", {
-        description: errorMessage(err),
-      });
-    }
+    await attempt(async () => seed(await api.saveBackupConfig(body)), "Could not save backup settings", "Backup settings saved");
     busy.set("");
   };
 
   const backupNow = async () => {
     busy.set("backing-up");
-    try {
+    const ok = await attempt(async () => {
       const o = await api.createBackup();
       seed(o);
       if (o.status.warnings.length)
@@ -119,27 +112,21 @@ export function BackupsPanel() {
         toast.success("Backup created", {
           description: o.status.last_name ?? undefined,
         });
-    } catch (err) {
-      toast.danger("Backup failed", { description: errorMessage(err) });
-      void load();
-    }
+      return true;
+    }, "Backup failed");
+    if (!ok) void load();
     busy.set("");
   };
 
   const upload = async (f: File | undefined) => {
     if (!f) return;
     busy.set("uploading");
-    try {
-      const o = await api.uploadBackup(f);
-      seed(o);
+    await attempt(async () => {
+      seed(await api.uploadBackup(f));
       toast.success("Backup uploaded", {
         description: "Restore it from the list.",
       });
-    } catch (err) {
-      toast.danger("Could not upload the backup", {
-        description: errorMessage(err),
-      });
-    }
+    }, "Could not upload the backup");
     busy.set("");
   };
 

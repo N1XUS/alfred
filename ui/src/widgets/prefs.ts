@@ -6,9 +6,8 @@
 //     (PUT /api/dashboards/_entity_widgets, admin) holding { entities: { [entity_id]: WidgetChoice } }.
 //     Dashboards whose id starts with "_" are never listed as dashboards.
 import { computed, signal } from "@rivetjs/reactivity";
-import { toast } from "@rivetjs/ui/toast";
-import { api, errorMessage } from "../api/client.ts";
-import { registry, registryById, upsertRegistry } from "../api/store.ts";
+import { api } from "../api/client.ts";
+import { attempt, registry, registryById, upsertRegistry } from "../api/store.ts";
 import type { Dashboard, Dict } from "../api/types.ts";
 import type { WidgetChoice, WidgetSize } from "./types.ts";
 
@@ -66,7 +65,7 @@ export function ensurePrefs(): Promise<void> {
 
 /** Save (or clear with null) the entity's default widget. Returns success; errors are toasted. */
 export async function saveEntityChoice(entityId: string, choice: WidgetChoice | null): Promise<boolean> {
-  try {
+  const ok = await attempt(async () => {
     if (prefsBackend() === "registry") {
       const ui = choice
         ? {
@@ -103,11 +102,6 @@ export async function saveEntityChoice(entityId: string, choice: WidgetChoice | 
     } as Dashboard);
     kvPrefs.set(entities);
     return true;
-  } catch (err) {
-    toast.danger("Could not save the widget", {
-      description: errorMessage(err),
-      timeout: 7000,
-    });
-    return false;
-  }
+  }, "Could not save the widget");
+  return ok ?? false;
 }

@@ -10,10 +10,11 @@ import { TextArea } from "@rivetjs/ui/textarea";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
 import { Eye, FileUp, Import } from "lucide";
-import { api, errorMessage } from "../api/client.ts";
+import { api } from "../api/client.ts";
 import type { HaImportResult, HaImportSection } from "../api/types.ts";
 import { Panel, SectionTitle, FIELD } from "../components/common.tsx";
 import { href } from "../router.ts";
+import { attempt } from "../api/store.ts";
 
 type Kind = "automations" | "scripts" | "scenes";
 type RowKind = Kind | "blueprints";
@@ -122,15 +123,11 @@ export function ImportSection() {
   const loadFile = async (k: Kind, input: HTMLInputElement) => {
     const f = input.files?.[0];
     if (!f) return;
-    try {
+    await attempt(async () => {
       setText(k, await f.text());
       applied.set(false);
       result.set(null);
-    } catch (err) {
-      toast.danger("Could not read the file", {
-        description: errorMessage(err),
-      });
-    }
+    }, "Could not read the file");
     input.value = "";
   };
 
@@ -156,7 +153,7 @@ export function ImportSection() {
 
   const run = async (dryRun: boolean) => {
     pending.set(dryRun ? "preview" : "import");
-    try {
+    await attempt(async () => {
       const body: Record<string, unknown> = { dry_run: dryRun };
       for (const k of KINDS) {
         const t = texts[k.id]();
@@ -171,13 +168,8 @@ export function ImportSection() {
         const n = KINDS.reduce((acc, k) => acc + (r[k.id]?.imported?.length ?? 0), r.blueprints?.imported?.length ?? 0);
         toast.success(`Imported ${n} item${n === 1 ? "" : "s"}`);
       }
-    } catch (err) {
-      toast.danger(dryRun ? "Preview failed" : "Import failed", {
-        description: errorMessage(err),
-      });
-    } finally {
-      pending.set(null);
-    }
+    }, dryRun ? "Preview failed" : "Import failed");
+    pending.set(null);
   };
 
   const reset = () => {

@@ -454,9 +454,7 @@ function AddDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: str
   });
 
   async function start(): Promise<void> {
-    starting.set(true);
-    await attempt(() => zwaveApi.beginInclusion(props.entry, (strategy() ?? "default") as ZwaveStrategy), "Could not start inclusion");
-    starting.set(false);
+    await attempt(() => zwaveApi.beginInclusion(props.entry, (strategy() ?? "default") as ZwaveStrategy), "Could not start inclusion", undefined, starting);
     await props.refresh();
   }
   async function stop(): Promise<void> {
@@ -466,15 +464,11 @@ function AddDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: str
   async function grant(): Promise<void> {
     const i = inc();
     if (i.state !== "grant_security_classes") return;
-    sending.set(true);
-    await attempt(() => zwaveApi.grant(props.entry, granted().map(Number), i.client_side_auth), "Could not grant security classes");
-    sending.set(false);
+    await attempt(() => zwaveApi.grant(props.entry, granted().map(Number), i.client_side_auth), "Could not grant security classes", undefined, sending);
     await props.refresh();
   }
   async function sendPin(): Promise<void> {
-    sending.set(true);
-    await attempt(() => zwaveApi.validateDsk(props.entry, pin().trim()), "PIN rejected");
-    sending.set(false);
+    await attempt(() => zwaveApi.validateDsk(props.entry, pin().trim()), "PIN rejected", undefined, sending);
     await props.refresh();
   }
   async function again(): Promise<void> {
@@ -755,13 +749,12 @@ function ParamRow(props: { param: () => ZwaveConfigParam; entry: string; nodeId:
     return (p().min !== null && n < (p().min as number)) || (p().max !== null && n > (p().max as number));
   };
   async function save(): Promise<void> {
-    saving.set(true);
     const ok = await attempt(
       () => zwaveApi.setConfig(props.entry, props.nodeId, p().parameter, p().bitmask, Number(value())),
       `Could not set ${p().label}`,
       `${p().label} set`,
+      saving,
     );
-    saving.set(false);
     if (ok !== undefined) props.onSaved();
   }
   const range = () => {

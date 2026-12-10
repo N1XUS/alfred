@@ -7,9 +7,8 @@ import { Button } from "@rivetjs/ui/button";
 import { Switch } from "@rivetjs/ui/switch";
 import { toast } from "@rivetjs/ui/toast";
 import { CloudRain } from "lucide";
-import { errorMessage } from "../api/client.ts";
 import { getSmartMowing, removeSmartMowing, setSmartMowing, type SmartMower, type SmartMowerView } from "../api/smartMow.ts";
-import { isAdmin } from "../api/store.ts";
+import { attempt, isAdmin } from "../api/store.ts";
 import { TimeInput } from "./DateTimeInputs.tsx";
 import { Pick } from "./Pick.tsx";
 
@@ -63,24 +62,18 @@ export function SmartMowing(props: { entityId: string }) {
     const id = setInterval(() => void load(), 60_000);
     return () => clearInterval(id);
   });
-  const save = async (d: Partial<SmartMower>, done?: string) => {
-    try {
+  const save = (d: Partial<SmartMower>, done?: string) =>
+    attempt(async () => {
       await setSmartMowing({ entity_id: props.entityId, ...d });
       if (done) toast.success(done);
       await load();
-    } catch (err) {
-      toast.danger("Could not save smart mowing", { description: errorMessage(err) });
-    }
-  };
-  const turnOff = async () => {
-    try {
+    }, "Could not save smart mowing");
+  const turnOff = () =>
+    attempt(async () => {
       await removeSmartMowing(props.entityId);
       toast("Smart mowing off", { description: "The mower runs on its own schedule again." });
       await load();
-    } catch (err) {
-      toast.danger("Could not turn smart mowing off", { description: errorMessage(err) });
-    }
-  };
+    }, "Could not turn smart mowing off");
   const m = () => view()?.mower;
   const toggleDay = (d: number) => {
     const days = m()?.days ?? [];

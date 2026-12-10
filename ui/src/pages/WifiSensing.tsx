@@ -13,6 +13,7 @@ import { calibrateNode, listNodes, type CsiNode, type NodesResponse } from "../a
 import { Empty, LoadError, Loading, PageHeader, SectionTitle } from "../components/common.tsx";
 import { confirm } from "../components/confirm.tsx";
 import { now, relativeTime } from "../lib/format.ts";
+import { attempt } from "../api/store.ts";
 
 const POLL_MS = 3000;
 
@@ -90,16 +91,16 @@ function NodeCard(props: { node: () => CsiNode; onChanged: () => void }) {
       danger: false,
     });
     if (!ok) return;
-    busy.set(true);
-    try {
-      const r = await calibrateNode(n().id, 60);
-      toast.success("Calibrating", { description: r.message, timeout: 8000 });
-      props.onChanged();
-    } catch (err) {
-      toast.danger("Calibration failed", { description: errorMessage(err), timeout: 7000 });
-    } finally {
-      busy.set(false);
-    }
+    await attempt(
+      async () => {
+        const r = await calibrateNode(n().id, 60);
+        toast.success("Calibrating", { description: r.message, timeout: 8000 });
+        props.onChanged();
+      },
+      "Calibration failed",
+      undefined,
+      busy,
+    );
   };
   return (
     <div class="flex flex-col gap-3 rounded-2xl border border-separator bg-surface p-4 shadow-xs">

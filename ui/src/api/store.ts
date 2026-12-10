@@ -1,5 +1,5 @@
 // App-wide state: auth/boot status, current user, config and registries (areas, devices, entity registry).
-import { computed, signal } from "@rivetjs/reactivity";
+import { computed, signal, type Signal } from "@rivetjs/reactivity";
 import { toast } from "@rivetjs/ui/toast";
 import { api, errorMessage, onUnauthorized, setToken, token } from "./client.ts";
 import { applyStates, entity, onAuthFailed, start as startSocket, stop as stopSocket } from "./ws.ts";
@@ -98,8 +98,15 @@ export async function callService(domain: string, service: string, data: Dict = 
   }
 }
 
-/** Run an async action and toast its error; returns the result or undefined. */
-export async function attempt<T>(fn: () => Promise<T>, failure = "Something went wrong", success?: string): Promise<T | undefined> {
+/** Run an async action and toast its error; returns the result or undefined.
+ *  `busy`, when given, is true while the action runs. */
+export async function attempt<T>(
+  fn: () => Promise<T>,
+  failure = "Something went wrong",
+  success?: string,
+  busy?: Signal<boolean>,
+): Promise<T | undefined> {
+  busy?.set(true);
   try {
     const r = await fn();
     if (success) toast.success(success);
@@ -107,6 +114,8 @@ export async function attempt<T>(fn: () => Promise<T>, failure = "Something went
   } catch (err) {
     toast.danger(failure, { description: errorMessage(err), timeout: 7000 });
     return undefined;
+  } finally {
+    busy?.set(false);
   }
 }
 

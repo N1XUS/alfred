@@ -389,13 +389,11 @@ function AddDialog(props: { open: ReturnType<typeof signal<boolean>>; entry: str
     const file = input.files?.[0];
     input.value = "";
     if (!file) return;
-    try {
+    await attempt(async () => {
       const v = await decodeQrImage(file);
       if (!v) toast.danger("No QR code found in the image");
       else code.set(v);
-    } catch (e) {
-      toast.danger("Could not read the QR code", { description: errorMessage(e) });
-    }
+    }, "Could not read the QR code");
   }
 
   async function commission(): Promise<void> {

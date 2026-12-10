@@ -13,7 +13,7 @@ import { ArrowRight, Check, CircleAlert, FileUp, House, MessageSquareText, Radar
 import { errorMessage } from "../../api/client.ts";
 import { importHouse, previewHouse, saveHouse, type HousePreview, type ImportFormat } from "../../api/house.ts";
 import { discoveredCount, refreshDiscovered } from "../../api/discovery.ts";
-import { config, isAdmin, user } from "../../api/store.ts";
+import { attempt, config, isAdmin, user } from "../../api/store.ts";
 import { startDraft } from "../home/Composer.tsx";
 import { navigate } from "../../router.ts";
 import { FIELD_CLASS } from "../common.tsx";
@@ -114,16 +114,16 @@ export function HousePrompt(props: { variant?: "card" | "welcome" }) {
   const confirm = async () => {
     const p = preview();
     if (!p) return;
-    saving.set(true);
-    try {
-      await saveHouse(p.plan);
-      toast.success("House saved", { description: `${p.plan.floors.length} floor(s), ${p.derived?.rooms.length ?? 0} rooms` });
-      preview.set(null);
-    } catch (e) {
-      toast.danger("Could not save the house", { description: errorMessage(e) });
-    } finally {
-      saving.set(false);
-    }
+    await attempt(
+      async () => {
+        await saveHouse(p.plan);
+        toast.success("House saved", { description: `${p.plan.floors.length} floor(s), ${p.derived?.rooms.length ?? 0} rooms` });
+        preview.set(null);
+      },
+      "Could not save the house",
+      undefined,
+      saving,
+    );
   };
 
   const errors = computed(() => preview()?.issues.filter((i) => i.level === "error") ?? []);

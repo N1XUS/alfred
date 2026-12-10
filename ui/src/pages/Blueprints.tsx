@@ -399,13 +399,12 @@ function ScriptFromBlueprint(props: { open: Signal<boolean>; blueprint: () => Bl
     const errs = validateInputs(bp, values());
     errors.set(errs);
     if (Object.keys(errs).length || !alias().trim()) return;
-    saving.set(true);
     const saved = await attempt(
       () => api.createScript({ id: "", alias: alias().trim(), sequence: [], use_blueprint: { path: bp.path, input: cleanInputs(values()) } }),
       "Could not create script",
       "Script created",
+      saving,
     );
-    saving.set(false);
     if (saved) {
       props.open.set(false);
       navigate("/scripts");

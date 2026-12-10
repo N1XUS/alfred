@@ -71,16 +71,12 @@ export function HomeKitPanel(props: { entryId: string; onEntriesChanged: () => v
       danger: true,
     });
     if (!yes) return;
-    busy.set(true);
-    const s = await attempt(() => homekitApi.reset(props.entryId), "Could not reset pairing", "Pairing reset");
-    busy.set(false);
+    const s = await attempt(() => homekitApi.reset(props.entryId), "Could not reset pairing", "Pairing reset", busy);
     if (s) status.set(s);
   };
 
   const createTv = async (entityId: string) => {
-    busy.set(true);
-    const e = await attempt(() => homekitApi.createAccessory(entityId), "Could not create the TV accessory", `HomeKit accessory created for ${entityName(entityId)}`);
-    busy.set(false);
+    const e = await attempt(() => homekitApi.createAccessory(entityId), "Could not create the TV accessory", `HomeKit accessory created for ${entityName(entityId)}`, busy);
     if (e) {
       props.onEntriesChanged();
       void load();

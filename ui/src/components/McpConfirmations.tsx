@@ -13,9 +13,9 @@ import { clientEffect, Portal, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { toast } from "@rivetjs/ui/toast";
 import { Check, ShieldAlert, X } from "lucide";
-import { errorMessage } from "../api/client.ts";
 import { mcpApi, type McpConfirmation } from "../api/mcp.ts";
 import { connection, subscribeEvents } from "../api/ws.ts";
+import { attempt } from "../api/store.ts";
 
 /** Fallback poll while the websocket is not connected. */
 const OFFLINE_POLL_MS = 15000;
@@ -68,7 +68,7 @@ export function isSettling(id: string): boolean {
 export async function decideConfirmation(c: { id: string; summary: string }, approve: boolean): Promise<boolean> {
   if (settling().includes(c.id)) return false;
   settling.update((l) => [...l, c.id]);
-  try {
+  const ok = await attempt(async () => {
     if (approve) {
       const r = await mcpApi.approve(c.id);
       if (r.ok) toast.success("Approved", { description: c.summary });
@@ -79,13 +79,10 @@ export async function decideConfirmation(c: { id: string; summary: string }, app
     }
     pending.update((l) => l.filter((x) => x.id !== c.id));
     return true;
-  } catch (err) {
-    toast.danger(approve ? "Could not approve" : "Could not deny", { description: errorMessage(err), timeout: 7000 });
-    return false;
-  } finally {
-    settling.update((l) => l.filter((id) => id !== c.id));
-    void refreshConfirmations();
-  }
+  }, approve ? "Could not approve" : "Could not deny");
+  settling.update((l) => l.filter((id) => id !== c.id));
+  void refreshConfirmations();
+  return ok ?? false;
 }
 
 function who(c: McpConfirmation): string {

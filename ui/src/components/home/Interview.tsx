@@ -16,7 +16,6 @@ import { createDiscoveryFlow, DiscoveryFlowDialog, needsBindkey } from "../Disco
 import { Pick } from "../Pick.tsx";
 import { cleanValues, schemaDefaults, validateSchema } from "../SchemaForm.tsx";
 import { navigate } from "../../router.ts";
-import { errorMessage } from "../../api/client.ts";
 import {
   answerInterview,
   describeHome,
@@ -30,19 +29,15 @@ import {
   type InterviewView,
 } from "../../api/interview.ts";
 import { FIELD } from "../common.tsx";
+import { attempt } from "../../api/store.ts";
 
 const busy = signal<"" | "answer" | "back" | "skip" | "describe">("");
 
 async function run(what: "answer" | "back" | "skip" | "describe", fn: () => Promise<unknown>) {
   if (busy()) return;
   busy.set(what);
-  try {
-    await fn();
-  } catch (e) {
-    toast.danger("Alfred could not take that answer", { description: errorMessage(e) });
-  } finally {
-    busy.set("");
-  }
+  await attempt(fn, "Alfred could not take that answer");
+  busy.set("");
 }
 
 const send = (a: InterviewAnswer) => run("answer", () => answerInterview(a));
@@ -389,7 +384,7 @@ function Found() {
   const list = computed(() => (discovered() ?? []).filter((d) => !d.ignored).slice(0, 8));
   const add = async (d: Discovered) => {
     adding.set(d.id);
-    try {
+    await attempt(async () => {
       const [f, integrations] = await Promise.all([discoveryApi.flow(d.id), api.integrations()]);
       const integration = integrations.find((i) => i.domain === f.domain);
       const values = integration ? schemaDefaults(integration.config_schema, f.options) : {};
@@ -403,22 +398,16 @@ function Found() {
       else toast.success(`Added ${d.name}`);
       void refreshDiscovered();
       refreshAfterAdd();
-    } catch (e) {
-      toast.danger(`Could not add ${d.name}`, { description: errorMessage(e) });
-    } finally {
-      adding.set("");
-    }
+    }, `Could not add ${d.name}`);
+    adding.set("");
   };
   const scan = async () => {
     scanning.set(true);
-    try {
+    await attempt(async () => {
       await discoveryApi.scan();
       setTimeout(() => void refreshDiscovered(), 3000);
-    } catch (e) {
-      toast.danger("Could not search the network", { description: errorMessage(e) });
-    } finally {
-      setTimeout(() => scanning.set(false), 3000);
-    }
+    }, "Could not search the network");
+    setTimeout(() => scanning.set(false), 3000);
   };
   return (
     <div class="home-interview__found">

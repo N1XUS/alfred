@@ -6,22 +6,21 @@ import { For } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { toast } from "@rivetjs/ui/toast";
 import { Sparkles } from "lucide";
-import { errorMessage } from "../../api/client.ts";
 import { acceptIdea, dismissIdea, ideas, type Idea } from "../../lib/ideas.ts";
 import { GlassCard } from "./Cards.tsx";
+import { attempt } from "../../api/store.ts";
 
 function IdeaRow(props: { idea: Idea }) {
   const busy = signal<"" | "yes" | "later" | "no">("");
   const i = props.idea;
   const run = async (what: "yes" | "later" | "no") => {
     busy.set(what);
-    try {
+    const ok = await attempt(async () => {
       if (what === "yes") toast.success("Automation created", { description: await acceptIdea(i.id) });
       else await dismissIdea(i.id, what === "later");
-    } catch (err) {
-      toast.danger("Could not update the suggestion", { description: errorMessage(err) });
-      busy.set("");
-    }
+      return true;
+    }, "Could not update the suggestion");
+    if (!ok) busy.set("");
   };
   return (
     <li class="flex flex-col gap-2 py-3">

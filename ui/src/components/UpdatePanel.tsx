@@ -9,10 +9,11 @@ import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { toast } from "@rivetjs/ui/toast";
 import { Download, RefreshCw, ShieldCheck, Upload } from "lucide";
-import { api, errorMessage } from "../api/client.ts";
+import { api } from "../api/client.ts";
 import type { UpdateStatus } from "../api/types.ts";
 import { relativeTime } from "../lib/format.ts";
 import { Panel } from "./common.tsx";
+import { attempt } from "../api/store.ts";
 
 const STATE: Record<NonNullable<UpdateStatus["last"]>["state"], { label: string; color: "success" | "warning" | "danger" | "default" }> = {
   installing: { label: "Installing", color: "warning" },
@@ -66,41 +67,37 @@ export function UpdatePanel() {
 
   const checkNow = async () => {
     busy.set("checking");
-    try {
+    await attempt(async () => {
       const s = await api.checkUpdate();
       status.set(s);
       const c = s.release.check;
       if (c?.error) toast.danger("Could not check for updates", { description: c.error });
       else if (!c?.available) toast("Alfred is up to date", { description: `Version ${s.version}` });
-    } catch (err) {
-      toast.danger("Could not check for updates", { description: errorMessage(err) });
-    }
+    }, "Could not check for updates");
     busy.set("");
   };
 
   const installNow = async () => {
     busy.set("downloading");
     const before = status()?.last?.at;
-    try {
+    const ok = await attempt(async () => {
       status.set(await api.installUpdate());
       await waitForResult(before);
-    } catch (err) {
-      busy.set("");
-      toast.danger("Update not installed", { description: errorMessage(err) });
-    }
+      return true;
+    }, "Update not installed");
+    if (!ok) busy.set("");
   };
 
   const pick = async (file: File | undefined) => {
     if (!file) return;
     busy.set("uploading");
     const before = status()?.last?.at;
-    try {
+    const ok = await attempt(async () => {
       status.set(await api.uploadUpdate(file));
       await waitForResult(before);
-    } catch (err) {
-      busy.set("");
-      toast.danger("Could not upload the build", { description: errorMessage(err) });
-    }
+      return true;
+    }, "Could not upload the build");
+    if (!ok) busy.set("");
   };
 
   return (

@@ -6,7 +6,8 @@ import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { toast } from "@rivetjs/ui/toast";
 import { CircleAlert, CircleCheck, Info, RefreshCw, TriangleAlert } from "lucide";
-import { api, errorMessage } from "../api/client.ts";
+import { api } from "../api/client.ts";
+import { attempt } from "../api/store.ts";
 import type { RepairIssue } from "../api/types.ts";
 import { refreshRepairs, repairs } from "../lib/repairs.ts";
 import { navigate } from "../router.ts";
@@ -34,27 +35,22 @@ function IssueRow(props: { issue: RepairIssue }) {
     if (f.kind === "link") return navigate(f.href.replace(/^#/, ""));
     if (f.kind === "device") return openDevice(f.device_id);
     if (f.kind === "entity") return openEntity(f.entity_id);
-    busy.set(true);
-    try {
-      const r = await api.fixRepair(i.id);
-      repairs.set(r);
-      if (r.resolved) toast.success("Connected");
-      else
-        toast.warning("Still can't connect", {
-          description: "Alfred keeps retrying in the background.",
-        });
-    } catch (err) {
-      toast.danger("Could not retry", { description: errorMessage(err) });
-    }
-    busy.set(false);
+    await attempt(
+      async () => {
+        const r = await api.fixRepair(i.id);
+        repairs.set(r);
+        if (r.resolved) toast.success("Connected");
+        else
+          toast.warning("Still can't connect", {
+            description: "Alfred keeps retrying in the background.",
+          });
+      },
+      "Could not retry",
+      undefined,
+      busy,
+    );
   };
-  const ignore = async () => {
-    try {
-      repairs.set(await api.ignoreRepair(i.id));
-    } catch (err) {
-      toast.danger("Could not ignore", { description: errorMessage(err) });
-    }
-  };
+  const ignore = () => attempt(async () => repairs.set(await api.ignoreRepair(i.id)), "Could not ignore");
   return (
     <li class="flex gap-3 py-3">
       <Icon icon={ICON[i.severity]} size={18} class={["mt-0.5 shrink-0", TONE[i.severity]]} />
@@ -80,15 +76,7 @@ export function RepairsPanel() {
   clientEffect(() => {
     void refreshRepairs();
   });
-  const showIgnored = async () => {
-    try {
-      repairs.set(await api.unignoreRepairs());
-    } catch (err) {
-      toast.danger("Could not show ignored issues", {
-        description: errorMessage(err),
-      });
-    }
-  };
+  const showIgnored = () => attempt(async () => repairs.set(await api.unignoreRepairs()), "Could not show ignored issues");
   return (
     <Panel>
       <div class="mb-1 flex items-center justify-between gap-2">

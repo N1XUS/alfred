@@ -12,7 +12,7 @@ import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
 import { ArrowLeft, Check, Download, ExternalLink, Info, Library, PackageSearch, Plus, RefreshCw, Trash2 } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
-import { isAdmin } from "../api/store.ts";
+import { attempt, isAdmin } from "../api/store.ts";
 import type { Plugin, PluginRegistryResponse, RegistryPlugin } from "../api/types.ts";
 import { Empty, LoadError, Loading, FIELD_CLASS, FIELD } from "../components/common.tsx";
 import { Tip } from "../components/Tip.tsx";
@@ -69,18 +69,13 @@ export function PluginStore(props: { onBack: () => void; onInstalled: (p: Plugin
 
   const install = async (p: RegistryPlugin) => {
     busy.set(`${p.registry}|${p.id}`);
-    try {
+    await attempt(async () => {
       const res = await api.installFromRegistry(p.id, p.registry);
       toast.success(`${p.update_available ? "Updated" : "Installed"} ${res.name} ${res.version}`);
       props.onInstalled(res);
       await load();
-    } catch (err) {
-      toast.danger(`Could not install ${p.name}`, {
-        description: errorMessage(err),
-      });
-    } finally {
-      busy.set(null);
-    }
+    }, `Could not install ${p.name}`);
+    busy.set(null);
   };
 
   return (
@@ -298,19 +293,17 @@ function RegistriesModal(props: { open: ReturnType<typeof signal<boolean>>; regi
   const save = async () => {
     if (adding().trim()) add();
     if (addError()) return;
-    saving.set(true);
-    try {
-      await api.savePluginRegistries(list());
-      toast.success("Registries saved");
-      props.open.set(false);
-      props.onSaved();
-    } catch (err) {
-      toast.danger("Could not save registries", {
-        description: errorMessage(err),
-      });
-    } finally {
-      saving.set(false);
-    }
+    await attempt(
+      async () => {
+        await api.savePluginRegistries(list());
+        toast.success("Registries saved");
+        props.open.set(false);
+        props.onSaved();
+      },
+      "Could not save registries",
+      undefined,
+      saving,
+    );
   };
 
   return (

@@ -180,13 +180,12 @@ function IntegrationsView() {
       const errs = validateSchema(c.integration.config_schema, values());
       errors.set(errs);
       if (Object.keys(errs).length) return;
-      saving.set(true);
       const ok = await attempt(
         () => discoveryApi.setPluginOptions(c.integration.domain, cleanValues(values())),
         "Could not save the plugin options",
         "Plugin options saved",
+        saving,
       );
-      saving.set(false);
       if (!ok) return;
       open.set(false);
       void refreshDiscovered();
@@ -540,9 +539,7 @@ function InstalledPlugins(props: { onBrowse: () => void }) {
   const install = async () => {
     const src = source().trim();
     if (!src) return;
-    installing.set(true);
-    const p = await attempt(() => api.installPlugin(src), "Install failed");
-    installing.set(false);
+    const p = await attempt(() => api.installPlugin(src), "Install failed", undefined, installing);
     if (!p) return;
     toast.success(`Installed ${p.name} ${p.version}`);
     installOpen.set(false);
@@ -554,12 +551,11 @@ function InstalledPlugins(props: { onBrowse: () => void }) {
     const p = logsFor();
     if (!p) return;
     logs.set(null);
-    try {
+    const ok = await attempt(async () => {
       logs.set(await api.pluginLogs(p.id));
-    } catch (err) {
-      toast.danger("Could not load logs", { description: errorMessage(err) });
-      logs.set([]);
-    }
+      return true;
+    }, "Could not load logs");
+    if (!ok) logs.set([]);
   };
   const showLogs = (p: Plugin) => {
     logsFor.set(p);

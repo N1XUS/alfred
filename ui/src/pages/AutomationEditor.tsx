@@ -312,9 +312,7 @@ export function AutomationEditor(props: { id: string | null }) {
       toast.warning("No triggers", {
         description: "The automation will only run when started manually.",
       });
-    saving.set(true);
-    const saved = await attempt(() => (props.id ? api.saveAutomation(props.id, a) : api.createAutomation(a)), "Could not save automation", "Automation saved");
-    saving.set(false);
+    const saved = await attempt(() => (props.id ? api.saveAutomation(props.id, a) : api.createAutomation(a)), "Could not save automation", "Automation saved", saving);
     if (saved) markClean();
     if (saved && !props.id && saved.id)
       navigate(`/automations/edit/${encodeURIComponent(saved.id)}`, {
@@ -353,9 +351,7 @@ export function AutomationEditor(props: { id: string | null }) {
 
   const runNow = async () => {
     if (!props.id) return;
-    running.set(true);
-    await attempt(() => api.triggerAutomation(props.id!), "Could not run automation", "Automation triggered");
-    running.set(false);
+    await attempt(() => api.triggerAutomation(props.id!), "Could not run automation", "Automation triggered", running);
   };
 
   const BlueprintInputs = () => (

@@ -3,13 +3,12 @@ import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For, lazyComponent } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
-import { toast } from "@rivetjs/ui/toast";
 import { Markdown } from "@rivetjs/ui/markdown";
 import { Segment } from "@rivetjs/ui/segment";
 import { Skeleton } from "@rivetjs/ui/skeleton";
 import { Pencil, Shapes, SlidersHorizontal, Workflow } from "lucide";
-import { api, errorMessage } from "../api/client.ts";
-import { areaById, areas, config, domainOf, entityAreaId, entityName, registryById, displayName, user } from "../api/store.ts";
+import { api } from "../api/client.ts";
+import { areaById, areas, attempt, config, displayName, domainOf, entityAreaId, entityName, registryById, user } from "../api/store.ts";
 import type { Dashboard, DashboardCard } from "../api/types.ts";
 import { entity, entityIds, entitiesLoaded } from "../api/ws.ts";
 import { Empty, lazyOptions, Loading } from "../components/common.tsx";
@@ -401,19 +400,17 @@ export function Overview() {
       editing.set(true);
       return;
     }
-    customizing.set(true);
-    try {
-      const saved = await api.saveDashboard(seedDashboard());
-      dashboards.set([...dashboards().filter((d) => d.id !== saved.id), saved]);
-      selected.set(saved.id);
-      editing.set(true);
-    } catch (err) {
-      toast.danger("Could not create the dashboard", {
-        description: errorMessage(err),
-      });
-    } finally {
-      customizing.set(false);
-    }
+    await attempt(
+      async () => {
+        const saved = await api.saveDashboard(seedDashboard());
+        dashboards.set([...dashboards().filter((d) => d.id !== saved.id), saved]);
+        selected.set(saved.id);
+        editing.set(true);
+      },
+      "Could not create the dashboard",
+      undefined,
+      customizing,
+    );
   };
   clientEffect(() => {
     api

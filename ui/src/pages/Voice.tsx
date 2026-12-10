@@ -36,7 +36,7 @@ import {
   X,
 } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
-import { isAdmin } from "../api/store.ts";
+import { attempt, isAdmin } from "../api/store.ts";
 import {
   voiceApi,
   type BenchProvider,
@@ -78,10 +78,6 @@ function providerName(providers: Providers | null, id: string | null): string {
   if (!id) return "None";
   const all = providers ? [...providers.stt, ...providers.tts, ...providers.wake] : [];
   return all.find((p) => p.entity_id === id)?.name ?? id;
-}
-
-function toastHubError(title: string, err: unknown): void {
-  toast.danger(title, { description: errorMessage(err), timeout: 9000 });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -194,15 +190,12 @@ function SetupWizard(props: { onChanged: () => Promise<void> }) {
 
   const add = async (d: VoiceDiscovered) => {
     adding.set(d.id);
-    try {
+    await attempt(async () => {
       await api.createEntry("wyoming", { title: d.name, options: { host: d.host, ...(d.port ? { port: d.port } : {}) } });
       toast.success(`Added ${d.name}`);
       await Promise.all([load(), props.onChanged()]);
-    } catch (err) {
-      toastHubError(`Could not add ${d.name}`, err);
-    } finally {
-      adding.set(null);
-    }
+    }, `Could not add ${d.name}`);
+    adding.set(null);
   };
 
   const pushStep = (s: Step) => steps.update((l) => [...l, s]);
@@ -409,15 +402,15 @@ function PipelineCard(props: { pipeline: Pipeline; providers: Providers | null; 
   const busy = signal(false);
 
   const setPreferred = async () => {
-    busy.set(true);
-    try {
-      await voiceApi.setPreferred(props.pipeline.id);
-      await props.onChanged();
-    } catch (err) {
-      toastHubError("Could not set the preferred pipeline", err);
-    } finally {
-      busy.set(false);
-    }
+    await attempt(
+      async () => {
+        await voiceApi.setPreferred(props.pipeline.id);
+        await props.onChanged();
+      },
+      "Could not set the preferred pipeline",
+      undefined,
+      busy,
+    );
   };
 
   const remove = async () => {
@@ -428,12 +421,10 @@ function PipelineCard(props: { pipeline: Pipeline; providers: Providers | null; 
       danger: true,
     });
     if (!ok) return;
-    try {
+    await attempt(async () => {
       await voiceApi.deletePipeline(props.pipeline.id);
       await props.onChanged();
-    } catch (err) {
-      toastHubError("Could not delete the pipeline", err);
-    }
+    }, "Could not delete the pipeline");
   };
 
   const toggle = (p: "test" | "bench") => panel.update((v) => (v === p ? "none" : p));
@@ -530,15 +521,15 @@ function TestPanel(props: { pipeline: Pipeline }) {
   const speak = async () => {
     const t = text().trim();
     if (!t) return;
-    speaking.set(true);
-    try {
-      const out = await voiceApi.tts({ text: t, pipeline: props.pipeline.id });
-      await playTts(out);
-    } catch (err) {
-      toastHubError("Text-to-speech failed", err);
-    } finally {
-      speaking.set(false);
-    }
+    await attempt(
+      async () => {
+        const out = await voiceApi.tts({ text: t, pipeline: props.pipeline.id });
+        await playTts(out);
+      },
+      "Text-to-speech failed",
+      undefined,
+      speaking,
+    );
   };
 
   const record = async (full: boolean) => {
@@ -550,7 +541,7 @@ function TestPanel(props: { pipeline: Pipeline }) {
     mode.set(full ? "full" : "record");
     result.set(null);
     stages.set([]);
-    try {
+    await attempt(async () => {
       run = await startVoiceRun({
         pipeline: props.pipeline.id,
         startStage: "stt",
@@ -566,14 +557,11 @@ function TestPanel(props: { pipeline: Pipeline }) {
       const r = await run.done;
       if (r.error?.code !== "cancelled") result.set(r);
       if (full && r.tts && !r.error) playTts(r.tts).catch((err: Error) => toast.warning("Could not play the reply", { description: err.message }));
-    } catch (err) {
-      toast.danger("Microphone", { description: errorMessage(err), timeout: 7000 });
-    } finally {
-      run = null;
-      recording.set(false);
-      level.set(0);
-      mode.set("idle");
-    }
+    }, "Microphone");
+    run = null;
+    recording.set(false);
+    level.set(0);
+    mode.set("idle");
   };
 
   return (
@@ -855,19 +843,19 @@ function PipelineEditor(props: {
       wake_word_engine: wakeEngine() || null,
       wake_word_id: (wakeEngine() && wakeWord()) || null,
     };
-    saving.set(true);
-    try {
-      const p = props.pipeline;
-      if (p) await voiceApi.savePipeline({ ...body, id: p.id });
-      else await voiceApi.createPipeline(body);
-      await props.onSaved();
-      props.isOpen.set(false);
-      toast.success(p ? "Pipeline saved" : "Pipeline created");
-    } catch (err) {
-      toastHubError("Could not save the pipeline", err);
-    } finally {
-      saving.set(false);
-    }
+    await attempt(
+      async () => {
+        const p = props.pipeline;
+        if (p) await voiceApi.savePipeline({ ...body, id: p.id });
+        else await voiceApi.createPipeline(body);
+        await props.onSaved();
+        props.isOpen.set(false);
+        toast.success(p ? "Pipeline saved" : "Pipeline created");
+      },
+      "Could not save the pipeline",
+      undefined,
+      saving,
+    );
   };
 
   return (
@@ -1062,16 +1050,16 @@ function GrammarPanel() {
   });
 
   const regenerate = async () => {
-    busy.set(true);
-    try {
-      info.set(await voiceApi.regenerateGrammar());
-      error.set("");
-      toast.success("Grammar regenerated");
-    } catch (err) {
-      toastHubError("Could not regenerate the grammar", err);
-    } finally {
-      busy.set(false);
-    }
+    await attempt(
+      async () => {
+        info.set(await voiceApi.regenerateGrammar());
+        error.set("");
+        toast.success("Grammar regenerated");
+      },
+      "Could not regenerate the grammar",
+      undefined,
+      busy,
+    );
   };
 
   return (

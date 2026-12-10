@@ -106,9 +106,7 @@ export function SmartAutomations(props: { onCreated?: () => void } = {}) {
   const confirm = async () => {
     const item = target();
     if (!item) return;
-    busy.set(true);
-    const r = await attempt(() => heatingApi.takeControl(item.id), "Could not take control", undefined);
-    busy.set(false);
+    const r = await attempt(() => heatingApi.takeControl(item.id), "Could not take control", undefined, busy);
     if (!r) return;
     open.set(false);
     toast.success(`${r.automations.length === 1 ? "1 automation" : `${r.automations.length} automations`} created`, {

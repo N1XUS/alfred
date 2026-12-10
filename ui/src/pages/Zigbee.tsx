@@ -163,9 +163,7 @@ export function Zigbee(_props: Record<string, never> = {}) {
     const t = renameTarget();
     const name = renameName().trim();
     if (!t || !name) return;
-    renameBusy.set(true);
-    const ok = await attempt(() => zigbeeApi.rename(t.name, name, renameEntities()), `Could not rename ${t.name}`, `Renamed to ${name}`);
-    renameBusy.set(false);
+    const ok = await attempt(() => zigbeeApi.rename(t.name, name, renameEntities()), `Could not rename ${t.name}`, `Renamed to ${name}`, renameBusy);
     if (ok !== undefined) {
       renameOpen.set(false);
       void refreshZigbee();
@@ -175,9 +173,7 @@ export function Zigbee(_props: Record<string, never> = {}) {
   async function remove(): Promise<void> {
     const t = removeTarget();
     if (!t) return;
-    removeBusy.set(true);
-    const ok = await attempt(() => zigbeeApi.remove(t.name, removeForce()), `Could not remove ${t.name}`, `${t.name} removed`);
-    removeBusy.set(false);
+    const ok = await attempt(() => zigbeeApi.remove(t.name, removeForce()), `Could not remove ${t.name}`, `${t.name} removed`, removeBusy);
     if (ok !== undefined) {
       removeOpen.set(false);
       void refreshZigbee();

@@ -13,8 +13,8 @@ import { TextArea } from "@rivetjs/ui/textarea";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Pencil, Plus, Save, Trash2, X } from "lucide";
-import { api, errorMessage } from "../api/client.ts";
-import { areas, entityName } from "../api/store.ts";
+import { api } from "../api/client.ts";
+import { areas, attempt, entityName } from "../api/store.ts";
 import type { Dashboard, DashboardCard, DashboardCardType, StatPeriod } from "../api/types.ts";
 import { entity, entityIds } from "../api/ws.ts";
 import { FIELD, Panel } from "../components/common.tsx";
@@ -173,18 +173,16 @@ export function DashboardEditor(props: { dashboard: Dashboard; onSaved: (d: Dash
       toast.danger("Give the dashboard a title");
       return;
     }
-    saving.set(true);
-    try {
-      const saved = await api.saveDashboard({ ...d, title: d.title.trim() });
-      toast.success("Dashboard saved");
-      props.onSaved(saved);
-    } catch (err) {
-      toast.danger("Could not save the dashboard", {
-        description: errorMessage(err),
-      });
-    } finally {
-      saving.set(false);
-    }
+    await attempt(
+      async () => {
+        const saved = await api.saveDashboard({ ...d, title: d.title.trim() });
+        toast.success("Dashboard saved");
+        props.onSaved(saved);
+      },
+      "Could not save the dashboard",
+      undefined,
+      saving,
+    );
   };
 
   const rows = computed(() =>

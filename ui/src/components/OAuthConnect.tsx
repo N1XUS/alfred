@@ -84,9 +84,7 @@ export function OAuthConnect(props: ConnectProps) {
   };
 
   const finish = async () => {
-    busy.set(true);
-    const e = await attempt(() => api.oauthComplete(pasted().trim()), "Could not finish the sign-in");
-    busy.set(false);
+    const e = await attempt(() => api.oauthComplete(pasted().trim()), "Could not finish the sign-in", undefined, busy);
     if (!e) return;
     if (e.state === "failed") toast.warning(`${e.title} is connected but failed to load`, { description: e.error ?? undefined, timeout: 8000 });
     else toast.success(`${e.title} connected`);

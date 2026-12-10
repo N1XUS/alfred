@@ -385,7 +385,6 @@ function GeneralSection() {
       toast.danger("Latitude / longitude are out of range");
       return;
     }
-    saving.set(true);
     const next = await attempt(
       () =>
         api.patchConfig({
@@ -398,9 +397,9 @@ function GeneralSection() {
         }),
       "Could not save settings",
       "Settings saved",
+      saving,
     );
     if (next) config.set(next);
-    saving.set(false);
   };
 
   return (
@@ -719,7 +718,6 @@ function UsersSection() {
       return toast.danger(
         "Username and a password of at least 8 characters are required",
       );
-    saving.set(true);
     const u = await attempt(
       () =>
         api.createUser({
@@ -730,8 +728,8 @@ function UsersSection() {
         }),
       "Could not create user",
       "User created",
+      saving,
     );
-    saving.set(false);
     if (!u) return;
     list.update((l) => [...(l ?? []), u]);
     open.set(false);
@@ -773,13 +771,12 @@ function UsersSection() {
       editOpen.set(false);
       return;
     }
-    editSaving.set(true);
     const updated = await attempt(
       () => api.updateUser(u.id, body),
       "Could not update user",
       body.password ? "User updated, password reset" : "User updated",
+      editSaving,
     );
-    editSaving.set(false);
     if (!updated) return;
     list.update((l) =>
       (l ?? []).map((x) => (x.id === updated.id ? updated : x)),
@@ -1040,9 +1037,7 @@ function TokensSection() {
   const create = async () => {
     const n = newName().trim();
     if (!n) return;
-    creating.set(true);
-    const t = await attempt(() => api.createToken(n), "Could not create token");
-    creating.set(false);
+    const t = await attempt(() => api.createToken(n), "Could not create token", undefined, creating);
     if (!t) return;
     newName.set("");
     created.set({ name: t.name, token: t.token });
@@ -1059,13 +1054,12 @@ function TokensSection() {
       danger: true,
     });
     if (!yes) return;
-    revokingAll.set(true);
     const ok = await attempt(
       () => api.revokeAllTokens(),
       "Could not sign out other sessions",
       "Other sessions signed out",
+      revokingAll,
     );
-    revokingAll.set(false);
     if (ok) void load();
   };
 
@@ -1955,9 +1949,7 @@ function SystemSection() {
   });
 
   const backup = async () => {
-    downloading.set(true);
-    await attempt(() => downloadBackup(), "Backup failed", "Backup downloaded");
-    downloading.set(false);
+    await attempt(() => downloadBackup(), "Backup failed", "Backup downloaded", downloading);
   };
 
   const restart = async () => {

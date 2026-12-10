@@ -7,9 +7,8 @@ import { Button } from "@rivetjs/ui/button";
 import { Switch } from "@rivetjs/ui/switch";
 import { toast } from "@rivetjs/ui/toast";
 import { Car, Plus, Trash2 } from "lucide";
-import { errorMessage } from "../../api/client.ts";
 import { getSmartCharging, removeSmartCharging, setSmartCharging, type SmartCharger, type SmartChargerView } from "../../api/smartCharge.ts";
-import { entityName, isAdmin } from "../../api/store.ts";
+import { attempt, entityName, isAdmin } from "../../api/store.ts";
 import { allStates } from "../../api/ws.ts";
 import { formatNumber } from "../../lib/format.ts";
 import { Panel, SectionTitle } from "../common.tsx";
@@ -52,22 +51,18 @@ export function SmartCharging() {
     };
   });
   const save = async (data: Partial<SmartCharger> & { switch: string }, done?: string) => {
-    try {
+    await attempt(async () => {
       await setSmartCharging(data);
       if (done) toast.success(done);
       await load();
-    } catch (err) {
-      toast.danger("Could not save smart charging", { description: errorMessage(err) });
-    }
+    }, "Could not save smart charging");
   };
   const remove = async (c: SmartCharger) => {
-    try {
+    await attempt(async () => {
       await removeSmartCharging(c.switch);
       toast(`${c.name}: smart charging off`, { description: "The charger charges as soon as the car is plugged in again." });
       await load();
-    } catch (err) {
-      toast.danger("Could not remove smart charging", { description: errorMessage(err) });
-    }
+    }, "Could not remove smart charging");
   };
   return (
     <Show when={(views()?.length ?? 0) > 0 || (isAdmin() && candidates(views() ?? []).length > 0)}>
