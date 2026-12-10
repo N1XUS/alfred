@@ -62,6 +62,7 @@ import type {
   SystemInfo,
   TokenInfo,
   Trace,
+  Role,
   User,
 } from "./types.ts";
 
@@ -233,8 +234,10 @@ export const api = {
   revokeAllTokens: () => request<Dict>("auth/revoke_all", { method: "POST" }),
   deleteToken: (id: string) => request<Dict>(`auth/tokens/${enc(id)}`, { method: "DELETE" }),
   users: () => request<User[]>("users"),
-  createUser: (body: { username: string; password: string; name: string; is_admin: boolean }) => request<User>("users", { method: "POST", body }),
-  updateUser: (id: string, body: { name?: string; is_admin?: boolean; password?: string }) => request<User>(`users/${enc(id)}`, { method: "PUT", body }),
+  createUser: (body: { username: string; password: string; name: string; role: Role }) => request<User>("users", { method: "POST", body }),
+  updateUser: (id: string, body: { name?: string; role?: Role; password?: string }) => request<User>(`users/${enc(id)}`, { method: "PUT", body }),
+  /** Owner only: `id` (an admin) becomes the owner, the caller an admin. */
+  transferOwnership: (id: string) => request<User>(`users/${enc(id)}/transfer_ownership`, { method: "POST" }),
   deleteUser: (id: string) => request<Dict>(`users/${enc(id)}`, { method: "DELETE" }),
 
   // core

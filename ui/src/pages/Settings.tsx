@@ -4,7 +4,7 @@ import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, lazyComponent } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { ChevronLeft, ChevronRight } from "lucide";
-import { user } from "../api/store.ts";
+import { isAdmin, user } from "../api/store.ts";
 import { lazyOptions, Loading, PageHeader } from "../components/common.tsx";
 import { chunkLoaded } from "../lib/chunks.ts";
 import { SecuritySection } from "../components/SecuritySection.tsx";
@@ -16,7 +16,7 @@ import { AiSection } from "./settings/Ai.tsx";
 import { RemoteSection } from "./settings/Remote.tsx";
 import { SystemSection } from "./settings/System.tsx";
 import { AdminOnly } from "./settings/AdminOnly.tsx";
-import { GROUPS, SECTIONS, type SectionId } from "./settings/sections.ts";
+import { sectionGroups, type SectionId } from "./settings/sections.ts";
 
 const VoiceSection = lazyComponent(
   () => import("./Voice.tsx"),
@@ -31,10 +31,13 @@ const ImportSection = lazyComponent(
 );
 
 export function Settings(props: { tab?: string }) {
+  // Members, restricted users and guests see their own account only.
+  const GROUPS = sectionGroups(untrack(isAdmin));
+  const SECTIONS = GROUPS.flatMap((g) => g.items);
   const valid = (k?: string): k is SectionId =>
     SECTIONS.some((t) => t.id === k);
   const tab = signal<SectionId>(
-    untrack(() => (valid(props.tab) ? props.tab : "general")),
+    untrack(() => (valid(props.tab) ? props.tab : SECTIONS[0].id)),
   );
   // On phones, /settings without a section shows the section list; picking one drills in.
   const picked = signal(untrack(() => valid(props.tab)));

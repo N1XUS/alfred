@@ -4,13 +4,34 @@ export type Dict = Record<string, unknown>;
 
 // ---------- Auth ----------
 
+/** Who a user is to the hub (docs/api.md, "Users and roles"). */
+export type Role = "owner" | "admin" | "member" | "restricted" | "guest";
+
+/** What a member / restricted user / guest may see and control; admins and the owner ignore it. */
+export interface Scope {
+  all?: boolean;
+  areas?: string[];
+  floors?: string[];
+  entities?: string[];
+  deny?: string[];
+  /** Sensitive domains this user may operate (lock, alarm_control_panel, cover, camera…). */
+  sensitive?: string[];
+  view_only?: string[];
+}
+
 export interface User {
   id: string;
   username: string;
   name: string;
+  /** Missing only from hubs older than user roles. */
+  role?: Role;
+  /** Derived from `role` (owner/admin); kept for older clients. */
   is_admin: boolean;
+  scope?: Scope;
   /** Two-factor sign-in is on. */
   mfa?: boolean;
+  /** `GET /api/auth/me` only. */
+  capabilities?: { configure: boolean; admin: boolean; approve: boolean; owner: boolean; sensitive: boolean; all_entities: boolean };
 }
 
 export interface AuthResponse {

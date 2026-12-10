@@ -24,6 +24,8 @@ export interface NavItem {
   icon: IconData;
   href: string;
   badge?: () => number;
+  /** Only for the owner and admins (the hub refuses the rest anyway). */
+  admin?: boolean;
 }
 
 /** Every legacy page: reachable, but folded under one "Advanced" entry. */
@@ -43,19 +45,24 @@ export const ADVANCED_GROUPS: { label: string; items: NavItem[] }[] = [
     items: [
       { id: "automations", label: "Automations", icon: Workflow, href: "#/automations" },
       { id: "scripts", label: "Scripts & scenes", icon: ScrollText, href: "#/scripts" },
-      { id: "blueprints", label: "Blueprints", icon: LayoutTemplate, href: "#/blueprints" },
+      { id: "blueprints", label: "Blueprints", icon: LayoutTemplate, href: "#/blueprints", admin: true },
     ],
   },
   {
     label: "Devices",
     items: [
       { id: "entities", label: "Entities", icon: Shapes, href: "#/entities" },
-      { id: "integrations", label: "Integrations", icon: Puzzle, href: "#/integrations", badge: () => discoveredCount() },
-      { id: "zigbee", label: "Zigbee", icon: RadioTower, href: "#/zigbee" },
-      { id: "bluetooth", label: "Bluetooth", icon: Bluetooth, href: "#/bluetooth" },
-      { id: "wifi-sensing", label: "Wi-Fi sensing", icon: Wifi, href: "#/wifi-sensing" },
+      { id: "integrations", label: "Integrations", icon: Puzzle, href: "#/integrations", badge: () => discoveredCount(), admin: true },
+      { id: "zigbee", label: "Zigbee", icon: RadioTower, href: "#/zigbee", admin: true },
+      { id: "bluetooth", label: "Bluetooth", icon: Bluetooth, href: "#/bluetooth", admin: true },
+      { id: "wifi-sensing", label: "Wi-Fi sensing", icon: Wifi, href: "#/wifi-sensing", admin: true },
       { id: "ai-mcp", label: "AI & MCP", icon: Sparkles, href: "#/ai-mcp" },
     ],
   },
 ];
 export const ADVANCED = ADVANCED_GROUPS.flatMap((g) => g.items);
+
+/** The groups a user sees: admin-only pages hidden from members, restricted users and guests. */
+export function advancedGroups(admin: boolean): { label: string; items: NavItem[] }[] {
+  return ADVANCED_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => admin || !i.admin) })).filter((g) => g.items.length > 0);
+}

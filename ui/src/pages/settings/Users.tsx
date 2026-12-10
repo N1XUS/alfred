@@ -1,4 +1,4 @@
-// Settings › Users: who can sign in, admin flag, password and two-factor reset.
+// Settings › Users: who can sign in, their role, password and two-factor reset, ownership transfer.
 import { Icon } from "@rivetjs/kit/icon";
 import { Tip } from "../../components/Tip.tsx";
 import { signal, untrack } from "@rivetjs/reactivity";
@@ -6,16 +6,38 @@ import { For } from "@rivetjs/runtime/dom";
 import { Avatar } from "@rivetjs/ui/avatar";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
-import { Switch } from "@rivetjs/ui/switch";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
-import { Pencil, Plus, ShieldCheck, ShieldOff, Trash2 } from "lucide";
+import { Crown, Pencil, Plus, ShieldCheck, ShieldOff, Trash2 } from "lucide";
 import { api } from "../../api/client.ts";
-import { attempt, isAdmin, user } from "../../api/store.ts";
-import type { User } from "../../api/types.ts";
+import { attempt, isAdmin, isAdminRole, isOwner, ROLE_LABEL, user } from "../../api/store.ts";
+import type { Role, User } from "../../api/types.ts";
+import { Pick } from "../../components/Pick.tsx";
 import { FIELD, Loaded, useLoad, FormDialog } from "../../components/common.tsx";
 import { confirm } from "../../components/confirm.tsx";
 import { AdminOnly } from "./AdminOnly.tsx";
+
+const ROLE_HINT: Record<Role, string> = {
+  owner: "Everything, including admins and ownership.",
+  admin: "Settings, integrations, users (not the owner or other admins).",
+  member: "Sees and controls the home; locks, alarm and garage doors only when granted.",
+  restricted: "Only the rooms and devices given to them (through the API for now); never locks or cameras.",
+  guest: "Like restricted, for a limited time.",
+};
+
+const roleOf = (u: User): Role => u.role ?? (u.is_admin ? "admin" : "member");
+
+/** Roles the signed-in user may hand out (guests need an end date: phase 2). */
+function assignable(): { value: string; label: string }[] {
+  const roles: Role[] = isOwner() ? ["admin", "member", "restricted"] : ["member", "restricted"];
+  return roles.map((r) => ({ value: r, label: ROLE_LABEL[r] }));
+}
+
+/** The hub's rule: the owner manages everyone; admins manage members and below, and themselves. */
+function canManage(u: User): boolean {
+  if (isOwner()) return true;
+  return u.id === user()?.id || !isAdminRole(roleOf(u));
+}
 
 export function UsersSection() {
   const loader = useLoad(async (): Promise<User[]> => (untrack(isAdmin) ? api.users() : []));
@@ -24,7 +46,7 @@ export function UsersSection() {
   const username = signal("");
   const name = signal("");
   const password = signal("");
-  const admin = signal(false);
+  const newRole = signal<string>("member");
   const saving = signal(false);
 
   const create = async () => {
@@ -38,7 +60,7 @@ export function UsersSection() {
           username: username().trim(),
           name: name().trim() || username().trim(),
           password: password(),
-          is_admin: admin(),
+          role: newRole() as Role,
         }),
       "Could not create user",
       "User created",
@@ -50,21 +72,21 @@ export function UsersSection() {
     username.set("");
     name.set("");
     password.set("");
-    admin.set(false);
+    newRole.set("member");
   };
 
-  // Edit dialog (rename, admin flag, password reset)
+  // Edit dialog (rename, role, password reset, ownership)
   const editOpen = signal(false);
   const editing = signal<User | null>(null);
   const editName = signal("");
-  const editAdmin = signal(false);
+  const editRole = signal<string>("member");
   const editPassword = signal("");
   const editSaving = signal(false);
 
   const startEdit = (u: User) => {
     editing.set(u);
     editName.set(u.name);
-    editAdmin.set(u.is_admin);
+    editRole.set(roleOf(u));
     editPassword.set("");
     editOpen.set(true);
   };
@@ -72,10 +94,10 @@ export function UsersSection() {
   const saveEdit = async () => {
     const u = editing();
     if (!u) return;
-    const body: { name?: string; is_admin?: boolean; password?: string } = {};
+    const body: { name?: string; role?: Role; password?: string } = {};
     if (editName().trim() && editName().trim() !== u.name)
       body.name = editName().trim();
-    if (editAdmin() !== u.is_admin) body.is_admin = editAdmin();
+    if (editRole() !== roleOf(u)) body.role = editRole() as Role;
     if (editPassword()) {
       if (editPassword().length < 8)
         return toast.danger("The new password needs at least 8 characters");
@@ -117,6 +139,35 @@ export function UsersSection() {
     const updated = { ...u, mfa: false };
     editing.set(updated);
     list.update((l) => (l ?? []).map((x) => (x.id === u.id ? updated : x)));
+  };
+
+  const transfer = async () => {
+    const u = editing();
+    if (!u) return;
+    const yes = await confirm({
+      title: `Make ${u.name || u.username} the owner?`,
+      body: "They get full control, including over you: you become an admin. Only they can give ownership back.",
+      confirmLabel: "Transfer ownership",
+    });
+    if (!yes) return;
+    const updated = await attempt(
+      () => api.transferOwnership(u.id),
+      "Could not transfer ownership",
+      "Ownership transferred",
+    );
+    if (!updated) return;
+    const me = user();
+    list.update((l) =>
+      (l ?? []).map((x) =>
+        x.id === updated.id
+          ? updated
+          : x.id === me?.id
+            ? { ...x, role: "admin" as Role, is_admin: true }
+            : x,
+      ),
+    );
+    if (me) user.set({ ...me, role: "admin", is_admin: true });
+    editOpen.set(false);
   };
 
   const remove = async (u: User) => {
@@ -176,9 +227,13 @@ export function UsersSection() {
                       />
                     </Tip>
                   )}
-                  {u().is_admin && (
-                    <Chip size="sm" variant="soft" color="accent">
-                      Admin
+                  {roleOf(u()) !== "member" && (
+                    <Chip
+                      size="sm"
+                      variant="soft"
+                      color={isAdminRole(roleOf(u())) ? "accent" : "default"}
+                    >
+                      {ROLE_LABEL[roleOf(u())]}
                     </Chip>
                   )}
                   <Tip label="Edit user">
@@ -187,6 +242,7 @@ export function UsersSection() {
                       size="sm"
                       variant="ghost"
                       aria-label={`Edit ${u().username}`}
+                      isDisabled={!canManage(u())}
                       onPress={() => startEdit(u())}
                     >
                       <Icon icon={Pencil} size={14} />
@@ -198,7 +254,11 @@ export function UsersSection() {
                       size="sm"
                       variant="ghost"
                       aria-label={`Delete ${u().username}`}
-                      isDisabled={u().id === user()?.id}
+                      isDisabled={
+                        u().id === user()?.id ||
+                        roleOf(u()) === "owner" ||
+                        !canManage(u())
+                      }
                       onPress={() => remove(u())}
                     >
                       <Icon icon={Trash2} size={14} />
@@ -224,14 +284,33 @@ export function UsersSection() {
             value={editName}
             autoComplete="off"
           />
-          <Switch isSelected={editAdmin} label="Administrator" />
-          {editing()?.id === user()?.id &&
-            editing()?.is_admin &&
-            !editAdmin() && (
-              <p class="-mt-2 text-xs text-warning">
-                You will lose access to admin settings. The hub refuses this
-                if you are the last admin.
-              </p>
+          {editing() && roleOf(editing()!) === "owner" ? (
+            <p class="text-sm text-muted">
+              Owner. {ROLE_HINT.owner}
+            </p>
+          ) : editing()?.id === user()?.id ? (
+            <p class="text-sm text-muted">
+              {ROLE_LABEL[roleOf(editing()!)]}. Someone else changes your role.
+            </p>
+          ) : (
+            <Pick
+              label="Role"
+              items={assignable()}
+              value={editRole}
+              description={ROLE_HINT[editRole() as Role]}
+            />
+          )}
+          {isOwner() &&
+            editing() &&
+            roleOf(editing()!) === "admin" &&
+            editRole() === "admin" && (
+              <div class="flex items-center justify-between gap-3 rounded-xl bg-default px-3 py-2">
+                <p class="text-sm">Hand the hub over to this admin</p>
+                <Button size="sm" variant="secondary" onPress={transfer}>
+                  <Icon icon={Crown} size={14} />
+                  Make owner
+                </Button>
+              </div>
             )}
           <TextField
             variant={FIELD}
@@ -284,7 +363,12 @@ export function UsersSection() {
             autoComplete="new-password"
             description="At least 8 characters."
           />
-          <Switch isSelected={admin} label="Administrator" />
+          <Pick
+            label="Role"
+            items={assignable()}
+            value={newRole}
+            description={ROLE_HINT[newRole() as Role]}
+          />
           <button type="submit" class="hidden" />
         </form>
       </FormDialog>

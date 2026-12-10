@@ -2,11 +2,11 @@
 // automations / scripts / scenes as entities, pages, settings sections, a few commands). Ranked by lib/search.ts.
 // No backend call (v2: `/api/search` for bodies / logbook).
 import { house } from "../api/house.ts";
-import { areaById, areas, domainOf, entityAreaId, entityName } from "../api/store.ts";
+import { areaById, areas, domainOf, entityAreaId, entityName, isAdmin } from "../api/store.ts";
 import { allStates } from "../api/ws.ts";
-import { ADVANCED_GROUPS } from "./nav.ts";
+import { advancedGroups } from "./nav.ts";
 import type { SearchDoc } from "./search.ts";
-import { SECTIONS } from "../pages/settings/sections.ts";
+import { sectionGroups } from "../pages/settings/sections.ts";
 
 export function searchDocs(): SearchDoc[] {
   const byArea = areaById();
@@ -38,9 +38,10 @@ export function searchDocs(): SearchDoc[] {
   }
   out.push({ id: "page:home", group: "Pages", label: "Home", terms: ["home", "house"], action: { kind: "route", path: "/" } });
   out.push({ id: "page:assistant", group: "Pages", label: "Chats", detail: "Conversations with Alfred", terms: ["chats", "conversations", "assistant", "history"], action: { kind: "route", path: "/assistant" } });
-  for (const g of ADVANCED_GROUPS)
+  const admin = isAdmin();
+  for (const g of advancedGroups(admin))
     for (const p of g.items) out.push({ id: `page:${p.id}`, group: "Pages", label: p.label, detail: `Advanced · ${g.label}`, terms: [p.label, p.id], action: { kind: "route", path: p.href.replace(/^#/, "") } });
   out.push({ id: "page:settings", group: "Pages", label: "Settings", terms: ["settings", "preferences"], action: { kind: "route", path: "/settings" } });
-  for (const s of SECTIONS) out.push({ id: `settings:${s.id}`, group: "Settings", label: s.label, detail: s.hint, terms: [s.label, s.hint], action: { kind: "route", path: `/settings/${s.id}` } });
+  for (const s of sectionGroups(admin).flatMap((g) => g.items)) out.push({ id: `settings:${s.id}`, group: "Settings", label: s.label, detail: s.hint, terms: [s.label, s.hint], action: { kind: "route", path: `/settings/${s.id}` } });
   return out;
 }

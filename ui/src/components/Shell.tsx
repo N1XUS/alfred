@@ -14,13 +14,13 @@ import { Button } from "@rivetjs/ui/button";
 import { Bell, Check, ChevronRight, ChevronsUpDown, House, LogOut, MessagesSquare, Monitor, Moon, Search, Settings, SquarePen, Sun, Wrench } from "lucide";
 import { heating } from "../api/heating.ts";
 import { house, loadHouse } from "../api/house.ts";
-import { config, displayName, isAdmin, logout, user } from "../api/store.ts";
+import { config, displayName, isAdmin, logout, role, ROLE_LABEL } from "../api/store.ts";
 import { connection } from "../api/ws.ts";
 import { activeId, conversations, loadConversations, newChat } from "../lib/chat.ts";
 import { chunkLoaded } from "../lib/chunks.ts";
 import type { IconData } from "../lib/icons.ts";
 import { inboxCount, inboxMounted, openInbox, refreshNotifications } from "../lib/inbox.ts";
-import { ADVANCED, ADVANCED_GROUPS } from "../lib/nav.ts";
+import { ADVANCED, advancedGroups } from "../lib/nav.ts";
 import { refreshRepairs } from "../lib/repairs.ts";
 import { searchInstant, searchOpen } from "../lib/search.ts";
 import { setTheme, theme, type ThemeChoice } from "../lib/theme.ts";
@@ -169,7 +169,8 @@ function RoomsNav() {
 
 function AdvancedNav() {
   const sb = useSidebar();
-  const total = computed(() => ADVANCED.reduce((n, i) => n + (i.badge?.() ?? 0), 0));
+  const groups = computed(() => advancedGroups(isAdmin()));
+  const total = computed(() => groups().reduce((n, g) => g.items.reduce((m, i) => m + (i.badge?.() ?? 0), n), 0));
   return (
     <Sidebar.Group class="mt-auto">
       <Sidebar.Menu>
@@ -181,7 +182,7 @@ function AdvancedNav() {
             <Sidebar.MenuIndicator />
           </Sidebar.MenuTrigger>
           <Sidebar.MenuSub>
-            {ADVANCED_GROUPS.map((g) => (
+            {groups().map((g) => (
               <>
                 <li role="presentation" class="shell-subhead">
                   {g.label}
@@ -216,7 +217,7 @@ function AccountMenu() {
   const name = computed(() => displayName() || "Account");
   const status = computed(() => (connection() === "connected" ? "success" : connection() === "auth_failed" ? "danger" : "warning"));
   const statusText = computed(() =>
-    connection() === "connected" ? `${user()?.is_admin ? "Owner" : "Member"} · ${hubName()}` : connection() === "auth_failed" ? "Signed out" : "Reconnecting…",
+    connection() === "connected" ? `${ROLE_LABEL[role()]} · ${hubName()}` : connection() === "auth_failed" ? "Signed out" : "Reconnecting…",
   );
   const themeItem = (id: ThemeChoice, label: string, icon: IconData) => (
     <Dropdown.Item id={`theme:${id}`} textValue={`${label} theme`}>

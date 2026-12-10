@@ -3,7 +3,7 @@ import { computed, signal, type Signal } from "@rivetjs/reactivity";
 import { toast } from "@rivetjs/ui/toast";
 import { api, errorMessage, onUnauthorized, setToken, token } from "./client.ts";
 import { applyStates, entity, onAuthFailed, start as startSocket, stop as stopSocket } from "./ws.ts";
-import type { Area, Config, Device, Dict, EntityEntry, State, User } from "./types.ts";
+import type { Area, Config, Device, Dict, EntityEntry, Role, State, User } from "./types.ts";
 
 type BootStatus = "loading" | "onboarding" | "login" | "ready" | "offline";
 
@@ -39,7 +39,26 @@ const deviceById = computed(() => {
   return m;
 });
 
-export const isAdmin = computed(() => !!user()?.is_admin);
+/** The signed-in user's role (hubs before roles: from `is_admin`). */
+export const role = computed<Role>(() => {
+  const u = user();
+  return u?.role ?? (u?.is_admin ? "admin" : "member");
+});
+/** Owner or admin: may change settings, integrations, users. */
+export const isAdmin = computed(() => isAdminRole(role()));
+export const isOwner = computed(() => role() === "owner");
+
+export function isAdminRole(r: Role): boolean {
+  return r === "owner" || r === "admin";
+}
+
+export const ROLE_LABEL: Record<Role, string> = {
+  owner: "Owner",
+  admin: "Admin",
+  member: "Member",
+  restricted: "Restricted",
+  guest: "Guest",
+};
 
 // ---------- helpers ----------
 

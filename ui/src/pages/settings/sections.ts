@@ -15,7 +15,8 @@ export type SectionId =
   | "system";
 export const GROUPS: {
   label: string;
-  items: { id: SectionId; label: string; hint: string; icon: IconData }[];
+  /** `admin`: settings only the owner and admins can change (hidden from everyone else). */
+  items: { id: SectionId; label: string; hint: string; icon: IconData; admin?: boolean }[];
 }[] = [
   {
     label: "Home",
@@ -25,19 +26,21 @@ export const GROUPS: {
         label: "General",
         hint: "Name, location, units, theme",
         icon: House,
+        admin: true,
       },
       {
         id: "areas",
         label: "Areas",
         hint: "Rooms and floors",
         icon: MapPinned,
+        admin: true,
       },
     ],
   },
   {
     label: "People",
     items: [
-      { id: "users", label: "Users", hint: "Who can sign in", icon: Users },
+      { id: "users", label: "Users", hint: "Who can sign in, roles", icon: Users, admin: true },
       {
         id: "tokens",
         label: "Account & tokens",
@@ -55,8 +58,8 @@ export const GROUPS: {
   {
     label: "Assistant",
     items: [
-      { id: "ai", label: "AI", hint: "Provider and model", icon: Sparkles },
-      { id: "voice", label: "Voice", hint: "Speech in and out", icon: Mic },
+      { id: "ai", label: "AI", hint: "Provider and model", icon: Sparkles, admin: true },
+      { id: "voice", label: "Voice", hint: "Speech in and out", icon: Mic, admin: true },
     ],
   },
   {
@@ -67,20 +70,28 @@ export const GROUPS: {
         label: "Remote access",
         hint: "Phones, HTTPS",
         icon: Globe,
+        admin: true,
       },
       {
         id: "import",
         label: "Import",
         hint: "From Home Assistant",
         icon: FileInput,
+        admin: true,
       },
       {
         id: "system",
         label: "System",
         hint: "Updates, backups, restart",
         icon: Server,
+        admin: true,
       },
     ],
   },
 ];
 export const SECTIONS = GROUPS.flatMap((g) => g.items);
+
+/** Sections a user sees: members, restricted users and guests get their own account only. */
+export function sectionGroups(admin: boolean): typeof GROUPS {
+  return GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => admin || !i.admin) })).filter((g) => g.items.length > 0);
+}
