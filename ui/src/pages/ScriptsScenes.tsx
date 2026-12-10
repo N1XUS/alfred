@@ -7,7 +7,6 @@ import { Chip } from "@rivetjs/ui/chip";
 import { Modal } from "@rivetjs/ui/modal";
 import { Pick } from "../components/Pick.tsx";
 import { Tabs } from "@rivetjs/ui/tabs";
-import { TextArea } from "@rivetjs/ui/textarea";
 import { toast } from "@rivetjs/ui/toast";
 import { Camera, Clapperboard, Pencil, Play, Plus, ScrollText, Trash2 } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
@@ -24,6 +23,7 @@ import { describeAction } from "./automationText.ts";
 import { Tip } from "../components/Tip.tsx";
 import { hasFields, ScriptRunDialog } from "../components/ScriptRunDialog.tsx";
 import { RecentRuns } from "../components/TraceTimeline.tsx";
+import { JsonPane, createJsonMode } from "../components/JsonPane.tsx";
 
 type Kind = "scripts" | "scenes";
 type Item = Script | Scene;
@@ -56,8 +56,16 @@ const editorId = signal<string | null>(null);
 const editorDraft = signal<Dict>({});
 const editorTab = signal<string>("visual");
 const editorVersion = signal(0);
-const editorText = signal("");
-const editorError = signal("");
+const json = createJsonMode<Dict>({
+  build: () => cleanStep(editorDraft()),
+  apply: (v) => {
+    editorDraft.set(v);
+    editorVersion.update((n) => n + 1);
+  },
+});
+const editorText = json.text;
+/** JSON parse errors and save-time validation errors. */
+const editorError = json.error;
 const editorSaving = signal(false);
 let onEditorSaved: ((kind: Kind, item: Item, prevId: string | null) => void) | null = null;
 /** The draft as opened: compared with the current one to tell unsaved changes. */
@@ -118,38 +126,18 @@ function validate(v: Dict): Item | null {
   }
 }
 
-function parseEditorText(): Dict | null {
-  try {
-    const v = JSON.parse(editorText()) as Dict;
-    editorError.set("");
-    return v;
-  } catch (err) {
-    editorError.set(errorMessage(err));
-    return null;
-  }
-}
-
 /** The current draft, taking the JSON tab into account. */
 function currentDraft(): Dict | null {
   if (editorTab() !== "json") return cleanStep(editorDraft());
-  const v = parseEditorText();
+  const v = json.parse();
   return v ? cleanStep(v) : null;
 }
 
 function selectEditorTab(key: string | number) {
   const next = String(key);
   if (next === editorTab()) return;
-  if (next === "json") {
-    editorText.set(JSON.stringify(cleanStep(editorDraft()), null, 2));
-  } else {
-    const v = parseEditorText();
-    if (!v) {
-      toast.danger("Fix the JSON first", { description: editorError() });
-      return;
-    }
-    editorDraft.set(v);
-    editorVersion.update((n) => n + 1);
-  }
+  if (next === "json") json.open();
+  else if (!json.leave()) return;
   editorTab.set(next);
 }
 
@@ -493,19 +481,7 @@ function EditorDialog() {
             )}
           </Tabs.Panel>
           <Tabs.Panel id="json" class="pt-4">
-            {() => (
-              <TextArea
-                variant={FIELD}
-                aria-label="JSON"
-                class="min-h-[22rem] w-full font-mono text-xs leading-relaxed"
-                spellCheck={false}
-                value={() => editorText()}
-                onInput={(e) => {
-                  editorText.set(e.currentTarget.value);
-                  parseEditorText();
-                }}
-              />
-            )}
+            {() => <JsonPane mode={json} label="JSON" class="min-h-[22rem]" />}
           </Tabs.Panel>
         </Tabs>
         {editorError() && <p class="mt-2 text-sm text-danger">{editorError()}</p>}

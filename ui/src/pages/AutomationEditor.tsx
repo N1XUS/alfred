@@ -25,6 +25,7 @@ import { NumInput } from "../components/DateTimeInputs.tsx";
 import { dateTime, duration, relativeTime } from "../lib/format.ts";
 import { guardLeave, navigate, route } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
+import { JsonPane, createJsonMode } from "../components/JsonPane.tsx";
 
 const EMPTY: Automation = {
   alias: "",
@@ -64,8 +65,21 @@ export function AutomationEditor(props: { id: string | null }) {
   const version = signal(0);
 
   const tab = signal<string>(q.get("tab") === "traces" && props.id ? "traces" : "visual");
-  const jsonText = signal("");
-  const jsonError = signal("");
+  const json = createJsonMode<Automation>({
+    build: () => {
+      const { id: _id, ...rest } = build();
+      return rest;
+    },
+    apply: (parsed) => loadInto({ ...parsed, last_triggered: lastTriggered() }),
+    validate: (raw) => {
+      const v = raw as Automation;
+      if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("The automation must be a JSON object.");
+      for (const k of ["triggers", "conditions", "actions"] as const) {
+        if (v[k] !== undefined && !Array.isArray(v[k])) throw new Error(`"${k}" must be an array.`);
+      }
+      return { ...EMPTY, ...v };
+    },
+  });
 
   const aiOpen = signal(q.get("ai") === "1");
   const aiPrompt = signal("");
@@ -185,15 +199,14 @@ export function AutomationEditor(props: { id: string | null }) {
   // ---------- unsaved changes ----------
   /** `build()` as loaded / last saved; null until loaded (nothing to lose yet). */
   let base: string | null = null;
-  /** JSON tab text as it was when the tab opened (edits there reach `build()` only when the tab is left). */
-  let jsonBase = "";
   const markClean = () => {
     base = JSON.stringify(build());
-    jsonBase = jsonText();
+    // JSON tab edits reach `build()` only when the tab is left: count them as changes until then.
+    json.markClean();
   };
   const isDirty = (): boolean => {
     if (base === null) return false;
-    if (tab() === "json" && jsonText() !== jsonBase) return true;
+    if (tab() === "json" && json.edited()) return true;
     return JSON.stringify(build()) !== base;
   };
   const confirmDiscard = () =>
@@ -249,51 +262,17 @@ export function AutomationEditor(props: { id: string | null }) {
     untrack(() => void fetchAutomation());
   });
 
-  const parseJson = (): Automation | null => {
-    try {
-      const v = JSON.parse(jsonText()) as Automation;
-      if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("The automation must be a JSON object.");
-      for (const k of ["triggers", "conditions", "actions"] as const) {
-        if (v[k] !== undefined && !Array.isArray(v[k])) throw new Error(`"${k}" must be an array.`);
-      }
-      jsonError.set("");
-      return { ...EMPTY, ...v };
-    } catch (err) {
-      jsonError.set(errorMessage(err));
-      return null;
-    }
-  };
-
   const selectTab = (key: string | number) => {
     const next = String(key);
     const prev = tab();
     if (prev === next) return;
-    if (next === "json") {
-      const { id: _id, ...rest } = build();
-      jsonText.set(JSON.stringify(rest, null, 2));
-      jsonBase = jsonText();
-      jsonError.set("");
-    }
-    if (prev === "json") {
-      const parsed = parseJson();
-      if (!parsed) {
-        toast.danger("Fix the JSON first", { description: jsonError() });
-        return;
-      }
-      loadInto({ ...parsed, last_triggered: lastTriggered() });
-    }
+    if (next === "json") json.open();
+    if (prev === "json" && !json.leave()) return;
     tab.set(next);
   };
 
   const save = async () => {
-    if (tab() === "json") {
-      const parsed = parseJson();
-      if (!parsed) {
-        toast.danger("Invalid JSON", { description: jsonError() });
-        return;
-      }
-      loadInto({ ...parsed, last_triggered: lastTriggered() });
-    }
+    if (tab() === "json" && !json.leave("Invalid JSON")) return;
     const a = build();
     if (!a.alias) {
       toast.danger("Give the automation a name");
@@ -419,11 +398,7 @@ export function AutomationEditor(props: { id: string | null }) {
         id: undefined,
         last_triggered: lastTriggered(),
       });
-      if (tab() === "json") {
-        const { id: _id, ...rest } = build();
-        jsonText.set(JSON.stringify(rest, null, 2));
-        jsonBase = jsonText();
-      }
+      if (tab() === "json") json.open();
       aiExplanation.set(draft.explanation || "Draft loaded. Review it, then save.");
     } catch (err) {
       toast.danger("The assistant could not draft this", {
@@ -605,26 +580,7 @@ export function AutomationEditor(props: { id: string | null }) {
                 )}
               </Tabs.Panel>
               <Tabs.Panel id="json" class="pt-5">
-                {() => (
-                  <div class="flex flex-col gap-3">
-                    <TextArea
-                      variant={FIELD}
-                      aria-label="Automation JSON"
-                      class="min-h-[28rem] w-full font-mono text-xs leading-relaxed"
-                      spellCheck={false}
-                      value={() => jsonText()}
-                      onInput={(e) => {
-                        jsonText.set(e.currentTarget.value);
-                        parseJson();
-                      }}
-                    />
-                    {jsonError() ? (
-                      <p class="text-sm text-danger">{jsonError()}</p>
-                    ) : (
-                      <p class="text-xs text-muted">Valid JSON. Switching back to Visual applies these changes.</p>
-                    )}
-                  </div>
-                )}
+                {() => <JsonPane mode={json} label="Automation JSON" class="min-h-[28rem]" status="Valid JSON. Switching back to Visual applies these changes." />}
               </Tabs.Panel>
               {props.id ? (
                 <Tabs.Panel id="traces" class="pt-5">
