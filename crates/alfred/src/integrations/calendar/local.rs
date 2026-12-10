@@ -25,7 +25,8 @@ impl Integration for LocalCalendar {
             "required": ["name"],
             "properties": {
                 "name": { "type": "string", "title": "Name", "default": "Home" },
-                "icon": { "type": "string", "title": "Icon" }
+                "icon": { "type": "string", "title": "Icon" },
+                "color": { "type": "string", "title": "Colour", "description": "Hex colour in the calendar view, e.g. #3b82f6 (empty = automatic)" }
             }
         })
     }

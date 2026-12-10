@@ -11,6 +11,7 @@ mod heating;
 mod homekit;
 mod house;
 mod brief;
+mod calendar;
 mod interview;
 mod media;
 mod notifications;
@@ -112,6 +113,7 @@ pub fn router(state: AppState) -> axum::Router {
         .merge(house::routes())
         .merge(interview::routes())
         .merge(brief::routes())
+        .merge(calendar::routes())
         .merge(media::routes())
         .merge(notifications::routes())
         .merge(oauth2::routes())

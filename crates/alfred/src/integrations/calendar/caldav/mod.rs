@@ -42,6 +42,7 @@ impl Integration for CalDav {
             "properties": {
                 "name": { "type": "string", "title": "Name" },
                 "icon": { "type": "string", "title": "Icon" },
+                "color": { "type": "string", "title": "Colour", "description": "Hex colour in the calendar view, e.g. #3b82f6 (empty = automatic)" },
                 "url": { "type": "string", "title": "Server or calendar address", "format": "uri", "description": "e.g. https://cloud.example.com/remote.php/dav, https://caldav.icloud.com" },
                 "username": { "type": "string", "title": "User name" },
                 "password": { "type": "string", "title": "Password", "format": "password", "description": "Use an app password where the service offers one (iCloud, Fastmail, Nextcloud)" },

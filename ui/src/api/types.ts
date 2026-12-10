@@ -1080,3 +1080,26 @@ export interface RepairsReport {
   ignored: number;
   resolved?: boolean;
 }
+
+/** One event of `GET /api/calendars` (the `calendar.get_events` shape): all-day values are `YYYY-MM-DD`, end exclusive. */
+export interface CalendarEventWire {
+  uid: string;
+  summary: string;
+  start: string;
+  end: string;
+  description?: string;
+  location?: string;
+  rrule?: string;
+}
+
+/** A calendar the user can see (`GET /api/calendars`); `events` / `error` only with a window. */
+export interface CalendarInfo {
+  entity_id: string;
+  name: string;
+  icon?: string;
+  color?: string;
+  /** The calendar takes writes and the user may control it. */
+  writable: boolean;
+  events?: CalendarEventWire[];
+  error?: string;
+}

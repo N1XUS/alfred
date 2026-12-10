@@ -427,6 +427,13 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
 - Services (HA names): `persistent_notification.create {message, title?, notification_id?, link?}` → `{notification_id}`, `.dismiss {notification_id}`, `.dismiss_all`, `.mark_read {notification_id?}` (all without id); `notify.persistent_notification`, `notify.notify`, `notify.send_message` → `notify.alfred_ui` and hub-internal `hub.notify()` all feed the store
 - AI tools: `list_notifications` (read), `dismiss_notification {notification_id | all}` (control)
 
+### Calendars (calendar view; any signed-in user)
+
+- `GET /api/calendars[?start=…&end=…][&entity_id=a,b]` → `[{ entity_id, name, icon?, color?, writable, events?, error? }]` sorted by name: calendars the caller can **view**. `writable` = the calendar supports writes and the caller may control it. `color` = entry option `color` (`#rrggbb`), absent → the UI picks one.
+- With `start` + `end` (RFC 3339 or local `YYYY-MM-DD HH:MM`, house time zone; ≤ 100 days; else 400) each row has `events` (`calendar.get_events` shape: `{uid, summary, start, end, description?, location?, rrule?}`, all-day = `YYYY-MM-DD`, end exclusive). View-only users get events too. A failing calendar gets `error` + empty `events`; the rest still answer.
+- Writes: `calendar.create_event` / `update_event` / `delete_event` via `POST /api/services/calendar/…` (control permission). `calendar.get_events` also takes several `entity_id`s (response keyed per entity).
+- Calendar entity attributes added for the view: `writable` (bool), `color` (when set).
+
 ### Heating (see docs/heating.md)
 
 - `GET /api/heating` → full glance status:
