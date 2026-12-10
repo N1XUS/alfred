@@ -777,11 +777,22 @@ async fn integrations(State(s): State<AppState>, _u: CurrentUser) -> Json<Value>
                     v
                 })
                 .collect();
-            json!({ "domain": i.domain(), "name": i.name(), "description": i.description(), "kind": "builtin", "config_schema": schema, "single_instance": i.single_instance(), "scannable": i.can_scan(), "configured": !es.is_empty(), "oauth2": oauth, "entries": es })
+            json!({ "domain": i.domain(), "name": i.name(), "description": i.description(), "kind": "builtin", "config_schema": schema, "single_instance": i.single_instance(), "scannable": i.can_scan(), "config_flow": i.config_flow(), "configured": !es.is_empty(), "oauth2": oauth, "entries": es })
         })
         .collect();
     for p in plugin_list(&s) {
-        out.push(json!({ "domain": p.id, "name": p.name, "description": p.description, "kind": "plugin", "config_schema": p.config_schema, "configured": true, "entries": [], "plugin": p }));
+        // SDK v2 multi-entry plugins list their config entries like built-ins.
+        let es: Vec<Value> = if p.multi_entry {
+            s.plugins.entries_of(&p.domain).iter().map(|e| {
+                let mut st = s.plugins.entry_status(e);
+                super::redact_options(&mut st.entry.options, p.config_schema.as_ref());
+                json!(st)
+            }).collect()
+        } else {
+            vec![]
+        };
+        let domain = if p.multi_entry { p.domain.clone() } else { p.id.clone() };
+        out.push(json!({ "domain": domain, "name": p.name, "description": p.description, "kind": "plugin", "config_schema": p.config_schema, "configured": true, "config_flow": p.multi_entry, "multi_entry": p.multi_entry, "entries": es, "plugin": p }));
     }
     Json(json!(out))
 }

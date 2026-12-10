@@ -204,6 +204,16 @@ pub trait Integration: Send + Sync + 'static {
     fn oauth2(&self) -> Option<oauth2::Spec> {
         None
     }
+    /// Brings its own multi-step setup flow ([`Integration::flow_step`]); else
+    /// the default flow is one form from [`Integration::config_schema`].
+    fn config_flow(&self) -> bool {
+        false
+    }
+    /// One step of the setup flow (`step_id` `user` first; `input` is `None`
+    /// when the step is shown, `Some` when it is submitted). See [`crate::flows`].
+    async fn flow_step(&self, ctx: &mut crate::flows::FlowCtx, step_id: &str, input: Option<Map<String, Value>>) -> Result<crate::flows::FlowResult> {
+        crate::flows::default_step(&self.config_schema(), self.name(), ctx, step_id, input)
+    }
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()>;
 }
 
@@ -355,7 +365,7 @@ impl Misses {
 
 /// Back-off between automatic retries of an entry that failed to set up
 /// (device or router still booting after a power cut, cloud briefly down…).
-const RETRY_SECS: [u64; 7] = [30, 60, 120, 300, 600, 900, 1800];
+pub const RETRY_SECS: [u64; 7] = [30, 60, 120, 300, 600, 900, 1800];
 
 /// Setup errors a retry cannot fix: the user must change credentials. Not retried
 /// automatically (repeated bad logins can lock cloud accounts).
@@ -378,6 +388,13 @@ impl IntegrationManager {
 
     pub fn hub(&self) -> &Arc<Hub> {
         &self.hub
+    }
+
+    /// A manager with only the given integrations (tests).
+    #[cfg(test)]
+    pub fn with_integrations(hub: Arc<Hub>, list: Vec<Arc<dyn Integration>>) -> Arc<Self> {
+        let integrations = list.into_iter().map(|i| (i.domain(), i)).collect();
+        Arc::new(Self { hub, integrations, loaded: Mutex::new(HashMap::new()), errors: Mutex::new(HashMap::new()), retries: Mutex::new(HashMap::new()) })
     }
 
     pub fn list(&self) -> Vec<Arc<dyn Integration>> {
@@ -658,6 +675,12 @@ where
     async fn handle_service(&self, hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
         (self.f)(hub, call).await
     }
+}
+
+/// Domains of the built-in integrations (plugins may not take them: native wins).
+pub fn builtin_domains() -> &'static std::collections::HashSet<&'static str> {
+    static D: std::sync::OnceLock<std::collections::HashSet<&'static str>> = std::sync::OnceLock::new();
+    D.get_or_init(|| builtin().iter().map(|i| i.domain()).collect())
 }
 
 pub fn builtin() -> Vec<Arc<dyn Integration>> {

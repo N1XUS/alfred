@@ -5,6 +5,7 @@ mod blueprints;
 mod bluetooth;
 mod camera;
 mod discovery;
+mod flows;
 mod heating;
 mod homekit;
 mod house;
@@ -53,6 +54,8 @@ pub struct App {
     pub remote: Arc<Remote>,
     pub cfg: FileConfig,
     pub discovery: Arc<crate::discovery::Discovery>,
+    /// Setup flows (built-in integrations + plugins).
+    pub flows: Arc<crate::flows::FlowManager>,
 }
 
 impl std::ops::Deref for AppState {
@@ -90,6 +93,7 @@ pub fn router(state: AppState) -> axum::Router {
         .merge(bluetooth::routes())
         .merge(camera::routes())
         .merge(discovery::routes())
+        .merge(flows::routes())
         .merge(heating::routes())
         .merge(homekit::routes())
         .merge(house::routes())

@@ -367,7 +367,7 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
         storage.set("core/initialized", &true)?;
     }
 
-    let state = AppState(Arc::new(App { hub: hub.clone(), engine, integrations: integrations.clone(), plugins: plugins.clone(), store: alfred::plugins::registry::Registry::new(plugins.clone()), ai, auth, remote: remote.clone(), cfg: cfg.clone(), discovery: discovery.clone() }));
+    let state = AppState(Arc::new(App { hub: hub.clone(), engine, integrations: integrations.clone(), plugins: plugins.clone(), store: alfred::plugins::registry::Registry::new(plugins.clone()), ai, auth, remote: remote.clone(), cfg: cfg.clone(), discovery: discovery.clone(), flows: alfred::flows::FlowManager::new(integrations.clone(), plugins.clone()) }));
     let app = alfred::api::router(state);
     let listener = bind(&cfg.http.bind, cfg.http.port).await?;
     let addr = listener.local_addr()?;
