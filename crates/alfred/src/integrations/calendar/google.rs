@@ -67,6 +67,7 @@ impl Integration for GoogleCalendar {
             "type": "object",
             "properties": {
                 "icon": { "type": "string", "title": "Icon" },
+                "color": { "type": "string", "title": "Colour", "description": "Hex colour in the calendar view, e.g. #3b82f6 (empty = automatic)" },
                 "calendar_id": { "type": "string", "title": "Calendar ID", "default": "primary", "description": "\"primary\" or the ID from the calendar's settings (Integrate calendar)" },
                 "refresh_minutes": { "type": "integer", "title": "Refresh every (minutes)", "default": 15, "minimum": 1, "maximum": 1440 }
             }

@@ -32,6 +32,7 @@ impl Integration for IcsCalendar {
             "properties": {
                 "name": { "type": "string", "title": "Name" },
                 "icon": { "type": "string", "title": "Icon" },
+                "color": { "type": "string", "title": "Colour", "description": "Hex colour in the calendar view, e.g. #3b82f6 (empty = automatic)" },
                 "url": { "type": "string", "title": "iCal address", "format": "password", "description": "https://… or webcal://… (for Google: Settings → your calendar → Secret address in iCal format)" },
                 "refresh_minutes": { "type": "integer", "title": "Refresh every (minutes)", "default": 30, "minimum": 5, "maximum": 1440 }
             }

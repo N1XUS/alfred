@@ -12,6 +12,13 @@
 //!   (subscribed iCal URL, e.g. Google's secret address; read-only), `caldav`
 //!   and `google_calendar` (OAuth2, two-way).
 //!
+//! - Extra attributes for the calendar view: `writable` (create / update /
+//!   delete supported) and `color` (`#rrggbb`, from the entry's `color` option;
+//!   absent = the UI picks one).
+//! - `get_events` takes many entities in one call (each answers under its own
+//!   id); `GET /api/calendars` (`api::calendar`) lists the calendars a user can
+//!   see with their events in a window, failures per calendar.
+//!
 //! Automations use the `calendar` trigger (`event: start|end`, `offset`), see
 //! `automation::engine::calendar_listener`.
 
@@ -195,6 +202,19 @@ fn text(d: &Map<String, Value>, k: &str) -> Option<Option<String>> {
     d.get(k).map(|v| v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned))
 }
 
+/// `#rgb` / `#rrggbb` (with or without `#`) → lowercase `#rrggbb`.
+pub fn hex_color(s: &str) -> Option<String> {
+    let h = s.trim().trim_start_matches('#');
+    if !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    match h.len() {
+        6 => Some(format!("#{}", h.to_ascii_lowercase())),
+        3 => Some(format!("#{}", h.chars().flat_map(|c| [c, c]).collect::<String>().to_ascii_lowercase())),
+        _ => None,
+    }
+}
+
 /// A calendar entity backed by a [`Source`].
 pub struct Calendar {
     hub: Arc<Hub>,
@@ -210,7 +230,14 @@ pub fn register(ctx: &mut SetupCtx, name: &str, icon: Option<String>, source: Ar
     let id = ctx.add_entity("calendar", "calendar", name, None, None, None);
     let mut base = crate::integrations::helpers_ext::base_attrs(name, icon);
     base.insert("supported_features".into(), json!(if source.writable() { 7 } else { 0 })); // CREATE | DELETE | UPDATE
-    let cal = Arc::new(Calendar { hub: ctx.hub.clone(), id: id.clone(), owner: format!("{}:{}", ctx.entry.domain, ctx.entry.entry_id), base, source, wake: Notify::new() });
+    base.insert("writable".into(), json!(source.writable()));
+    if let Some(c) = ctx.opt_str("color").and_then(|c| hex_color(&c)) {
+        base.insert("color".into(), json!(c));
+    }
+    // One owner per entity: a call naming several calendars reaches each one
+    // (owners with the same name are grouped into one call by the hub).
+    let owner = format!("{}:{}:{id}", ctx.entry.domain, ctx.entry.entry_id);
+    let cal = Arc::new(Calendar { hub: ctx.hub.clone(), id: id.clone(), owner, base, source, wake: Notify::new() });
     ctx.hub.services.set_owner(&id, cal.clone());
     let c = cal.clone();
     ctx.spawn(async move { c.run().await });
@@ -383,6 +410,31 @@ mod tests {
         assert_eq!((s.to_string(), e.to_string()), ("2026-12-12".into(), "2026-12-13".into()));
         assert!(event_times(&d(json!({"start_date": "2026-12-10", "end_date": "2026-12-10"})), tz, today).is_err());
         assert!(event_times(&d(json!({})), tz, today).unwrap().is_none());
+    }
+
+    #[test]
+    fn colors() {
+        assert_eq!(hex_color("#3B82F6").as_deref(), Some("#3b82f6"));
+        assert_eq!(hex_color("f0a").as_deref(), Some("#ff00aa"));
+        assert_eq!(hex_color("blue"), None);
+        assert_eq!(hex_color("#12345"), None);
+    }
+
+    #[tokio::test]
+    async fn get_events_over_many_calendars_and_view_attributes() {
+        let (h, _d) = hub();
+        let _a = setup(&h, &local::LocalCalendar, "local_calendar", "a", json!({"name": "Family", "color": "#E11D48"})).await.unwrap();
+        let _b = setup(&h, &local::LocalCalendar, "local_calendar", "b", json!({"name": "Bins", "color": "nope"})).await.unwrap();
+        wait_for(|| state(&h, "calendar.family") == "off" && state(&h, "calendar.bins") == "off", "both calendars").await;
+        assert_eq!(attr(&h, "calendar.family", "color"), json!("#e11d48"));
+        assert_eq!(attr(&h, "calendar.bins", "color"), Value::Null, "invalid colour dropped");
+        assert_eq!(attr(&h, "calendar.family", "writable"), json!(true));
+        call(&h, "calendar", "create_event", json!({"entity_id": "calendar.family", "summary": "Dentist", "in": {"days": 2}})).await.unwrap();
+        call(&h, "calendar", "create_event", json!({"entity_id": "calendar.bins", "summary": "Paper", "in": {"days": 3}})).await.unwrap();
+        let r = call(&h, "calendar", "get_events", json!({"entity_id": ["calendar.family", "calendar.bins"], "duration": {"days": 7}})).await.unwrap();
+        assert_eq!(r.response["calendar.family"]["events"][0]["summary"], json!("Dentist"), "{}", r.response);
+        assert_eq!(r.response["calendar.bins"]["events"][0]["summary"], json!("Paper"), "{}", r.response);
+        assert_ne!(h.services.owner_name("calendar.family"), h.services.owner_name("calendar.bins"));
     }
 
     #[tokio::test]
