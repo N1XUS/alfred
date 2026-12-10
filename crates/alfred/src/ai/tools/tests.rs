@@ -274,6 +274,67 @@ fn templated_targets_count_as_sensitive() {
     }
 }
 
+/// Literal area / device targets are expanded to their entities: a generic step on
+/// an area or device holding a lock / alarm panel / door cover counts as sensitive.
+#[tokio::test]
+async fn area_and_device_targets_expand_to_sensitive_entities() {
+    use crate::core::registry::Device;
+    let (t, _d) = toolbox();
+    let reg = &t.hub.registry;
+    let hall = reg.create_area("Hall", None, None).id;
+    let office = reg.create_area("Office", None, None).id;
+    let cellar = reg.create_area("Cellar", None, None).id;
+    reg.upsert_device(Device { id: "door_dev".into(), name: "Front door".into(), ..Default::default() });
+    reg.upsert_device(Device { id: "garage_dev".into(), name: "Garage".into(), area_id: Some(office.clone()), ..Default::default() });
+    reg.upsert_device(Device { id: "lamp_dev".into(), name: "Lamp".into(), ..Default::default() });
+    for (eid, dev, area) in [
+        ("lock.front", Some("door_dev"), Some(hall.clone())),
+        ("light.hall", None, Some(hall.clone())),
+        ("alarm_control_panel.home", None, Some(cellar.clone())),
+        ("cover.garage_door", Some("garage_dev"), None),
+        ("light.lamp", Some("lamp_dev"), None),
+    ] {
+        t.hub.states.set(eid, "off", Default::default(), false, Context::new());
+        reg.get_or_create_entity("test", None, eid, dev.map(str::to_owned), area);
+    }
+    let walk = |steps: Value| sensitive_step(&t.engine, steps.as_array().unwrap());
+    for steps in [
+        // Area holding a lock (the entity's own area).
+        json!([{ "action": "homeassistant.turn_off", "target": { "area_id": hall } }]),
+        json!([{ "action": "homeassistant.toggle", "area_id": [hall] }]),
+        json!([{ "action": "homeassistant.turn_off", "data": { "area_id": hall } }]),
+        // Device that is a lock.
+        json!([{ "action": "homeassistant.turn_on", "target": { "device_id": "door_dev" } }]),
+        json!([{ "action": "homeassistant.turn_on", "device_id": "door_dev" }]),
+        json!([{ "action": "homeassistant.turn_on", "data_template": { "device_id": "door_dev" } }]),
+        // Garage door in an area (through its device's area), opened.
+        json!([{ "action": "homeassistant.turn_on", "target": { "area_id": office } }]),
+        // Alarm panel by area, nested.
+        json!([{ "if": [], "then": [{ "action": "homeassistant.toggle", "target": { "area_id": cellar } }] }]),
+    ] {
+        assert!(walk(steps.clone()).is_some(), "{steps}");
+    }
+    // Areas / devices without sensitive entities stay harmless; closing a garage door is fine.
+    for steps in [
+        json!([{ "action": "homeassistant.turn_on", "target": { "device_id": "lamp_dev" } }]),
+        json!([{ "action": "homeassistant.turn_off", "target": { "area_id": "nowhere" } }]),
+        json!([{ "action": "cover.close_cover", "target": { "device_id": "garage_dev" } }]),
+    ] {
+        assert_eq!(walk(steps.clone()), None, "{steps}");
+    }
+
+    // Saving such a script asks first, like an explicit lock target.
+    let g = grant(Level::Admin);
+    let seq = json!([{ "action": "homeassistant.turn_off", "target": { "area_id": hall } }]);
+    let out = t.call(&g, "save_script", json!({ "script": { "id": "hall_off", "alias": "Hall off", "sequence": seq } }), CallOpts::default()).await;
+    assert!(matches!(out, Outcome::Confirm(ref p) if p.summary.contains("homeassistant.turn_off")), "{out:?}");
+    assert!(t.engine.scripts().is_empty(), "nothing saved before confirmation");
+    // The direct call_service path expands areas / devices the same way.
+    let out = t.call(&grant(Level::Control), "call_service", json!({ "domain": "homeassistant", "service": "turn_off", "data": { "device_id": "door_dev" } }), CallOpts::default()).await;
+    assert!(matches!(out, Outcome::Confirm(_)), "{out:?}");
+    assert_eq!(t.hub.states.get("lock.front").unwrap().state, "off", "nothing ran");
+}
+
 #[tokio::test]
 async fn listings_follow_the_allowlist() {
     let (t, _d) = toolbox();
