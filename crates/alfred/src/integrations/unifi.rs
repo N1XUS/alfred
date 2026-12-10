@@ -368,16 +368,12 @@ pub(crate) async fn setup_router(ctx: &mut SetupCtx) -> Result<Arc<Router<Unifi>
         bail!("enter a local UniFi account and password, or an API key");
     }
     let site = ctx.opt_str("site").filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "default".into());
-    let timeout = Duration::from_secs_f64(ctx.opt_f64("timeout").unwrap_or(10.0).clamp(1.0, 30.0));
+    let timeout = ctx.opt_secs("timeout", 10.0, 1.0, 30.0);
     // Tests reach the mock over plain HTTP.
     let host_url = if ctx.opt_bool("insecure_http").unwrap_or(false) { format!("http://{host}") } else { host.clone() };
     let src = Unifi::new(&host_url, &site, &username, &password, api_key, ctx.opt_bool("verify_ssl").unwrap_or(false), timeout);
     // First contact: rejected credentials fail setup; an unreachable console is retried in the background.
-    match src.login().await {
-        Ok(()) => {}
-        Err(e @ (FetchError::Auth(_) | FetchError::RateLimited(_))) => bail!("{e}"),
-        Err(e) => tracing::warn!("unifi {host}: {e}; retrying in the background"),
-    }
+    rp::first_login(src.login().await, "unifi", &host)?;
     let info = Info { model: src.flavor().map(|f| format!("UniFi Network ({})", f.label())), ..Default::default() };
     Ok(rp::build(ctx, BRAND, host, src, info))
 }

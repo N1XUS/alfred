@@ -217,6 +217,17 @@ pub enum FetchError {
     Other(String),
 }
 
+/// Outcome of the first login during setup: rejected credentials (or a login
+/// pause) fail setup; an unreachable router is retried in the background.
+pub fn first_login(res: Result<(), FetchError>, domain: &str, host: &str) -> Result<()> {
+    match res {
+        Ok(()) => {}
+        Err(e @ (FetchError::Auth(_) | FetchError::RateLimited(_))) => bail!("{e}"),
+        Err(e) => tracing::warn!("{domain} {host}: {e}; retrying in the background"),
+    }
+    Ok(())
+}
+
 /// A router's client list.
 #[async_trait]
 pub trait Source: Send + Sync + 'static {

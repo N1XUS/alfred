@@ -6,7 +6,7 @@ use super::*;
 use crate::core::Context;
 use parking_lot::Mutex;
 use std::collections::BTreeMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use crate::integrations::ConfigEntry;
 use axum::body::{to_bytes, Body};
 use axum::extract::{Request, State as AxState};

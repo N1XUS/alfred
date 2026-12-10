@@ -14,7 +14,7 @@
 use super::router_presence::{self as rp, Brand, Client, Conn, FetchError, Info, Router, Source};
 use super::tvcommon::{clean_host, norm_mac};
 use super::{Integration, SetupCtx};
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
@@ -345,13 +345,9 @@ pub(crate) async fn setup_router(ctx: &mut SetupCtx) -> Result<Arc<Router<Openwr
     let password = ctx.opt_str("password").ok_or_else(|| anyhow!("the router password is required"))?;
     let username = ctx.opt_str("username").filter(|u| !u.trim().is_empty()).unwrap_or_else(|| "root".into());
     let scheme = if ctx.opt_bool("https").unwrap_or(false) { "https" } else { "http" };
-    let timeout = Duration::from_secs_f64(ctx.opt_f64("timeout").unwrap_or(10.0).clamp(1.0, 30.0));
+    let timeout = ctx.opt_secs("timeout", 10.0, 1.0, 30.0);
     let src = Openwrt::new(&format!("{scheme}://{host}/ubus"), username.trim(), &password, timeout);
-    match src.login().await {
-        Ok(()) => {}
-        Err(e @ (FetchError::Auth(_) | FetchError::RateLimited(_))) => bail!("{e}"),
-        Err(e) => tracing::warn!("openwrt {host}: {e}; retrying in the background"),
-    }
+    rp::first_login(src.login().await, "openwrt", &host)?;
     Ok(rp::build(ctx, BRAND, host, src, Info { model: Some("OpenWrt".into()), ..Default::default() }))
 }
 

@@ -397,7 +397,7 @@ pub(crate) async fn setup_router(ctx: &mut SetupCtx) -> Result<Arc<Router<Fritz>
     let password = ctx.opt_str("password").ok_or_else(|| anyhow!("the FRITZ!Box password is required"))?;
     let user = ctx.opt_str("username").unwrap_or_default();
     let port = ctx.opt_f64("port").map(|p| p as u16).unwrap_or(DEFAULT_PORT);
-    let timeout = Duration::from_secs_f64(ctx.opt_f64("timeout").unwrap_or(10.0).clamp(1.0, 30.0));
+    let timeout = ctx.opt_secs("timeout", 10.0, 1.0, 30.0);
     let base = if host.contains(':') { format!("http://{host}") } else { format!("http://{host}:{port}") };
     let src = Fritz::new(&base, user.trim(), &password, timeout);
     src.resolve_user().await;
