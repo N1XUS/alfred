@@ -6,6 +6,7 @@ mod bluetooth;
 mod camera;
 mod discovery;
 mod flows;
+mod guests;
 mod heating;
 mod homekit;
 mod house;
@@ -102,6 +103,7 @@ pub fn router(state: AppState) -> axum::Router {
         .merge(camera::routes())
         .merge(discovery::routes())
         .merge(flows::routes())
+        .merge(guests::routes())
         .merge(heating::routes())
         .merge(homekit::routes())
         .merge(house::routes())
@@ -412,9 +414,11 @@ impl FromRequestParts<AppState> for CurrentUser {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         let t = bearer(parts).ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "missing token".into()))?;
-        let u = state.auth.validate(&t).ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "invalid or expired token".into()))?;
-        if u.local_only && via_relay(&parts.headers) {
-            return Err(ApiError(StatusCode::UNAUTHORIZED, "this account only works at home".into()));
+        let (u, info) = state.auth.validate_request(&t, via_relay(&parts.headers)).map_err(|m| ApiError(StatusCode::UNAUTHORIZED, m.into()))?;
+        if let Some(l) = &info.link {
+            if !link_allows_path(l, parts.uri.path()) {
+                return Err(ApiError(StatusCode::FORBIDDEN, "not available with this guest link".into()));
+            }
         }
         Ok(CurrentUser(u))
     }
@@ -440,6 +444,12 @@ impl FromRequestParts<AppState> for Admin {
         }
         Ok(Admin(u))
     }
+}
+
+/// Paths a guest-link session may not use: the assistant (chat, voice) unless the link
+/// allows chat. Everything else is already limited by the guest's role and scope.
+pub fn link_allows_path(l: &crate::auth::LinkSession, path: &str) -> bool {
+    l.chat || !(path.starts_with("/api/ai/") || path.starts_with("/api/services/ai/") || path.starts_with("/api/voice/"))
 }
 
 /// Request came through the remote-access relay (the hub-side tunnel stamps every

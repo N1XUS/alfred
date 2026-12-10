@@ -288,9 +288,14 @@ async fn logout(State(s): State<AppState>, req: axum::http::Request<Body>) -> Js
 }
 
 /// The signed-in user plus a capability summary (the UI hides what the role can't use).
-async fn me(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
+async fn me(State(s): State<AppState>, u: CurrentUser, headers: axum::http::HeaderMap) -> Json<Value> {
     let p = s.principal(&u.0);
     let mut v = json!(u.0);
+    // Opened from a guest link: the UI shows kiosk mode / hides chat accordingly.
+    if let Some(l) = bearer_from_headers(&headers).and_then(|t| s.auth.link_session(&t)) {
+        let exp = s.auth.token_info(bearer_from_headers(&headers).as_deref().unwrap_or_default()).and_then(|t| t.expires_at);
+        v["session"] = json!({ "guest_link": l.link_id, "kiosk": l.kiosk, "chat": l.chat, "expires_at": exp });
+    }
     v["capabilities"] = json!({
         "configure": p.has(Cap::Configure),
         "admin": p.has(Cap::Admin),
@@ -338,6 +343,10 @@ struct NameReq {
 }
 
 async fn create_token(State(s): State<AppState>, u: CurrentUser, Json(r): Json<NameReq>) -> ApiResult<Json<Value>> {
+    // Restricted users and guests get no tokens (a token would outlive a guest link's revocation).
+    if u.0.role <= crate::auth::Role::Restricted {
+        return Err(ApiError(StatusCode::FORBIDDEN, "this account cannot create access tokens".into()));
+    }
     let name = if r.name.trim().is_empty() { "Token".to_owned() } else { r.name };
     let token = s.auth.issue(&u.0.id, &name, TokenKind::LongLived)?;
     let id = s.auth.tokens(&u.0.id).into_iter().find(|t| t.name == name && t.kind == TokenKind::LongLived).map(|t| t.id);
@@ -1155,6 +1164,9 @@ struct PairReq {
 }
 
 async fn remote_pair(State(s): State<AppState>, u: CurrentUser, body: Option<Json<PairReq>>) -> ApiResult<Json<Value>> {
+    if u.0.role <= crate::auth::Role::Restricted {
+        return Err(ApiError(StatusCode::FORBIDDEN, "this account cannot pair devices".into()));
+    }
     let r = body.map(|b| b.0).unwrap_or_default();
     let name = Some(r.name).filter(|n| !n.is_empty()).unwrap_or_else(|| "Paired phone".into());
     let lan = r.base_url.and_then(|b| url::Url::parse(b.trim()).ok()).filter(|u| matches!(u.scheme(), "http" | "https") && u.host().is_some()).map(|mut u| {

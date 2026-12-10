@@ -1017,3 +1017,6 @@ async fn members_only_dismiss_their_own_view_of_notifications() {
     let (st, _) = call(&t, "POST", "/api/services/persistent_notification/dismiss_all", Some(&t.user), Some(json!({})), None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 }
+
+/// User-roles phase 2: guest links, view as, scope edits, notification audience.
+mod guests;

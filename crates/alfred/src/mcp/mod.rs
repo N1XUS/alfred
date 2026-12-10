@@ -319,6 +319,13 @@ fn unauthorized(base: &str, msg: &str) -> Response {
 fn authenticate(parts: &Parts, st: &AppState, base: &str) -> Result<(User, TokenInfo), Response> {
     let Some(tok) = crate::api::bearer(parts) else { return Err(unauthorized(base, "missing bearer token")) };
     let Some((u, info)) = st.auth.validate_scoped(&tok) else { return Err(unauthorized(base, "invalid or expired token")) };
+    // Guest-link sessions are for the guest's screen, never for agents.
+    if info.link.is_some() {
+        return Err(unauthorized(base, "guest sessions cannot use MCP"));
+    }
+    if u.local_only && crate::api::via_relay(&parts.headers) {
+        return Err(unauthorized(base, "this account only works at home"));
+    }
     if info.kind == TokenKind::OauthAccess {
         let res = info.grant.as_ref().and_then(|g| g.resource.clone());
         let mut ok_res = vec![resource_url(base)];

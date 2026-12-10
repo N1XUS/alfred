@@ -502,6 +502,63 @@ impl Principal {
     }
 }
 
+// ------------------------------------------------------------------ view as
+
+/// One entity as a principal sees it ([`visibility`]).
+#[derive(Debug, Clone, Serialize)]
+pub struct SeenEntity {
+    pub entity_id: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub area_id: Option<String>,
+    /// May operate it (ordinary actions: on / off, close…).
+    pub control: bool,
+    /// The entity has sensitive actions (unlock, disarm, open the garage…).
+    pub sensitive: bool,
+    /// May perform those sensitive actions.
+    pub sensitive_control: bool,
+}
+
+/// What `p` may see and do, evaluated with the live permission check (no token, no
+/// session: read-only, for an admin's "view as"). Visible entities only, plus counts.
+pub fn visibility(hub: &Hub, p: &Principal) -> Value {
+    let mut states = hub.states.all();
+    states.sort_by(|a, b| a.entity_id.cmp(&b.entity_id));
+    let total = states.len();
+    let mut seen = vec![];
+    for st in &states {
+        let id = st.entity_id.as_str();
+        if !p.can_view(id) {
+            continue;
+        }
+        let sens = sensitive(id, "turn_on", Some(st));
+        let name = st.attributes.get("friendly_name").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| id.to_owned());
+        // "turn_off" never opens: ordinary control; "turn_on" is the riskiest (opening).
+        let control = p.can_control(hub, id, "turn_off") || (!sens && p.can_control(hub, id, "turn_on"));
+        seen.push(SeenEntity { entity_id: id.to_owned(), name, area_id: hub.registry.entity_area(id), control, sensitive: sens, sensitive_control: sens && p.can_control(hub, id, "turn_on") });
+    }
+    let mut areas: Vec<Value> = hub
+        .registry
+        .areas()
+        .into_iter()
+        .filter_map(|a| {
+            let n = seen.iter().filter(|e| e.area_id.as_deref() == Some(a.id.as_str())).count();
+            (n > 0).then(|| serde_json::json!({ "id": a.id, "name": a.name, "visible": n }))
+        })
+        .collect();
+    areas.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    let controllable = seen.iter().filter(|e| e.control).count();
+    let sensitive_ok: Vec<&str> = seen.iter().filter(|e| e.sensitive_control).map(|e| e.entity_id.as_str()).collect();
+    serde_json::json!({
+        "role": p.role,
+        "all": p.all_scope(),
+        "counts": { "total": total, "visible": seen.len(), "controllable": controllable, "sensitive": sensitive_ok.len(), "hidden": total - seen.len() },
+        "areas": areas,
+        "sensitive": sensitive_ok,
+        "entities": seen,
+    })
+}
+
 /// Strings anywhere in `v` that are known entity ids.
 fn entity_values(hub: &Hub, v: &Value, out: &mut Vec<String>) {
     match v {

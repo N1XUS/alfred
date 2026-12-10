@@ -20,11 +20,15 @@ pub const MAX_CONCURRENT_CALLS: usize = 32;
 
 pub async fn handler(AxState(s): AxState<AppState>, ws: WebSocketUpgrade, req: axum::extract::Request) -> Response {
     let (parts, _): (Parts, _) = req.into_parts();
-    let pre_user = super::bearer(&parts).and_then(|t| s.auth.validate(&t));
-    ws.max_message_size(4 * 1024 * 1024).on_upgrade(move |sock| session(s, sock, pre_user))
+    let relay = super::via_relay(&parts.headers);
+    let pre = super::bearer(&parts).and_then(|t| s.auth.validate_request(&t, relay).ok().map(|(u, i)| (t, u, i)));
+    ws.max_message_size(4 * 1024 * 1024).on_upgrade(move |sock| session(s, sock, pre, relay))
 }
 
-async fn session(s: AppState, sock: WebSocket, pre_user: Option<crate::auth::User>) {
+/// How often a connection re-checks its token (revoked sessions / guest links end).
+const REVALIDATE_SECS: u64 = 30;
+
+async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth::User, crate::auth::TokenInfo)>, relay: bool) {
     let (mut sink, mut stream) = sock.split();
     let (tx, mut rx) = mpsc::channel::<String>(1024);
     let writer = tokio::spawn(async move {
@@ -42,10 +46,10 @@ async fn session(s: AppState, sock: WebSocket, pre_user: Option<crate::auth::Use
     };
 
     // ---- auth phase
-    let user = match pre_user {
-        Some(u) => {
+    let (token, user, info) = match pre {
+        Some(p) => {
             send(json!({ "type": "auth_ok", "version": s.hub.version })).await;
-            u
+            p
         }
         None => {
             send(json!({ "type": "auth_required", "version": s.hub.version })).await;
@@ -54,13 +58,17 @@ async fn session(s: AppState, sock: WebSocket, pre_user: Option<crate::auth::Use
                 Ok(Some(Ok(Message::Text(t)))) => serde_json::from_str::<Value>(&t).ok().and_then(|v| v.get("access_token").and_then(Value::as_str).map(str::to_owned)),
                 _ => None,
             };
-            match token.and_then(|t| s.auth.validate(&t)) {
-                Some(u) => {
+            match token.map(|t| s.auth.validate_request(&t, relay).map(|(u, i)| (t, u, i))) {
+                Some(Ok(p)) => {
                     send(json!({ "type": "auth_ok", "version": s.hub.version })).await;
-                    u
+                    p
                 }
-                None => {
-                    send(json!({ "type": "auth_invalid", "message": "invalid token" })).await;
+                other => {
+                    let message = match other {
+                        Some(Err(m)) => m,
+                        _ => "invalid token",
+                    };
+                    send(json!({ "type": "auth_invalid", "message": message })).await;
                     drop(tx);
                     let _ = writer.await;
                     return;
@@ -73,7 +81,23 @@ async fn session(s: AppState, sock: WebSocket, pre_user: Option<crate::auth::Use
     let calls = std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_CALLS));
     // Voice runs (assist_pipeline/*) and their binary audio frames.
     let mut voice = crate::voice::ws::WsVoice::default();
-    while let Some(Ok(msg)) = stream.next().await {
+    // A guest-link session without chat may not use the assistant (voice runs, ai.*).
+    let chat = info.link.as_ref().is_none_or(|l| l.chat);
+    let mut recheck = tokio::time::interval(std::time::Duration::from_secs(REVALIDATE_SECS));
+    recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    recheck.tick().await;
+    loop {
+        let msg = tokio::select! {
+            m = stream.next() => m,
+            _ = recheck.tick() => {
+                if s.auth.validate_request(&token, relay).is_err() {
+                    send(json!({ "type": "auth_invalid", "message": "session ended" })).await;
+                    break;
+                }
+                continue;
+            }
+        };
+        let Some(Ok(msg)) = msg else { break };
         // Finished subscription tasks don't count against the cap.
         if subs.len() >= MAX_SUBSCRIPTIONS {
             subs.retain(|_, h| !h.is_finished());
@@ -181,6 +205,10 @@ async fn session(s: AppState, sock: WebSocket, pre_user: Option<crate::auth::Use
                 let service = cmd.get("service").and_then(Value::as_str).unwrap_or("").to_owned();
                 let data = cmd.get("service_data").and_then(Value::as_object).cloned().unwrap_or_default();
                 let target: Target = cmd.get("target").and_then(|t| serde_json::from_value(t.clone()).ok()).unwrap_or_default();
+                if !chat && domain == "ai" {
+                    send(err("unauthorized", "not available with this guest link".into())).await;
+                    continue;
+                }
                 let who = s.principal(&user);
                 let (mut target, mut data) = (target, data);
                 crate::core::hub::take_target(&mut target, &mut data);
@@ -227,6 +255,7 @@ async fn session(s: AppState, sock: WebSocket, pre_user: Option<crate::auth::Use
                 let st: Option<State> = s.hub.states.get(eid).filter(|_| s.principal(&user).can_view(eid));
                 send(ok(json!(st))).await
             }
+            t if crate::voice::ws::is_command(t) && !chat => send(err("unauthorized", "not available with this guest link".into())).await,
             t if crate::voice::ws::is_command(t) => voice.command(&s.hub, &s.ai, &s.principal(&user), id, &cmd, &tx).await,
             other => send(err("unknown_command", format!("unknown command '{other}'"))).await,
         }

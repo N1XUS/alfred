@@ -11,8 +11,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
+pub mod guest;
 pub mod perm;
 pub mod totp;
+pub use guest::{GuestLink, LinkSession, NewGuestLink};
 pub use perm::{Principal, Role, Scope};
 pub use totp::Totp;
 
@@ -230,6 +232,10 @@ pub struct TokenInfo {
     pub expires_at: Option<DateTime<Utc>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grant: Option<TokenGrant>,
+    /// Session opened from a guest link: fixed expiry (never slides), the link's
+    /// remote / kiosk / chat limits; revoked with the link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<LinkSession>,
 }
 
 const K_USER: &str = "auth/users/";
@@ -713,6 +719,7 @@ impl Auth {
         }
         self.storage.delete(&format!("{K_USER}{id}"))?;
         self.perms.write().remove(id);
+        self.drop_links_of(id);
         for (k, t) in self.tokens_raw() {
             if t.user_id == id {
                 self.storage.delete(&k)?;
@@ -1003,7 +1010,7 @@ impl Auth {
     /// Issue a token with an optional restricted grant and explicit expiry.
     pub fn issue_with(&self, user_id: &str, name: &str, kind: TokenKind, grant: Option<TokenGrant>, expires_at: Option<DateTime<Utc>>) -> Result<(String, TokenInfo)> {
         let token = random_token();
-        let info = TokenInfo { id: ulid::Ulid::new().to_string().to_lowercase(), user_id: user_id.into(), name: name.into(), expires_at, kind, created_at: Utc::now(), last_used_at: None, grant };
+        let info = TokenInfo { id: ulid::Ulid::new().to_string().to_lowercase(), user_id: user_id.into(), name: name.into(), expires_at, kind, created_at: Utc::now(), last_used_at: None, grant, link: None };
         self.storage.set(&format!("{K_TOKEN}{}", hash_token(&token)), &info)?;
         Ok((token, info))
     }
@@ -1075,6 +1082,19 @@ impl Auth {
         Some(u)
     }
 
+    /// [`Self::validate`] for a request: also refuses accounts and guest-link sessions
+    /// that only work at home when the request came through the relay.
+    pub fn validate_request(&self, token: &str, via_relay: bool) -> std::result::Result<(User, TokenInfo), &'static str> {
+        let (u, info) = self.validate_scoped(token).ok_or("invalid or expired token")?;
+        if info.grant.is_some() || info.kind == TokenKind::OauthAccess {
+            return Err("invalid or expired token");
+        }
+        if via_relay && (u.local_only || info.link.as_ref().is_some_and(|l| l.local_only)) {
+            return Err("this account only works at home");
+        }
+        Ok((u, info))
+    }
+
     /// Validate any bearer token (including scoped MCP / OAuth access tokens, never
     /// refresh tokens) → user + token record.
     pub fn validate_scoped(&self, token: &str) -> Option<(User, TokenInfo)> {
@@ -1097,7 +1117,8 @@ impl Auth {
         if stale {
             self.last_touch.lock().insert(key.clone(), now);
             info.last_used_at = Some(now);
-            if info.kind == TokenKind::Session {
+            // Guest-link sessions end with the link: no sliding expiry.
+            if info.kind == TokenKind::Session && info.link.is_none() {
                 info.expires_at = Some(now + Duration::days(SESSION_DAYS));
             }
             let _ = self.storage.set(&key, &info);

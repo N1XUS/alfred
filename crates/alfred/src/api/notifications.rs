@@ -2,12 +2,12 @@
 //! each sees the notices meant for them (`audience`); members dismiss / mark read for
 //! themselves only, admins for everyone.
 //! `GET /api/notifications` → `{notifications, unread}` (newest first), `POST /api/notifications
-//! {message, title?, notification_id?, link?}`, `POST /api/notifications/{id}/dismiss`, `/{id}/read`,
+//! {message, title?, notification_id?, link?, audience?}`, `POST /api/notifications/{id}/dismiss`, `/{id}/read`,
 //! `POST /api/notifications/read_all`, `POST /api/notifications/dismiss_all`. Changes fire
 //! `persistent_notifications_updated` on the websocket.
 
 use super::{not_found, ApiError, ApiResult, AppState, CurrentUser};
-use crate::core::notifications::{NewNotification, Reader};
+use crate::core::notifications::{Audience, NewNotification, Reader};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
@@ -42,11 +42,20 @@ struct Create {
     title: Option<String>,
     notification_id: Option<String>,
     link: Option<String>,
+    /// `all` (default) | `admins` | `{"users": [ids]}`; anything but `all` needs an admin.
+    #[serde(default)]
+    audience: Audience,
 }
 
 async fn create(State(s): State<AppState>, u: CurrentUser, Json(b): Json<Create>) -> ApiResult<Json<Value>> {
     if u.0.role <= crate::auth::Role::Restricted {
         return Err(ApiError(StatusCode::FORBIDDEN, "this account cannot post notifications".into()));
+    }
+    if !b.audience.is_all() && !u.0.role.is_admin() {
+        return Err(ApiError(StatusCode::FORBIDDEN, "only admins choose who sees a notification".into()));
+    }
+    if matches!(&b.audience, Audience::Users(ids) if ids.is_empty() || ids.iter().any(|id| s.auth.user(id).is_none())) {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "audience: pick at least one existing user".into()));
     }
     if b.message.trim().is_empty() {
         return Err(ApiError(StatusCode::BAD_REQUEST, "message required".into()));
@@ -57,7 +66,7 @@ async fn create(State(s): State<AppState>, u: CurrentUser, Json(b): Json<Create>
         message: b.message,
         source: "api".into(),
         link: b.link,
-        audience: Default::default(),
+        audience: b.audience,
     });
     Ok(Json(json!(n)))
 }
