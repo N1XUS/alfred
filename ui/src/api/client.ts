@@ -2,6 +2,7 @@
 import { signal } from "@rivetjs/reactivity";
 import type {
   BackupConfigPatch,
+  I18nInfo,
   BackupsOverview,
   RepairsReport,
   EnergyConfig,
@@ -266,6 +267,10 @@ export const api = {
   unblockLogin: (key: string) => request<{ cleared: number }>(`auth/blocked/${enc(key)}`, { method: "DELETE" }),
   logout: () => request<Dict>("auth/logout", { method: "POST" }),
   me: () => request<User>("auth/me"),
+  /** Own preferences (today: `language`; null = follow the hub). */
+  patchMe: (body: { language: string | null }) => request<User>("auth/me", { method: "PATCH", body }),
+  /** Public: start language + built-in languages (which are enabled). */
+  i18n: () => request<I18nInfo>("i18n", { auth: false }),
   tokens: () => request<TokenInfo[]>("auth/tokens"),
   createToken: (name: string) => request<CreatedToken>("auth/tokens", { method: "POST", body: { name } }),
   /** Revoke every other session and long-lived token of the current user. */
@@ -273,7 +278,7 @@ export const api = {
   deleteToken: (id: string) => request<Dict>(`auth/tokens/${enc(id)}`, { method: "DELETE" }),
   users: () => request<User[]>("users"),
   createUser: (body: { username: string; password: string; name: string; role: Role; scope?: Scope; expires_at?: string }) => request<User>("users", { method: "POST", body }),
-  updateUser: (id: string, body: { name?: string; role?: Role; password?: string; scope?: Scope; expires_at?: string | null; local_only?: boolean }) =>
+  updateUser: (id: string, body: { name?: string; role?: Role; password?: string; scope?: Scope; expires_at?: string | null; local_only?: boolean; language?: string | null }) =>
     request<User>(`users/${enc(id)}`, { method: "PUT", body }),
   viewAs: (id: string) => request<ViewAs>(`users/${enc(id)}/view_as`),
   guestLinks: () => request<GuestLink[]>("guest_links"),

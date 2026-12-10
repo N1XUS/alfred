@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import tailwindcss from "@tailwindcss/vite";
 import { rivet } from "@rivetjs/compiler/vite";
+import { alfredI18n } from "./scripts/i18n-catalogs.mjs";
 
 // Client-rendered SPA (no SSR): the Rust hub serves dist/ as static files, at `/` or behind the relay at `/h/<hub_id>/`.
 // `base: "./"` keeps every asset URL relative so the same build works under any path prefix; routing is hash based.
@@ -9,7 +10,9 @@ const proxy = { "/api": { target: hub, ws: true, changeOrigin: true } };
 
 export default defineConfig({
   base: "./",
-  plugins: [rivet({ locales: ["en-US"] }), tailwindcss()],
+  // UI strings: runtime catalogs, one gzip asset per locale (scripts/i18n-catalogs.mjs, docs/i18n.md) — one JS bundle
+  // for all languages. Rivet's `locales` only trims cdk/aria string tables; others load lazily from their own chunk.
+  plugins: [alfredI18n(), rivet({ locales: ["en-US"] }), tailwindcss()],
   build: { outDir: "dist", emptyOutDir: true, target: "es2022", chunkSizeWarningLimit: 900 },
   server: { proxy },
   preview: { proxy, port: 5173 },

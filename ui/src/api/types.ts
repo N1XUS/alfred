@@ -1,3 +1,4 @@
+import type { HubI18n } from "../lib/i18n.ts";
 // Types mirroring docs/api.md (Alfred HTTP / WebSocket API v1). Keep in sync with the contract.
 
 export type Dict = Record<string, unknown>;
@@ -134,6 +135,10 @@ export interface User {
   expires_at?: string;
   /** `GET /api/auth/me` only: the session was opened from a guest link. */
   session?: { guest_link: string; kiosk: boolean; chat: boolean; expires_at: string | null };
+  /** UI / assistant language the user picked (absent: the hub's). */
+  language?: string;
+  /** `GET /api/auth/me` only: the language to show (own choice while enabled → hub language → browser → en). */
+  locale?: string;
   /** `GET /api/auth/me` only. */
   capabilities?: { configure: boolean; admin: boolean; approve: boolean; owner: boolean; sensitive: boolean; all_entities: boolean };
 }
@@ -413,6 +418,10 @@ export interface Config {
   elevation: number;
   time_zone: string;
   unit_system: "metric" | "imperial";
+  /** Hub default language (shipped locale code); null = browser / English. */
+  language?: string | null;
+  /** UI languages people may pick besides `en` and `language` (Settings › General). */
+  languages?: string[];
   version: string;
   components: string[];
 }
@@ -1068,11 +1077,21 @@ export interface RepairIssue {
   title: string;
   description: string;
   entities?: string[];
-  fix?:
+  fix?: (
     | { kind: "retry"; entry_id: string; label?: string }
     | { kind: "link"; href: string; label: string }
     | { kind: "device"; device_id: string; label?: string }
-    | { kind: "entity"; entity_id: string; label?: string };
+    | { kind: "entity"; entity_id: string; label?: string }
+  ) & { i18n?: HubI18n };
+  /** Message keys of title / description (render with `hubText`, lib/i18n.ts). */
+  i18n?: HubI18n;
+}
+
+/** Public `GET /api/i18n`: start language for this browser + every built-in language. */
+export interface I18nInfo {
+  locale: string;
+  hub: string | null;
+  locales: { code: string; name: string; dir: "ltr" | "rtl"; enabled: boolean }[];
 }
 
 export interface RepairsReport {

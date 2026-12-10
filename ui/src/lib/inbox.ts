@@ -3,6 +3,7 @@
 // Bell count = approvals + problems (repairs: errors / warnings) + unread messages; ideas and the brief don't nag.
 import { computed, signal } from "@rivetjs/reactivity";
 import { request } from "../api/client.ts";
+import type { HubI18n } from "./i18n.ts";
 import { approvals } from "./approvals.ts";
 import { repairs } from "./repairs.ts";
 
@@ -16,6 +17,8 @@ export interface HubNotification {
   source: string;
   /** a UI route (`#/energy`) or a web link */
   link?: string;
+  /** Message keys of title / message (core notifications; render with `hubText`). */
+  i18n?: HubI18n;
 }
 
 interface NotificationsReport {
