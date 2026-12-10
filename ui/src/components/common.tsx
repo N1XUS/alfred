@@ -9,6 +9,7 @@ import { Icon } from "@rivetjs/kit/icon";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
+import { Chip } from "@rivetjs/ui/chip";
 import { EmptyState } from "@rivetjs/ui/empty-state";
 import { Modal, type ModalContentProps } from "@rivetjs/ui/modal";
 import { Spinner } from "@rivetjs/ui/spinner";
@@ -248,5 +249,30 @@ export function SecretReveal(props: { value: string; note: Content }) {
       </Alert>
       <code class="block select-all break-all rounded-xl bg-surface-secondary p-3 font-mono text-xs">{props.value}</code>
     </>
+  );
+}
+
+/** Colour of a status chip / dot. */
+export type Tone = "success" | "danger" | "warning" | "accent" | "default";
+/** Status value → its tone, or its label and tone. */
+export type StatusMap = Record<string, Tone | { label: string; tone: Tone }>;
+
+/** Tone of `value` in `map` ("default" when unknown). */
+export function toneOf(map: StatusMap, value: string): Tone {
+  const e = map[value];
+  return !e ? "default" : typeof e === "string" ? e : e.tone;
+}
+
+/** A small soft chip for a status value, coloured and labelled from `map` (label falls back to the value). */
+export function StatusChip(props: { map: StatusMap; value: string; label?: string; children?: Content }) {
+  const text = () => {
+    const e = props.map[props.value];
+    return props.label ?? (e && typeof e === "object" ? e.label : props.value);
+  };
+  return (
+    <Chip size="sm" variant="soft" color={toneOf(props.map, props.value)}>
+      {props.children}
+      {text()}
+    </Chip>
   );
 }

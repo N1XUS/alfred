@@ -5,12 +5,11 @@ import { Icon } from "@rivetjs/kit/icon";
 import { signal, untrack } from "@rivetjs/reactivity";
 import { For, Match, Show, Switch } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
-import { Chip } from "@rivetjs/ui/chip";
 import { Activity, Wifi } from "lucide";
 import { errorMessage } from "../api/client.ts";
 import { toast } from "@rivetjs/ui/toast";
 import { calibrateNode, listNodes, type CsiNode, type NodesResponse } from "../api/wifisensing.ts";
-import { Empty, LoadError, Loading, PageHeader, SectionTitle } from "../components/common.tsx";
+import { Empty, LoadError, Loading, PageHeader, SectionTitle, StatusChip, type StatusMap } from "../components/common.tsx";
 import { confirm } from "../components/confirm.tsx";
 import { now, relativeTime } from "../lib/format.ts";
 import { attempt } from "../api/store.ts";
@@ -18,12 +17,12 @@ import { poll } from "../components/live.tsx";
 
 const POLL_MS = 3000;
 
-const STATUS: Record<string, { label: string; color: "success" | "default" | "danger" | "warning" | "accent" }> = {
-  quiet: { label: "Quiet", color: "default" },
-  motion: { label: "Motion", color: "success" },
-  offline: { label: "Offline", color: "danger" },
-  calibrating: { label: "Calibrating", color: "accent" },
-  disabled: { label: "Disabled", color: "warning" },
+const STATUS: StatusMap = {
+  quiet: { label: "Quiet", tone: "default" },
+  motion: { label: "Motion", tone: "success" },
+  offline: { label: "Offline", tone: "danger" },
+  calibrating: { label: "Calibrating", tone: "accent" },
+  disabled: { label: "Disabled", tone: "warning" },
 };
 
 export function WifiSensing(_props: Record<string, never> = {}) {
@@ -75,7 +74,6 @@ export function WifiSensing(_props: Record<string, never> = {}) {
 function NodeCard(props: { node: () => CsiNode; onChanged: () => void }) {
   const n = () => props.node();
   const busy = signal(false);
-  const st = () => STATUS[n().status] ?? { label: n().status, color: "default" as const };
   const calibrate = async () => {
     const room = n().area_name ?? "the room";
     const ok = await confirm({
@@ -112,9 +110,7 @@ function NodeCard(props: { node: () => CsiNode; onChanged: () => void }) {
             {n().source === "mqtt" ? "MQTT" : "ESPHome"}
           </p>
         </div>
-        <Chip size="sm" variant="soft" color={st().color}>
-          {st().label}
-        </Chip>
+        <StatusChip map={STATUS} value={n().status} />
       </div>
       <div class="relative h-1.5 overflow-hidden rounded-full bg-surface-secondary" title="Motion vs. threshold (middle mark)">
         <div class={["h-full rounded-full transition-[width] duration-500", (n().normalized ?? 0) >= 50 ? "bg-success" : "bg-accent/50"]} style={{ width: `${n().normalized ?? 0}%` }} />

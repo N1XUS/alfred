@@ -25,7 +25,7 @@ import {
   type BtScanner,
   type BtScannerState,
 } from "../api/bluetooth.ts";
-import { Empty, FIELD_CLASS, LoadError, Loading, PageHeader, SectionTitle } from "../components/common.tsx";
+import { Empty, FIELD_CLASS, LoadError, Loading, PageHeader, SectionTitle, StatusChip, type Tone } from "../components/common.tsx";
 import { createDiscoveryFlow, DiscoveryFlowDialog } from "../components/DiscoveryFlow.tsx";
 import { dateTime, now, relativeTime, timeOnly } from "../lib/format.ts";
 import type { IconData } from "../lib/icons.ts";
@@ -33,13 +33,13 @@ import type { Content } from "@rivetjs/runtime/jsx-runtime";
 
 const POLL_MS = 3000;
 
-const STATE: Record<BtScannerState, { label: string; color: "success" | "default" | "danger" | "warning" }> = {
-  scanning: { label: "Scanning", color: "success" },
-  starting: { label: "Starting", color: "default" },
-  idle: { label: "Idle", color: "default" },
-  failed: { label: "Failed", color: "danger" },
-  disconnected: { label: "Disconnected", color: "danger" },
-  unsupported: { label: "Unsupported", color: "warning" },
+const STATE: Record<BtScannerState, { label: string; tone: Tone }> = {
+  scanning: { label: "Scanning", tone: "success" },
+  starting: { label: "Starting", tone: "default" },
+  idle: { label: "Idle", tone: "default" },
+  failed: { label: "Failed", tone: "danger" },
+  disconnected: { label: "Disconnected", tone: "danger" },
+  unsupported: { label: "Unsupported", tone: "warning" },
 };
 
 const FEATURE_LABEL: Record<string, string> = {
@@ -299,7 +299,6 @@ export function Bluetooth(_props: Record<string, never> = {}) {
 
 function ScannerCard(props: { scanner: () => BtScanner }) {
   const s = () => props.scanner();
-  const st = () => STATE[s().state] ?? { label: s().state, color: "default" as const };
   return (
     <div class="flex flex-col gap-3 rounded-2xl border border-separator bg-surface p-4 shadow-xs">
       <div class="flex items-start gap-3">
@@ -316,10 +315,9 @@ function ScannerCard(props: { scanner: () => BtScanner }) {
             {s().address && <span class="font-mono">{s().address}</span>}
           </p>
         </div>
-        <Chip size="sm" variant="soft" color={st().color}>
+        <StatusChip map={STATE} value={s().state}>
           {s().state === "scanning" ? <Spinner size="sm" class="mr-1 size-3" /> : null}
-          {st().label}
-        </Chip>
+        </StatusChip>
       </div>
       {s().error && (
         <Alert status={s().state === "unsupported" ? "warning" : "danger"}>

@@ -29,13 +29,13 @@ import {
   type ZwaveStatus,
   type ZwaveStrategy,
 } from "../api/zwave_matter.ts";
-import { Empty, FIELD, LoadError, Loading, PageHeader, Panel } from "../components/common.tsx";
+import { Empty, FIELD, LoadError, Loading, PageHeader, Panel, StatusChip, type StatusMap } from "../components/common.tsx";
 import { confirm } from "../components/confirm.tsx";
 import { navigate } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
 import { onHubEvent, poll } from "../components/live.tsx";
 
-const STATUS_COLOR: Record<string, "success" | "danger" | "warning" | "default" | "accent"> = {
+const STATUS_COLOR: StatusMap = {
   alive: "success",
   awake: "success",
   asleep: "accent",
@@ -343,9 +343,7 @@ function NodeTable(props: { nodes: () => ZwaveNode[]; onAction: (n: ZwaveNode, k
                   </div>
                 </Table.Cell>
                 <Table.Cell>
-                  <Chip size="sm" variant="soft" color={STATUS_COLOR[n.status] ?? "default"}>
-                    {n.status.charAt(0).toUpperCase() + n.status.slice(1)}
-                  </Chip>
+                  <StatusChip map={STATUS_COLOR} value={n.status} label={n.status.charAt(0).toUpperCase() + n.status.slice(1)} />
                 </Table.Cell>
                 <Table.Cell>
                   {n.is_controller ? (

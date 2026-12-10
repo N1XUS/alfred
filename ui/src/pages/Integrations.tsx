@@ -4,7 +4,6 @@ import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For, lazyComponent } from "@rivetjs/runtime/dom";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
-import { Chip } from "@rivetjs/ui/chip";
 import { Dropdown } from "@rivetjs/ui/dropdown";
 import { Label } from "@rivetjs/ui/label";
 import { Modal } from "@rivetjs/ui/modal";
@@ -40,7 +39,7 @@ import { navigate } from "../router.ts";
 import { api, errorMessage } from "../api/client.ts";
 import { attempt, isAdmin } from "../api/store.ts";
 import type { ConfigEntry, Dict, Integration, Plugin, PluginLogLine } from "../api/types.ts";
-import { Empty, lazyOptions, LoadError, Loading, PageHeader, FIELD_CLASS, FIELD, Loaded, useLoad, FormDialog } from "../components/common.tsx";
+import { Empty, lazyOptions, LoadError, Loading, PageHeader, FIELD_CLASS, FIELD, Loaded, useLoad, FormDialog, StatusChip, toneOf, type StatusMap } from "../components/common.tsx";
 import { chunkLoaded } from "../lib/chunks.ts";
 import { confirm } from "../components/confirm.tsx";
 import { cleanValues, SchemaForm, schemaDefaults, validateSchema } from "../components/SchemaForm.tsx";
@@ -484,11 +483,11 @@ function IntegrationsView() {
 
 // ---------------- plugins ----------------
 
-const PLUGIN_STATUS: Record<string, { label: string; color: "success" | "danger" | "warning" | "default" }> = {
-  running: { label: "Running", color: "success" },
-  stopped: { label: "Stopped", color: "default" },
-  crashed: { label: "Crashed", color: "danger" },
-  disabled: { label: "Disabled", color: "warning" },
+const PLUGIN_STATUS: StatusMap = {
+  running: { label: "Running", tone: "success" },
+  stopped: { label: "Stopped", tone: "default" },
+  crashed: { label: "Crashed", tone: "danger" },
+  disabled: { label: "Disabled", tone: "warning" },
 };
 
 const PluginStore = lazyComponent(
@@ -669,13 +668,6 @@ function InstalledPlugins(props: { onBrowse: () => void }) {
 
 function PluginCard(props: { plugin: Plugin; onChanged: (p: Plugin) => void; onRemoved: (id: string) => void; onLogs: () => void }) {
   const busy = signal<string | null>(null);
-  const st = computed(
-    () =>
-      PLUGIN_STATUS[props.plugin.status] ?? {
-        label: props.plugin.status,
-        color: "default" as const,
-      },
-  );
 
   const act = async (action: "start" | "stop" | "restart" | "enable" | "disable") => {
     busy.set(action);
@@ -710,10 +702,9 @@ function PluginCard(props: { plugin: Plugin; onChanged: (p: Plugin) => void; onR
           </div>
           <p class="line-clamp-2 text-xs text-muted">{props.plugin.description}</p>
         </div>
-        <Chip size="sm" variant="soft" color={st().color}>
-          <Status color={st().color} size="sm" pulse={running()} />
-          {st().label}
-        </Chip>
+        <StatusChip map={PLUGIN_STATUS} value={props.plugin.status}>
+          <Status color={toneOf(PLUGIN_STATUS, props.plugin.status)} size="sm" pulse={running()} />
+        </StatusChip>
       </div>
       <dl class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
         <div>

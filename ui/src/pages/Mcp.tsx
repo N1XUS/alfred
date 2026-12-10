@@ -16,7 +16,7 @@ import { Bot, Copy, Globe, House, KeyRound, Plus, RefreshCw, ShieldCheck, Sparkl
 import { mcpApi, scopeLabel, type McpAuditRow, type McpAuditStatus, type McpInfo, type McpScope, type McpToken } from "../api/mcp.ts";
 import { attempt, isAdmin } from "../api/store.ts";
 import { confirm } from "../components/confirm.tsx";
-import { FIELD, PageHeader, Panel, Loaded, useLoad, SecretReveal } from "../components/common.tsx";
+import { FIELD, PageHeader, Panel, Loaded, useLoad, SecretReveal, StatusChip, type Tone } from "../components/common.tsx";
 import { dateTime, relativeTime, timeOnly } from "../lib/format.ts";
 import { Tip } from "../components/Tip.tsx";
 import { copy } from "../lib/clipboard.ts";
@@ -373,19 +373,12 @@ function CreateTokenModal(props: { open: ReturnType<typeof signal<boolean>>; onC
 
 // ---------------- audit ----------------
 
-const STATUS_COLOR: Record<McpAuditStatus, "success" | "danger" | "warning" | "accent" | "default"> = {
-  ok: "success",
-  error: "danger",
-  denied: "danger",
-  confirmation_required: "warning",
-  rate_limited: "warning",
-};
-const STATUS_LABEL: Record<McpAuditStatus, string> = {
-  ok: "OK",
-  error: "Error",
-  denied: "Denied",
-  confirmation_required: "Needs approval",
-  rate_limited: "Rate limited",
+const AUDIT_STATUS: Record<McpAuditStatus, { label: string; tone: Tone }> = {
+  ok: { label: "OK", tone: "success" },
+  error: { label: "Error", tone: "danger" },
+  denied: { label: "Denied", tone: "danger" },
+  confirmation_required: { label: "Needs approval", tone: "warning" },
+  rate_limited: { label: "Rate limited", tone: "warning" },
 };
 
 function who(r: McpAuditRow): string {
@@ -449,9 +442,7 @@ function AuditPanel() {
                           </span>
                         </Table.Cell>
                         <Table.Cell>
-                          <Chip size="sm" variant="soft" color={STATUS_COLOR[r.status] ?? "default"}>
-                            {STATUS_LABEL[r.status] ?? r.status}
-                          </Chip>
+                          <StatusChip map={AUDIT_STATUS} value={r.status} />
                         </Table.Cell>
                         <Table.Cell>
                           <span class="tabular-nums text-muted">{r.duration_ms} ms</span>
