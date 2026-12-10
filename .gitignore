@@ -6,3 +6,4 @@ node_modules
 .DS_Store
 /dist
 .claude/settings.local.json
+__pycache__/
