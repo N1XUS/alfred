@@ -1137,3 +1137,9 @@ html {
   display: flex;
   flex-direction: column;
 }
+
+/* ⌘K palette opened from the keyboard (lib/search.ts searchInstant): no enter animation. */
+.search-instant[data-entering="true"],
+.search-instant [data-entering="true"] {
+  animation: none !important;
+}

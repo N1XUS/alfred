@@ -22,7 +22,7 @@ import type { IconData } from "../lib/icons.ts";
 import { inboxCount, inboxOpen, refreshNotifications } from "../lib/inbox.ts";
 import { ADVANCED, ADVANCED_GROUPS } from "../lib/nav.ts";
 import { refreshRepairs } from "../lib/repairs.ts";
-import { searchOpen } from "../lib/search.ts";
+import { searchInstant, searchOpen } from "../lib/search.ts";
 import { setTheme, theme, type ThemeChoice } from "../lib/theme.ts";
 import { href, navigate, route, section } from "../router.ts";
 import { Pages, pageMeta } from "../pages/index.tsx";
@@ -395,7 +395,10 @@ function TopBarActions() {
   return (
     <div class="flex shrink-0 items-center gap-1">
       <Tip label="Search (Ctrl K / ⌘K)" placement="bottom">
-        <Button id="shell-search" isIconOnly size="sm" variant="ghost" aria-label="Search" aria-keyshortcuts="Meta+K Control+K" onPress={() => searchOpen.set(true)}>
+        <Button id="shell-search" isIconOnly size="sm" variant="ghost" aria-label="Search" aria-keyshortcuts="Meta+K Control+K" onPress={() => {
+            searchInstant.set(false);
+            searchOpen.set(true);
+          }}>
           <Icon icon={Search} size={16} />
         </Button>
       </Tip>
@@ -429,6 +432,7 @@ export function Shell() {
   clientEvent(document, "keydown", (e: KeyboardEvent) => {
     if (e.key.toLowerCase() !== "k" || e.altKey || e.shiftKey || !(e.metaKey || e.ctrlKey)) return;
     e.preventDefault();
+    if (!searchOpen()) searchInstant.set(true);
     searchOpen.set(!searchOpen());
   });
   return (
