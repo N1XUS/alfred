@@ -11,7 +11,7 @@ import { errorMessage, request } from "./client.ts";
 
 export type Pt = [number, number];
 export type Compass = "N" | "E" | "S" | "W";
-export type EmitterKind = "radiator" | "underfloor" | "mat" | "ac" | "wall_heating";
+export type HouseEmitterKind = "radiator" | "underfloor" | "mat" | "ac" | "wall_heating";
 export type EquipmentKind = "hot_water_tank" | "water_pump" | "solar_panels" | "battery";
 type SensorRole = "near_heat_source" | "room_air" | "occupant_zone" | "floor_surface";
 
@@ -49,7 +49,7 @@ export interface Stairs {
 }
 export interface Emitter {
   id: string;
-  kind: EmitterKind;
+  kind: HouseEmitterKind;
   name: string | null;
   room_id: string | null;
   at: Pt | null; // radiator / ac / wall heating (panel centre)
@@ -181,7 +181,7 @@ export interface DEmitter {
   id: string;
   floor_id: string;
   room_id: string | null;
-  kind: EmitterKind;
+  kind: HouseEmitterKind;
   at: Pt | null;
   angle_deg: number;
   power_w: number;

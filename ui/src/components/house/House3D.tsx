@@ -42,7 +42,7 @@ import {
   type IconNode,
 } from "lucide";
 import { heatingCall, heating } from "../../api/heating.ts";
-import type { EmitterKind, EquipmentKind, HouseResponse } from "../../api/house.ts";
+import type { HouseEmitterKind, EquipmentKind, HouseResponse } from "../../api/house.ts";
 import { callService, domainOf, entityName } from "../../api/store.ts";
 import type { State } from "../../api/types.ts";
 import { entity, entityIds } from "../../api/ws.ts";
@@ -459,7 +459,7 @@ interface Badge {
 
 type Thing = { kind: "em" | "eq"; id: string };
 
-const EMITTER_KIND_LABEL: Record<EmitterKind, string> = {
+const EMITTER_KIND_LABEL: Record<HouseEmitterKind, string> = {
   radiator: "radiator",
   ac: "air conditioner",
   underfloor: "floor heating",
@@ -491,7 +491,7 @@ function badgeLook(b: Badge): { icon: IconNode; tone: string; label: string } {
   }
   if (b.kind === "em") {
     const heat = st?.attributes.hvac_action === "heating" || st?.state === "on" || st?.state === "heat";
-    const label = `${b.title || name} · ${EMITTER_KIND_LABEL[b.emitter as EmitterKind] ?? b.emitter}`.replace(/^ · /, "");
+    const label = `${b.title || name} · ${EMITTER_KIND_LABEL[b.emitter as HouseEmitterKind] ?? b.emitter}`.replace(/^ · /, "");
     if (b.emitter === "ac")
       return {
         icon: st?.attributes.hvac_action === "heating" ? Flame : Snowflake,

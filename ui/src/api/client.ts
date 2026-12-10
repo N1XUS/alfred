@@ -454,7 +454,6 @@ export async function downloadBackup(stored?: string): Promise<void> {
 
 /** Human message for any thrown value. */
 export function errorMessage(err: unknown): string {
-  if (err instanceof ApiError) return err.message;
   if (err instanceof Error) return err.message;
   return String(err);
 }

@@ -2,6 +2,7 @@
 // MCP), why, and one-tap undo.
 import { signal } from "@rivetjs/reactivity";
 import { request } from "../api/client.ts";
+import type { SavedAmount } from "../api/savings.ts";
 
 interface BriefChange {
   entity_id: string;
@@ -44,11 +45,6 @@ export interface BriefEvening {
   targets: { service: string; name: string }[];
   /** what would go out now; null = nothing to say (nothing is sent) */
   preview: { title: string; message: string } | null;
-}
-export interface SavedAmount {
-  value: number;
-  unit: string;
-  money: boolean;
 }
 interface SmartMove {
   domain: string;

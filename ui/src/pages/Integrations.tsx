@@ -50,7 +50,7 @@ import { BindkeyNotice } from "../components/DiscoveryFlow.tsx";
 import { discoveryApi, refreshDiscovered, type Discovered } from "../api/discovery.ts";
 import { Tip } from "../components/Tip.tsx";
 import { OAuthConnect } from "../components/OAuthConnect.tsx";
-import { domainIcon } from "../lib/domainIcon.ts";
+import { integrationIcon } from "../lib/domainIcon.ts";
 
 export function Integrations(props: { tab: "integrations" | "plugins" }) {
   const tab = signal<string | number | null>(untrack(() => props.tab));
@@ -288,7 +288,7 @@ function IntegrationsView() {
                         r().entry.state === "failed" ? "bg-danger-soft text-danger" : "bg-accent-soft text-accent-soft-foreground",
                       ]}
                     >
-                      <Icon icon={domainIcon(r().integration.domain, r().integration.kind === "plugin")} size={18} />
+                      <Icon icon={integrationIcon(r().integration.domain, r().integration.kind === "plugin")} size={18} />
                     </div>
                     <div class="min-w-0 flex-1">
                       <p class="truncate text-sm font-medium text-foreground">{r().entry.title}</p>
@@ -387,7 +387,7 @@ function IntegrationsView() {
                         }}
                       >
                         <div class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-default text-muted">
-                          <Icon icon={domainIcon(i().domain, i().kind === "plugin")} size={18} />
+                          <Icon icon={integrationIcon(i().domain, i().kind === "plugin")} size={18} />
                         </div>
                         <div class="min-w-0 flex-1">
                           <p class="flex items-center gap-2 truncate text-sm font-medium text-foreground">

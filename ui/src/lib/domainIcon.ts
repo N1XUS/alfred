@@ -111,6 +111,6 @@ const ICONS: Record<string, IconData> = {
   solaredge: Sun,
 };
 
-export function domainIcon(domain: string, plugin = false): IconData {
+export function integrationIcon(domain: string, plugin = false): IconData {
   return ICONS[domain] ?? (plugin ? Plug : Puzzle);
 }
