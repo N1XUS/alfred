@@ -1,3 +1,4 @@
+// i18n: strict
 // Blueprints: list, import (URL or pasted YAML), re-import from source, delete, create automation / script from one.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, type Signal } from "@rivetjs/reactivity";
@@ -20,6 +21,7 @@ import { BlueprintForm, cleanInputs, validateInputs } from "../components/Bluepr
 import { Empty, FIELD, PageHeader, SectionTitle, Loaded, useLoad, FormDialog } from "../components/common.tsx";
 import { confirm } from "../components/confirm.tsx";
 import { StepDatalists } from "../components/StepEditor.tsx";
+import { t } from "../lib/i18n.ts";
 import { navigate } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
 
@@ -41,34 +43,34 @@ export function Blueprints(_props: Record<string, never> = {}) {
       navigate(`/automations/new?blueprint=${encodeURIComponent(b.path)}`);
       return;
     }
-    const full = await attempt(() => api.blueprint(b.domain, b.path), "Could not load blueprint");
+    const full = await attempt(() => api.blueprint(b.domain, b.path), t("automations.bp.load_failed"));
     if (!full) return;
     scriptBp.set(full);
     scriptOpen.set(true);
   };
 
   const showYaml = async (b: BlueprintSummary) => {
-    const full = await attempt(() => api.blueprint(b.domain, b.path), "Could not load blueprint");
+    const full = await attempt(() => api.blueprint(b.domain, b.path), t("automations.bp.load_failed"));
     if (!full) return;
     yamlOf.set(full);
     yamlOpen.set(true);
   };
 
   const reimport = async (b: BlueprintSummary) => {
-    const r = await attempt(() => api.reimportBlueprint(b.domain, b.path), "Could not re-import blueprint");
+    const r = await attempt(() => api.reimportBlueprint(b.domain, b.path), t("automations.bp.reimport_failed"));
     if (!r) return;
-    if (r.errors?.length) toast.warning("Blueprint updated with problems", { description: r.errors.map((e) => `${e.id}: ${e.error}`).join("\n"), timeout: 10000 });
-    else toast.success("Blueprint updated", { description: b.used_by.length ? `${b.used_by.length} user(s) reloaded.` : undefined });
+    if (r.errors?.length) toast.warning(t("automations.bp.updated_problems"), { description: r.errors.map((e) => `${e.id}: ${e.error}`).join("\n"), timeout: 10000 });
+    else toast.success(t("automations.bp.updated"), { description: b.used_by.length ? t("automations.bp.users_reloaded", { n: b.used_by.length }) : undefined });
     void load();
   };
 
   const remove = async (b: BlueprintSummary) => {
     const yes = await confirm({
-      title: `Delete “${b.name}”?`,
-      body: b.builtin ? "The imported copy is removed and the built-in version is used again." : "The blueprint file is removed. This cannot be undone.",
+      title: t("automations.bp.delete_q", { name: b.name }),
+      body: b.builtin ? t("automations.bp.delete_builtin_body") : t("automations.bp.delete_body"),
     });
     if (!yes) return;
-    const ok = await attempt(() => api.deleteBlueprint(b.domain, b.path), "Could not delete blueprint", "Blueprint deleted");
+    const ok = await attempt(() => api.deleteBlueprint(b.domain, b.path), t("automations.bp.delete_failed"), t("automations.bp.deleted"));
     if (ok) void load();
   };
 
@@ -82,7 +84,7 @@ export function Blueprints(_props: Record<string, never> = {}) {
           </For>
         </ul>
       ) : (
-        <p class="rounded-2xl border border-dashed border-separator py-6 text-center text-sm text-muted">None yet.</p>
+        <p class="rounded-2xl border border-dashed border-separator py-6 text-center text-sm text-muted">{t("automations.bp.none_yet")}</p>
       )}
     </section>
   );
@@ -91,27 +93,27 @@ export function Blueprints(_props: Record<string, never> = {}) {
     <div>
       <StepDatalists />
       <PageHeader
-        title="Blueprints"
-        subtitle="Reusable automation and script templates, compatible with Home Assistant blueprints."
+        title={t("automations.bp.title")}
+        subtitle={t("automations.bp.subtitle")}
         actions={
           isAdmin() && (
             <Button variant="primary" onPress={() => importOpen.set(true)}>
               <Icon icon={Download} size={16} />
-              Import blueprint
+              {t("automations.bp.import")}
             </Button>
           )
         }
       />
       <Loaded
         of={loader}
-        label="Loading blueprints…"
+        label={t("automations.bp.loading")}
         keepData
-        empty={() => <Empty icon={LayoutTemplate} title="No blueprints" description="Import one from a URL or paste its YAML." />}
+        empty={() => <Empty icon={LayoutTemplate} title={t("automations.bp.empty_title")} description={t("automations.bp.empty_hint")} />}
       >
         {() => (
           <div class="flex flex-col gap-6">
-            {section("Automation blueprints", automations)}
-            {section("Script blueprints", scripts)}
+            {section(t("automations.bp.automation_blueprints"), automations)}
+            {section(t("automations.bp.script_blueprints"), scripts)}
           </div>
         )}
       </Loaded>
@@ -119,7 +121,7 @@ export function Blueprints(_props: Record<string, never> = {}) {
       <ImportDialog open={importOpen} onImported={load} />
       <Modal.Content isOpen={yamlOpen} size="lg" scroll="inside">
         <Modal.Header>
-          <Modal.Heading>{yamlOf()?.name ?? "Blueprint"}</Modal.Heading>
+          <Modal.Heading>{yamlOf()?.name ?? t("automations.list.blueprint")}</Modal.Heading>
         </Modal.Header>
         <Modal.Body>
           <p class="mb-2 font-mono text-xs text-muted">
@@ -129,7 +131,7 @@ export function Blueprints(_props: Record<string, never> = {}) {
         </Modal.Body>
         <Modal.Footer>
           <Button slot="close" variant="secondary">
-            Close
+            {t("common.action.close")}
           </Button>
         </Modal.Footer>
       </Modal.Content>
@@ -154,12 +156,12 @@ function BlueprintRow(props: {
           <span class="truncate font-medium">{props.bp.name}</span>
           {props.bp.builtin && !props.bp.stored && (
             <Chip size="sm" variant="soft">
-              Built-in
+              {t("automations.bp.builtin")}
             </Chip>
           )}
           {inUse() && (
             <Chip size="sm" variant="soft" color="accent">
-              Used by {props.bp.used_by.length}
+              {t("automations.bp.used_by", { n: props.bp.used_by.length })}
             </Chip>
           )}
         </div>
@@ -171,16 +173,16 @@ function BlueprintRow(props: {
       </div>
       <Button size="sm" variant="secondary" onPress={() => props.onUse(props.bp)}>
         <Icon icon={Plus} size={14} />
-        <span class="hidden sm:inline">{props.bp.domain === "automation" ? "Create automation" : "Create script"}</span>
+        <span class="hidden sm:inline">{props.bp.domain === "automation" ? t("automations.bp.create_automation") : t("automations.bp.create_script")}</span>
       </Button>
       <Dropdown>
-        <Tip label="More actions">
-          <Button size="sm" variant="ghost" isIconOnly aria-label={`More actions for ${props.bp.name}`}>
+        <Tip label={t("automations.list.more")}>
+          <Button size="sm" variant="ghost" isIconOnly aria-label={t("automations.list.more_for", { name: props.bp.name })}>
             <Icon icon={EllipsisVertical} size={16} />
           </Button>
         </Tip>
         <Dropdown.Menu
-          aria-label="Blueprint actions"
+          aria-label={t("automations.bp.actions")}
           disabledKeys={[...(props.bp.source_url && isAdmin() ? [] : ["reimport"]), ...(deletable() && isAdmin() ? [] : ["delete"]), ...(props.bp.source_url ? [] : ["source"])]}
           onAction={(key: string | number) => {
             if (key === "yaml") props.onYaml(props.bp);
@@ -189,19 +191,19 @@ function BlueprintRow(props: {
             else if (key === "delete") props.onDelete(props.bp);
           }}
         >
-          <Dropdown.Item id="yaml" textValue="View YAML">
-            View YAML
+          <Dropdown.Item id="yaml" textValue={t("automations.bp.view_yaml")}>
+            {t("automations.bp.view_yaml")}
           </Dropdown.Item>
-          <Dropdown.Item id="source" textValue="Open source">
+          <Dropdown.Item id="source" textValue={t("automations.bp.open_source")}>
             <span class="flex items-center gap-1.5">
-              Open source <Icon icon={ExternalLink} size={12} />
+              {t("automations.bp.open_source")} <Icon icon={ExternalLink} size={12} />
             </span>
           </Dropdown.Item>
-          <Dropdown.Item id="reimport" textValue="Re-import from source">
-            Re-import from source
+          <Dropdown.Item id="reimport" textValue={t("automations.bp.reimport")}>
+            {t("automations.bp.reimport")}
           </Dropdown.Item>
-          <Dropdown.Item id="delete" textValue="Delete" variant="danger">
-            {inUse() ? `Delete (in use by ${props.bp.used_by.join(", ")})` : "Delete"}
+          <Dropdown.Item id="delete" textValue={t("common.action.delete")} variant="danger">
+            {inUse() ? t("automations.bp.delete_in_use", { users: props.bp.used_by.join(", ") }) : t("common.action.delete")}
           </Dropdown.Item>
         </Dropdown.Menu>
       </Dropdown>
@@ -250,8 +252,8 @@ function ImportDialog(props: { open: Signal<boolean>; onImported: () => void }) 
     try {
       const r = await api.importBlueprint(request(false));
       props.onImported();
-      toast.success(`Imported “${r.blueprint.name}”`, { description: `${r.blueprint.domain}/${r.blueprint.path}` });
-      if (r.errors?.length) toast.warning("Some users of this blueprint could not be reloaded", { description: r.errors.map((e) => `${e.id}: ${e.error}`).join("\n"), timeout: 10000 });
+      toast.success(t("automations.bp.imported", { name: r.blueprint.name }), { description: `${r.blueprint.domain}/${r.blueprint.path}` });
+      if (r.errors?.length) toast.warning(t("automations.bp.reload_users_failed"), { description: r.errors.map((e) => `${e.id}: ${e.error}`).join("\n"), timeout: 10000 });
       props.open.set(false);
       url.set("");
       yaml.set("");
@@ -269,7 +271,7 @@ function ImportDialog(props: { open: Signal<boolean>; onImported: () => void }) 
   return (
     <Modal.Content isOpen={props.open} size="lg" scroll="inside">
       <Modal.Header>
-        <Modal.Heading>Import blueprint</Modal.Heading>
+        <Modal.Heading>{t("automations.bp.import")}</Modal.Heading>
       </Modal.Header>
       <Modal.Body>
         <div class="flex flex-col gap-4">
@@ -281,27 +283,28 @@ function ImportDialog(props: { open: Signal<boolean>; onImported: () => void }) 
               reset();
             }}
           >
-            <Tabs.List aria-label="Import source">
-              <Tabs.Tab id="url">From URL</Tabs.Tab>
-              <Tabs.Tab id="yaml">Paste YAML</Tabs.Tab>
+            <Tabs.List aria-label={t("automations.bp.import_source")}>
+              <Tabs.Tab id="url">{t("automations.bp.from_url")}</Tabs.Tab>
+              <Tabs.Tab id="yaml">{t("automations.bp.paste_yaml")}</Tabs.Tab>
             </Tabs.List>
             <Tabs.Panel id="url" class="pt-4">
               <TextField
                 variant={FIELD}
-                label="Blueprint URL"
+                label={t("automations.bp.url")}
                 value={url}
                 inputMode="url"
                 placeholder="https://github.com/…/motion_light.yaml"
-                description="GitHub (file or gist), Home Assistant community topic, my.home-assistant.io link or any https URL of a YAML file."
+                description={t("automations.bp.url_hint")}
                 onChange={reset}
               />
             </Tabs.Panel>
             <Tabs.Panel id="yaml" class="pt-4">
               <TextArea
                 variant={FIELD}
-                aria-label="Blueprint YAML"
+                aria-label={t("automations.bp.yaml")}
                 class="min-h-[16rem] w-full font-mono text-xs"
                 spellCheck={false}
+                // i18n-ignore: YAML example
                 placeholder={"blueprint:\n  name: …\n  domain: automation\n  input: …"}
                 value={() => yaml()}
                 onInput={(e) => {
@@ -311,12 +314,13 @@ function ImportDialog(props: { open: Signal<boolean>; onImported: () => void }) 
               />
             </Tabs.Panel>
           </Tabs>
-          <TextField variant={FIELD} label="Save as (optional)" value={path} placeholder="author/name.yaml" description="Path the automations refer to in use_blueprint." />
+          {/* i18n-ignore: path example */}
+          <TextField variant={FIELD} label={t("automations.bp.save_as")} value={path} placeholder="author/name.yaml" description={t("automations.bp.save_as_hint")} />
           {error() && (
             <Alert status="danger">
               <Alert.Indicator />
               <Alert.Content>
-                <Alert.Title>Could not import</Alert.Title>
+                <Alert.Title>{t("automations.bp.import_failed")}</Alert.Title>
                 <Alert.Description>{error()}</Alert.Description>
               </Alert.Content>
             </Alert>
@@ -325,8 +329,8 @@ function ImportDialog(props: { open: Signal<boolean>; onImported: () => void }) 
             <div class="rounded-xl border border-separator p-3">
               <p class="font-medium">{preview()!.name}</p>
               <p class="text-xs text-muted">
-                {preview()!.domain} blueprint · {preview()!.inputs.length} input{preview()!.inputs.length === 1 ? "" : "s"}
-                {preview()!.author ? ` · by ${preview()!.author}` : ""}
+                {t("automations.bp.preview_meta", { domain: preview()!.domain, n: preview()!.inputs.length })}
+                {preview()!.author ? ` · ${t("automations.bp.by_author", { author: preview()!.author })}` : ""}
                 {preview()!.min_version ? ` · HA ≥ ${preview()!.min_version}` : ""}
               </p>
               {preview()!.description && <p class="mt-2 whitespace-pre-line text-sm">{preview()!.description}</p>}
@@ -334,14 +338,14 @@ function ImportDialog(props: { open: Signal<boolean>; onImported: () => void }) 
                 {preview()!.inputs.map((i) => (
                   <li>
                     {i.name}
-                    {i.required ? " (required)" : ""}
+                    {i.required ? ` ${t("automations.bp.required")}` : ""}
                   </li>
                 ))}
               </ul>
               {preview()!.exists && (
                 <div class="mt-3 flex flex-col gap-1">
-                  <p class="text-sm text-warning">A blueprint already exists at this path.</p>
-                  <Switch isSelected={overwrite} label="Replace it (its automations are re-created)" />
+                  <p class="text-sm text-warning">{t("automations.bp.exists")}</p>
+                  <Switch isSelected={overwrite} label={t("automations.bp.replace")} />
                 </div>
               )}
             </div>
@@ -350,15 +354,15 @@ function ImportDialog(props: { open: Signal<boolean>; onImported: () => void }) 
       </Modal.Body>
       <Modal.Footer>
         <Button slot="close" variant="secondary">
-          Cancel
+          {t("common.action.cancel")}
         </Button>
         {preview() ? (
           <Button variant="primary" isPending={busy()} isDisabled={!!preview()!.exists && !overwrite()} onPress={doImport}>
-            Import
+            {t("automations.bp.import_action")}
           </Button>
         ) : (
           <Button variant="primary" isPending={busy()} isDisabled={!canPreview()} onPress={doPreview}>
-            Preview
+            {t("automations.bp.preview")}
           </Button>
         )}
       </Modal.Footer>
@@ -387,8 +391,8 @@ function ScriptFromBlueprint(props: { open: Signal<boolean>; blueprint: () => Bl
     if (Object.keys(errs).length || !alias().trim()) return;
     const saved = await attempt(
       () => api.createScript({ id: "", alias: alias().trim(), sequence: [], use_blueprint: { path: bp.path, input: cleanInputs(values()) } }),
-      "Could not create script",
-      "Script created",
+      t("automations.bp.create_script_failed"),
+      t("automations.bp.script_created"),
       saving,
     );
     if (saved) {
@@ -397,12 +401,12 @@ function ScriptFromBlueprint(props: { open: Signal<boolean>; blueprint: () => Bl
     }
   };
   return (
-    <FormDialog open={props.open} title={`New script from “${props.blueprint()?.name ?? ""}”`} size="lg" scroll="inside" saveLabel="Create script" pending={saving()} onSave={save}>
+    <FormDialog open={props.open} title={t("automations.bp.new_script_from", { name: props.blueprint()?.name ?? "" })} size="lg" scroll="inside" saveLabel={t("automations.bp.create_script")} pending={saving()} onSave={save}>
       {() => {
         const bp = props.blueprint();
         return bp ? (
           <div class="flex flex-col gap-5">
-            <TextField variant={FIELD} label="Name" value={alias} isRequired />
+            <TextField variant={FIELD} label={t("automations.bp.name")} value={alias} isRequired />
             <BlueprintForm blueprint={bp} values={values} errors={errors} idPrefix="script-bp" />
           </div>
         ) : null;

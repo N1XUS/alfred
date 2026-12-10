@@ -1,3 +1,4 @@
+// i18n: strict
 // Automations page: built-in behaviours of features (heating today) listed as "smart automations" next to the user's
 // own rules: what each does in plain words, an on/off switch, "Change with Alfred" to adjust it in chat, and
 // "Take control" to turn a simple one into plain automations you edit yourself.
@@ -12,6 +13,7 @@ import { api, errorMessage } from "../api/client.ts";
 import { heatingApi, type SmartAutomation, type TakeControlPlan } from "../api/heating.ts";
 import { attempt, isAdmin } from "../api/store.ts";
 import { ask } from "../lib/chat.ts";
+import { t } from "../lib/i18n.ts";
 import { navigate } from "../router.ts";
 import { Tip } from "./Tip.tsx";
 import { FormDialog } from "./common.tsx";
@@ -32,7 +34,9 @@ function SmartRow(props: { item: SmartAutomation; onTakeControl: (item: SmartAut
       } catch (err) {
         saved = !want;
         on.set(!want);
-        toast.danger(`Could not ${want ? "turn on" : "turn off"} “${props.item.name}”`, { description: errorMessage(err) });
+        toast.danger(want ? t("automations.smart.turn_on_failed", { name: props.item.name }) : t("automations.smart.turn_off_failed", { name: props.item.name }), {
+          description: errorMessage(err),
+        });
       }
       busy.set(false);
     })();
@@ -45,29 +49,29 @@ function SmartRow(props: { item: SmartAutomation; onTakeControl: (item: SmartAut
         <p class="text-xs text-muted">{props.item.plain}</p>
       </div>
       {isAdmin() && props.item.convertible && props.item.enabled && (
-        <Tip label="Take control">
-          <Button isIconOnly size="sm" variant="ghost" aria-label={`Take control of “${props.item.name}”`} onPress={() => props.onTakeControl(props.item)}>
+        <Tip label={t("automations.smart.take_control")}>
+          <Button isIconOnly size="sm" variant="ghost" aria-label={t("automations.smart.take_control_of", { name: props.item.name })} onPress={() => props.onTakeControl(props.item)}>
             <Icon icon={SquarePen} size={14} />
           </Button>
         </Tip>
       )}
       {isAdmin() && (
-        <Tip label="Change with Alfred">
+        <Tip label={t("automations.smart.change_with_alfred")}>
           <Button
             isIconOnly
             size="sm"
             variant="ghost"
-            aria-label={`Change “${props.item.name}” with Alfred`}
+            aria-label={t("automations.smart.change_name_with_alfred", { name: props.item.name })}
             onPress={() => {
               navigate("/");
-              void ask(`I want to adjust the heating's “${props.item.name}” behaviour. Currently: ${props.item.plain} What can I change?`);
+              void ask(t("automations.smart.ask", { name: props.item.name, plain: props.item.plain }));
             }}
           >
             <Icon icon={MessageCircle} size={14} />
           </Button>
         </Tip>
       )}
-      <Switch isSelected={on} isDisabled={!isAdmin() || busy()} aria-label={`${props.item.name} on/off`} />
+      <Switch isSelected={on} isDisabled={!isAdmin() || busy()} aria-label={t("automations.smart.on_off", { name: props.item.name })} />
     </li>
   );
 }
@@ -106,11 +110,11 @@ export function SmartAutomations(props: { onCreated?: () => void } = {}) {
   const confirm = async () => {
     const item = target();
     if (!item) return;
-    const r = await attempt(() => heatingApi.takeControl(item.id), "Could not take control", undefined, busy);
+    const r = await attempt(() => heatingApi.takeControl(item.id), t("automations.smart.take_control_failed"), undefined, busy);
     if (!r) return;
     open.set(false);
-    toast.success(`${r.automations.length === 1 ? "1 automation" : `${r.automations.length} automations`} created`, {
-      description: `“${item.name}” is now yours to edit; the built-in one is off.`,
+    toast.success(t("automations.smart.created", { n: r.automations.length }), {
+      description: t("automations.smart.created_hint", { name: item.name }),
     });
     props.onCreated?.();
     await load();
@@ -120,10 +124,10 @@ export function SmartAutomations(props: { onCreated?: () => void } = {}) {
     <>
       {() =>
         items().length > 0 && (
-          <section class="mt-8 flex flex-col gap-2" aria-label="Smart automations">
+          <section class="mt-8 flex flex-col gap-2" aria-label={t("automations.smart.title")}>
             <div>
-              <h2 class="font-semibold">Smart automations</h2>
-              <p class="text-sm text-muted">Built into features you set up. Alfred runs them for you; switch one off to handle it yourself.</p>
+              <h2 class="font-semibold">{t("automations.smart.title")}</h2>
+              <p class="text-sm text-muted">{t("automations.smart.hint")}</p>
             </div>
             <ul class="flex flex-col divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface shadow-xs">
               {/* Keyed on the state too, so a row re-creates (fresh switch) when the hub changes it. */}
@@ -134,15 +138,15 @@ export function SmartAutomations(props: { onCreated?: () => void } = {}) {
           </section>
         )
       }
-      <FormDialog open={open} title={`Take control of “${target()?.name ?? ""}”?`} size="sm" saveLabel="Take control" pending={busy()} isDisabled={!plan()} onSave={confirm}>
+      <FormDialog open={open} title={t("automations.smart.take_control_q", { name: target()?.name ?? "" })} size="sm" saveLabel={t("automations.smart.take_control")} pending={busy()} isDisabled={!plan()} onSave={confirm}>
         {() =>
           planError() ? (
             <p class="text-sm text-danger">{planError()}</p>
           ) : !plan() ? (
-            <p class="text-sm text-muted">Working out the automations…</p>
+            <p class="text-sm text-muted">{t("automations.smart.planning")}</p>
           ) : (
             <div class="flex flex-col gap-3 text-sm">
-              <p class="text-muted">Alfred turns the built-in behaviour off and creates these automations, which you can edit like any other:</p>
+              <p class="text-muted">{t("automations.smart.plan_intro")}</p>
               <ul class="flex flex-col gap-1">
                 {plan()!.automations.map((a) => (
                   <li class="rounded-xl bg-default px-3 py-2 font-medium">{a.alias}</li>
@@ -152,16 +156,16 @@ export function SmartAutomations(props: { onCreated?: () => void } = {}) {
                 <div>
                   <p class="mb-1 flex items-center gap-1.5 font-medium text-warning">
                     <Icon icon={CircleAlert} size={14} />
-                    The automations can't do this
+                    {t("automations.smart.lost")}
                   </p>
-                  <ul class="list-disc pl-5 text-muted">
+                  <ul class="list-disc ps-5 text-muted">
                     {plan()!.lost.map((l) => (
                       <li>{l}</li>
                     ))}
                   </ul>
                 </div>
               )}
-              <p class="text-xs text-muted">To undo, delete the automations and switch the built-in one back on.</p>
+              <p class="text-xs text-muted">{t("automations.smart.undo_hint")}</p>
             </div>
           )
         }

@@ -1,3 +1,4 @@
+// i18n: strict
 // Scripts & scenes: list, run, and a visual + JSON editor (create / edit / delete).
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
@@ -17,6 +18,7 @@ import { Empty, LoadError, Loading, PageHeader, SectionTitle, FIELD } from "../c
 import { cleanStep, Field, JsonField, StepDatalists, StepList } from "../components/StepEditor.tsx";
 import { confirm } from "../components/confirm.tsx";
 import { relativeTime } from "../lib/format.ts";
+import { t, tOr } from "../lib/i18n.ts";
 import { guardLeave } from "../router.ts";
 import { namedIcon } from "../lib/icons.ts";
 import { describeAction } from "./automationText.ts";
@@ -28,10 +30,11 @@ import { JsonPane, createJsonMode } from "../components/JsonPane.tsx";
 type Kind = "scripts" | "scenes";
 type Item = Script | Scene;
 
-const TEMPLATES: Record<Kind, Dict> = {
+/** Starting draft of a new script / scene (built when opened: the default name follows the language). */
+const template = (kind: Kind): Dict => ({
   scripts: {
     id: "my_script",
-    alias: "My script",
+    alias: t("automations.ss.my_script"),
     icon: "scroll-text",
     sequence: [
       {
@@ -43,11 +46,11 @@ const TEMPLATES: Record<Kind, Dict> = {
   },
   scenes: {
     id: "my_scene",
-    name: "My scene",
+    name: t("automations.ss.my_scene"),
     icon: "clapperboard",
     entities: { "light.living_ceiling": { state: "on", brightness: 120 } },
   },
-};
+})[kind];
 
 // Editor dialog state (one dialog for both kinds). The draft is the full object, so unknown fields survive.
 const editorOpen = signal(false);
@@ -87,9 +90,9 @@ function editorDirty(): boolean {
 
 function confirmDiscard(): Promise<boolean> {
   return confirm({
-    title: "Discard unsaved changes?",
-    body: `This ${editorKind() === "scripts" ? "script" : "scene"} has changes that are not saved yet.`,
-    confirmLabel: "Discard",
+    title: t("automations.ss.discard_q"),
+    body: editorKind() === "scripts" ? t("automations.ss.discard_script_body") : t("automations.ss.discard_scene_body"),
+    confirmLabel: t("automations.ss.discard"),
   });
 }
 
@@ -102,7 +105,7 @@ async function requestCloseEditor() {
 function openEditor(kind: Kind, item: Item | null) {
   editorKind.set(kind);
   editorId.set(item?.id ?? null);
-  editorDraft.set(structuredClone((item ?? TEMPLATES[kind]) as Dict));
+  editorDraft.set(structuredClone((item ?? template(kind)) as Dict));
   editorBase = JSON.stringify(cleanStep(editorDraft()));
   editorTab.set("visual");
   editorVersion.update((n) => n + 1);
@@ -112,12 +115,12 @@ function openEditor(kind: Kind, item: Item | null) {
 
 function validate(v: Dict): Item | null {
   try {
-    if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("Must be a JSON object.");
-    if (!v.id || typeof v.id !== "string") throw new Error("An id is required.");
-    if (!/^[a-z0-9_]+$/.test(v.id)) throw new Error("The id may only contain a-z, 0-9 and _.");
-    if (editorKind() === "scripts" && !Array.isArray(v.sequence)) throw new Error('"sequence" must be an array of actions.');
+    if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error(t("automations.ss.err_object"));
+    if (!v.id || typeof v.id !== "string") throw new Error(t("automations.ss.err_id_required"));
+    if (!/^[a-z0-9_]+$/.test(v.id)) throw new Error(t("automations.ss.err_id_chars"));
+    if (editorKind() === "scripts" && !Array.isArray(v.sequence)) throw new Error(t("automations.ss.err_sequence"));
     if (editorKind() === "scenes" && (typeof v.entities !== "object" || !v.entities || Array.isArray(v.entities)))
-      throw new Error('"entities" must be an object.');
+      throw new Error(t("automations.ss.err_entities"));
     editorError.set("");
     return v as unknown as Item;
   } catch (err) {
@@ -175,11 +178,11 @@ export function ScriptsScenes(props: { tab: Kind }) {
   const remove = async (kind: Kind, item: Item) => {
     const label = "alias" in item ? item.alias : item.name;
     const yes = await confirm({
-      title: `Delete “${label}”?`,
-      body: "This cannot be undone.",
+      title: t("automations.ss.delete_q", { name: label }),
+      body: t("automations.ss.delete_body"),
     });
     if (!yes) return;
-    const ok = await attempt(() => (kind === "scripts" ? api.deleteScript(item.id) : api.deleteScene(item.id)), "Could not delete", "Deleted");
+    const ok = await attempt(() => (kind === "scripts" ? api.deleteScript(item.id) : api.deleteScene(item.id)), t("automations.ss.delete_failed"), t("automations.ss.deleted"));
     if (!ok) return;
     if (kind === "scripts") scripts.update((l) => (l ?? []).filter((x) => x.id !== item.id));
     else scenes.update((l) => (l ?? []).filter((x) => x.id !== item.id));
@@ -188,19 +191,19 @@ export function ScriptsScenes(props: { tab: Kind }) {
   return (
     <div>
       <PageHeader
-        title="Scripts & scenes"
-        subtitle="Reusable action sequences and saved device states."
+        title={t("automations.ss.title")}
+        subtitle={t("automations.ss.subtitle")}
         actions={
           <Button variant="primary" onPress={() => openEditor(tab() === "scenes" ? "scenes" : "scripts", null)}>
             <Icon icon={Plus} size={16} />
-            {tab() === "scenes" ? "New scene" : "New script"}
+            {tab() === "scenes" ? t("automations.ss.new_scene") : t("automations.ss.new_script")}
           </Button>
         }
       />
       <Tabs class="w-full" selectedKey={tab}>
-        <Tabs.List aria-label="Scripts and scenes">
-          <Tabs.Tab id="scripts">Scripts</Tabs.Tab>
-          <Tabs.Tab id="scenes">Scenes</Tabs.Tab>
+        <Tabs.List aria-label={t("automations.ss.tabs_label")}>
+          <Tabs.Tab id="scripts">{t("automations.ss.scripts")}</Tabs.Tab>
+          <Tabs.Tab id="scenes">{t("automations.ss.scenes")}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel id="scripts" class="pt-5">
           {() => (
@@ -213,8 +216,8 @@ export function ScriptsScenes(props: { tab: Kind }) {
                 ) : !scripts()!.length ? (
                   <Empty
                     icon={ScrollText}
-                    title="No scripts"
-                    description="Scripts are action sequences you can run from dashboards, automations or the assistant."
+                    title={t("automations.ss.no_scripts")}
+                    description={t("automations.ss.no_scripts_hint")}
                   />
                 ) : (
                   <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -236,7 +239,7 @@ export function ScriptsScenes(props: { tab: Kind }) {
                 ) : error() && !scenes()!.length ? (
                   <LoadError message={error()} onRetry={load} />
                 ) : !scenes()!.length ? (
-                  <Empty icon={Clapperboard} title="No scenes" description="Scenes store the states of several devices and restore them in one go." />
+                  <Empty icon={Clapperboard} title={t("automations.ss.no_scenes")} description={t("automations.ss.no_scenes_hint")} />
                 ) : (
                   <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                     <For each={scenes()!} by={(s) => s.id}>
@@ -293,8 +296,8 @@ function CardShell(props: {
         {props.lines.slice(0, 4).map((l) => (
           <li class="truncate">• {l}</li>
         ))}
-        {props.lines.length > 4 && <li>+ {props.lines.length - 4} more</li>}
-        {!props.lines.length && <li>Empty</li>}
+        {props.lines.length > 4 && <li>{t("automations.ss.more_lines", { n: props.lines.length - 4 })}</li>}
+        {!props.lines.length && <li>{t("automations.ss.empty")}</li>}
       </ul>
       <div class="mt-auto flex items-center gap-2">
         <Button size="sm" variant="primary" isPending={props.running} onPress={props.onRun}>
@@ -303,10 +306,10 @@ function CardShell(props: {
         </Button>
         <Button size="sm" variant="secondary" onPress={props.onEdit}>
           <Icon icon={Pencil} size={14} />
-          Edit
+          {t("common.action.edit")}
         </Button>
-        <Tip label="Delete">
-          <Button size="sm" variant="ghost" isIconOnly aria-label={`Delete ${props.title}`} class="ml-auto" onPress={props.onDelete}>
+        <Tip label={t("common.action.delete")}>
+          <Button size="sm" variant="ghost" isIconOnly aria-label={t("automations.ss.delete_name", { name: props.title })} class="ms-auto" onPress={props.onDelete}>
             <Icon icon={Trash2} size={14} />
           </Button>
         </Tip>
@@ -326,7 +329,7 @@ function ScriptCard(props: { script: Script; onEdit: () => void; onDelete: () =>
       entity_id: `script.${props.script.id}`,
       ...(Object.keys(variables).length ? { variables } : {}),
     });
-    if (ok) toast.success(`“${props.script.alias}” started`);
+    if (ok) toast.success(t("automations.ss.started", { name: props.script.alias }));
     busy.set(false);
     return ok;
   };
@@ -340,11 +343,11 @@ function ScriptCard(props: { script: Script; onEdit: () => void; onDelete: () =>
       fallbackIcon={ScrollText}
       title={props.script.alias}
       subtitle={`script.${props.script.id}`}
-      badge={running() ? "Running" : undefined}
+      badge={running() ? t("automations.ss.running") : undefined}
       active={running()}
       lines={props.script.sequence.map(describeAction)}
       running={busy()}
-      runLabel={hasFields(props.script) ? "Run…" : "Run"}
+      runLabel={hasFields(props.script) ? t("automations.ss.run_dots") : t("automations.list.run")}
       onRun={run}
       onEdit={props.onEdit}
       onDelete={props.onDelete}
@@ -361,12 +364,12 @@ function SceneCard(props: { scene: Scene; onEdit: () => void; onDelete: () => vo
     const ok = await callService("scene", "turn_on", {
       entity_id: `scene.${props.scene.id}`,
     });
-    if (ok) toast.success(`“${props.scene.name}” activated`);
+    if (ok) toast.success(t("automations.ss.activated", { name: props.scene.name }));
     busy.set(false);
   };
   const last = computed(() => {
     const s = st()?.state;
-    return s && !Number.isNaN(Date.parse(s)) ? `Activated ${relativeTime(s)}` : undefined;
+    return s && !Number.isNaN(Date.parse(s)) ? t("automations.ss.activated_ago", { when: relativeTime(s) }) : undefined;
   });
   return (
     <CardShell
@@ -376,7 +379,7 @@ function SceneCard(props: { scene: Scene; onEdit: () => void; onDelete: () => vo
       subtitle={last() ?? `scene.${props.scene.id}`}
       lines={Object.entries(props.scene.entities).map(([id, v]) => `${id} → ${String((v as Dict).state ?? JSON.stringify(v))}`)}
       running={busy()}
-      runLabel="Activate"
+      runLabel={t("automations.ss.activate")}
       onRun={activate}
       onEdit={props.onEdit}
       onDelete={props.onDelete}
@@ -418,7 +421,7 @@ function EditorDialog() {
             ? await api.saveScene(prevId, item as Scene)
             : await api.createScene(item as Scene);
       onEditorSaved?.(kind, saved && (saved as Item).id ? (saved as Item) : item, prevId);
-      toast.success(kind === "scripts" ? "Script saved" : "Scene saved");
+      toast.success(kind === "scripts" ? t("automations.ss.script_saved") : t("automations.ss.scene_saved"));
       editorOpen.set(false);
     } catch (err) {
       editorError.set(errorMessage(err));
@@ -447,7 +450,7 @@ function EditorDialog() {
     editorDraft.set(updated);
     if (editorTab() === "json") editorText.set(JSON.stringify(updated, null, 2));
     editorVersion.update((n) => n + 1);
-    toast.info("Captured the current states");
+    toast.info(t("automations.ss.captured"));
   };
 
   return (
@@ -459,14 +462,20 @@ function EditorDialog() {
     >
       <Modal.Header>
         <Modal.Heading>
-          {editorId() ? "Edit" : "New"} {editorKind() === "scripts" ? "script" : "scene"}
+          {editorKind() === "scripts"
+            ? editorId()
+              ? t("automations.ss.edit_script")
+              : t("automations.ss.new_script")
+            : editorId()
+              ? t("automations.ss.edit_scene")
+              : t("automations.ss.new_scene")}
         </Modal.Heading>
       </Modal.Header>
       <Modal.Body>
         <StepDatalists />
         <Tabs class="w-full" selectedKey={editorTab()} onSelectionChange={selectEditorTab}>
-          <Tabs.List aria-label="Editor mode">
-            <Tabs.Tab id="visual">Visual</Tabs.Tab>
+          <Tabs.List aria-label={t("automations.ss.editor_mode")}>
+            <Tabs.Tab id="visual">{t("automations.ss.visual")}</Tabs.Tab>
             <Tabs.Tab id="json">JSON</Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel id="visual" class="pt-4">
@@ -488,16 +497,16 @@ function EditorDialog() {
       </Modal.Body>
       <Modal.Footer>
         {editorKind() === "scenes" && (
-          <Button variant="ghost" class="mr-auto" onPress={snapshot}>
+          <Button variant="ghost" class="me-auto" onPress={snapshot}>
             <Icon icon={Camera} size={16} />
-            Capture current states
+            {t("automations.ss.capture")}
           </Button>
         )}
         <Button slot="close" variant="secondary">
-          Cancel
+          {t("common.action.cancel")}
         </Button>
         <Button variant="primary" isPending={editorSaving()} onPress={save}>
-          Save
+          {t("common.action.save")}
         </Button>
       </Modal.Footer>
     </Modal.Content>
@@ -517,34 +526,30 @@ function ScriptForm() {
   return (
     <div class="flex flex-col gap-5">
       <div class="grid gap-3 sm:grid-cols-2">
-        <Field id="script-alias" label="Name" value={draftStr("alias")} onChange={(v) => patchDraft({ alias: v })} placeholder="Good night" />
+        <Field id="script-alias" label={t("automations.bp.name")} value={draftStr("alias")} onChange={(v) => patchDraft({ alias: v })} placeholder={t("automations.ss.script_name_placeholder")} />
         <Field
           id="script-id"
-          label={isNew ? "ID (script.<id>)" : "ID"}
+          label={isNew ? t("automations.ss.id_new", { example: "script.<id>" }) : t("automations.ss.id")}
           value={draftStr("id")}
           onChange={(v) => isNew && patchDraft({ id: v.toLowerCase().replace(/[^a-z0-9_]/g, "_") })}
+          // i18n-ignore: id example
           placeholder="good_night"
         />
-        <Field id="script-icon" label="Icon (lucide name)" value={draftStr("icon")} onChange={(v) => patchDraft({ icon: v || null })} placeholder="moon" />
+        <Field id="script-icon" label={t("automations.ss.icon")} value={draftStr("icon")} onChange={(v) => patchDraft({ icon: v || null })} placeholder="moon" />
         <Pick
           variant={FIELD}
-          label="Mode"
-          items={[
-            { value: "single", label: "Single" },
-            { value: "restart", label: "Restart" },
-            { value: "queued", label: "Queued" },
-            { value: "parallel", label: "Parallel" },
-          ]}
+          label={t("automations.ss.mode")}
+          items={["single", "restart", "queued", "parallel"].map((m) => ({ value: m, label: tOr(`automations.mode.${m}`, m) }))}
           value={String(editorDraft().mode ?? "single")}
           onChange={(v: string) => patchDraft({ mode: v })}
         />
         <div class="sm:col-span-2">
           <Field
             id="script-description"
-            label="Description"
+            label={t("automations.ss.description")}
             value={draftStr("description")}
             onChange={(v) => patchDraft({ description: v })}
-            placeholder="Optional"
+            placeholder={t("automations.ss.optional")}
           />
         </div>
       </div>
@@ -553,19 +558,19 @@ function ScriptForm() {
           ? // Blueprint instance: fields and sequence come from the blueprint; only its inputs are edited here.
             untrack(() => (
               <section class="flex flex-col gap-3">
-                <SectionTitle title="Blueprint inputs" />
+                <SectionTitle title={t("automations.ss.blueprint_inputs")} />
                 <p class="-mt-2 text-xs text-muted">
-                  Created from blueprint <span class="font-mono">{String((editorDraft().use_blueprint as Dict).path)}</span>; the steps come from the blueprint.
+                  {t("automations.ss.from_blueprint", { path: String((editorDraft().use_blueprint as Dict).path) })}
                 </p>
                 <JsonField
-                  label="Inputs"
+                  label={t("automations.trace.inputs")}
                   value={(editorDraft().use_blueprint as Dict).input ?? {}}
                   onChange={(v) => patchDraft({ use_blueprint: { ...(editorDraft().use_blueprint as Dict), input: v } })}
                   rows={6}
                 />
                 <div>
                   <Button size="sm" variant="secondary" onPress={() => patchDraft({ use_blueprint: undefined })}>
-                    Detach from blueprint (edit steps)
+                    {t("automations.ss.detach")}
                   </Button>
                 </div>
               </section>
@@ -573,17 +578,17 @@ function ScriptForm() {
           : untrack(() => (
               <>
                 <section>
-                  <SectionTitle title="Fields" count={Object.keys((editorDraft().fields as Dict) ?? {}).length} />
-                  <p class="-mt-2 mb-3 text-xs text-muted">Inputs the caller can pass; use them in steps as {"{{ field_name }}"}.</p>
+                  <SectionTitle title={t("automations.ss.fields")} count={Object.keys((editorDraft().fields as Dict) ?? {}).length} />
+                  <p class="-mt-2 mb-3 text-xs text-muted">{t("automations.ss.fields_hint", { example: "{{ field_name }}" })}</p>
                   <ScriptFields />
                 </section>
                 <section>
-                  <SectionTitle title="Sequence" count={((editorDraft().sequence as Dict[]) ?? []).length} />
+                  <SectionTitle title={t("automations.ss.sequence")} count={((editorDraft().sequence as Dict[]) ?? []).length} />
                   <StepList kind="action" value={() => (editorDraft().sequence as Dict[]) ?? []} onChange={(l) => patchDraft({ sequence: l })} />
                 </section>
                 {editorId() && (
                   <section>
-                    <SectionTitle title="Recent runs" />
+                    <SectionTitle title={t("automations.ss.recent_runs")} />
                     <RecentRuns traceKey={`script.${editorId()}`} />
                   </section>
                 )}
@@ -637,21 +642,21 @@ function ScriptFields() {
               <Field
                 variant="primary"
                 id={`fld-${key()}-name`}
-                label="Name"
+                label={t("automations.bp.name")}
                 value={() => rows.entry(i())[0]}
                 onChange={(v) => rows.rename(i(), v.replace(/[^a-zA-Z0-9_]/g, "_"))}
               />
               <Field
                 variant="primary"
                 id={`fld-${key()}-desc`}
-                label="Description"
+                label={t("automations.ss.description")}
                 value={() => String(val().description ?? "")}
                 onChange={(v) => rows.update(i(), { ...val(), description: v })}
               />
               <Field
                 variant="primary"
                 id={`fld-${key()}-example`}
-                label="Example"
+                label={t("automations.ss.example")}
                 value={() => (val().example === undefined ? "" : String(val().example))}
                 onChange={(v) =>
                   rows.update(i(), {
@@ -660,8 +665,8 @@ function ScriptFields() {
                   })
                 }
               />
-              <Tip label="Remove field">
-                <Button isIconOnly size="sm" variant="ghost" aria-label="Remove field" onPress={() => rows.remove(i())}>
+              <Tip label={t("automations.ss.remove_field")}>
+                <Button isIconOnly size="sm" variant="ghost" aria-label={t("automations.ss.remove_field")} onPress={() => rows.remove(i())}>
                   <Icon icon={Trash2} size={14} />
                 </Button>
               </Tip>
@@ -680,7 +685,7 @@ function ScriptFields() {
           }}
         >
           <Icon icon={Plus} size={14} />
-          Add field
+          {t("automations.ss.add_field")}
         </Button>
       </div>
     </div>
@@ -699,31 +704,32 @@ function SceneForm() {
     if (!id) return;
     const s = entity(id)();
     if (rows.add(id, { state: s?.state ?? "on" })) adding.set("");
-    else toast.warning(`${id} is already in the scene`);
+    else toast.warning(t("automations.ss.already_in_scene", { id }));
   };
   return (
     <div class="flex flex-col gap-5">
       <div class="grid gap-3 sm:grid-cols-2">
-        <Field id="scene-name" label="Name" value={draftStr("name")} onChange={(v) => patchDraft({ name: v })} placeholder="Movie night" />
+        <Field id="scene-name" label={t("automations.bp.name")} value={draftStr("name")} onChange={(v) => patchDraft({ name: v })} placeholder={t("automations.ss.scene_name_placeholder")} />
         <Field
           id="scene-id"
-          label={isNew ? "ID (scene.<id>)" : "ID"}
+          label={isNew ? t("automations.ss.id_new", { example: "scene.<id>" }) : t("automations.ss.id")}
           value={draftStr("id")}
           onChange={(v) => isNew && patchDraft({ id: v.toLowerCase().replace(/[^a-z0-9_]/g, "_") })}
+          // i18n-ignore: id example
           placeholder="movie_night"
         />
         <Field
           id="scene-icon"
-          label="Icon (lucide name)"
+          label={t("automations.ss.icon")}
           value={draftStr("icon")}
           onChange={(v) => patchDraft({ icon: v || null })}
           placeholder="clapperboard"
         />
       </div>
       <section>
-        <SectionTitle title="Entities" count={rows.keys().length} />
+        <SectionTitle title={t("automations.bpf.entities")} count={rows.keys().length} />
         <p class="-mt-2 mb-3 text-xs text-muted">
-          Each entity's target state and attributes (e.g. brightness). "Capture current states" fills them from the live values.
+          {t("automations.ss.entities_hint")}
         </p>
         <div class="flex flex-col gap-2">
           <For each={rows.keys()} by={(k) => k}>
@@ -741,7 +747,7 @@ function SceneForm() {
                     <Field
                       variant="primary"
                       id={`ent-${key()}-id`}
-                      label="Entity"
+                      label={t("automations.entity.label")}
                       list="alfred-entity-ids"
                       value={id}
                       onChange={(v) => rows.rename(i(), v.trim())}
@@ -749,20 +755,20 @@ function SceneForm() {
                     <Field
                       variant="primary"
                       id={`ent-${key()}-state`}
-                      label="State"
+                      label={t("automations.ss.state")}
                       value={() => String(val().state ?? "")}
                       onChange={(v) => rows.update(i(), { ...val(), state: v })}
                       placeholder="on"
                     />
-                    <Tip label="Remove entity">
-                      <Button isIconOnly size="sm" variant="ghost" aria-label="Remove entity" onPress={() => rows.remove(i())}>
+                    <Tip label={t("automations.ss.remove_entity")}>
+                      <Button isIconOnly size="sm" variant="ghost" aria-label={t("automations.ss.remove_entity")} onPress={() => rows.remove(i())}>
                         <Icon icon={Trash2} size={14} />
                       </Button>
                     </Tip>
                   </div>
                   <JsonField
                     variant="primary"
-                    label="Attributes"
+                    label={t("automations.ss.attributes")}
                     value={attrs()}
                     onChange={(x) => x && typeof x === "object" && !Array.isArray(x) && rows.update(i(), { state: val().state, ...(x as Dict) })}
                   />
@@ -780,7 +786,7 @@ function SceneForm() {
             <div class="flex-1">
               <Field
                 id="scene-add"
-                label="Add entity"
+                label={t("automations.entity.add")}
                 list="alfred-entity-ids"
                 value={() => adding()}
                 onChange={(v) => adding.set(v)}
@@ -789,7 +795,7 @@ function SceneForm() {
             </div>
             <Button type="submit" size="sm" variant="secondary" isDisabled={!adding().trim()}>
               <Icon icon={Plus} size={14} />
-              Add
+              {t("common.action.add")}
             </Button>
           </form>
         </div>

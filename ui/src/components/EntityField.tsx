@@ -1,3 +1,4 @@
+// i18n: strict
 // Entity id input(s): an autocomplete over the live entity ids, optionally limited to domains or a filter.
 // Single: one input. Multiple: the chosen entities (a list, optionally reorderable, or chips) plus an "add" input.
 import { Icon } from "@rivetjs/kit/icon";
@@ -7,6 +8,7 @@ import { toast } from "@rivetjs/ui/toast";
 import { ArrowUp, Plus, X } from "lucide";
 import { domainOf, entityName } from "../api/store.ts";
 import { entityIds } from "../api/ws.ts";
+import { t } from "../lib/i18n.ts";
 import { SuggestInput, type Suggestion } from "./SuggestInput.tsx";
 import { Tip } from "./Tip.tsx";
 
@@ -67,7 +69,7 @@ export function EntityField(props: {
     return (
       <SuggestInput
         id={props.id}
-        aria-label="Entity"
+        aria-label={t("automations.entity.label")}
         options={suggestions()}
         placeholder={props.placeholder ?? placeholder()}
         isInvalid={props.invalid}
@@ -84,7 +86,7 @@ export function EntityField(props: {
     const v = draft().trim();
     if (!v || chosen().includes(v)) return;
     if (props.strict && !(props.options ? props.options().some((o) => o.id === v) : entityIds().includes(v))) {
-      toast.warning(`Unknown entity ${v}`);
+      toast.warning(t("automations.entity.unknown", { id: v }));
       return;
     }
     set([...chosen(), v]);
@@ -101,10 +103,10 @@ export function EntityField(props: {
         ) : props.variant === "chips" ? (
           <ul class="flex flex-wrap gap-1.5">
             {chosen().map((id) => (
-              <li class="flex items-center gap-1 rounded-full bg-surface-secondary py-0.5 pl-3 pr-1 text-xs">
+              <li class="flex items-center gap-1 rounded-full bg-surface-secondary py-0.5 ps-3 pe-1 text-xs">
                 <span class="max-w-[16rem] truncate">{labelOf(id)}</span>
-                <Tip label="Remove">
-                  <Button size="sm" variant="ghost" isIconOnly class="size-6 min-w-0" aria-label={`Remove ${labelOf(id)}`} onPress={() => remove(id)}>
+                <Tip label={t("common.action.remove")}>
+                  <Button size="sm" variant="ghost" isIconOnly class="size-6 min-w-0" aria-label={t("automations.entity.remove", { name: labelOf(id) })} onPress={() => remove(id)}>
                     <Icon icon={X} size={12} />
                   </Button>
                 </Tip>
@@ -120,14 +122,14 @@ export function EntityField(props: {
                   <p class="truncate font-mono text-[11px] text-muted">{id}</p>
                 </div>
                 {props.reorder && (
-                  <Tip label="Move up">
-                    <Button size="sm" variant="ghost" isIconOnly aria-label={`Move ${id} up`} isDisabled={i === 0} onPress={() => set(move(chosen(), i, i - 1))}>
+                  <Tip label={t("automations.entity.move_up")}>
+                    <Button size="sm" variant="ghost" isIconOnly aria-label={t("automations.entity.move_id_up", { id })} isDisabled={i === 0} onPress={() => set(move(chosen(), i, i - 1))}>
                       <Icon icon={ArrowUp} size={12} />
                     </Button>
                   </Tip>
                 )}
-                <Tip label="Remove">
-                  <Button size="sm" variant="ghost" isIconOnly aria-label={`Remove ${id}`} onPress={() => remove(id)}>
+                <Tip label={t("common.action.remove")}>
+                  <Button size="sm" variant="ghost" isIconOnly aria-label={t("automations.entity.remove", { name: id })} onPress={() => remove(id)}>
                     <Icon icon={X} size={12} />
                   </Button>
                 </Tip>
@@ -140,9 +142,9 @@ export function EntityField(props: {
         <div class="min-w-0 flex-1" onKeyDown={(e: KeyboardEvent) => e.key === "Enter" && (e.preventDefault(), add())}>
           <SuggestInput
             id={props.id}
-            aria-label="Add entity"
+            aria-label={t("automations.entity.add")}
             options={suggestions()}
-            placeholder={props.placeholder ?? `Add ${placeholder()}`}
+            placeholder={props.placeholder ?? t("automations.entity.add_placeholder", { example: placeholder() })}
             isInvalid={props.invalid}
             value={draft()}
             onChange={(v) => draft.set(v)}
@@ -151,7 +153,7 @@ export function EntityField(props: {
         </div>
         <Button size="sm" variant="secondary" onPress={add}>
           <Icon icon={Plus} size={14} />
-          Add
+          {t("common.action.add")}
         </Button>
       </div>
     </div>

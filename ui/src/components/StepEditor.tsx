@@ -1,3 +1,4 @@
+// i18n: strict
 // Recursive visual editor for automation / script steps: triggers, conditions (incl. and / or / not) and
 // actions (incl. choose, if / then / else, repeat, parallel, wait_template, variables, stop).
 // Edits are merged into the existing step object, so fields the form does not know survive a round trip.
@@ -21,64 +22,40 @@ import { FIELD } from "./common.tsx";
 import { Tip } from "./Tip.tsx";
 import { DeviceStep } from "./DeviceStep.tsx";
 import { SuggestInput, type Suggestion } from "./SuggestInput.tsx";
-import { durationText } from "../lib/format.ts";
+import { durationText, weekday } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 
 export type StepKind = "trigger" | "condition" | "action";
 type Item = { value: string; label: string };
 
-const TRIGGER_KINDS: Item[] = [
-  { value: "device", label: "Device" },
-  { value: "state", label: "Entity state" },
-  { value: "numeric_state", label: "Numeric value" },
-  { value: "time", label: "Time of day" },
-  { value: "time_pattern", label: "Time pattern" },
-  { value: "sun", label: "Sunrise / sunset" },
-  { value: "event", label: "Event" },
-  { value: "webhook", label: "Webhook" },
-  { value: "start", label: "Hub start" },
-  { value: "template", label: "Template" },
-  { value: "mqtt", label: "MQTT message" },
-  { value: "zone", label: "Enter / leave zone" },
-  { value: "tag", label: "Tag scanned" },
-  { value: "conversation", label: "Sentence (assistant)" },
-];
-const CONDITION_KINDS: Item[] = [
-  { value: "device", label: "Device" },
-  { value: "state", label: "Entity state" },
-  { value: "numeric_state", label: "Numeric value" },
-  { value: "time", label: "Time window" },
-  { value: "sun", label: "Sun position" },
-  { value: "template", label: "Template" },
-  { value: "and", label: "All of (and)" },
-  { value: "or", label: "Any of (or)" },
-  { value: "not", label: "None of (not)" },
-];
-const ACTION_KINDS: Item[] = [
-  { value: "device", label: "Device" },
-  { value: "service", label: "Call service" },
-  { value: "delay", label: "Delay" },
-  { value: "notify", label: "Notify" },
-  { value: "scene", label: "Activate scene" },
-  { value: "event", label: "Fire event" },
-  { value: "ai", label: "Ask the assistant" },
-  { value: "condition", label: "Condition (stop if false)" },
-  { value: "if", label: "If / then / else" },
-  { value: "choose", label: "Choose" },
-  { value: "repeat", label: "Repeat" },
-  { value: "sequence", label: "Sequence (group of steps)" },
-  { value: "parallel", label: "Run in parallel" },
-  { value: "wait_template", label: "Wait for template" },
-  { value: "wait_for_trigger", label: "Wait for trigger" },
-  { value: "variables", label: "Set variables" },
-  { value: "stop", label: "Stop" },
-  { value: "set_conversation_response", label: "Answer the sentence" },
-  { value: "other", label: "Advanced (JSON)" },
-];
-const KINDS: Record<StepKind, Item[]> = {
-  trigger: TRIGGER_KINDS,
-  condition: CONDITION_KINDS,
-  action: ACTION_KINDS,
+/** Step types per kind, in menu order; labels are `automations.step.<kind>.<type>`. */
+const KINDS: Record<StepKind, string[]> = {
+  trigger: ["device", "state", "numeric_state", "time", "time_pattern", "sun", "event", "webhook", "start", "template", "mqtt", "zone", "tag", "conversation"],
+  condition: ["device", "state", "numeric_state", "time", "sun", "template", "and", "or", "not"],
+  action: [
+    "device",
+    "service",
+    "delay",
+    "notify",
+    "scene",
+    "event",
+    "ai",
+    "condition",
+    "if",
+    "choose",
+    "repeat",
+    "sequence",
+    "parallel",
+    "wait_template",
+    "wait_for_trigger",
+    "variables",
+    "stop",
+    "set_conversation_response",
+    "other",
+  ],
 };
+/** Menu items of a step kind (call while rendering: the labels follow the language). */
+const kindItems = (kind: StepKind): Item[] => KINDS[kind].map((value) => ({ value, label: t(`automations.step.${kind}.${value}`) }));
 
 function stepType(kind: StepKind, v: Dict): string {
   if (kind === "trigger") return triggerPlatform(v);
@@ -287,7 +264,7 @@ export function StepList(props: {
   const list = () => props.value() ?? [];
   const add = () => {
     k.add();
-    props.onChange([...list(), stepDefaults(props.kind, KINDS[props.kind][0].value)]);
+    props.onChange([...list(), stepDefaults(props.kind, KINDS[props.kind][0])]);
   };
   return (
     <div class="flex flex-col gap-2.5">
@@ -322,7 +299,7 @@ export function StepList(props: {
       <div>
         <Button size="sm" variant={props.nested ? "ghost" : "secondary"} onPress={add}>
           <Icon icon={Plus} size={14} />
-          {props.addLabel ?? (props.kind === "trigger" ? "Add trigger" : props.kind === "condition" ? "Add condition" : "Add action")}
+          {props.addLabel ?? (props.kind === "trigger" ? t("automations.step.add_trigger") : props.kind === "condition" ? t("automations.step.add_condition") : t("automations.step.add_action"))}
         </Button>
       </div>
     </div>
@@ -341,7 +318,7 @@ function StepCard(props: {
 }) {
   const type = computed(() => stepType(props.kind, props.value()));
   const items = computed(() => {
-    const base = KINDS[props.kind];
+    const base = kindItems(props.kind);
     return base.some((k) => k.value === type()) ? base : [...base, { value: type(), label: type() }];
   });
   const summary = computed(() => {
@@ -358,35 +335,35 @@ function StepCard(props: {
         <span class="flex size-6 items-center justify-center rounded-full bg-default text-xs font-semibold text-muted">{props.index + 1}</span>
         <Pick
           variant={FIELD}
-          aria-label="Step type"
+          aria-label={t("automations.step.type")}
           class="min-w-[11rem]"
           items={items()}
           value={type()}
-          onChange={(t: string) => props.onChange(stepDefaults(props.kind, t, props.value()))}
+          onChange={(x: string) => props.onChange(stepDefaults(props.kind, x, props.value()))}
         />
         <span class="hidden min-w-0 flex-1 truncate text-xs text-muted sm:block">{summary()}</span>
-        <div class="ml-auto flex items-center gap-1">
-          <Tip label="Move up">
-            <Button isIconOnly size="sm" variant="ghost" aria-label="Move up" isDisabled={props.index === 0} onPress={() => props.onMove(-1)}>
+        <div class="ms-auto flex items-center gap-1">
+          <Tip label={t("automations.entity.move_up")}>
+            <Button isIconOnly size="sm" variant="ghost" aria-label={t("automations.entity.move_up")} isDisabled={props.index === 0} onPress={() => props.onMove(-1)}>
               <Icon icon={ArrowUp} size={14} />
             </Button>
           </Tip>
-          <Tip label="Move down">
-            <Button isIconOnly size="sm" variant="ghost" aria-label="Move down" isDisabled={props.index >= props.count - 1} onPress={() => props.onMove(1)}>
+          <Tip label={t("automations.step.move_down")}>
+            <Button isIconOnly size="sm" variant="ghost" aria-label={t("automations.step.move_down")} isDisabled={props.index >= props.count - 1} onPress={() => props.onMove(1)}>
               <Icon icon={ArrowDown} size={14} />
             </Button>
           </Tip>
-          <Tip label="Remove step">
-            <Button isIconOnly size="sm" variant="ghost" aria-label="Remove step" onPress={props.onRemove}>
+          <Tip label={t("automations.step.remove")}>
+            <Button isIconOnly size="sm" variant="ghost" aria-label={t("automations.step.remove")} onPress={props.onRemove}>
               <Icon icon={Trash2} size={14} />
             </Button>
           </Tip>
         </div>
       </div>
       {() => {
-        const t = type();
+        const ty = type();
         // Re-create the form only when the step type changes (keeps focus while typing).
-        return untrack(() => <StepFields kind={props.kind} type={t} value={props.value} patch={patch} replace={props.onChange} />);
+        return untrack(() => <StepFields kind={props.kind} type={ty} value={props.value} patch={patch} replace={props.onChange} />);
       }}
     </div>
   );
@@ -395,10 +372,10 @@ function StepCard(props: {
 /** Indented block holding a nested step list. */
 function Nested(props: { label: string; hint?: string; children?: unknown }) {
   return (
-    <div class="flex flex-col gap-2 border-l-2 border-separator pl-3">
+    <div class="flex flex-col gap-2 border-s-2 border-separator ps-3">
       <p class="text-xs font-semibold uppercase tracking-wide text-muted">
         {props.label}
-        {props.hint && <span class="ml-1 font-normal normal-case">{props.hint}</span>}
+        {props.hint && <span class="ms-1 font-normal normal-case">{props.hint}</span>}
       </p>
       {props.children as never}
     </div>
@@ -454,8 +431,8 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
   const grid = "grid gap-3 sm:grid-cols-2";
   const jsonFallback = () => (
     <div class="flex flex-col gap-2">
-      <p class="text-xs text-muted">This step has no visual form. Edit it as JSON.</p>
-      <JsonField label="Step JSON" rows={8} value={v()} onChange={(x) => x && typeof x === "object" && !Array.isArray(x) && props.replace(x as Dict)} />
+      <p class="text-xs text-muted">{t("automations.step.no_form")}</p>
+      <JsonField label={t("automations.step.json")} rows={8} value={v()} onChange={(x) => x && typeof x === "object" && !Array.isArray(x) && props.replace(x as Dict)} />
     </div>
   );
 
@@ -467,24 +444,24 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
       case "state":
         return (
           <div class={grid}>
-            <F k="entity_id" label="Entity" entity placeholder="person.alex" />
-            <F k="state" label="State (comma-separated for any of)" multi placeholder="home" />
+            <F k="entity_id" label={t("automations.entity.label")} entity placeholder="person.alex" />
+            <F k="state" label={t("automations.step.state_any")} multi placeholder="home" />
           </div>
         );
       case "numeric_state":
         return (
           <div class={grid}>
-            <F k="entity_id" label="Entity" entity placeholder="sensor.temperature" wide />
-            <F k="above" label="Above" num type="number" />
-            <F k="below" label="Below" num type="number" />
+            <F k="entity_id" label={t("automations.entity.label")} entity placeholder="sensor.temperature" wide />
+            <F k="above" label={t("automations.step.above")} num type="number" />
+            <F k="below" label={t("automations.step.below")} num type="number" />
           </div>
         );
       case "time":
         return (
           <div class="flex flex-col gap-3">
             <div class={grid}>
-              <F k="after" label="After" type="time" />
-              <F k="before" label="Before" type="time" />
+              <F k="after" label={t("automations.step.after")} type="time" />
+              <F k="before" label={t("automations.step.before")} type="time" />
             </div>
             <Weekdays value={(v().weekday as string[] | undefined) ?? []} onChange={(w) => props.patch({ weekday: w.length ? w : undefined })} />
           </div>
@@ -495,11 +472,11 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
             {(["after", "before"] as const).map((k) => (
               <Pick
                 variant={FIELD}
-                label={k === "after" ? "After" : "Before"}
+                label={k === "after" ? t("automations.step.after") : t("automations.step.before")}
                 items={[
                   { value: "", label: "–" },
-                  { value: "sunrise", label: "Sunrise" },
-                  { value: "sunset", label: "Sunset" },
+                  { value: "sunrise", label: t("automations.step.sunrise") },
+                  { value: "sunset", label: t("automations.step.sunset") },
                 ]}
                 value={str(k)()}
                 onChange={(x: string) => props.patch({ [k]: x || undefined })}
@@ -513,13 +490,13 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
       case "or":
       case "not":
         return (
-          <Nested label={type === "and" ? "All of" : type === "or" ? "Any of" : "None of"}>
+          <Nested label={type === "and" ? t("automations.step.all_of") : type === "or" ? t("automations.step.any_of") : t("automations.step.none_of")}>
             <StepList
               kind="condition"
               nested
               value={() => arr(v().conditions)}
               onChange={(l) => props.patch({ conditions: l })}
-              emptyText="No conditions yet."
+              emptyText={t("automations.step.no_conditions")}
             />
           </Nested>
         );
@@ -536,32 +513,32 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
       case "state":
         return (
           <div class={grid}>
-            <F k="entity_id" label="Entity" entity placeholder="binary_sensor.motion" wide />
-            <F k="from" label="From (optional)" placeholder="off" />
-            <F k="to" label="To (optional)" placeholder="on" />
-            <F k="for" label="For (optional)" placeholder="00:01:00" />
+            <F k="entity_id" label={t("automations.entity.label")} entity placeholder="binary_sensor.motion" wide />
+            <F k="from" label={t("automations.step.from")} placeholder="off" />
+            <F k="to" label={t("automations.step.to")} placeholder="on" />
+            <F k="for" label={t("automations.step.for")} placeholder="00:01:00" />
           </div>
         );
       case "numeric_state":
         return (
           <div class={grid}>
-            <F k="entity_id" label="Entity" entity placeholder="sensor.temperature" wide />
-            <F k="above" label="Above" num type="number" />
-            <F k="below" label="Below" num type="number" />
+            <F k="entity_id" label={t("automations.entity.label")} entity placeholder="sensor.temperature" wide />
+            <F k="above" label={t("automations.step.above")} num type="number" />
+            <F k="below" label={t("automations.step.below")} num type="number" />
           </div>
         );
       case "time":
         return (
           <div class={grid}>
-            <F k="at" label="At" type="time" />
+            <F k="at" label={t("automations.step.at")} type="time" />
           </div>
         );
       case "time_pattern":
         return (
           <div class="grid gap-3 sm:grid-cols-3">
-            <F k="hours" label="Hours" placeholder="*" />
-            <F k="minutes" label="Minutes" placeholder="/5" />
-            <F k="seconds" label="Seconds" placeholder="0" />
+            <F k="hours" label={t("automations.step.hours")} placeholder="*" />
+            <F k="minutes" label={t("automations.step.minutes")} placeholder="/5" />
+            <F k="seconds" label={t("automations.step.seconds")} placeholder="0" />
           </div>
         );
       case "sun":
@@ -569,57 +546,60 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
           <div class={grid}>
             <Pick
               variant={FIELD}
-              label="Event"
+              label={t("automations.step.event")}
               items={[
-                { value: "sunset", label: "Sunset" },
-                { value: "sunrise", label: "Sunrise" },
+                { value: "sunset", label: t("automations.step.sunset") },
+                { value: "sunrise", label: t("automations.step.sunrise") },
               ]}
               value={str("event")()}
               onChange={setStr("event")}
             />
-            <F k="offset" label="Offset (optional)" placeholder="-00:30:00" />
+            <F k="offset" label={t("automations.step.offset")} placeholder="-00:30:00" />
           </div>
         );
       case "event":
         return (
           <div class={grid}>
-            <F k="event_type" label="Event type" placeholder="my_event" />
-            <JsonField label="Event data (optional)" value={v().event_data ?? {}} onChange={(x) => props.patch({ event_data: x })} />
+            {/* i18n-ignore: event type example */}
+            <F k="event_type" label={t("automations.step.event_type")} placeholder="my_event" />
+            <JsonField label={t("automations.step.event_data")} value={v().event_data ?? {}} onChange={(x) => props.patch({ event_data: x })} />
           </div>
         );
       case "webhook":
         return (
           <div class="flex flex-col gap-2">
-            <F k="webhook_id" label="Webhook ID" />
+            <F k="webhook_id" label={t("automations.step.webhook_id")} />
             <p class="text-xs text-muted">
-              POST to <code class="rounded bg-default px-1 py-0.5 font-mono">api/webhook/{str("webhook_id")()}</code> on this hub (no auth). The body is
-              available as <code class="font-mono">trigger.json</code>.
+              {t("automations.step.webhook_hint", { json: "trigger.json" })}{" "}
+              {/* i18n-ignore: path */}
+              <code class="rounded bg-default px-1 py-0.5 font-mono">api/webhook/{str("webhook_id")()}</code>
             </p>
           </div>
         );
       case "start":
       case "homeassistant":
-        return <p class="text-sm text-muted">Runs when the hub starts.</p>;
+        return <p class="text-sm text-muted">{t("automations.step.runs_at_start")}</p>;
       case "template":
         return <TemplateField value={str("value_template")()} onChange={setStr("value_template")} />;
       case "mqtt":
         return (
           <div class={grid}>
-            <F k="topic" label="Topic" placeholder="zigbee2mqtt/button" />
-            <F k="payload" label="Payload (optional)" placeholder="single" />
+            {/* i18n-ignore: MQTT topic example */}
+            <F k="topic" label={t("automations.step.topic")} placeholder="zigbee2mqtt/button" />
+            <F k="payload" label={t("automations.step.payload")} placeholder="single" />
           </div>
         );
       case "zone":
         return (
           <div class={grid}>
-            <F k="entity_id" label="Person or tracker" entity placeholder="person.alex" wide />
-            <F k="zone" label="Zone" entity placeholder="zone.home" />
+            <F k="entity_id" label={t("automations.step.person")} entity placeholder="person.alex" wide />
+            <F k="zone" label={t("automations.step.zone")} entity placeholder="zone.home" />
             <Pick
               variant={FIELD}
-              label="Event"
+              label={t("automations.step.event")}
               items={[
-                { value: "enter", label: "Enters" },
-                { value: "leave", label: "Leaves" },
+                { value: "enter", label: t("automations.step.enters") },
+                { value: "leave", label: t("automations.step.leaves") },
               ]}
               value={str("event")() || "enter"}
               onChange={setStr("event")}
@@ -630,12 +610,12 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
         return (
           <div class="flex flex-col gap-2">
             <div class={grid}>
-              <F k="tag_id" label="Tag ID (comma-separated for any of)" multi placeholder="A7-6B-90-5F" />
-              <F k="device_id" label="Scanner device (optional)" multi />
+              {/* i18n-ignore: tag id example */}
+              <F k="tag_id" label={t("automations.step.tag_id")} multi placeholder="A7-6B-90-5F" />
+              <F k="device_id" label={t("automations.step.scanner")} multi />
             </div>
             <p class="text-xs text-muted">
-              Fires on the <code class="font-mono">tag_scanned</code> event, e.g. <code class="font-mono">POST api/events/tag_scanned</code> with{" "}
-              <code class="font-mono">{"{ \"tag_id\": … }"}</code>.
+              {t("automations.step.tag_hint", { event: "tag_scanned", request: "POST api/events/tag_scanned", body: '{ "tag_id": … }' })}
             </p>
           </div>
         );
@@ -649,13 +629,13 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
         );
         return (
           <div class="flex flex-col gap-1">
-            <span class="text-xs font-medium">Sentences (one per line)</span>
+            <span class="text-xs font-medium">{t("automations.step.sentences_label")}</span>
             <TextArea
               variant={FIELD}
-              aria-label="Sentences"
+              aria-label={t("automations.step.sentences")}
               class="min-h-[4.5rem] w-full font-mono text-xs"
               spellCheck={false}
-              placeholder={"[it's ]party time\nplay {album} by {artist}"}
+              placeholder={t("automations.step.sentences_placeholder", { album: "{album}", artist: "{artist}" })}
               value={lines}
               onInput={(e) => {
                 lines.set(e.currentTarget.value);
@@ -668,7 +648,10 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
               }}
             />
             <p class="text-xs text-muted">
-              Typed or spoken to the assistant; a match runs this automation instead of the AI. <code class="font-mono">[optional]</code>,{" "}
+              {t("automations.step.sentences_hint")}{" "}
+              {/* i18n-ignore: sentence syntax */}
+              <code class="font-mono">[optional]</code>,{" "}
+              {/* i18n-ignore: sentence syntax */}
               <code class="font-mono">(a|b)</code>, <code class="font-mono">{"{slot}"}</code> → <code class="font-mono">{"{{ trigger.slots.slot }}"}</code>.
             </p>
           </div>
@@ -682,13 +665,13 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
   // ----- actions -----
   const timeoutFields = () => (
     <div class={grid}>
-      <F k="timeout" label="Timeout (optional)" placeholder="00:01:00" />
+      <F k="timeout" label={t("automations.step.timeout")} placeholder="00:01:00" />
       <div class="flex items-end pb-1">
         <Switch
           size="sm"
           isSelected={() => v().continue_on_timeout !== false}
           onChange={(on: boolean) => props.patch({ continue_on_timeout: on ? undefined : false })}
-          label="Continue on timeout"
+          label={t("automations.step.continue_on_timeout")}
         />
       </div>
     </div>
@@ -714,24 +697,26 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
       };
       return (
         <div class={grid}>
-          <F k="service" label="Service" list="alfred-services" placeholder="light.turn_on" />
+          <F k="service" label={t("automations.step.service")} list="alfred-services" placeholder="light.turn_on" />
           <Field
             id={fieldId("target-entity")}
-            label="Target entities"
+            label={t("automations.step.target_entities")}
             list="alfred-entity-ids"
+            // i18n-ignore: entity ids
             placeholder="light.kitchen, light.hall"
             value={() => targetStr("entity_id")}
             onChange={setTarget("entity_id")}
           />
           <Field
             id={fieldId("target-area")}
-            label="Target area (optional)"
+            label={t("automations.step.target_area")}
+            // i18n-ignore: area id
             placeholder="living_room"
             value={() => targetStr("area_id")}
             onChange={setTarget("area_id")}
           />
           <JsonField
-            label="Data (optional)"
+            label={t("automations.step.data")}
             value={v().data ?? {}}
             onChange={(x) =>
               props.patch({
@@ -745,58 +730,59 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
     case "delay":
       return (
         <div class={grid}>
-          <F k="delay" label="Duration (HH:MM:SS)" placeholder="00:00:30" />
+          <F k="delay" label={t("automations.step.duration")} placeholder="00:00:30" />
         </div>
       );
     case "notify":
       return (
         <div class={grid}>
-          <F k="notify" label="Message" placeholder="The garage door is open" wide />
-          <F k="title" label="Title (optional)" />
+          <F k="notify" label={t("automations.step.message")} placeholder={t("automations.step.message_placeholder")} wide />
+          <F k="title" label={t("automations.step.title")} />
         </div>
       );
     case "scene":
       return (
         <div class={grid}>
-          <F k="scene" label="Scene" entity placeholder="scene.movie_night" />
+          <F k="scene" label={t("automations.step.scene")} entity placeholder="scene.movie_night" />
         </div>
       );
     case "event":
       return (
         <div class={grid}>
-          <F k="event" label="Event type" placeholder="my_event" />
-          <JsonField label="Event data (optional)" value={v().event_data ?? {}} onChange={(x) => props.patch({ event_data: x })} />
+          {/* i18n-ignore: event type example */}
+          <F k="event" label={t("automations.step.event_type")} placeholder="my_event" />
+          <JsonField label={t("automations.step.event_data")} value={v().event_data ?? {}} onChange={(x) => props.patch({ event_data: x })} />
         </div>
       );
     case "ai":
-      return <TemplateField label="Prompt" placeholder="Check if any windows are open and tell me which" value={str("ai")()} onChange={setStr("ai")} />;
+      return <TemplateField label={t("automations.step.prompt")} placeholder={t("automations.step.prompt_placeholder")} value={str("ai")()} onChange={setStr("ai")} />;
     case "condition":
       return (
         <div class="flex flex-col gap-3">
-          <p class="text-xs text-muted">The remaining steps run only if this condition passes.</p>
+          <p class="text-xs text-muted">{t("automations.step.condition_hint")}</p>
           <Pick
             variant={FIELD}
-            label="Condition type"
-            items={CONDITION_KINDS}
+            label={t("automations.step.condition_type")}
+            items={kindItems("condition")}
             value={String(v().condition ?? "state")}
-            onChange={(t: string) => props.replace(stepDefaults("condition", t, v()))}
+            onChange={(x: string) => props.replace(stepDefaults("condition", x, v()))}
           />
           {() => {
-            const t = String(v().condition ?? "state");
-            return untrack(() => conditionFields(t));
+            const c = String(v().condition ?? "state");
+            return untrack(() => conditionFields(c));
           }}
         </div>
       );
     case "if":
       return (
         <div class="flex flex-col gap-3">
-          <Nested label="If" hint="(all must pass)">
-            <StepList kind="condition" nested value={() => arr(v().if)} onChange={(l) => props.patch({ if: l })} emptyText="No conditions: always true." />
+          <Nested label={t("automations.step.if")} hint={t("automations.step.all_must_pass")}>
+            <StepList kind="condition" nested value={() => arr(v().if)} onChange={(l) => props.patch({ if: l })} emptyText={t("automations.step.no_conditions_true")} />
           </Nested>
-          <Nested label="Then">
-            <StepList kind="action" nested value={() => arr(v().then)} onChange={(l) => props.patch({ then: l })} emptyText="Nothing to do yet." />
+          <Nested label={t("automations.step.then")}>
+            <StepList kind="action" nested value={() => arr(v().then)} onChange={(l) => props.patch({ then: l })} emptyText={t("automations.step.nothing_yet")} />
           </Nested>
-          <Nested label="Else" hint="(optional)">
+          <Nested label={t("automations.step.else")} hint={t("automations.step.optional")}>
             <StepList kind="action" nested value={() => arr(v().else)} onChange={(l) => props.patch({ else: l.length ? l : undefined })} />
           </Nested>
         </div>
@@ -807,20 +793,20 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
       return <RepeatFields value={v} patch={props.patch} />;
     case "parallel":
       return (
-        <Nested label="Run at the same time">
-          <StepList kind="action" nested value={() => arr(v().parallel)} onChange={(l) => props.patch({ parallel: l })} emptyText="No branches yet." />
+        <Nested label={t("automations.step.parallel_label")}>
+          <StepList kind="action" nested value={() => arr(v().parallel)} onChange={(l) => props.patch({ parallel: l })} emptyText={t("automations.step.no_branches")} />
         </Nested>
       );
     case "sequence":
       return (
-        <Nested label="Run these steps in order" hint="Use inside a parallel block to run several steps as one branch.">
-          <StepList kind="action" nested value={() => arr(v().sequence)} onChange={(l) => props.patch({ sequence: l })} emptyText="No steps yet." />
+        <Nested label={t("automations.step.sequence_label")} hint={t("automations.step.sequence_hint")}>
+          <StepList kind="action" nested value={() => arr(v().sequence)} onChange={(l) => props.patch({ sequence: l })} emptyText={t("automations.step.no_steps")} />
         </Nested>
       );
     case "wait_template":
       return (
         <div class="flex flex-col gap-3">
-          <TemplateField label="Wait until" value={str("wait_template")()} onChange={setStr("wait_template")} />
+          <TemplateField label={t("automations.step.wait_until")} value={str("wait_template")()} onChange={setStr("wait_template")} />
           {timeoutFields()}
         </div>
       );
@@ -828,27 +814,27 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
       return (
         <div class="flex flex-col gap-3">
           <Nested
-            label="Wait until any of these fires"
-            hint="Afterwards, {{ wait.trigger }} holds the trigger (null on timeout) and {{ wait.remaining }} the time left."
+            label={t("automations.step.wait_any")}
+            hint={t("automations.step.wait_hint", { trigger: "{{ wait.trigger }}", remaining: "{{ wait.remaining }}" })}
           >
             <StepList
               kind="trigger"
               nested
               value={() => arr(v().wait_for_trigger)}
               onChange={(l) => props.patch({ wait_for_trigger: l })}
-              emptyText="No triggers yet."
+              emptyText={t("automations.step.no_triggers")}
             />
           </Nested>
           {timeoutFields()}
         </div>
       );
     case "variables":
-      return <JsonField label="Variables (name → value or template)" rows={5} value={v().variables ?? {}} onChange={(x) => props.patch({ variables: x })} />;
+      return <JsonField label={t("automations.step.variables")} rows={5} value={v().variables ?? {}} onChange={(x) => props.patch({ variables: x })} />;
     case "set_conversation_response":
       return (
         <TemplateField
-          label="Answer (template)"
-          placeholder="Playing {{ trigger.slots.album }}"
+          label={t("automations.step.answer")}
+          placeholder={t("automations.step.answer_placeholder", { album: "{{ trigger.slots.album }}" })}
           value={str("set_conversation_response")()}
           onChange={setStr("set_conversation_response")}
         />
@@ -856,13 +842,13 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
     case "stop":
       return (
         <div class={grid}>
-          <F k="stop" label="Reason" placeholder="Nobody is home" />
+          <F k="stop" label={t("automations.step.reason")} placeholder={t("automations.step.reason_placeholder")} />
           <div class="flex items-end pb-1">
             <Switch
               size="sm"
               isSelected={() => v().error === true}
               onChange={(on: boolean) => props.patch({ error: on ? true : undefined })}
-              label="Mark the run as failed"
+              label={t("automations.step.mark_failed")}
             />
           </div>
         </div>
@@ -885,13 +871,13 @@ function ChooseFields(props: { value: () => Dict; patch: (p: Dict) => void }) {
           return (
             <div class="flex flex-col gap-2 rounded-xl bg-surface-secondary p-3">
               <div class="flex items-center justify-between">
-                <p class="text-xs font-semibold uppercase tracking-wide text-muted">Option {i() + 1}</p>
-                <Tip label="Remove option">
+                <p class="text-xs font-semibold uppercase tracking-wide text-muted">{t("automations.step.option_n", { n: i() + 1 })}</p>
+                <Tip label={t("automations.step.remove_option")}>
                   <Button
                     isIconOnly
                     size="sm"
                     variant="ghost"
-                    aria-label="Remove option"
+                    aria-label={t("automations.step.remove_option")}
                     onPress={() => {
                       const idx = i();
                       k.remove(idx);
@@ -904,10 +890,10 @@ function ChooseFields(props: { value: () => Dict; patch: (p: Dict) => void }) {
                   </Button>
                 </Tip>
               </div>
-              <Nested label="When" hint="(all must pass)">
+              <Nested label={t("automations.editor.when")} hint={t("automations.step.all_must_pass")}>
                 <StepList kind="condition" nested value={() => arr(opt().conditions)} onChange={(l) => setOption(i(), { ...opt(), conditions: l })} />
               </Nested>
-              <Nested label="Do">
+              <Nested label={t("automations.step.do")}>
                 <StepList kind="action" nested value={() => arr(opt().sequence)} onChange={(l) => setOption(i(), { ...opt(), sequence: l })} />
               </Nested>
             </div>
@@ -926,22 +912,17 @@ function ChooseFields(props: { value: () => Dict; patch: (p: Dict) => void }) {
           }}
         >
           <Icon icon={Plus} size={14} />
-          Add option
+          {t("automations.step.add_option")}
         </Button>
       </div>
-      <Nested label="Otherwise" hint="(optional)">
+      <Nested label={t("automations.step.otherwise")} hint={t("automations.step.optional")}>
         <StepList kind="action" nested value={() => arr(props.value().default)} onChange={(l) => props.patch({ default: l.length ? l : undefined })} />
       </Nested>
     </div>
   );
 }
 
-const REPEAT_MODES: Item[] = [
-  { value: "count", label: "A number of times" },
-  { value: "while", label: "While conditions pass" },
-  { value: "until", label: "Until conditions pass" },
-  { value: "for_each", label: "For each item" },
-];
+const REPEAT_MODES = ["count", "while", "until", "for_each"];
 
 function RepeatFields(props: { value: () => Dict; patch: (p: Dict) => void }) {
   const rep = () => ((props.value().repeat as Dict | undefined) ?? {}) as Dict;
@@ -959,14 +940,20 @@ function RepeatFields(props: { value: () => Dict; patch: (p: Dict) => void }) {
   };
   return (
     <div class="flex flex-col gap-3">
-      <Pick variant={FIELD} label="Repeat" items={REPEAT_MODES} value={mode()} onChange={changeMode} />
+      <Pick
+        variant={FIELD}
+        label={t("automations.step.repeat")}
+        items={REPEAT_MODES.map((m) => ({ value: m, label: t(`automations.step.repeat_${m}`) }))}
+        value={mode()}
+        onChange={changeMode}
+      />
       {() => {
         const m = mode();
         return untrack(() =>
           m === "count" ? (
             <Field
               id={`f${newUid()}-count`}
-              label="Times"
+              label={t("automations.step.times")}
               type="number"
               value={() => String(rep().count ?? "")}
               onChange={(s) =>
@@ -978,7 +965,8 @@ function RepeatFields(props: { value: () => Dict; patch: (p: Dict) => void }) {
           ) : m === "for_each" ? (
             <Field
               id={`f${newUid()}-foreach`}
-              label="Items (comma-separated, or a template)"
+              label={t("automations.step.items")}
+              // i18n-ignore: entity ids
               placeholder="light.kitchen, light.hall"
               value={forEachText}
               onChange={(s) =>
@@ -993,14 +981,14 @@ function RepeatFields(props: { value: () => Dict; patch: (p: Dict) => void }) {
               }
             />
           ) : (
-            <Nested label={m === "while" ? "While" : "Until"} hint="(all must pass)">
+            <Nested label={m === "while" ? t("automations.step.while") : t("automations.step.until")} hint={t("automations.step.all_must_pass")}>
               <StepList kind="condition" nested value={() => arr(rep()[m])} onChange={(l) => setRep({ [m]: l })} />
             </Nested>
           ),
         );
       }}
-      <Nested label="Sequence" hint={mode() === "for_each" ? "(the item is {{ repeat.item }})" : undefined}>
-        <StepList kind="action" nested value={() => arr(rep().sequence)} onChange={(l) => setRep({ sequence: l })} emptyText="Nothing to repeat yet." />
+      <Nested label={t("automations.ss.sequence")} hint={mode() === "for_each" ? t("automations.step.item_hint", { item: "{{ repeat.item }}" }) : undefined}>
+        <StepList kind="action" nested value={() => arr(rep().sequence)} onChange={(l) => setRep({ sequence: l })} emptyText={t("automations.step.nothing_to_repeat")} />
       </Nested>
     </div>
   );
@@ -1043,8 +1031,8 @@ export function Field(props: {
           variant={props.variant}
           placeholder={props.placeholder}
           value={() => {
-            const t = props.value().trim();
-            return t === "" || Number.isNaN(Number(t)) ? undefined : Number(t);
+            const s = props.value().trim();
+            return s === "" || Number.isNaN(Number(s)) ? undefined : Number(s);
           }}
           onChange={(n) => props.onChange(n === null ? "" : String(n))}
         />
@@ -1066,10 +1054,10 @@ export function Field(props: {
 export function TemplateField(props: { value: string; onChange: (v: string) => void; label?: string; placeholder?: string }) {
   return (
     <div class="flex flex-col gap-1">
-      <span class="text-xs font-medium">{props.label ?? "Template"}</span>
+      <span class="text-xs font-medium">{props.label ?? t("automations.step.template")}</span>
       <TextArea
         variant={FIELD}
-        aria-label={props.label ?? "Template"}
+        aria-label={props.label ?? t("automations.step.template")}
         class="min-h-[4.5rem] w-full font-mono text-xs"
         spellCheck={false}
         placeholder={props.placeholder ?? "{{ states('sensor.x') | float > 3 }}"}
@@ -1110,13 +1098,15 @@ export function JsonField(props: { label: string; value: unknown; onChange: (v: 
 }
 
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+/** A date on the given weekday (index 0 = Monday; 2024-01-01 was a Monday), for the localized day name. */
+const dayDate = (i: number) => new Date(Date.UTC(2024, 0, i + 1, 12));
 
 function Weekdays(props: { value: string[]; onChange: (v: string[]) => void }) {
   return (
     <div>
-      <p class="mb-1 text-xs font-medium">Days (none = every day)</p>
+      <p class="mb-1 text-xs font-medium">{t("automations.step.days")}</p>
       <div class="flex flex-wrap gap-1.5">
-        {DAYS.map((d) => (
+        {DAYS.map((d, i) => (
           <Button
             size="sm"
             variant={props.value.includes(d) ? "primary" : "secondary"}
@@ -1125,7 +1115,7 @@ function Weekdays(props: { value: string[]; onChange: (v: string[]) => void }) {
               props.onChange(props.value.includes(d) ? props.value.filter((x) => x !== d) : DAYS.filter((x) => x === d || props.value.includes(x)))
             }
           >
-            {d.charAt(0).toUpperCase() + d.slice(1)}
+            {weekday(dayDate(i), "short")}
           </Button>
         ))}
       </div>

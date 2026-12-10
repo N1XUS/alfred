@@ -1,3 +1,4 @@
+// i18n: strict
 // Trace timeline: inputs, then each step with its time offset from the start, waits between steps
 // (delays, wait_for_trigger) made visible, what it did in plain words and the variables it changed.
 import { signal } from "@rivetjs/reactivity";
@@ -5,8 +6,16 @@ import { clientEffect } from "@rivetjs/runtime/dom";
 import { api } from "../api/client.ts";
 import type { Dict, Trace, TraceStep } from "../api/types.ts";
 import { dateTime } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 
-const fmtMs = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : ms < 3_600_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1)} h`);
+const fmtMs = (ms: number) =>
+  ms < 1000
+    ? t("automations.trace.ms", { n: Math.round(ms) })
+    : ms < 60_000
+      ? t("automations.trace.s", { n: Math.round(ms / 100) / 10 })
+      : ms < 3_600_000
+        ? t("automations.trace.min", { n: Math.round(ms / 60_000) })
+        : t("automations.trace.h", { n: Math.round(ms / 360_000) / 10 });
 
 const short = (v: unknown) => {
   const s = typeof v === "string" ? v : JSON.stringify(v);
@@ -26,15 +35,15 @@ function stepSummary(s: TraceStep): string {
   if (!r || typeof r !== "object") return r === undefined || r === null ? "" : short(r);
   if (typeof r.service === "string") {
     const n = Array.isArray(r.changed) ? r.changed.length : 0;
-    return `Called ${r.service}${n ? ` · ${n} change${n === 1 ? "" : "s"}` : ""}`;
+    return n ? t("automations.trace.called_changes", { service: r.service, n }) : t("automations.trace.called", { service: r.service });
   }
-  if (typeof r.delay_s === "number") return `Wait ${fmtMs(r.delay_s * 1000)}`;
-  if ("skipped" in r) return `Skipped: ${short(r.skipped)}`;
-  if ("stop" in r) return `Stopped: ${short(r.stop)}`;
-  if ("if" in r) return r.if ? "Condition passed" : "Condition failed";
-  if ("variables" in r) return "Set variables";
-  if ("event" in r) return `Fired event ${short(r.event)}`;
-  if ("scene" in r) return `Activated ${short(r.scene)}`;
+  if (typeof r.delay_s === "number") return t("automations.trace.wait", { time: fmtMs(r.delay_s * 1000) });
+  if ("skipped" in r) return t("automations.trace.skipped", { why: short(r.skipped) });
+  if ("stop" in r) return t("automations.trace.stopped", { why: short(r.stop) });
+  if ("if" in r) return r.if ? t("automations.trace.condition_passed") : t("automations.trace.condition_failed");
+  if ("variables" in r) return t("automations.trace.set_variables");
+  if ("event" in r) return t("automations.trace.fired_event", { event: short(r.event) });
+  if ("scene" in r) return t("automations.trace.activated", { scene: short(r.scene) });
   return short(r);
 }
 
@@ -60,12 +69,12 @@ export function TraceTimeline(props: { trace: Trace }) {
     <div class="flex flex-col gap-3">
       {props.trace.variables && Object.keys(props.trace.variables).length > 0 && (
         <div>
-          <p class="mb-1 text-xs font-medium text-muted">Inputs</p>
-          <Vars vars={props.trace.variables} label="Inputs" />
+          <p class="mb-1 text-xs font-medium text-muted">{t("automations.trace.inputs")}</p>
+          <Vars vars={props.trace.variables} label={t("automations.trace.inputs")} />
         </div>
       )}
-      <p class="-mb-2 text-xs font-medium text-muted">Steps</p>
-      <ol class="flex flex-col" aria-label="Steps">
+      <p class="-mb-2 text-xs font-medium text-muted">{t("automations.trace.steps")}</p>
+      <ol class="flex flex-col" aria-label={t("automations.trace.steps")}>
         {steps.map((s, i) => {
           const at = s.at ? Date.parse(s.at) : NaN;
           const prev = i === 0 ? t0 : steps[i - 1].at ? Date.parse(steps[i - 1].at!) : NaN;
@@ -75,22 +84,22 @@ export function TraceTimeline(props: { trace: Trace }) {
               {gap >= 1000 && (
                 <li class="flex items-center gap-3 py-1 text-[11px] text-muted">
                   <span class="w-14 shrink-0" />
-                  <span class="ml-[0.2rem] h-5 border-l-2 border-dashed border-separator" aria-hidden="true" />
-                  <span>waited {fmtMs(gap)}</span>
+                  <span class="ms-[0.2rem] h-5 border-s-2 border-dashed border-separator" aria-hidden="true" />
+                  <span>{t("automations.trace.waited", { time: fmtMs(gap) })}</span>
                 </li>
               )}
               <li class="flex items-start gap-3 py-1">
-                <span class="w-14 shrink-0 pt-0.5 text-right font-mono text-[11px] tabular-nums text-muted">{Number.isNaN(at) ? "" : `+${fmtMs(at - t0)}`}</span>
+                <span class="w-14 shrink-0 pt-0.5 text-end font-mono text-[11px] tabular-nums text-muted">{Number.isNaN(at) ? "" : `+${fmtMs(at - t0)}`}</span>
                 <span class={["mt-1.5 size-2.5 shrink-0 rounded-full", s.error ? "bg-danger" : "bg-accent"]} aria-hidden="true" />
                 <div class="min-w-0 flex-1">
                   <p class="text-xs">
                     <span class="font-medium">{stepLabel(s.path)}</span>
                     <span class={s.error ? "text-danger" : "text-muted"}> · {stepSummary(s)}</span>
                   </p>
-                  {s.changed && <Vars vars={s.changed} label="Changed variables" />}
+                  {s.changed && <Vars vars={s.changed} label={t("automations.trace.changed_variables")} />}
                   {!s.error && s.result !== null && typeof s.result === "object" && !PLAIN.some((k) => k in (s.result as Dict)) && (
                     <details class="mt-0.5">
-                      <summary class="cursor-pointer text-[11px] text-muted">Details</summary>
+                      <summary class="cursor-pointer text-[11px] text-muted">{t("automations.trace.details")}</summary>
                       <pre class="mt-1 overflow-x-auto rounded-lg bg-surface-secondary p-2 font-mono text-[11px] text-muted">{JSON.stringify(s.result, null, 2)}</pre>
                     </details>
                   )}
@@ -111,28 +120,28 @@ export function RecentRuns(props: { traceKey: string }) {
     const key = props.traceKey;
     api
       .traces(key)
-      .then((t) => traces.set(t.slice(0, 5)))
+      .then((list) => traces.set(list.slice(0, 5)))
       .catch(() => traces.set([]));
   });
   return (
     <>
       {() =>
         traces() === null ? (
-          <p class="text-xs text-muted">Loading…</p>
+          <p class="text-xs text-muted">{t("common.status.loading")}</p>
         ) : !traces()!.length ? (
-          <p class="text-xs text-muted">No runs yet.</p>
+          <p class="text-xs text-muted">{t("automations.trace.no_runs")}</p>
         ) : (
           <ul class="flex flex-col gap-2">
-            {traces()!.map((t) => (
+            {traces()!.map((tr) => (
               <li class="rounded-xl border border-separator px-3 py-2">
                 <details>
                   <summary class="flex cursor-pointer items-center gap-2 text-xs">
-                    <span class={["size-2 shrink-0 rounded-full", t.error ? "bg-danger" : t.finished ? "bg-success" : "bg-warning"]} aria-hidden="true" />
-                    <span class="font-medium">{dateTime(t.started)}</span>
-                    <span class="truncate text-muted">{t.error ? `Failed: ${t.error}` : (t.outcome ?? "")}</span>
+                    <span class={["size-2 shrink-0 rounded-full", tr.error ? "bg-danger" : tr.finished ? "bg-success" : "bg-warning"]} aria-hidden="true" />
+                    <span class="font-medium">{dateTime(tr.started)}</span>
+                    <span class="truncate text-muted">{tr.error ? t("automations.trace.failed", { error: tr.error }) : (tr.outcome ?? "")}</span>
                   </summary>
                   <div class="mt-2">
-                    <TraceTimeline trace={t} />
+                    <TraceTimeline trace={tr} />
                   </div>
                 </details>
               </li>
