@@ -744,7 +744,7 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
         }
         "system_health" => {
             let ext = t.ext().ok();
-            let failed: Vec<Value> = ext.map(|e| e.integrations.entries().iter().map(|x| e.integrations.entry_status(x)).filter(|st| st.state == "failed").map(|st| json!({ "entry_id": st.entry.entry_id, "domain": st.entry.domain, "title": st.entry.title, "error": st.error })).collect()).unwrap_or_default();
+            let failed: Vec<Value> = ext.map(|e| e.integrations.entries().iter().map(|x| e.integrations.entry_status(x)).filter(|st| st.state == "failed" || st.state == "reauth_required").map(|st| json!({ "entry_id": st.entry.entry_id, "domain": st.entry.domain, "title": st.entry.title, "state": st.state, "error": st.error })).collect()).unwrap_or_default();
             let states = hub.states.all();
             let unavailable: Vec<&str> = states.iter().filter(|s| s.state == "unavailable").map(|s| s.entity_id.as_str()).take(50).collect();
             let rss = std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find(|l| l.starts_with("VmRSS:")).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()));
