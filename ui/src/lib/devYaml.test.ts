@@ -1,7 +1,13 @@
 // Unit tests for the developer tools' YAML subset (`npm test`).
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { detectFormat, dumpYaml, formatData, parseAny, parseData, parseYaml } from "./devYaml.ts";
+import { readFileSync } from "node:fs";
+import { detectFormat, dumpYaml, formatData, parseAny, parseData, parseYaml, YamlError } from "./devYaml.ts";
+import { setCatalog } from "./i18n.ts";
+
+// The English developer catalog, so error messages read as in the UI (without it t() returns the keys).
+const en = JSON.parse(readFileSync(new URL("../locales/en/developer.json", import.meta.url), "utf8")) as Record<string, string>;
+setCatalog("en", Object.fromEntries(Object.entries(en).map(([k, v]) => [`developer.${k}`, v])));
 
 describe("parseYaml", () => {
   it("reads flat mappings with typed scalars", () => {
@@ -51,6 +57,18 @@ describe("parseYaml", () => {
     assert.throws(() => parseYaml("a: *ref"), /aliases/);
     assert.throws(() => parseYaml("a: [1, 2"), /expected/);
     assert.throws(() => parseYaml("a: 1\n---\nb: 2"), /one document/);
+  });
+
+  it("errors carry a code, params and line for translation", () => {
+    assert.throws(
+      () => parseYaml("a: 1\na: 2"),
+      (e: unknown) => e instanceof YamlError && e.code === "duplicate_key" && e.params.key === "a" && e.line === 2,
+    );
+    // An inline value's error learns the line of the mapping entry.
+    assert.throws(
+      () => parseYaml("x: 1\na: *ref"),
+      (e: unknown) => e instanceof YamlError && e.code === "unsupported" && e.line === 2 && e.message === "Line 2: anchors, aliases and tags are not supported (*ref)",
+    );
   });
 
   it("empty text is null", () => {

@@ -1,13 +1,25 @@
+// i18n: strict
 // Settings → Voice: labels and formatters shared by the voice panels.
 import { type ConversationEngine, type Providers } from "../../api/voice.ts";
+import { formatNumber } from "../../lib/format.ts";
+import { t } from "../../lib/i18n.ts";
 
-export const ENGINE_LABEL: Record<ConversationEngine, string> = {
-  assistant: "AI assistant (offline fallback)",
-  intents: "Offline intents only",
+const ENGINE_KEY: Record<ConversationEngine, string> = {
+  assistant: "voice.engine.assistant",
+  intents: "voice.engine.intents",
 };
 
-export const pct = (v: number | null | undefined) => (v === null || v === undefined || Number.isNaN(v) ? "–" : `${(v * 100).toFixed(1)} %`);
-export const ms = (v: number | null | undefined) => (v === null || v === undefined ? "–" : `${Math.round(v)} ms`);
+/** The conversation engine in words (the raw id for an engine this UI does not know). */
+export function engineLabel(engine: string): string {
+  const key = ENGINE_KEY[engine as ConversationEngine];
+  return key ? t(key) : engine;
+}
+
+export const pct = (v: number | null | undefined) => (v === null || v === undefined || Number.isNaN(v) ? "–" : t("voice.unit.pct", { n: formatNumber(v * 100, 1) }));
+export const ms = (v: number | null | undefined) => (v === null || v === undefined ? "–" : t("voice.unit.ms", { n: formatNumber(Math.round(v), 0) }));
+
+/** A phrase in the reader's quotation marks. */
+export const quoted = (text: string) => t("voice.quoted", { text });
 
 /** Language match: "en" matches "en-US" / "en_GB" and the other way round. */
 export function langMatches(a: string, b: string): boolean {
@@ -18,7 +30,7 @@ export function langMatches(a: string, b: string): boolean {
 }
 
 export function providerName(providers: Providers | null, id: string | null): string {
-  if (!id) return "None";
+  if (!id) return t("voice.provider.none");
   const all = providers ? [...providers.stt, ...providers.tts, ...providers.wake] : [];
   return all.find((p) => p.entity_id === id)?.name ?? id;
 }

@@ -1,3 +1,4 @@
+// i18n: strict
 // Settings › System › Reset (owner only): a checklist of every kind of data the hub keeps; tick what to erase, untick
 // what to keep. Presets set the boxes, dependency warnings explain what a kept box loses, a backup can be made first,
 // the hub's name is typed to confirm and the password asked again (step-up, even at home). Then the hub restarts and
@@ -33,17 +34,39 @@ import {
   toggleBox,
   toggleUser,
   warningsFor,
+  type Blocker,
   type ResetSelection,
 } from "../lib/reset.ts";
+import { t, tOr } from "../lib/i18n.ts";
 import { FIELD, Panel } from "./common.tsx";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Text for a blocker code (lib/reset.ts). */
+function blockerText(code: Blocker, hubName: string): string {
+  switch (code) {
+    case "":
+      return "";
+    case "not_home":
+      return t("admin.reset.blocker.not_home");
+    case "staged":
+      return t("admin.reset.blocker.staged");
+    case "nothing":
+      return t("admin.reset.blocker.nothing");
+    case "keep_yourself":
+      return t("admin.reset.blocker.keep_yourself");
+    case "backup_erased":
+      return t("admin.reset.blocker.backup_erased");
+    case "type_name":
+      return t("admin.reset.blocker.type_name", { name: hubName });
+  }
+}
 
 function CategoryRow(props: { cat: ResetCategory; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <li class="flex items-start justify-between gap-3 py-2.5">
       <Checkbox variant={FIELD} isSelected={() => props.checked} onChange={(v: boolean) => props.onChange(v)} label={props.cat.label} description={props.cat.description} />
-      <span class="w-28 shrink-0 pt-0.5 text-right text-xs text-muted tabular-nums sm:w-40">
+      <span class="w-28 shrink-0 pt-0.5 text-end text-xs text-muted tabular-nums sm:w-40">
         {props.cat.summary}
         {props.cat.bytes > 0 && <span class="block">{bytes(props.cat.bytes)}</span>}
       </span>
@@ -58,8 +81,8 @@ function UserRow(props: { user: ResetUser; erased: boolean; onChange: (v: boolea
         variant={FIELD}
         isSelected={() => props.erased}
         onChange={(v: boolean) => props.onChange(v)}
-        label={`Erase ${props.user.name}'s account${props.user.is_you ? " (you)" : ""}`}
-        description={`${props.user.username} · ${props.user.role}`}
+        label={props.user.is_you ? t("admin.reset.user.erase_you", { name: props.user.name }) : t("admin.reset.user.erase", { name: props.user.name })}
+        description={`${props.user.username} · ${tOr(`common.role.${props.user.role}`, props.user.role)}`}
       />
     </li>
   );
@@ -82,7 +105,7 @@ export function ResetPanel() {
   });
   const why = computed(() => {
     const p = plan();
-    return p ? blocker(sel(), p, typed()) : "Loading…";
+    return p ? blockerText(blocker(sel(), p, typed()), p.hub_name) : t("common.status.loading");
   });
 
   const openIt = async () => {
@@ -140,13 +163,11 @@ export function ResetPanel() {
 
   return (
     <Panel>
-      <h2 class="mb-1 font-semibold">Reset</h2>
-      <p class="mb-3 text-sm text-muted">
-        Erase some or all of what Alfred keeps: tick what to erase, keep the rest. For example, start fresh but keep your account and AI keys. Only works from your home network.
-      </p>
+      <h2 class="mb-1 font-semibold">{t("admin.reset.title")}</h2>
+      <p class="mb-3 text-sm text-muted">{t("admin.reset.intro")}</p>
       <Button variant="danger-soft" onPress={() => void openIt()}>
         <Icon icon={RotateCcw} size={16} />
-        Choose what to erase…
+        {t("admin.reset.open")}
       </Button>
 
       <Modal.Content isOpen={open} size="lg" scroll="inside" isDismissable={!busy()}>
@@ -154,7 +175,7 @@ export function ResetPanel() {
           <Modal.Icon class="bg-danger-soft text-danger">
             <Icon icon={TriangleAlert} size={20} />
           </Modal.Icon>
-          <Modal.Heading>Reset Alfred</Modal.Heading>
+          <Modal.Heading>{t("admin.reset.heading")}</Modal.Heading>
         </Modal.Header>
         <Modal.Body class="flex flex-col gap-5">
           {() => {
@@ -163,7 +184,7 @@ export function ResetPanel() {
               return (
                 <Alert status="danger">
                   <Alert.Content>
-                    <Alert.Title>Could not load what the hub keeps</Alert.Title>
+                    <Alert.Title>{t("admin.reset.load_failed")}</Alert.Title>
                     <Alert.Description>{loadError()}</Alert.Description>
                   </Alert.Content>
                 </Alert>
@@ -179,33 +200,40 @@ export function ResetPanel() {
                 {!p.allowed_here && (
                   <Alert status="warning">
                     <Alert.Content>
-                      <Alert.Title>Only from your home network</Alert.Title>
-                      <Alert.Description>You're connected through remote access. Connect to your home Wi-Fi to reset.</Alert.Description>
+                      <Alert.Title>{t("admin.reset.home_only.title")}</Alert.Title>
+                      <Alert.Description>{t("admin.reset.home_only.body")}</Alert.Description>
                     </Alert.Content>
                   </Alert>
                 )}
                 {p.last && !p.last.ok && (
                   <Alert status="danger">
                     <Alert.Content>
-                      <Alert.Title>The last reset didn't finish</Alert.Title>
-                      <Alert.Description>Nothing was erased. {p.last.error ?? ""}</Alert.Description>
+                      <Alert.Title>{t("admin.reset.last_failed.title")}</Alert.Title>
+                      <Alert.Description>
+                        {t("admin.reset.last_failed.body")} {p.last.error ?? ""}
+                      </Alert.Description>
                     </Alert.Content>
                   </Alert>
                 )}
                 <section>
-                  <h3 class="mb-2 text-sm font-medium">Start from</h3>
+                  <h3 class="mb-2 text-sm font-medium">{t("admin.reset.start_from")}</h3>
                   <div class="flex flex-wrap gap-2">
                     {PRESETS.map((pr) => (
                       <Button size="sm" variant={matchingPreset(sel(), p) === pr.id ? "primary" : "secondary"} onPress={() => sel.set(presetSelection(pr.id, p))}>
-                        {pr.label}
+                        {t(pr.labelKey)}
                       </Button>
                     ))}
                   </div>
-                  <p class="mt-2 text-xs text-muted">{PRESETS.find((pr) => pr.id === matchingPreset(sel(), p))?.description ?? "Or tick the boxes yourself."}</p>
+                  <p class="mt-2 text-xs text-muted">
+                    {(() => {
+                      const pr = PRESETS.find((x) => x.id === matchingPreset(sel(), p));
+                      return pr ? t(pr.descriptionKey) : t("admin.reset.preset.custom_hint");
+                    })()}
+                  </p>
                 </section>
 
                 <section>
-                  <h3 class="mb-1 text-sm font-medium">Erase</h3>
+                  <h3 class="mb-1 text-sm font-medium">{t("admin.reset.erase")}</h3>
                   <ul class="divide-y divide-separator">
                     {p.categories.map((c) =>
                       c.id === "accounts" ? (
@@ -221,7 +249,7 @@ export function ResetPanel() {
                             />
                             <span class="shrink-0 pt-0.5 text-xs text-muted tabular-nums">{c.summary}</span>
                           </div>
-                          <ul class="mt-1 pl-7">
+                          <ul class="mt-1 ps-7">
                             {p.users.map((u) => (
                               <UserRow user={u} erased={sel().eraseUsers.includes(u.id)} onChange={(v) => sel.set(toggleUser(sel(), u.id, v))} />
                             ))}
@@ -237,9 +265,9 @@ export function ResetPanel() {
                 {warnings().length > 0 && (
                   <Alert status="warning">
                     <Alert.Content>
-                      <Alert.Title>Things you keep that use what you erase</Alert.Title>
+                      <Alert.Title>{t("admin.reset.warnings_title")}</Alert.Title>
                       <Alert.Description>
-                        <ul class="mt-1 list-disc pl-4">
+                        <ul class="mt-1 list-disc ps-4">
                           {warnings().map((w) => (
                             <li>{w.message}</li>
                           ))}
@@ -254,32 +282,26 @@ export function ResetPanel() {
                     isSelected={() => sel().backupFirst && !sel().erase.includes("backups")}
                     isDisabled={sel().erase.includes("backups")}
                     onChange={(v: boolean) => sel.set({ ...sel(), backupFirst: v })}
-                    label="Make a backup first"
-                    description={
-                      sel().erase.includes("backups")
-                        ? "Backups is ticked, so a backup made now would be erased too. Download one from Backups first if you want a copy."
-                        : "Saved in Backups before anything is erased; the reset waits for it."
-                    }
+                    label={t("admin.reset.backup_first")}
+                    description={sel().erase.includes("backups") ? t("admin.reset.backup_first_erased_hint") : t("admin.reset.backup_first_hint")}
                   />
                   <p class="text-sm">
-                    {erasedIds(sel()).length === 0
-                      ? "Nothing ticked yet."
-                      : `Erasing ${erasedIds(sel()).length} of ${p.categories.length} kinds of data (${bytes(erasedBytes(sel(), p))}). `}
-                    {erasedIds(sel()).length > 0 &&
-                      (goesToOnboarding(sel(), p)
-                        ? "No account is kept: Alfred starts with first-time setup."
-                        : staysSignedIn(sel(), p)
-                          ? "You stay signed in on this device."
-                          : "")}
-                    {erasedIds(sel()).length > 0 &&
-                      (isEverything(sel(), p) ? " No copy is kept; this can't be undone." : " A copy of the erased data stays on the hub for 24 hours, then it's deleted.")}
+                    {(() => {
+                      const n = erasedIds(sel()).length;
+                      if (n === 0) return t("admin.reset.summary.none");
+                      const parts = [t("admin.reset.summary.count", { n, total: p.categories.length, size: bytes(erasedBytes(sel(), p)) })];
+                      if (goesToOnboarding(sel(), p)) parts.push(t("admin.reset.summary.onboarding"));
+                      else if (staysSignedIn(sel(), p)) parts.push(t("admin.reset.summary.signed_in"));
+                      parts.push(isEverything(sel(), p) ? t("admin.reset.summary.no_copy") : t("admin.reset.summary.copy_24h"));
+                      return parts.join(" ");
+                    })()}
                   </p>
-                  <TextField variant={FIELD} label={`Type ${p.hub_name} to confirm`} value={typed} autoComplete="off" />
+                  <TextField variant={FIELD} label={t("admin.reset.confirm_label", { name: p.hub_name })} value={typed} autoComplete="off" />
                 </section>
                 {error() && (
                   <Alert status="danger">
                     <Alert.Content>
-                      <Alert.Title>Could not reset</Alert.Title>
+                      <Alert.Title>{t("admin.reset.failed")}</Alert.Title>
                       <Alert.Description>{error()}</Alert.Description>
                     </Alert.Content>
                   </Alert>
@@ -289,12 +311,12 @@ export function ResetPanel() {
           }}
         </Modal.Body>
         <Modal.Footer class="items-center">
-          <span class="mr-auto text-xs text-muted">{why()}</span>
+          <span class="me-auto text-xs text-muted">{why()}</span>
           <Button slot="close" variant="secondary" isDisabled={busy()}>
-            Cancel
+            {t("common.action.cancel")}
           </Button>
           <Button variant="danger" isPending={busy()} isDisabled={!!why()} onPress={() => void submit()}>
-            Erase and restart
+            {t("admin.reset.submit")}
           </Button>
         </Modal.Footer>
       </Modal.Content>
@@ -303,12 +325,12 @@ export function ResetPanel() {
         <div class="fixed inset-0 z-50 grid place-items-center bg-surface p-6" role="status" aria-live="polite">
           <div class="flex max-w-sm flex-col items-center gap-4 text-center">
             <Spinner size="md" />
-            <h2 class="text-xl font-semibold">Resetting…</h2>
+            <h2 class="text-xl font-semibold">{t("admin.reset.restarting.title")}</h2>
             <p class="text-sm text-muted">
-              {started()!.backup ? `Backup ${started()!.backup} is saved. ` : ""}Alfred will restart and erase what you ticked. This page reloads when it's back
-              {started()!.onboarding ? " and opens first-time setup." : "."}
+              {started()!.backup ? `${t("admin.reset.restarting.backup", { name: started()!.backup })} ` : ""}
+              {started()!.onboarding ? t("admin.reset.restarting.body_onboarding") : t("admin.reset.restarting.body")}
             </p>
-            {slow() && <p class="text-sm text-warning">This is taking longer than usual. Check that the hub is powered and on the network; the page keeps trying.</p>}
+            {slow() && <p class="text-sm text-warning">{t("admin.reset.restarting.slow")}</p>}
           </div>
         </div>
       )}

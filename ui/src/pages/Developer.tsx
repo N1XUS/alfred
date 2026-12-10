@@ -1,3 +1,4 @@
+// i18n: strict
 // Developer tools (admins): States, Actions, Template, Events. For debugging what the assistant built and for
 // plugin authors; every call goes through the hub's normal, permission-checked endpoints.
 import { computed, signal, untrack } from "@rivetjs/reactivity";
@@ -9,6 +10,7 @@ import { ActionsTab } from "../components/dev/ActionsTab.tsx";
 import { EventsTab } from "../components/dev/EventsTab.tsx";
 import { StatesTab } from "../components/dev/StatesTab.tsx";
 import { TemplateTab } from "../components/dev/TemplateTab.tsx";
+import { t } from "../lib/i18n.ts";
 
 const TABS = ["states", "actions", "template", "events"] as const;
 type DevTab = (typeof TABS)[number];
@@ -20,17 +22,17 @@ export function Developer(props: { tab?: string }) {
   const admin = computed(() => isAdmin());
   return (
     <div>
-      <PageHeader title="Developer tools" subtitle="Inspect and set states, run actions, try templates and watch events." />
+      <PageHeader title={t("developer.page.title")} subtitle={t("developer.page.subtitle")} />
       {() =>
         !admin() ? (
-          <Empty icon={ShieldAlert} title="Administrators only" description="Ask an administrator of this home if you need the developer tools." />
+          <Empty icon={ShieldAlert} title={t("developer.page.admins_only")} description={t("developer.page.admins_only_body")} />
         ) : (
           <Tabs class="w-full" selectedKey={tab}>
-            <Tabs.List aria-label="Developer tools">
-              <Tabs.Tab id="states">States</Tabs.Tab>
-              <Tabs.Tab id="actions">Actions</Tabs.Tab>
-              <Tabs.Tab id="template">Template</Tabs.Tab>
-              <Tabs.Tab id="events">Events</Tabs.Tab>
+            <Tabs.List aria-label={t("developer.page.title")}>
+              <Tabs.Tab id="states">{t("developer.tab.states")}</Tabs.Tab>
+              <Tabs.Tab id="actions">{t("developer.tab.actions")}</Tabs.Tab>
+              <Tabs.Tab id="template">{t("developer.tab.template")}</Tabs.Tab>
+              <Tabs.Tab id="events">{t("developer.tab.events")}</Tabs.Tab>
             </Tabs.List>
             <Tabs.Panel id="states" class="pt-5">
               {() => <StatesTab />}

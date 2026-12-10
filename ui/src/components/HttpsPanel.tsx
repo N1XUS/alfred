@@ -1,3 +1,4 @@
+// i18n: strict
 // Settings → System: local HTTPS with the hub's own certificate authority. Shows the HTTPS addresses, the CA download and
 // per-platform steps to trust it once (then the microphone, "Use my location" and the app install work on the LAN).
 import { Icon } from "@rivetjs/kit/icon";
@@ -9,36 +10,19 @@ import { Segment } from "@rivetjs/ui/segment";
 import { CircleCheck, Download, ExternalLink, ShieldCheck } from "lucide";
 import { api } from "../api/client.ts";
 import type { TlsStatus } from "../api/types.ts";
+import { formatCalendarDate } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import { Panel } from "./common.tsx";
 
 type Platform = "ios" | "mac" | "android" | "windows" | "linux";
 
+/** Trust steps per platform: catalog keys (translated at render). */
 const STEPS: Record<Platform, string[]> = {
-  ios: [
-    "Open this page in Safari on the iPhone or iPad and tap Download certificate, then Allow.",
-    "Open Settings → General → VPN & Device Management, tap the Alfred profile and Install.",
-    "Open Settings → General → About → Certificate Trust Settings and turn on full trust for the Alfred Local CA.",
-  ],
-  mac: [
-    "Download the certificate and open it: Keychain Access adds it to the login keychain.",
-    "In Keychain Access, double-click “Alfred Local CA”, open Trust and set “When using this certificate” to Always Trust.",
-    "Firefox keeps its own list: Settings → Privacy & Security → Certificates → View Certificates → Authorities → Import.",
-  ],
-  android: [
-    "Download the certificate on the phone.",
-    "Open Settings → Security → Encryption & credentials → Install a certificate → CA certificate, and pick the downloaded file.",
-    "Chrome uses it right away. Some apps ignore user-installed certificates; browsers do not.",
-  ],
-  windows: [
-    "Download the certificate and open it, then choose Install Certificate → Current User.",
-    "Choose “Place all certificates in the following store” → Trusted Root Certification Authorities, then Finish.",
-    "Restart the browser. Firefox: Settings → Privacy & Security → Certificates → Import.",
-  ],
-  linux: [
-    "Chrome / Chromium: Settings → Privacy and security → Security → Manage certificates → Authorities → Import.",
-    "Firefox: Settings → Privacy & Security → Certificates → View Certificates → Authorities → Import.",
-    "System-wide (Debian/Ubuntu): copy it to /usr/local/share/ca-certificates/alfred.crt and run sudo update-ca-certificates.",
-  ],
+  ios: ["admin.https.steps.ios_1", "admin.https.steps.ios_2", "admin.https.steps.ios_3"],
+  mac: ["admin.https.steps.mac_1", "admin.https.steps.mac_2", "admin.https.steps.mac_3"],
+  android: ["admin.https.steps.android_1", "admin.https.steps.android_2", "admin.https.steps.android_3"],
+  windows: ["admin.https.steps.windows_1", "admin.https.steps.windows_2", "admin.https.steps.windows_3"],
+  linux: ["admin.https.steps.linux_1", "admin.https.steps.linux_2", "admin.https.steps.linux_3"],
 };
 
 function guessPlatform(): Platform {
@@ -48,6 +32,12 @@ function guessPlatform(): Platform {
   if (/Mac OS X|Macintosh/.test(ua)) return "mac";
   if (/Windows/.test(ua)) return "windows";
   return "linux";
+}
+
+/** A `YYYY-MM-DD` calendar date from the hub in the reader's language (the input itself when unparsable). */
+function day(s: string | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s ?? "");
+  return m ? formatCalendarDate(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])), { dateStyle: "medium" }) : (s ?? "");
 }
 
 export function HttpsPanel() {
@@ -76,63 +66,64 @@ export function HttpsPanel() {
     <Panel>
       <h2 class="mb-1 flex items-center gap-2 font-semibold">
         <Icon icon={ShieldCheck} size={16} />
-        Secure access (HTTPS)
+        {t("admin.https.title")}
       </h2>
-      <p class="mb-3 text-sm text-muted">
-        Browsers allow the microphone and “Use my location” only on secure pages. The hub has its own certificate authority: trust it once on each device,
-        then open Alfred over HTTPS.
-      </p>
+      <p class="mb-3 text-sm text-muted">{t("admin.https.intro")}</p>
       {() =>
         !status() ? null : !status()!.enabled ? (
-          <p class="text-sm text-muted">HTTPS is off on this hub (http.https_port = 0 in alfred.toml).</p>
+          <p class="text-sm text-muted">{t("admin.https.off")}</p>
         ) : (
           <div class="flex flex-col gap-3">
             {secure() ? (
               <p class="flex items-center gap-1.5 text-sm text-success">
                 <Icon icon={CircleCheck} size={14} />
-                This page is on a secure connection.
+                {t("admin.https.secure")}
               </p>
             ) : (
               here() && (
                 <div class="flex flex-wrap items-center gap-2">
                   <Button variant="primary" size="sm" onPress={() => (location.href = here())}>
                     <Icon icon={ExternalLink} size={14} />
-                    Open over HTTPS
+                    {t("admin.https.open")}
                   </Button>
-                  <span class="text-xs text-muted">after trusting the certificate below; otherwise the browser shows a warning.</span>
+                  <span class="text-xs text-muted">{t("admin.https.open_hint")}</span>
                 </div>
               )
             )}
             <div class="flex flex-wrap items-center gap-2">
               <Button variant="secondary" size="sm" onPress={() => (location.href = "api/tls/ca.crt")}>
                 <Icon icon={Download} size={14} />
-                Download certificate
+                {t("admin.https.download")}
               </Button>
               <span class="text-xs text-muted">{status()!.ca_name}</span>
             </div>
-            <Segment aria-label="Device" size="sm" selectedKey={platform}>
+            <Segment aria-label={t("admin.https.device")} size="sm" selectedKey={platform}>
+              {/* i18n-ignore: platform names */}
               <Segment.Item id="ios">iPhone / iPad</Segment.Item>
+              {/* i18n-ignore */}
               <Segment.Item id="mac">Mac</Segment.Item>
+              {/* i18n-ignore */}
               <Segment.Item id="android">Android</Segment.Item>
+              {/* i18n-ignore */}
               <Segment.Item id="windows">Windows</Segment.Item>
+              {/* i18n-ignore */}
               <Segment.Item id="linux">Linux</Segment.Item>
             </Segment>
-            <ol class="list-decimal space-y-1 pl-5 text-sm">
-              {() => STEPS[platform() as Platform].map((s) => <li>{s}</li>)}
-            </ol>
+            <ol class="list-decimal space-y-1 ps-5 text-sm">{() => STEPS[platform() as Platform].map((key) => <li>{t(key)}</li>)}</ol>
             <Alert status="default">
               <Alert.Content>
                 <Alert.Description class="text-xs">
-                  This certificate can only vouch for local names (.local, .lan, .home.arpa) and private addresses, never for public websites. Before
-                  trusting it, check that the SHA-256 fingerprint your device shows matches:
-                  <code class="mt-1 block break-all font-mono text-[11px]">{status()!.ca_fingerprint_sha256}</code>
+                  {t("admin.https.fingerprint_hint")}
+                  <code class="mt-1 block break-all font-mono text-[11px]" dir="ltr">
+                    {status()!.ca_fingerprint_sha256}
+                  </code>
                 </Alert.Description>
               </Alert.Content>
             </Alert>
             <div class="text-xs text-muted">
-              Addresses: {(status()!.urls ?? []).join(" · ")}
+              {t("admin.https.addresses", { list: (status()!.urls ?? []).join(" · ") })}
               <br />
-              Server certificate renews itself (next by {status()!.cert_expires}); the authority is valid until {status()!.ca_expires}.
+              {t("admin.https.validity", { cert: day(status()!.cert_expires), ca: day(status()!.ca_expires) })}
             </div>
           </div>
         )

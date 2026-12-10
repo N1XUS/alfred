@@ -1,3 +1,4 @@
+// i18n: strict
 // Settings → Voice: create / edit a voice pipeline.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
@@ -11,7 +12,8 @@ import { attempt } from "../../api/store.ts";
 import { voiceApi, type ConversationEngine, type Pipeline, type PipelineInput, type Provider, type Providers } from "../../api/voice.ts";
 import { FIELD, FormDialog } from "../../components/common.tsx";
 import { Tip } from "../../components/Tip.tsx";
-import { ENGINE_LABEL, langMatches, providerName } from "./shared.ts";
+import { t } from "../../lib/i18n.ts";
+import { engineLabel, langMatches, providerName } from "./shared.ts";
 
 const NONE = "";
 
@@ -38,7 +40,7 @@ export function PipelineEditor(props: {
   clientEffect(() => {
     if (!props.isOpen()) return;
     const p = untrack(() => props.pipeline);
-    name.set(p?.name ?? "Voice assistant");
+    name.set(p?.name ?? untrack(() => t("voice.editor.default_name")));
     language.set(p?.language ?? (navigator.language || "en").split("-")[0]);
     stt.set(p?.stt_engines ?? []);
     sttToAdd.set(NONE);
@@ -63,6 +65,10 @@ export function PipelineEditor(props: {
     return [...set].sort();
   });
 
+  /** A provider's name with its "(closed vocabulary)" / "(unavailable)" marks. */
+  const sttLabel = (p: Provider) =>
+    [p.name, p.closed_vocabulary ? t("voice.editor.closed_vocab") : "", p.available ? "" : t("voice.editor.unavailable")].filter(Boolean).join(" ");
+
   const addStt = () => {
     const id = sttToAdd();
     if (id && !stt().includes(id)) stt.set([...stt(), id]);
@@ -78,7 +84,7 @@ export function PipelineEditor(props: {
 
   const save = async () => {
     if (!name().trim()) {
-      toast.warning("Give the pipeline a name");
+      toast.warning(t("voice.editor.name_required"));
       return;
     }
     const conf = Number(minConfidence());
@@ -101,35 +107,42 @@ export function PipelineEditor(props: {
         else await voiceApi.createPipeline(body);
         await props.onSaved();
         props.isOpen.set(false);
-        toast.success(p ? "Pipeline saved" : "Pipeline created");
+        toast.success(p ? t("voice.editor.saved") : t("voice.editor.created"));
       },
-      "Could not save the pipeline",
+      t("voice.editor.save_failed"),
       undefined,
       saving,
     );
   };
 
   return (
-    <FormDialog open={props.isOpen} title={props.pipeline ? `Edit “${props.pipeline.name}”` : "New voice pipeline"} size="lg" scroll="inside" pending={saving()} onSave={() => void save()}>
+    <FormDialog
+      open={props.isOpen}
+      title={props.pipeline ? t("voice.editor.edit_title", { name: props.pipeline.name }) : t("voice.editor.new_title")}
+      size="lg"
+      scroll="inside"
+      pending={saving()}
+      onSave={() => void save()}
+    >
       <div class="flex flex-col gap-5">
         <div class="grid gap-4 sm:grid-cols-2">
-          <TextField variant={FIELD} label="Name" value={name} isRequired />
+          <TextField variant={FIELD} label={t("voice.editor.name")} value={name} isRequired />
           <TextField
             variant={FIELD}
-            label="Language"
+            label={t("voice.editor.language")}
             value={language}
             placeholder="en"
             description={
-              languages().length ? `Providers offer: ${languages().slice(0, 12).join(", ")}${languages().length > 12 ? "…" : ""}` : "e.g. en, de, en-US"
+              languages().length
+                ? t("voice.editor.providers_offer", { list: languages().slice(0, 12).join(", ") + (languages().length > 12 ? "…" : "") })
+                : t("voice.editor.language_example")
             }
           />
         </div>
 
         <div>
-          <p class="mb-1 text-sm font-medium">Speech-to-text engines</p>
-          <p class="mb-2 text-xs text-muted">
-            Tried in order: a later engine is used when an earlier one is unavailable or below the confidence threshold. Empty = automatic.
-          </p>
+          <p class="mb-1 text-sm font-medium">{t("voice.editor.stt_title")}</p>
+          <p class="mb-2 text-xs text-muted">{t("voice.editor.stt_hint")}</p>
           {stt().length ? (
             <ol class="mb-2 flex flex-col gap-1.5">
               {stt().map((id, i) => (
@@ -137,21 +150,21 @@ export function PipelineEditor(props: {
                   <span class="w-5 text-center text-xs text-muted tabular-nums">{i + 1}</span>
                   <span class="min-w-0 flex-1 truncate">
                     {providerName(props.providers, id)}
-                    {sttProviders().find((p) => p.entity_id === id)?.closed_vocabulary && <span class="ml-1.5 text-xs text-muted">(closed vocabulary)</span>}
-                    {sttProviders().find((p) => p.entity_id === id)?.available === false && <span class="ml-1.5 text-xs text-warning">(unavailable)</span>}
+                    {sttProviders().find((p) => p.entity_id === id)?.closed_vocabulary && <span class="ms-1.5 text-xs text-muted">{t("voice.editor.closed_vocab")}</span>}
+                    {sttProviders().find((p) => p.entity_id === id)?.available === false && <span class="ms-1.5 text-xs text-warning">{t("voice.editor.unavailable")}</span>}
                   </span>
-                  <Tip label="Move up">
-                    <Button size="sm" variant="ghost" isIconOnly aria-label="Move up" isDisabled={i === 0} onPress={() => move(i, -1)}>
+                  <Tip label={t("voice.editor.move_up")}>
+                    <Button size="sm" variant="ghost" isIconOnly aria-label={t("voice.editor.move_up")} isDisabled={i === 0} onPress={() => move(i, -1)}>
                       <Icon icon={ArrowUp} size={14} />
                     </Button>
                   </Tip>
-                  <Tip label="Move down">
-                    <Button size="sm" variant="ghost" isIconOnly aria-label="Move down" isDisabled={i === stt().length - 1} onPress={() => move(i, 1)}>
+                  <Tip label={t("voice.editor.move_down")}>
+                    <Button size="sm" variant="ghost" isIconOnly aria-label={t("voice.editor.move_down")} isDisabled={i === stt().length - 1} onPress={() => move(i, 1)}>
                       <Icon icon={ArrowDown} size={14} />
                     </Button>
                   </Tip>
-                  <Tip label="Remove">
-                    <Button size="sm" variant="ghost" isIconOnly aria-label="Remove" onPress={() => stt.set(stt().filter((x) => x !== id))}>
+                  <Tip label={t("common.action.remove")}>
+                    <Button size="sm" variant="ghost" isIconOnly aria-label={t("common.action.remove")} onPress={() => stt.set(stt().filter((x) => x !== id))}>
                       <Icon icon={X} size={14} />
                     </Button>
                   </Tip>
@@ -159,40 +172,35 @@ export function PipelineEditor(props: {
               ))}
             </ol>
           ) : (
-            <p class="mb-2 rounded-lg border border-dashed border-separator px-3 py-2 text-xs text-muted">
-              Automatic (first available engine for the language)
-            </p>
+            <p class="mb-2 rounded-lg border border-dashed border-separator px-3 py-2 text-xs text-muted">{t("voice.editor.stt_auto")}</p>
           )}
           <div class="flex items-end gap-2">
             <div class="min-w-0 flex-1">
               <Pick
                 variant={FIELD}
                 fullWidth
-                aria-label="Add a speech-to-text engine"
+                aria-label={t("voice.editor.add_stt")}
                 items={[
-                  { value: NONE, label: sttProviders().length ? "Add an engine…" : "No speech-to-text providers configured" },
+                  { value: NONE, label: sttProviders().length ? t("voice.editor.add_engine") : t("voice.editor.no_stt") },
                   ...sttProviders()
                     .filter((p) => !stt().includes(p.entity_id))
-                    .map((p) => ({
-                      value: p.entity_id,
-                      label: `${p.name}${p.closed_vocabulary ? " (closed vocabulary)" : ""}${p.available ? "" : " (unavailable)"}`,
-                    })),
+                    .map((p) => ({ value: p.entity_id, label: sttLabel(p) })),
                 ]}
                 value={sttToAdd}
               />
             </div>
             <Button variant="secondary" isDisabled={!sttToAdd()} onPress={addStt}>
               <Icon icon={Plus} size={14} />
-              Add
+              {t("common.action.add")}
             </Button>
           </div>
           <div class="mt-3 max-w-xs">
             <TextField
               variant={FIELD}
-              label="Minimum confidence"
+              label={t("voice.editor.min_confidence")}
               value={minConfidence}
               inputMode="decimal"
-              description="0–1; below it the next engine is tried. 0 = off."
+              description={t("voice.editor.min_confidence_hint")}
             />
           </div>
         </div>
@@ -200,10 +208,10 @@ export function PipelineEditor(props: {
         <Pick
           variant={FIELD}
           fullWidth
-          label="Conversation"
+          label={t("voice.editor.conversation")}
           items={[
-            { value: "assistant", label: ENGINE_LABEL.assistant },
-            { value: "intents", label: ENGINE_LABEL.intents },
+            { value: "assistant", label: engineLabel("assistant") },
+            { value: "intents", label: engineLabel("intents") },
           ]}
           value={conversation}
         />
@@ -212,8 +220,8 @@ export function PipelineEditor(props: {
           <Pick
             variant={FIELD}
             fullWidth
-            label="Text-to-speech"
-            items={[{ value: NONE, label: "None (no spoken reply)" }, ...(props.providers?.tts ?? []).map((p) => ({ value: p.entity_id, label: p.name }))]}
+            label={t("voice.editor.tts")}
+            items={[{ value: NONE, label: t("voice.editor.tts_none") }, ...(props.providers?.tts ?? []).map((p) => ({ value: p.entity_id, label: p.name }))]}
             value={ttsEngine}
             onChange={() => {
               ttsVoice.set(NONE);
@@ -224,8 +232,8 @@ export function PipelineEditor(props: {
             <Pick
               variant={FIELD}
               fullWidth
-              label="Voice"
-              items={[{ value: NONE, label: "Default for the language" }, ...voices().map((v) => ({ value: v.name, label: v.name }))]}
+              label={t("voice.editor.voice")}
+              items={[{ value: NONE, label: t("voice.editor.voice_default") }, ...voices().map((v) => ({ value: v.name, label: v.name }))]}
               value={ttsVoice}
               onChange={() => ttsSpeaker.set(NONE)}
             />
@@ -234,8 +242,8 @@ export function PipelineEditor(props: {
             <Pick
               variant={FIELD}
               fullWidth
-              label="Speaker"
-              items={[{ value: NONE, label: "Default" }, ...speakers().map((s) => ({ value: s, label: s }))]}
+              label={t("voice.editor.speaker")}
+              items={[{ value: NONE, label: t("voice.editor.default") }, ...speakers().map((s) => ({ value: s, label: s }))]}
               value={ttsSpeaker}
             />
           )}
@@ -245,8 +253,8 @@ export function PipelineEditor(props: {
           <Pick
             variant={FIELD}
             fullWidth
-            label="Wake word engine"
-            items={[{ value: NONE, label: "None" }, ...(props.providers?.wake ?? []).map((p) => ({ value: p.entity_id, label: p.name }))]}
+            label={t("voice.editor.wake_engine")}
+            items={[{ value: NONE, label: t("voice.provider.none") }, ...(props.providers?.wake ?? []).map((p) => ({ value: p.entity_id, label: p.name }))]}
             value={wakeEngine}
             onChange={() => wakeWord.set(NONE)}
           />
@@ -254,9 +262,9 @@ export function PipelineEditor(props: {
             <Pick
               variant={FIELD}
               fullWidth
-              label="Wake word"
+              label={t("voice.editor.wake_word")}
               items={[
-                { value: NONE, label: "Default" },
+                { value: NONE, label: t("voice.editor.default") },
                 ...wakeModels().map((m) => ({ value: m.name, label: m.phrase ? `${m.phrase} (${m.name})` : m.name })),
               ]}
               value={wakeWord}

@@ -1,3 +1,4 @@
+// i18n: strict
 // Developer tools › Events: the listener's ring buffer and row texts. Pure: unit-tested by `npm test`.
 
 /** A bus event as `subscribe_events` delivers it. */
@@ -61,6 +62,6 @@ export function eventSummary(e: HubEvent): string {
 }
 
 /** Event types the hub accepts to fire: letters, digits, `_`, `.`, `-`, `:`; 1–64 characters. */
-export function validEventType(t: string): boolean {
-  return /^[A-Za-z0-9_.:-]{1,64}$/.test(t);
+export function validEventType(type: string): boolean {
+  return /^[A-Za-z0-9_.:-]{1,64}$/.test(type);
 }

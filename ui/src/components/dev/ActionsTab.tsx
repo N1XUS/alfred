@@ -1,3 +1,4 @@
+// i18n: strict
 // Developer tools › Actions: pick a service, a target (entities / areas / devices) and data (form, YAML or JSON),
 // run it through the hub's normal service-call path (permission gate, step-up, audit) and show the response.
 import { Icon } from "@rivetjs/kit/icon";
@@ -20,6 +21,7 @@ import { Loaded, Panel, useLoad } from "../common.tsx";
 import { EntityField } from "../EntityField.tsx";
 import { SchemaForm, validateSchema } from "../SchemaForm.tsx";
 import { SuggestInput } from "../SuggestInput.tsx";
+import { t } from "../../lib/i18n.ts";
 import { CodeResult, DataEditor, dataFormat, ExplainButton } from "./shared.tsx";
 
 type Mode = "form" | "text";
@@ -44,7 +46,7 @@ const result = signal<RunResult | null>(null);
 export function ActionsTab() {
   const services = useLoad(() => api.services());
   return (
-    <Loaded of={services} label="Loading actions…">
+    <Loaded of={services} label={t("developer.actions.loading")}>
       {(list) => <ActionsView services={list()} />}
     </Loaded>
   );
@@ -83,7 +85,7 @@ function ActionsView(props: { services: ServiceDesc[] }) {
       try {
         formVals.set(formValues(schema(), parseData(dataText())));
       } catch (err) {
-        toast.danger("Fix the data first", { description: errorMessage(err) });
+        toast.danger(t("developer.data.fix_first"), { description: errorMessage(err) });
         return;
       }
     }
@@ -91,7 +93,7 @@ function ActionsView(props: { services: ServiceDesc[] }) {
   };
 
   const setTarget = (k: keyof TargetPick, v: string | string[] | undefined) =>
-    target.update((t) => ({ ...t, [k]: Array.isArray(v) ? v : v ? [v] : [] }));
+    target.update((cur) => ({ ...cur, [k]: Array.isArray(v) ? v : v ? [v] : [] }));
 
   const run = async () => {
     const p = parts();
@@ -106,7 +108,7 @@ function ActionsView(props: { services: ServiceDesc[] }) {
       try {
         data = parseData(dataText());
       } catch (err) {
-        toast.danger("Fix the data first", { description: errorMessage(err) });
+        toast.danger(t("developer.data.fix_first"), { description: errorMessage(err) });
         return;
       }
     }
@@ -140,7 +142,7 @@ function ActionsView(props: { services: ServiceDesc[] }) {
           <div class="flex flex-col gap-1">
             <SuggestInput
               id="dev-action"
-              label="Action"
+              label={t("developer.actions.action")}
               value={serviceText()}
               onChange={(v) => serviceText.set(v.trim())}
               options={options()}
@@ -153,17 +155,17 @@ function ActionsView(props: { services: ServiceDesc[] }) {
                 {desc()!.description ? ` · ${desc()!.description}` : ""}
               </p>
             ) : serviceText() && parts() ? (
-              <p class="text-xs text-muted">Not in the hub's list of actions; it can still be called.</p>
+              <p class="text-xs text-muted">{t("developer.actions.unknown")}</p>
             ) : serviceText() ? (
-              <p class="text-xs text-danger">Use domain.service, for example light.turn_on.</p>
+              <p class="text-xs text-danger">{t("developer.actions.bad_id")}</p>
             ) : null}
           </div>
 
           <fieldset class="flex flex-col gap-3">
-            <legend class="mb-2 text-sm font-semibold">Target</legend>
+            <legend class="mb-2 text-sm font-semibold">{t("developer.actions.target")}</legend>
             <div class="flex flex-col gap-1">
               <Label for="dev-target-entities" class="text-xs text-muted">
-                Entities
+                {t("developer.actions.entities")}
               </Label>
               <EntityField
                 id="dev-target-entities"
@@ -172,13 +174,13 @@ function ActionsView(props: { services: ServiceDesc[] }) {
                 domains={targetDomains(parts()?.[0] ?? "", entityDomains())}
                 value={() => target().entity_id}
                 onChange={(v) => setTarget("entity_id", v)}
-                emptyText="No entities"
+                emptyText={t("developer.actions.no_entities")}
               />
             </div>
             <div class="grid gap-3 sm:grid-cols-2">
               <div class="flex flex-col gap-1">
                 <Label for="dev-target-areas" class="text-xs text-muted">
-                  Areas
+                  {t("developer.actions.areas")}
                 </Label>
                 <EntityField
                   id="dev-target-areas"
@@ -188,13 +190,13 @@ function ActionsView(props: { services: ServiceDesc[] }) {
                   options={() => areas().map((a) => ({ id: a.id, label: a.name }))}
                   value={() => target().area_id}
                   onChange={(v) => setTarget("area_id", v)}
-                  emptyText="No areas"
-                  placeholder="Add an area"
+                  emptyText={t("developer.actions.no_areas")}
+                  placeholder={t("developer.actions.add_area")}
                 />
               </div>
               <div class="flex flex-col gap-1">
                 <Label for="dev-target-devices" class="text-xs text-muted">
-                  Devices
+                  {t("developer.actions.devices")}
                 </Label>
                 <EntityField
                   id="dev-target-devices"
@@ -204,8 +206,8 @@ function ActionsView(props: { services: ServiceDesc[] }) {
                   options={() => devices().map((d) => ({ id: d.id, label: d.name }))}
                   value={() => target().device_id}
                   onChange={(v) => setTarget("device_id", v)}
-                  emptyText="No devices"
-                  placeholder="Add a device"
+                  emptyText={t("developer.actions.no_devices")}
+                  placeholder={t("developer.actions.add_device")}
                 />
               </div>
             </div>
@@ -213,9 +215,10 @@ function ActionsView(props: { services: ServiceDesc[] }) {
 
           <div class="flex flex-col gap-3">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-sm font-semibold">Data</span>
-              <Segment aria-label="Data editor" size="sm" selectedKey={mode()} onSelectionChange={(k) => setMode(k === "text" ? "text" : "form")}>
-                <Segment.Item id="form">Form</Segment.Item>
+              <span class="text-sm font-semibold">{t("developer.data.label")}</span>
+              <Segment aria-label={t("developer.data.editor")} size="sm" selectedKey={mode()} onSelectionChange={(k) => setMode(k === "text" ? "text" : "form")}>
+                <Segment.Item id="form">{t("developer.data.form")}</Segment.Item>
+                {/* i18n-ignore: format names */}
                 <Segment.Item id="text">YAML / JSON</Segment.Item>
               </Segment>
             </div>
@@ -224,17 +227,18 @@ function ActionsView(props: { services: ServiceDesc[] }) {
                 hasFields() ? (
                   <SchemaForm schema={schema()} values={formVals} errors={errors()} idPrefix="dev-field" />
                 ) : (
-                  <p class="text-sm text-muted">{desc() ? "This action documents no fields." : "Pick an action to see its fields."} Switch to YAML / JSON to send any data.</p>
+                  <p class="text-sm text-muted">{desc() ? t("developer.actions.no_fields") : t("developer.actions.pick_action")} {t("developer.actions.switch_text")}</p>
                 )
               ) : (
                 <DataEditor
                   id="dev-action-data"
-                  label="Data"
+                  label={t("developer.data.label")}
                   labelHidden
                   text={dataText}
                   class="min-h-[10rem]"
+                  // i18n-ignore: example data
                   placeholder={"brightness_pct: 40\ntransition: 2"}
-                  hint="YAML or JSON. A target written here is merged with the picker above."
+                  hint={t("developer.actions.data_hint")}
                 />
               )
             }
@@ -243,11 +247,11 @@ function ActionsView(props: { services: ServiceDesc[] }) {
           <div class="flex flex-wrap items-center justify-end gap-2">
             <Button size="sm" variant="ghost" onPress={clear}>
               <Icon icon={Eraser} size={14} />
-              Clear
+              {t("developer.clear")}
             </Button>
             <Button isPending={running()} isDisabled={!parts()} onPress={() => void run()}>
               <Icon icon={Play} size={14} />
-              Run action
+              {t("developer.actions.run")}
             </Button>
           </div>
         </div>
@@ -256,30 +260,30 @@ function ActionsView(props: { services: ServiceDesc[] }) {
       <div class="min-w-0">
         {() => {
           const r = result();
-          if (!r) return <p class="rounded-2xl border border-dashed border-separator p-6 text-center text-sm text-muted">Run an action to see its response here.</p>;
+          if (!r) return <p class="rounded-2xl border border-dashed border-separator p-6 text-center text-sm text-muted">{t("developer.actions.empty_result")}</p>;
           return (
             <div class="flex flex-col gap-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <h3 class="text-sm font-semibold">
-                  <span class="font-mono">{r.service}</span> <span class="font-normal text-muted">· {r.ms} ms</span>
+                  <span class="font-mono">{r.service}</span> <span class="font-normal text-muted">· {t("developer.unit.ms", { n: r.ms })}</span>
                 </h3>
-                <ExplainButton kind="response" subject={() => `Action ${r.service}`} payload={() => ({ sent: r.body, ...(r.error ? { error: r.error } : { response: r.response, changed_states: r.changed }) })} />
+                <ExplainButton kind="response" subject={() => t("developer.actions.explain_subject", { service: r.service })} payload={() => ({ sent: r.body, ...(r.error ? { error: r.error } : { response: r.response, changed_states: r.changed }) })} />
               </div>
               {r.error ? (
                 <Alert status="danger">
                   <Alert.Indicator />
                   <Alert.Content>
-                    <Alert.Title>The action failed</Alert.Title>
+                    <Alert.Title>{t("developer.actions.failed")}</Alert.Title>
                     <Alert.Description>{r.error}</Alert.Description>
                   </Alert.Content>
                 </Alert>
               ) : (
                 <>
-                  <CodeResult label="Response" code={JSON.stringify(r.response, null, 2) ?? "null"} />
-                  <p class="text-xs text-muted">{r.changed?.length ? `Changed: ${r.changed.join(", ")}` : "No states changed right away."}</p>
+                  <CodeResult label={t("developer.actions.response")} code={JSON.stringify(r.response, null, 2) ?? "null"} />
+                  <p class="text-xs text-muted">{r.changed?.length ? t("developer.actions.changed", { list: r.changed.join(", ") }) : t("developer.actions.unchanged")}</p>
                 </>
               )}
-              <CodeResult label="Sent data" language="yaml" code={formatData(r.body, "yaml") || "{}"} />
+              <CodeResult label={t("developer.actions.sent")} language="yaml" code={formatData(r.body, "yaml") || "{}"} />
             </div>
           );
         }}

@@ -1,3 +1,4 @@
+// i18n: strict
 // Developer tools › Template: a template on the left, its live render on the right (websocket `render_template`,
 // REST `/api/template` while the socket is down), 300 ms after the last keystroke.
 import { Chip } from "@rivetjs/ui/chip";
@@ -10,9 +11,12 @@ import { clientEffect } from "@rivetjs/runtime/dom";
 import { api, errorMessage } from "../../api/client.ts";
 import { command, connection } from "../../api/ws.ts";
 import { templateResultType } from "../../lib/devExplain.ts";
+import { t } from "../../lib/i18n.ts";
 import { FIELD, Panel } from "../common.tsx";
 import { CodeResult, ExplainButton } from "./shared.tsx";
 
+// A code sample: Jinja stays as written (English text in it is part of the example).
+// i18n-ignore
 const DEFAULT_TEMPLATE = `{# Jinja-style template: edit and the result updates. #}
 It is {{ now().strftime('%H:%M') }}.
 {{ states.light | selectattr('state', 'eq', 'on') | list | count }} lights on.
@@ -20,6 +24,16 @@ The sun is {{ states('sun.sun') }}.`;
 
 /** Wait after the last keystroke before rendering. */
 const DEBOUNCE_MS = 300;
+
+/** Result type → catalog key of its chip. */
+const TYPE_KEY: Record<ReturnType<typeof templateResultType>, string> = {
+  number: "developer.template.type.number",
+  boolean: "developer.template.type.boolean",
+  list: "developer.template.type.list",
+  mapping: "developer.template.type.mapping",
+  none: "developer.template.type.none",
+  text: "developer.template.type.text",
+};
 
 // Kept while the app runs.
 const text = signal(DEFAULT_TEMPLATE);
@@ -37,10 +51,10 @@ export function TemplateTab() {
   let seq = 0;
 
   clientEffect(() => {
-    const t = text();
+    const tpl = text();
     const my = ++seq;
     const id = setTimeout(async () => {
-      if (!t.trim()) {
+      if (!tpl.trim()) {
         result.set("");
         error.set("");
         return;
@@ -48,7 +62,7 @@ export function TemplateTab() {
       busy.set(true);
       const t0 = performance.now();
       try {
-        const r = await renderTemplate(t);
+        const r = await renderTemplate(tpl);
         if (my !== seq) return;
         result.set(r);
         error.set("");
@@ -68,37 +82,42 @@ export function TemplateTab() {
       <Panel class="min-w-0">
         <div class="flex flex-col gap-2">
           <Label for="dev-template" class="text-sm font-semibold">
-            Template
+            {t("developer.template.label")}
           </Label>
           <TextArea
             variant={FIELD}
             id="dev-template"
+            dir="ltr"
             class="min-h-[12rem] w-full font-mono xl:min-h-[22rem] text-xs leading-relaxed"
             spellCheck={false}
             value={() => text()}
             onInput={(e) => text.set(e.currentTarget.value)}
           />
           <p class="text-xs text-muted">
-            Helpers: <code>states('light.x')</code>, <code>state_attr(id, 'attr')</code>, <code>is_state(id, 'on')</code>, <code>now()</code>,{" "}
-            <code>area_entities('kitchen')</code>, <code>expand(...)</code>. Rendered as you, so you see what you may see.
+            {t("developer.template.helpers")}{" "}
+            <bdi>
+              {/* i18n-ignore: template functions */}
+              <code>states('light.x')</code>, <code>state_attr(id, 'attr')</code>, <code>is_state(id, 'on')</code>, <code>now()</code>, <code>area_entities('kitchen')</code>, <code>expand(...)</code>
+            </bdi>
+            . {t("developer.template.as_you")}
           </p>
         </div>
       </Panel>
       <div class="flex min-w-0 flex-col gap-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
-            <h3 class="text-sm font-semibold">Result</h3>
+            <h3 class="text-sm font-semibold">{t("developer.template.result")}</h3>
             {result() !== null && !error() && (
               <Chip size="sm" variant="soft">
-                {templateResultType(result()!)}
+                {t(TYPE_KEY[templateResultType(result()!)])}
               </Chip>
             )}
-            {busy() ? <Spinner size="sm" /> : result() !== null && !error() ? <span class="text-xs text-muted">{ms()} ms</span> : null}
+            {busy() ? <Spinner size="sm" /> : result() !== null && !error() ? <span class="text-xs text-muted">{t("developer.unit.ms", { n: ms() })}</span> : null}
           </div>
           <ExplainButton
             kind="template"
             isDisabled={result() === null && !error()}
-            subject={() => (error() ? `It failed with: ${error()}` : `It rendered:\n${result() ?? ""}`)}
+            subject={() => (error() ? t("developer.template.explain_failed", { error: error() }) : t("developer.template.explain_rendered", { result: result() ?? "" }))}
             payload={() => text()}
           />
         </div>
@@ -107,16 +126,18 @@ export function TemplateTab() {
             <Alert status="danger">
               <Alert.Indicator />
               <Alert.Content>
-                <Alert.Title>Template error</Alert.Title>
+                <Alert.Title>{t("developer.template.error")}</Alert.Title>
                 <Alert.Description>
-                  <span class="whitespace-pre-wrap font-mono text-xs">{error()}</span>
+                  <span dir="ltr" class="whitespace-pre-wrap font-mono text-xs">
+                    {error()}
+                  </span>
                 </Alert.Description>
               </Alert.Content>
             </Alert>
           ) : result() === null ? (
-            <p class="text-sm text-muted">Rendering…</p>
+            <p class="text-sm text-muted">{t("developer.template.rendering")}</p>
           ) : (
-            <CodeResult label="Template result" language="plaintext" code={result() || " "} />
+            <CodeResult label={t("developer.template.result_label")} language="plaintext" code={result() || " "} />
           )
         }
       </div>

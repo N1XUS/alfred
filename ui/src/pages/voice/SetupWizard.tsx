@@ -1,3 +1,4 @@
+// i18n: strict
 // Settings → Voice: setup wizard (hardware + Wyoming discovery + presets).
 import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
@@ -12,10 +13,17 @@ import { attempt } from "../../api/store.ts";
 import { voiceApi, type BenchReport, type Pipeline, type PresetId, type Recommendation, type VoiceDiscovered, type VoicePreset } from "../../api/voice.ts";
 import { LoadError, Loading, Panel, SectionTitle } from "../../components/common.tsx";
 import { bytes } from "../../lib/format.ts";
+import { t } from "../../lib/i18n.ts";
 import { playTts } from "../../lib/voice.ts";
 import { BenchReportView } from "./Bench.tsx";
+import { quoted } from "./shared.ts";
+
+/** Clips the wizard's quick benchmark generates. */
+const WIZARD_CLIPS = 5;
 
 interface Step {
+  /** Stable id (`For` key). */
+  id: string;
   label: string;
   status: "running" | "ok" | "error";
   detail?: string;
@@ -43,11 +51,14 @@ export function SetupWizard(props: { onChanged: () => Promise<void> }) {
 
   const add = async (d: VoiceDiscovered) => {
     adding.set(d.id);
-    await attempt(async () => {
-      await api.createEntry("wyoming", { title: d.name, options: { host: d.host, ...(d.port ? { port: d.port } : {}) } });
-      toast.success(`Added ${d.name}`);
-      await Promise.all([load(), props.onChanged()]);
-    }, `Could not add ${d.name}`);
+    await attempt(
+      async () => {
+        await api.createEntry("wyoming", { title: d.name, options: { host: d.host, ...(d.port ? { port: d.port } : {}) } });
+        toast.success(t("voice.wizard.added", { name: d.name }));
+        await Promise.all([load(), props.onChanged()]);
+      },
+      t("voice.wizard.add_failed", { name: d.name }),
+    );
     adding.set(null);
   };
 
@@ -59,30 +70,31 @@ export function SetupWizard(props: { onChanged: () => Promise<void> }) {
     running.set(preset.id);
     report.set(null);
     steps.set([]);
-    pushStep({ label: `Creating the “${preset.title}” pipeline`, status: "running" });
+    pushStep({ id: "create", label: t("voice.wizard.step_create", { title: preset.title }), status: "running" });
     let pipeline: Pipeline;
     try {
       pipeline = await voiceApi.setup({ preset: preset.id });
-      settleStep("ok", `${pipeline.name} (now preferred)`);
+      settleStep("ok", t("voice.wizard.step_create_ok", { name: pipeline.name }));
       await props.onChanged();
     } catch (err) {
       settleStep("error", errorMessage(err));
       running.set(null);
       return;
     }
-    pushStep({ label: "Speaking a test phrase", status: "running" });
+    pushStep({ id: "speak", label: t("voice.wizard.step_speak"), status: "running" });
     try {
-      const tts = await voiceApi.tts({ text: "Voice assistant is ready", pipeline: pipeline.id });
-      settleStep("ok", "“Voice assistant is ready”");
-      playTts(tts).catch((err: Error) => toast.warning("Could not play the test phrase", { description: err.message }));
+      const phrase = t("voice.wizard.test_phrase");
+      const tts = await voiceApi.tts({ text: phrase, pipeline: pipeline.id });
+      settleStep("ok", quoted(phrase));
+      playTts(tts).catch((err: Error) => toast.warning(t("voice.wizard.play_failed"), { description: err.message }));
     } catch (err) {
       settleStep("error", errorMessage(err));
     }
-    pushStep({ label: "Benchmarking speech recognition (5 generated clips)", status: "running" });
+    pushStep({ id: "bench", label: t("voice.wizard.step_bench", { n: WIZARD_CLIPS }), status: "running" });
     try {
-      const r = await voiceApi.bench({ pipeline: pipeline.id, generate: 5 });
+      const r = await voiceApi.bench({ pipeline: pipeline.id, generate: WIZARD_CLIPS });
       report.set(r);
-      settleStep("ok", `${r.clips} clips · ${r.providers.length} engine${r.providers.length === 1 ? "" : "s"}`);
+      settleStep("ok", t("voice.wizard.step_bench_ok", { clips: r.clips, engines: r.providers.length }));
     } catch (err) {
       settleStep("error", errorMessage(err));
     }
@@ -93,12 +105,12 @@ export function SetupWizard(props: { onChanged: () => Promise<void> }) {
   return (
     <Panel>
       <SectionTitle
-        title="Set up voice"
+        title={t("voice.wizard.title")}
         icon={Wand2}
         actions={
           <Button size="sm" variant="ghost" onPress={() => void load()}>
             <Icon icon={RefreshCw} size={14} />
-            Refresh
+            {t("voice.wizard.refresh")}
           </Button>
         }
       />
@@ -106,27 +118,25 @@ export function SetupWizard(props: { onChanged: () => Promise<void> }) {
         error() ? (
           <LoadError message={error()} onRetry={() => void load()} />
         ) : !rec() ? (
-          <Loading label="Checking the hub…" />
+          <Loading label={t("voice.wizard.checking")} />
         ) : (
           <div class="flex flex-col gap-5">
             <div class="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl bg-surface-secondary px-4 py-3 text-sm">
               <span class="flex items-center gap-2 font-medium">
                 <Icon icon={Cpu} size={16} class="text-muted" />
-                {rec()!.hardware.cpu_model || "Unknown CPU"}
+                {rec()!.hardware.cpu_model || t("voice.wizard.unknown_cpu")}
               </span>
               <span class="text-muted">
                 {rec()!.hardware.arch} · {rec()!.hardware.os}
               </span>
-              <span class="text-muted">
-                {rec()!.hardware.cores} core{rec()!.hardware.cores === 1 ? "" : "s"}
-              </span>
-              <span class="text-muted">{bytes(rec()!.hardware.ram_mb * 1024 * 1024)} RAM</span>
+              <span class="text-muted">{t("voice.wizard.cores", { n: rec()!.hardware.cores })}</span>
+              <span class="text-muted">{t("voice.wizard.ram", { size: bytes(rec()!.hardware.ram_mb * 1024 * 1024) })}</span>
             </div>
 
             <div>
               <p class="mb-2 flex items-center gap-2 text-sm font-medium">
                 <Icon icon={Radar} size={15} class="text-muted" />
-                Wyoming services on your network
+                {t("voice.wizard.services")}
               </p>
               {rec()!.discovered.length ? (
                 <div class="grid gap-2 md:grid-cols-2">
@@ -136,14 +146,16 @@ export function SetupWizard(props: { onChanged: () => Promise<void> }) {
                         <div class="min-w-0 flex-1">
                           <p class="truncate text-sm font-medium">{d().name}</p>
                           <p class="truncate text-xs text-muted">
-                            {d().host}
-                            {d().port ? `:${d().port}` : ""}
+                            <bdi>
+                              {d().host}
+                              {d().port ? `:${d().port}` : ""}
+                            </bdi>
                             {d().properties.program ? ` · ${d().properties.program}` : ""}
                           </p>
                         </div>
                         <Button size="sm" variant="primary" isPending={adding() === d().id} onPress={() => void add(d())}>
                           <Icon icon={Plus} size={14} />
-                          Add
+                          {t("common.action.add")}
                         </Button>
                       </div>
                     )}
@@ -151,10 +163,10 @@ export function SetupWizard(props: { onChanged: () => Promise<void> }) {
                 </div>
               ) : (
                 <p class="text-xs text-muted">
-                  None found right now.{" "}
+                  {t("voice.wizard.none_found")}{" "}
                   {rec()!.configured.stt.length + rec()!.configured.tts.length
-                    ? `Configured: ${[...rec()!.configured.stt, ...rec()!.configured.tts, ...rec()!.configured.wake].join(", ")}.`
-                    : "Start a Wyoming service (e.g. wyoming-vosk, wyoming-piper) or add one under Integrations → Wyoming."}
+                    ? t("voice.wizard.configured", { list: [...rec()!.configured.stt, ...rec()!.configured.tts, ...rec()!.configured.wake].join(", ") })
+                    : t("voice.wizard.start_service")}
                 </p>
               )}
             </div>
@@ -167,7 +179,7 @@ export function SetupWizard(props: { onChanged: () => Promise<void> }) {
 
             {steps().length > 0 && (
               <div class="flex flex-col gap-1.5 rounded-xl border border-separator p-3">
-                <For each={steps()} by={(s) => s.label}>
+                <For each={steps()} by={(s) => s.id}>
                   {(s) => (
                     <div class="flex items-start gap-2 text-sm">
                       <span class="mt-0.5 flex size-4 shrink-0 items-center justify-center">
@@ -202,13 +214,13 @@ function PresetCard(props: { preset: VoicePreset; running: PresetId | null; onCh
         {props.preset.recommended && (
           <Chip size="sm" variant="soft" color="accent">
             <Icon icon={Sparkles} size={12} />
-            Recommended
+            {t("voice.wizard.recommended")}
           </Chip>
         )}
       </div>
       <p class="text-sm text-muted">{props.preset.summary}</p>
       {props.preset.requirements.length > 0 && (
-        <ul class="list-disc space-y-0.5 pl-5 text-xs">
+        <ul class="list-disc space-y-0.5 ps-5 text-xs">
           {props.preset.requirements.map((r) => (
             <li>{r}</li>
           ))}
@@ -224,14 +236,16 @@ function PresetCard(props: { preset: VoicePreset; running: PresetId | null; onCh
       {props.preset.ready ? (
         <p class="flex items-center gap-1.5 text-xs text-success">
           <Icon icon={CircleCheck} size={13} />
-          Required services are configured
+          {t("voice.wizard.ready")}
         </p>
       ) : props.preset.missing.length ? (
-        <p class="text-xs text-warning">Missing: {props.preset.missing.join(", ")}</p>
+        <p class="text-xs text-warning">{t("voice.wizard.missing", { list: props.preset.missing.join(", ") })}</p>
       ) : null}
       <p class="flex items-center gap-1.5 text-xs text-muted">
         <Icon icon={BookOpen} size={13} />
-        <code class="break-all rounded bg-surface-secondary px-1 py-0.5 font-mono text-[11px]">{props.preset.docs}</code>
+        <code dir="ltr" class="break-all rounded bg-surface-secondary px-1 py-0.5 font-mono text-[11px]">
+          {props.preset.docs}
+        </code>
       </p>
       <div class="mt-auto pt-1">
         <Button
@@ -241,7 +255,7 @@ function PresetCard(props: { preset: VoicePreset; running: PresetId | null; onCh
           isDisabled={(props.running !== null && props.running !== props.preset.id) || (!props.preset.ready && props.preset.missing.length > 0)}
           onPress={() => props.onChoose()}
         >
-          {!props.preset.ready && props.preset.missing.length > 0 ? "Add the missing service first" : "Use this setup"}
+          {!props.preset.ready && props.preset.missing.length > 0 ? t("voice.wizard.add_missing") : t("voice.wizard.use")}
         </Button>
       </div>
     </div>

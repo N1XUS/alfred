@@ -1,3 +1,4 @@
+// i18n: strict
 // Settings → Import: bring automations / scripts / scenes over from Home Assistant YAML.
 // "Preview" is a dry run; "Import" writes. Each item gets a status row.
 import { Icon } from "@rivetjs/kit/icon";
@@ -13,29 +14,33 @@ import { Eye, FileUp, Import } from "lucide";
 import { api } from "../api/client.ts";
 import type { HaImportResult, HaImportSection } from "../api/types.ts";
 import { Panel, SectionTitle, FIELD } from "../components/common.tsx";
+import { t } from "../lib/i18n.ts";
 import { href } from "../router.ts";
 import { attempt } from "../api/store.ts";
 
 type Kind = "automations" | "scripts" | "scenes";
 type RowKind = Kind | "blueprints";
-const KINDS: { id: Kind; label: string; file: string; placeholder: string }[] = [
+/** `labelKey` is a catalog key (translated at render); `file` and `placeholder` are Home Assistant YAML (not translated). */
+const KINDS: { id: Kind; labelKey: string; file: string; placeholder: string }[] = [
   {
     id: "automations",
-    label: "Automations",
+    labelKey: "admin.import.kind.automations",
     file: "automations.yaml",
-    placeholder:
+    placeholder: // i18n-ignore: YAML sample
       "- id: '1700000000000'\n  alias: Porch light at sunset\n  trigger:\n    - platform: sun\n      event: sunset\n  action:\n    - service: light.turn_on\n      target:\n        entity_id: light.porch",
   },
   {
     id: "scripts",
-    label: "Scripts",
+    labelKey: "admin.import.kind.scripts",
     file: "scripts.yaml",
+    // i18n-ignore: YAML sample
     placeholder: "good_night:\n  alias: Good night\n  sequence:\n    - service: light.turn_off\n      target:\n        area_id: living_room",
   },
   {
     id: "scenes",
-    label: "Scenes",
+    labelKey: "admin.import.kind.scenes",
     file: "scenes.yaml",
+    // i18n-ignore: YAML sample
     placeholder: "- id: movie_night\n  name: Movie night\n  entities:\n    light.living_ceiling:\n      state: 'on'\n      brightness: 40",
   },
 ];
@@ -71,7 +76,7 @@ function rowsOf(kind: RowKind, s: HaImportSection | undefined): Row[] {
     ...(s.errors ?? []).map((x, i): Row => ({
       key: `${kind}-err-${i}`,
       kind,
-      name: x.alias || `Item #${x.index + 1}`,
+      name: x.alias || t("admin.import.item_n", { n: x.index + 1 }),
       id: null,
       status: "error",
       detail: x.error,
@@ -83,6 +88,16 @@ function itemHref(kind: RowKind, id: string): string {
   if (kind === "blueprints") return href("/blueprints");
   if (kind === "automations") return href(`/automations/edit/${encodeURIComponent(id)}`);
   return href(kind === "scenes" ? "/scripts/scenes" : "/scripts");
+}
+
+function kindLabel(kind: RowKind): string {
+  const k = KINDS.find((x) => x.id === kind);
+  return k ? t(k.labelKey) : t("admin.import.kind.blueprint");
+}
+
+function statusLabel(status: Row["status"], applied: boolean): string {
+  if (status === "ok") return applied ? t("admin.import.status.imported") : t("admin.import.status.will_import");
+  return status === "skipped" ? t("admin.import.status.skipped") : t("admin.import.status.error");
 }
 
 export function ImportSection() {
@@ -127,7 +142,7 @@ export function ImportSection() {
       setText(k, await f.text());
       applied.set(false);
       result.set(null);
-    }, "Could not read the file");
+    }, t("admin.import.read_failed"));
     input.value = "";
   };
 
@@ -144,7 +159,7 @@ export function ImportSection() {
         /* unreadable file: skipped */
       }
     }
-    if (!Object.keys(out).length) toast.warning("No blueprints found", { description: "Pick your Home Assistant blueprints folder (it contains automation/ and script/)." });
+    if (!Object.keys(out).length) toast.warning(t("admin.import.no_blueprints"), { description: t("admin.import.no_blueprints_hint") });
     bpFiles.set(out);
     applied.set(false);
     result.set(null);
@@ -153,22 +168,25 @@ export function ImportSection() {
 
   const run = async (dryRun: boolean) => {
     pending.set(dryRun ? "preview" : "import");
-    await attempt(async () => {
-      const body: Record<string, unknown> = { dry_run: dryRun };
-      for (const k of KINDS) {
-        const t = texts[k.id]();
-        if (t.trim()) body[k.id] = t;
-      }
-      if (Object.keys(bpFiles()).length) body.blueprints = bpFiles();
-      if (configDir().trim()) body.config_dir = configDir().trim();
-      const r = await api.importHomeAssistant(body as { dry_run: boolean });
-      result.set(r);
-      applied.set(!dryRun);
-      if (!dryRun) {
-        const n = KINDS.reduce((acc, k) => acc + (r[k.id]?.imported?.length ?? 0), r.blueprints?.imported?.length ?? 0);
-        toast.success(`Imported ${n} item${n === 1 ? "" : "s"}`);
-      }
-    }, dryRun ? "Preview failed" : "Import failed");
+    await attempt(
+      async () => {
+        const body: Record<string, unknown> = { dry_run: dryRun };
+        for (const k of KINDS) {
+          const text = texts[k.id]();
+          if (text.trim()) body[k.id] = text;
+        }
+        if (Object.keys(bpFiles()).length) body.blueprints = bpFiles();
+        if (configDir().trim()) body.config_dir = configDir().trim();
+        const r = await api.importHomeAssistant(body as { dry_run: boolean });
+        result.set(r);
+        applied.set(!dryRun);
+        if (!dryRun) {
+          const n = KINDS.reduce((acc, k) => acc + (r[k.id]?.imported?.length ?? 0), r.blueprints?.imported?.length ?? 0);
+          toast.success(t("admin.import.imported_toast", { n }));
+        }
+      },
+      dryRun ? t("admin.import.preview_failed") : t("admin.import.import_failed"),
+    );
     pending.set(null);
   };
 
@@ -183,28 +201,29 @@ export function ImportSection() {
   return (
     <div class="flex flex-col gap-5">
       <Panel>
-        <SectionTitle title="Import from Home Assistant" icon={Import} />
-        <p class="mb-4 text-sm text-muted">
-          Paste the contents of your Home Assistant YAML files, or load them from disk. Preview first to see what will be imported; nothing is saved until you
-          press Import.
-        </p>
+        <SectionTitle title={t("admin.import.title")} icon={Import} />
+        <p class="mb-4 text-sm text-muted">{t("admin.import.intro")}</p>
         <div class="grid gap-4 xl:grid-cols-3">
           {KINDS.map((k) => (
             <div class="flex min-w-0 flex-col gap-1.5">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-sm font-medium">
-                  {k.label} <span class="font-mono text-xs font-normal text-muted">{k.file}</span>
+                  {t(k.labelKey)}{" "}
+                  <span class="font-mono text-xs font-normal text-muted" dir="ltr">
+                    {k.file}
+                  </span>
                 </span>
                 <label class="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1 text-xs font-medium text-accent hover:bg-surface-secondary focus-within:ring-2 focus-within:ring-focus">
                   <input type="file" accept=".yaml,.yml,text/yaml,application/x-yaml" class="sr-only" onChange={(e) => void loadFile(k.id, e.currentTarget)} />
                   <Icon icon={FileUp} size={14} />
-                  Load file
+                  {t("admin.import.load_file")}
                 </label>
               </div>
               <TextArea
                 variant={FIELD}
-                aria-label={`${k.label} YAML`}
+                aria-label={t("admin.import.yaml_label", { kind: t(k.labelKey) })}
                 class="min-h-[12rem] w-full font-mono text-xs"
+                dir="ltr"
                 placeholder={k.placeholder}
                 value={() => texts[k.id]()}
                 onInput={(e) => setText(k.id, e.currentTarget.value)}
@@ -215,26 +234,32 @@ export function ImportSection() {
         <div class="mt-4 grid gap-4 md:grid-cols-2">
           <div class="flex min-w-0 flex-col gap-1.5">
             <span class="text-sm font-medium">
-              Blueprints <span class="font-mono text-xs font-normal text-muted">blueprints/</span>
+              {t("admin.import.kind.blueprints")}{" "}
+              <span class="font-mono text-xs font-normal text-muted" dir="ltr">
+                {/* i18n-ignore: folder name */}
+                blueprints/
+              </span>
             </span>
             <div class="flex flex-wrap items-center gap-2">
               <label class="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-separator px-2.5 py-1.5 text-xs font-medium text-accent hover:bg-surface-secondary focus-within:ring-2 focus-within:ring-focus">
                 <input type="file" multiple {...{ webkitdirectory: "" }} class="sr-only" onChange={(e) => void loadBlueprints(e.currentTarget)} />
                 <Icon icon={FileUp} size={14} />
-                Load blueprints folder
+                {t("admin.import.load_blueprints")}
               </label>
               <span class="text-xs text-muted">
-                {Object.keys(bpFiles()).length ? `${Object.keys(bpFiles()).length} blueprint file(s) loaded` : "Imported before the automations that use them."}
+                {Object.keys(bpFiles()).length
+                  ? t("admin.import.blueprints_loaded", { n: Object.keys(bpFiles()).length })
+                  : t("admin.import.blueprints_hint")}
               </span>
             </div>
           </div>
           <div class="flex min-w-0 flex-col gap-1.5">
             <TextField
               variant={FIELD}
-              label="Or: Home Assistant config folder on the hub"
+              label={t("admin.import.config_dir")}
               value={configDir}
               placeholder="/mnt/homeassistant/config"
-              description="Reads automations.yaml, scripts.yaml, scenes.yaml and blueprints/ from the hub's disk; the fields above are ignored."
+              description={t("admin.import.config_dir_hint")}
               onChange={() => {
                 if (!applied()) result.set(null);
               }}
@@ -244,7 +269,7 @@ export function ImportSection() {
         <div class="mt-4 flex flex-wrap items-center gap-2">
           <Button variant="secondary" isDisabled={!hasInput() || pending() !== null} isPending={pending() === "preview"} onPress={() => void run(true)}>
             <Icon icon={Eye} size={16} />
-            Preview
+            {t("admin.import.preview")}
           </Button>
           <Button
             variant="primary"
@@ -253,16 +278,16 @@ export function ImportSection() {
             onPress={() => void run(false)}
           >
             <Icon icon={Import} size={16} />
-            Import
+            {t("admin.import.import")}
           </Button>
           {() =>
             result() || hasInput() ? (
               <Button variant="ghost" onPress={reset}>
-                Clear
+                {t("admin.import.clear")}
               </Button>
             ) : null
           }
-          <span class="text-xs text-muted">{() => (!result() && hasInput() ? "Preview to enable Import." : "")}</span>
+          <span class="text-xs text-muted">{() => (!result() && hasInput() ? t("admin.import.preview_first") : "")}</span>
         </div>
       </Panel>
 
@@ -273,12 +298,22 @@ export function ImportSection() {
         return (
           <Panel>
             <SectionTitle
-              title={applied() ? "Import result" : "Preview"}
+              title={applied() ? t("admin.import.result_title") : t("admin.import.preview")}
               actions={
                 <div class="flex flex-wrap gap-1.5">
-                  <Chip size="sm" variant="soft" color="success">{`${c.ok} ${applied() ? "imported" : "ready"}`}</Chip>
-                  {c.skipped > 0 && <Chip size="sm" variant="soft" color="warning">{`${c.skipped} skipped`}</Chip>}
-                  {c.errors > 0 && <Chip size="sm" variant="soft" color="danger">{`${c.errors} with errors`}</Chip>}
+                  <Chip size="sm" variant="soft" color="success">
+                    {applied() ? t("admin.import.count.imported", { n: c.ok }) : t("admin.import.count.ready", { n: c.ok })}
+                  </Chip>
+                  {c.skipped > 0 && (
+                    <Chip size="sm" variant="soft" color="warning">
+                      {t("admin.import.count.skipped", { n: c.skipped })}
+                    </Chip>
+                  )}
+                  {c.errors > 0 && (
+                    <Chip size="sm" variant="soft" color="danger">
+                      {t("admin.import.count.errors", { n: c.errors })}
+                    </Chip>
+                  )}
                 </div>
               }
             />
@@ -286,9 +321,9 @@ export function ImportSection() {
               <Alert status="warning" class="mb-3">
                 <Alert.Indicator />
                 <Alert.Content>
-                  <Alert.Title>Warnings</Alert.Title>
+                  <Alert.Title>{t("admin.import.warnings")}</Alert.Title>
                   <Alert.Description>
-                    <ul class="list-disc pl-4">
+                    <ul class="list-disc ps-4">
                       {r.warnings.map((w) => (
                         <li>{w}</li>
                       ))}
@@ -298,24 +333,24 @@ export function ImportSection() {
               </Alert>
             ) : null}
             {rows().length === 0 ? (
-              <p class="py-6 text-center text-sm text-muted">Nothing found to import.</p>
+              <p class="py-6 text-center text-sm text-muted">{t("admin.import.nothing")}</p>
             ) : (
               <div class="overflow-x-auto">
-                <table class="w-full text-left text-sm">
+                <table class="w-full text-start text-sm">
                   <thead class="text-xs uppercase tracking-wide text-muted">
                     <tr class="border-b border-separator">
-                      <th class="py-2 pr-3 font-medium">Type</th>
-                      <th class="py-2 pr-3 font-medium">Item</th>
-                      <th class="py-2 pr-3 font-medium">Status</th>
-                      <th class="py-2 font-medium">Details</th>
+                      <th class="py-2 pe-3 font-medium">{t("admin.import.col.type")}</th>
+                      <th class="py-2 pe-3 font-medium">{t("admin.import.col.item")}</th>
+                      <th class="py-2 pe-3 font-medium">{t("admin.import.col.status")}</th>
+                      <th class="py-2 font-medium">{t("admin.import.col.details")}</th>
                     </tr>
                   </thead>
                   <tbody>
                     <For each={rows()} by={(x) => x.key}>
                       {(x) => (
                         <tr class="border-b border-separator/60 last:border-0">
-                          <td class="py-2 pr-3 text-muted">{KINDS.find((k) => k.id === x().kind)?.label ?? "Blueprint"}</td>
-                          <td class="py-2 pr-3 font-medium">
+                          <td class="py-2 pe-3 text-muted">{kindLabel(x().kind)}</td>
+                          <td class="py-2 pe-3 font-medium">
                             {x().status === "ok" && applied() && x().id ? (
                               <a class="text-accent underline-offset-2 hover:underline" href={itemHref(x().kind, x().id!)}>
                                 {x().name}
@@ -324,9 +359,9 @@ export function ImportSection() {
                               x().name
                             )}
                           </td>
-                          <td class="py-2 pr-3">
+                          <td class="py-2 pe-3">
                             <Chip size="sm" variant="soft" color={x().status === "ok" ? "success" : x().status === "skipped" ? "warning" : "danger"}>
-                              {x().status === "ok" ? (applied() ? "Imported" : "Will import") : x().status === "skipped" ? "Skipped" : "Error"}
+                              {statusLabel(x().status, applied())}
                             </Chip>
                           </td>
                           <td class="py-2 text-muted">{x().detail || "–"}</td>

@@ -1,3 +1,4 @@
+// i18n: strict
 // Settings → System: update the hub without SSH / sudo. One tap installs the newest signed release (checked
 // against the release key before anything is staged); an uploaded build works too. The root update helper (set
 // up once by scripts/install.sh) installs it, restarts the hub and rolls back if it does not come up.
@@ -12,16 +13,20 @@ import { Download, RefreshCw, ShieldCheck, Upload } from "lucide";
 import { api } from "../api/client.ts";
 import type { UpdateStatus } from "../api/types.ts";
 import { relativeTime } from "../lib/format.ts";
+import { t } from "../lib/i18n.ts";
 import { Panel } from "./common.tsx";
 import { attempt } from "../api/store.ts";
 
-const STATE: Record<NonNullable<UpdateStatus["last"]>["state"], { label: string; color: "success" | "warning" | "danger" | "default" }> = {
-  installing: { label: "Installing", color: "warning" },
-  installed: { label: "Installed", color: "success" },
-  unchanged: { label: "Already installed", color: "default" },
-  rejected: { label: "Rejected", color: "danger" },
-  rolled_back: { label: "Rolled back", color: "danger" },
-  failed: { label: "Failed", color: "danger" },
+type UpdateState = NonNullable<UpdateStatus["last"]>["state"];
+
+/** Chip per helper verdict: catalog key + color (translated at render). */
+const STATE: Record<UpdateState, { key: string; color: "success" | "warning" | "danger" | "default" }> = {
+  installing: { key: "admin.update.state.installing", color: "warning" },
+  installed: { key: "admin.update.state.installed", color: "success" },
+  unchanged: { key: "admin.update.state.unchanged", color: "default" },
+  rejected: { key: "admin.update.state.rejected", color: "danger" },
+  rolled_back: { key: "admin.update.state.rolled_back", color: "danger" },
+  failed: { key: "admin.update.state.failed", color: "danger" },
 };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -51,8 +56,8 @@ export function UpdatePanel() {
         const s = await api.updateStatus();
         if (s.last && s.last.at !== before && s.last.state !== "installing") {
           status.set(s);
-          if (s.last.state === "installed") toast.success("Hub updated", { description: "Reloading…" });
-          else toast.danger(`Update ${STATE[s.last.state].label.toLowerCase()}`, { description: s.last.message });
+          if (s.last.state === "installed") toast.success(t("admin.update.updated"), { description: t("admin.update.reloading") });
+          else toast.danger(t("admin.update.not_installed_state", { state: s.last.state }), { description: s.last.message });
           busy.set("");
           if (s.last.state === "installed") setTimeout(() => location.reload(), 1200);
           return;
@@ -62,7 +67,7 @@ export function UpdatePanel() {
       }
     }
     busy.set("");
-    toast.danger("No answer from the update helper", { description: "Check Logs, or journalctl -t alfred-update on the device." });
+    toast.danger(t("admin.update.no_answer"), { description: t("admin.update.no_answer_hint") });
   };
 
   const checkNow = async () => {
@@ -71,9 +76,9 @@ export function UpdatePanel() {
       const s = await api.checkUpdate();
       status.set(s);
       const c = s.release.check;
-      if (c?.error) toast.danger("Could not check for updates", { description: c.error });
-      else if (!c?.available) toast("Alfred is up to date", { description: `Version ${s.version}` });
-    }, "Could not check for updates");
+      if (c?.error) toast.danger(t("admin.update.check_failed"), { description: c.error });
+      else if (!c?.available) toast(t("admin.update.up_to_date_toast"), { description: t("admin.update.version", { version: s.version }) });
+    }, t("admin.update.check_failed"));
     busy.set("");
   };
 
@@ -84,7 +89,7 @@ export function UpdatePanel() {
       status.set(await api.installUpdate());
       await waitForResult(before);
       return true;
-    }, "Update not installed");
+    }, t("admin.update.install_failed"));
     if (!ok) busy.set("");
   };
 
@@ -96,7 +101,7 @@ export function UpdatePanel() {
       status.set(await api.uploadUpdate(file));
       await waitForResult(before);
       return true;
-    }, "Could not upload the build");
+    }, t("admin.update.upload_failed"));
     if (!ok) busy.set("");
   };
 
@@ -105,16 +110,14 @@ export function UpdatePanel() {
       <div class="flex flex-col gap-3">
         <div class="flex items-start justify-between gap-3">
           <div>
-            <h2 class="font-semibold">Update hub</h2>
-            <p class="text-sm text-muted">
-              Version {status()?.version ?? "…"}. Updates are checked against the Alfred release key before they install; a build that does not start is rolled back.
-            </p>
+            <h2 class="font-semibold">{t("admin.update.title")}</h2>
+            <p class="text-sm text-muted">{t("admin.update.intro", { version: status()?.version ?? "…" })}</p>
           </div>
           {() => {
             const l = status()?.last;
             return l ? (
               <Chip size="sm" variant="soft" color={STATE[l.state].color}>
-                {STATE[l.state].label}
+                {t(STATE[l.state].key)}
               </Chip>
             ) : null;
           }}
@@ -126,18 +129,16 @@ export function UpdatePanel() {
             return (
               <Alert status="warning">
                 <Alert.Content>
-                  <Alert.Title>One-time setup needed</Alert.Title>
+                  <Alert.Title>{t("admin.update.setup_title")}</Alert.Title>
                   <Alert.Description>
-                    Run <code>sudo ./scripts/install.sh ./alfred</code> on the device once. After that, updates need no SSH or password.
+                    {t("admin.update.setup_body")}
+                    {/* i18n-ignore: shell command */}
+                    <code class="mt-1 block" dir="ltr">sudo ./scripts/install.sh ./alfred</code>
                   </Alert.Description>
                 </Alert.Content>
               </Alert>
             );
-          return s.last ? (
-            <p class="text-xs text-muted">
-              Last update {relativeTime(s.last.at)}: {s.last.message}
-            </p>
-          ) : null;
+          return s.last ? <p class="text-xs text-muted">{t("admin.update.last", { when: relativeTime(s.last.at), message: s.last.message })}</p> : null;
         }}
         {() => {
           const s = status();
@@ -150,28 +151,32 @@ export function UpdatePanel() {
                 <Icon icon={ShieldCheck} size={16} class={a ? "shrink-0 text-accent" : "shrink-0 text-muted"} />
                 <span class="min-w-0 flex-1 text-sm">
                   {a ? (
-                    <span class="font-medium">Alfred {a.version} is available</span>
+                    <span class="font-medium">{t("admin.update.available", { version: a.version })}</span>
                   ) : c && !c.error ? (
-                    <span>Up to date · checked {relativeTime(c.at)}</span>
+                    <span>{t("admin.update.up_to_date", { when: relativeTime(c.at) })}</span>
                   ) : c?.error ? (
-                    <span class="text-danger">Last check failed: {c.error}</span>
+                    <span class="text-danger">{t("admin.update.last_check_failed", { error: c.error })}</span>
                   ) : (
-                    <span class="text-muted">Checks for signed releases once a day</span>
+                    <span class="text-muted">{t("admin.update.checks_daily")}</span>
                   )}
                 </span>
                 {a ? (
                   <Button size="sm" isDisabled={!s.helper_installed} isPending={busy() === "downloading" || busy() === "restarting"} onPress={() => void installNow()}>
                     <Icon icon={Download} size={16} />
-                    {busy() === "downloading" ? "Downloading…" : busy() === "restarting" ? "Installing…" : `Update to ${a.version}`}
+                    {busy() === "downloading"
+                      ? t("admin.update.downloading")
+                      : busy() === "restarting"
+                        ? t("admin.update.installing")
+                        : t("admin.update.update_to", { version: a.version })}
                   </Button>
                 ) : (
                   <Button size="sm" variant="secondary" isPending={busy() === "checking"} isDisabled={busy() !== "" && busy() !== "checking"} onPress={() => void checkNow()}>
                     <Icon icon={RefreshCw} size={16} />
-                    Check now
+                    {t("admin.update.check_now")}
                   </Button>
                 )}
               </div>
-              {a?.notes ? <p class="whitespace-pre-line pl-[26px] text-xs leading-snug text-muted">{a.notes}</p> : null}
+              {a?.notes ? <p class="whitespace-pre-line ps-[26px] text-xs leading-snug text-muted">{a.notes}</p> : null}
             </div>
           );
         }}
@@ -190,7 +195,7 @@ export function UpdatePanel() {
             }}
           >
             <Icon icon={Upload} size={16} />
-            {busy() === "uploading" ? "Uploading…" : "Upload build…"}
+            {busy() === "uploading" ? t("admin.update.uploading") : t("admin.update.upload")}
           </Button>
         </div>
       </div>

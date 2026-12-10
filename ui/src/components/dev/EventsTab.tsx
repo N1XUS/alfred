@@ -1,3 +1,4 @@
+// i18n: strict
 // Developer tools › Events: listen to the bus (one type, or all of them: admins see every type) into a 200-event
 // ring buffer with pause / filter, and fire an event with YAML / JSON data (POST /api/events/{type}).
 import { Icon } from "@rivetjs/kit/icon";
@@ -17,6 +18,7 @@ import { parseData } from "../../lib/devYaml.ts";
 import { timeOnly } from "../../lib/format.ts";
 import { Empty, FIELD, FIELD_CLASS, Panel } from "../common.tsx";
 import { CodeResult, DataEditor, dataError, ExplainButton } from "./shared.tsx";
+import { t } from "../../lib/i18n.ts";
 
 /** Core types whose fake copies make automations and the UI react as if it really happened. */
 const CORE_TYPES = new Set(["state_changed", "call_service", "automation_triggered", "script_started", "homeassistant_start", "homeassistant_started", "homeassistant_stop"]);
@@ -60,14 +62,14 @@ function Listener() {
   const empty = computed(() => shown().length === 0);
   const hasLog = computed(() => log().length > 0);
   const start = () => {
-    const t = typeText().trim();
-    if (t && !validEventType(t)) {
-      toast.danger("Not an event type", { description: "Letters, digits, _ . - : only." });
+    const type = typeText().trim();
+    if (type && !validEventType(type)) {
+      toast.danger(t("developer.events.bad_type"), { description: t("developer.events.type_rule") });
       return;
     }
     paused.set(false);
     skipped.set(0);
-    listening.set(t);
+    listening.set(type);
   };
 
   return (
@@ -76,13 +78,13 @@ function Listener() {
         <div class="flex flex-wrap items-end gap-2">
           <div class="flex min-w-[12rem] flex-1 flex-col gap-1">
             <Label for="dev-listen-type" class="text-sm">
-              Event type
+              {t("developer.events.type")}
             </Label>
             <Input
               variant={FIELD}
               id="dev-listen-type"
               class="font-mono text-sm"
-              placeholder="Empty = every event"
+              placeholder={t("developer.events.type_placeholder")}
               disabled={listening() !== null}
               value={() => typeText()}
               onInput={(e) => void typeText.set(e.currentTarget.value)}
@@ -93,17 +95,17 @@ function Listener() {
             listening() === null ? (
               <Button onPress={start}>
                 <Icon icon={Play} size={14} />
-                Start listening
+                {t("developer.events.start")}
               </Button>
             ) : (
               <>
                 <Button variant="secondary" onPress={() => paused.set(!paused())}>
                   <Icon icon={paused() ? Play : Pause} size={14} />
-                  {paused() ? "Resume" : "Pause"}
+                  {paused() ? t("developer.events.resume") : t("developer.events.pause")}
                 </Button>
                 <Button variant="secondary" onPress={() => listening.set(null)}>
                   <Icon icon={Square} size={14} />
-                  Stop
+                  {t("developer.events.stop")}
                 </Button>
               </>
             )
@@ -111,31 +113,31 @@ function Listener() {
         </div>
         <p class="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
           {listening() === null ? (
-            "Not listening."
+            t("developer.events.not_listening")
           ) : (
             <>
               <Chip size="sm" variant="soft" color={paused() ? "warning" : connection() === "connected" ? "success" : "default"}>
-                {paused() ? "Paused" : connection() === "connected" ? "Listening" : "Waiting for the hub"}
+                {paused() ? t("developer.events.paused") : connection() === "connected" ? t("developer.events.listening") : t("developer.events.waiting")}
               </Chip>
-              <span>{listening() ? <code>{listening()}</code> : "all event types"}</span>
-              {skipped() > 0 && <span>· {skipped()} skipped while paused</span>}
+              <span>{listening() ? <code>{listening()}</code> : t("developer.events.all_types")}</span>
+              {skipped() > 0 && <span>· {t("developer.events.skipped", { n: skipped() })}</span>}
             </>
           )}
-          <span>· keeps the last {EVENT_BUFFER}</span>
+          <span>· {t("developer.events.keeps", { n: EVENT_BUFFER })}</span>
         </p>
       </Panel>
 
       <div class="flex flex-wrap items-center gap-2">
-        <SearchField class={`${FIELD_CLASS.searchField} min-w-[12rem] flex-1`} value={filter} aria-label="Filter events">
+        <SearchField class={`${FIELD_CLASS.searchField} min-w-[12rem] flex-1`} value={filter} aria-label={t("developer.events.filter")}>
           <SearchField.Group>
             <SearchField.SearchIcon />
-            <SearchField.Input placeholder="Filter by type or data…" />
+            <SearchField.Input placeholder={t("developer.events.filter_placeholder")} />
             <SearchField.ClearButton />
           </SearchField.Group>
         </SearchField>
         <Button size="sm" variant="ghost" isDisabled={!hasLog()} onPress={() => (log.set([]), skipped.set(0))}>
           <Icon icon={Eraser} size={14} />
-          Clear
+          {t("developer.clear")}
         </Button>
       </div>
 
@@ -143,8 +145,8 @@ function Listener() {
         empty() ? (
           <Empty
             icon={Radio}
-            title={hasLog() ? "No events match the filter" : "No events yet"}
-            description={listening() === null ? "Start listening to see events as they happen." : "Events show here as they happen."}
+            title={hasLog() ? t("developer.events.no_match") : t("developer.events.none_yet")}
+            description={listening() === null ? t("developer.events.start_hint") : t("developer.events.show_hint")}
           />
         ) : (
           <ul class="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface">
@@ -165,20 +167,20 @@ function EventRow(props: { entry: LoggedEvent }) {
     <li>
       <button
         type="button"
-        class="flex w-full items-center gap-3 px-4 py-2.5 text-left outline-none transition-colors hover:bg-surface-secondary focus-visible:bg-surface-secondary"
+        class="flex w-full items-center gap-3 px-4 py-2.5 text-start outline-none transition-colors hover:bg-surface-secondary focus-visible:bg-surface-secondary"
         aria-expanded={open()}
         onClick={() => open.set(!open())}
       >
-        <Icon icon={open() ? ChevronDown : ChevronRight} size={14} class="shrink-0 text-muted" />
+        <Icon icon={open() ? ChevronDown : ChevronRight} size={14} class={["shrink-0 text-muted", !open() && "rtl:-scale-x-100"]} />
         <span class="w-16 shrink-0 text-xs tabular-nums text-muted">{timeOnly(ev().time_fired ?? null, true)}</span>
         <span class="shrink-0 font-mono text-[13px] text-foreground">{ev().event_type}</span>
         <span class="min-w-0 truncate text-xs text-muted">{eventSummary(ev())}</span>
       </button>
       {open() && (
         <div class="flex flex-col gap-2 px-4 pb-3">
-          <CodeResult label={`${ev().event_type} event`} code={JSON.stringify(ev(), null, 2)} />
+          <CodeResult label={t("developer.events.code_label", { type: ev().event_type })} code={JSON.stringify(ev(), null, 2)} />
           <div class="flex justify-end">
-            <ExplainButton kind="event" subject={() => `Event ${ev().event_type}`} payload={() => ev()} />
+            <ExplainButton kind="event" subject={() => t("developer.events.explain_subject", { type: ev().event_type })} payload={() => ev()} />
           </div>
         </div>
       )}
@@ -194,15 +196,15 @@ function Fire() {
     try {
       data = parseData(fireText());
     } catch (err) {
-      toast.danger("Fix the data first", { description: errorMessage(err) });
+      toast.danger(t("developer.data.fix_first"), { description: errorMessage(err) });
       return;
     }
     pending.set(true);
     try {
       await api.fireEvent(type(), data);
-      toast.success(`Fired ${type()}`);
+      toast.success(t("developer.events.fired", { type: type() }));
     } catch (err) {
-      toast.danger(`Could not fire ${type()}`, { description: errorMessage(err) });
+      toast.danger(t("developer.events.fire_failed", { type: type() }), { description: errorMessage(err) });
     } finally {
       pending.set(false);
     }
@@ -212,34 +214,36 @@ function Fire() {
       <div class="flex flex-col gap-4">
         <h3 class="flex items-center gap-2 text-sm font-semibold">
           <Icon icon={Send} size={16} />
-          Fire an event
+          {t("developer.events.fire_title")}
         </h3>
         <div class="flex flex-col gap-1">
           <Label for="dev-fire-type" class="text-sm">
-            Event type
+            {t("developer.events.type")}
           </Label>
           <Input
             variant={FIELD}
             id="dev-fire-type"
             class="font-mono text-sm"
+            // i18n-ignore: example event type
             placeholder="my_event"
             aria-invalid={type() && !validEventType(type()) ? true : undefined}
             value={() => fireType()}
             onInput={(e) => fireType.set(e.currentTarget.value)}
           />
           {type() && !validEventType(type()) ? (
-            <p class="text-xs text-danger">Letters, digits, _ . - : only.</p>
+            <p class="text-xs text-danger">{t("developer.events.type_rule")}</p>
           ) : CORE_TYPES.has(type()) ? (
-            <p class="text-xs text-warning">A built-in type: automations and screens react as if it really happened.</p>
+            <p class="text-xs text-warning">{t("developer.events.core_warning")}</p>
           ) : (
-            <p class="text-xs text-muted">Automations with an event trigger for this type run.</p>
+            <p class="text-xs text-muted">{t("developer.events.trigger_hint")}</p>
           )}
         </div>
-        <DataEditor id="dev-fire-data" label="Data" text={fireText} placeholder={"room: kitchen\nlevel: 3"} />
+        {/* i18n-ignore: example data */}
+        <DataEditor id="dev-fire-data" label={t("developer.data.label")} text={fireText} placeholder={"room: kitchen\nlevel: 3"} />
         <div class="flex justify-end">
           <Button isPending={pending()} isDisabled={!validEventType(type()) || !!dataError(fireText())} onPress={() => void fire()}>
             <Icon icon={Send} size={14} />
-            Fire event
+            {t("developer.events.fire")}
           </Button>
         </div>
       </div>
