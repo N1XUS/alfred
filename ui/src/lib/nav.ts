@@ -1,6 +1,7 @@
 // Navigation model shared by the sidebar (Shell) and the search palette: every page under "Advanced", by group.
 import {
   Bluetooth,
+  CalendarDays,
   ChartLine,
   Clapperboard,
   Flame,
@@ -37,6 +38,7 @@ export const ADVANCED_GROUPS: { label: string; items: NavItem[] }[] = [
       { id: "heating", label: "Heating", icon: Flame, href: "#/heating" },
       { id: "energy", label: "Energy", icon: Zap, href: "#/energy" },
       { id: "media", label: "Media", icon: Clapperboard, href: "#/media" },
+      { id: "calendar", label: "Calendar", icon: CalendarDays, href: "#/calendar" },
       { id: "logbook", label: "Logbook & history", icon: ChartLine, href: "#/logbook" },
     ],
   },

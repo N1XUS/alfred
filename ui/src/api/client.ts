@@ -75,6 +75,7 @@ import type {
   StepUpChallenge,
   StepUpStatus,
   TempGrant,
+  CalendarInfo,
 } from "./types.ts";
 
 const TOKEN_KEY = "alfred.token";
@@ -307,6 +308,9 @@ export const api = {
       method: "POST",
       body: data,
     }),
+  /** Calendars the user can see; with `start` / `end` (house-local `YYYY-MM-DD HH:MM` or RFC 3339) their events too. */
+  calendars: (start?: string, end?: string, entityIds?: string[]) =>
+    request<CalendarInfo[]>("calendars", { query: { start, end, entity_id: entityIds?.join(",") } }),
   fireEvent: (type: string, data: Dict = {}) => request<Dict>(`events/${enc(type)}`, { method: "POST", body: data }),
   history: (entityIds: string[], start: string, end?: string) =>
     request<HistoryResponse>("history", {
