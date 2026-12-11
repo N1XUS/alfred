@@ -746,5 +746,9 @@
   "visibility.group_empty": "порожня група \"{kind}\" (приховано)",
   "visibility.always": "Показується завжди",
   "visibility.not_list": "Приховано: параметр видимості не є списком",
-  "visibility.shown_when": "Показується, коли {conditions}"
+  "visibility.shown_when": "Показується, коли {conditions}",
+  "widget.update.install": "Встановити",
+  "widget.update.install_q": "Встановити {version} на {name}?",
+  "widget.update.install_body": "Тримайте пристрій увімкненим і підключеним до завершення. Він може перезапуститися й кілька хвилин бути недоступним.",
+  "widget.update.installing": "Встановлення…"
 }

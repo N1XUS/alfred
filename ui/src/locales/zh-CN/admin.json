@@ -802,5 +802,13 @@
   "scope.temp.device_placeholder": "设备",
   "scope.temp.note": "备注（可选）",
   "scope.temp.note_placeholder": "水管工，周二",
-  "scope.temp.give_access": "授予访问权限"
+  "scope.temp.give_access": "授予访问权限",
+  "firmware.title": "设备固件",
+  "firmware.intro": "设备提供的固件更新。不会自动安装：打开某个更新可查看发行说明并安装。",
+  "firmware.none": "目前还没有设备在此报告固件版本。",
+  "firmware.all_current": "所有设备固件均已是最新。",
+  "firmware.available": "{count, plural, other {# 个更新}}",
+  "firmware.versions": "{installed} → {latest}",
+  "firmware.update": "有可用更新",
+  "firmware.skipped": "已跳过"
 }

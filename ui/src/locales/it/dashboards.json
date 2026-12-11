@@ -746,5 +746,9 @@
   "visibility.group_empty": "un «{kind}» vuoto (nascosto)",
   "visibility.always": "Sempre visibile",
   "visibility.not_list": "Nascosta: l'impostazione di visibilità non è un elenco",
-  "visibility.shown_when": "Visibile quando {conditions}"
+  "visibility.shown_when": "Visibile quando {conditions}",
+  "widget.update.install": "Installa",
+  "widget.update.install_q": "Installare {version} su {name}?",
+  "widget.update.install_body": "Tieni il dispositivo alimentato e connesso fino al termine. Potrebbe riavviarsi e non essere disponibile per qualche minuto.",
+  "widget.update.installing": "Installazione…"
 }

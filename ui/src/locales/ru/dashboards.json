@@ -746,5 +746,9 @@
   "visibility.group_empty": "пустое «{kind}» (скрыто)",
   "visibility.always": "Показывается всегда",
   "visibility.not_list": "Скрыто: настройка видимости не является списком",
-  "visibility.shown_when": "Показывается, когда {conditions}"
+  "visibility.shown_when": "Показывается, когда {conditions}",
+  "widget.update.install": "Установить",
+  "widget.update.install_q": "Установить {version} на {name}?",
+  "widget.update.install_body": "Не отключайте устройство от питания и сети до завершения. Оно может перезагрузиться и несколько минут быть недоступным.",
+  "widget.update.installing": "Установка…"
 }

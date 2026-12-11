@@ -47,7 +47,7 @@ Tier 2 — daily polish
 Tier 3 — appliance
 - ☐ P5 Flashable Alfred Pi image with Mosquitto + Zigbee2MQTT bundled; OTA OS updates
 - ✅ Repairs / issue registry ✅ + system health ✅ (Settings → System, home glance); ✅ diagnostics download (hub / entry / device, docs/diagnostics.md)
-- ☐ Firmware update entities (ESPHome, Shelly, Tuya OTA, Z2M)
+- ✅ Firmware update entities: Shelly Gen1/Gen2+ (install + progress), ESPHome native `update` entities (install, % progress, release notes), Zigbee2MQTT (OTA install + %), persisted skip, grouped repair, Settings › System › Device firmware, `list_updates` tool; Tuya: not supported (no local OTA) — docs/firmware-updates.md
 - ✅ Selective factory reset (2026-12-10): per-category checklist, presets, backup first, owner + step-up, home network only (docs/reset.md)
 - ☑ Security: TOTP two-factor (QR enrol, recovery codes, admin reset), failed-login backoff visible + clearable (Settings → Security, Repairs warning)
 - ☑ Security: trusted home networks skip the 2FA code (never via relay)
@@ -159,7 +159,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 ## Stage 6 — platform
 - ◐ Config flows: ✅ OAuth2 application credentials + reauth, ✅ reconfigure with write-only secrets; ☐ multi-step
 - ◐ Areas: ✅ floors, labels (UI + AI tools); ☐ categories, area pictures
-- ◐ Updates: ✅ hub self-update (upload build, helper installs + rolls back); ☐ update entities for plugins, ESPHome/Shelly/Tuya firmware
+- ◐ Updates: ✅ hub self-update (upload build, helper installs + rolls back); ✅ firmware update entities (ESPHome/Shelly/Z2M, docs/firmware-updates.md); ☐ update entities for plugins; Tuya OTA not supported
 - ◐ Backups: ✅ scheduled, retention, encrypted, folder/WebDAV targets, upload + restore from UI; ☐ S3, partial restore
 - ✅ Repairs (failed/needs-login integrations, offline devices, batteries, backups, disk, clock, failing automations; ignore-until-changed, one-tap retry) + Settings panel + home glance row; ✅ failed integrations auto-retry with back-off; ✅ diagnostics download
 - ☐ Data export: Prometheus `/metrics`, InfluxDB, MQTT statestream; recorder include/exclude UI

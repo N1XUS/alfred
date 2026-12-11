@@ -1,10 +1,16 @@
 //! Shelly devices over the local HTTP API. Gen1 (`/status`, `/relay/N`...)
 //! and Gen2+ (RPC: `Shelly.GetStatus`, `Switch.Set`, `Light.Set`, `Cover.*`)
 //! are auto-detected via `/shelly`. Polled every 5 seconds.
+//!
+//! Firmware: one `update.<device>_firmware` entity. Offered version from the
+//! device's own check (Gen1 `/status` `update`, Gen2 `sys.available_updates`
+//! stable channel); installed only on `update.install` (Gen1 `/ota?update=true`,
+//! Gen2 `Shelly.Update?stage=stable`), never automatically.
 
 use super::digest::{cnonce, DigestChallenge};
 use super::{Integration, Meta, SetupCtx};
 use crate::core::registry::Device;
+use crate::core::firmware::{self, Firmware};
 use crate::core::{features, Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNAVAILABLE};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
@@ -16,6 +22,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const POLL: Duration = Duration::from_secs(5);
+/// Give up waiting for a new firmware version after this long.
+const OTA_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+const RELEASE_NOTES_GEN1: &str = "https://shelly-api-docs.shelly.cloud/gen1/#changelog";
+const RELEASE_NOTES_GEN2: &str = "https://shelly-api-docs.shelly.cloud/gen2/changelog/";
 
 static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| crate::integrations::http_client(reqwest::Client::builder().timeout(Duration::from_secs(5)).connect_timeout(Duration::from_secs(4)), Some(Duration::from_secs(5))));
 
@@ -27,6 +37,8 @@ pub enum Kind {
     Power,
     Energy,
     Temperature,
+    /// The device's firmware (`update` entity).
+    Firmware,
 }
 
 impl Kind {
@@ -35,6 +47,7 @@ impl Kind {
             Kind::Switch => "switch",
             Kind::Light => "light",
             Kind::Cover => "cover",
+            Kind::Firmware => "update",
             _ => "sensor",
         }
     }
@@ -251,6 +264,36 @@ pub fn parse_gen2(status: &Value) -> Vec<Reading> {
     out
 }
 
+/// What a status poll says about firmware.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FwStatus {
+    /// Installed version (Gen1 `update.old_version`; Gen2 status doesn't carry it).
+    pub installed: Option<String>,
+    /// Offered stable version, `None` when the device offers none.
+    pub offered: Option<String>,
+    /// The device reports it is updating (Gen1 `update.status`).
+    pub updating: bool,
+}
+
+fn nonempty(v: &Value) -> Option<String> {
+    v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
+}
+
+/// Gen1 `/status` `update`: `{status, has_update, new_version, old_version}`.
+pub fn fw_gen1(status: &Value) -> FwStatus {
+    let u = &status["update"];
+    FwStatus {
+        installed: nonempty(&u["old_version"]),
+        offered: if u["has_update"].as_bool().unwrap_or(false) { nonempty(&u["new_version"]) } else { None },
+        updating: u["status"].as_str() == Some("updating"),
+    }
+}
+
+/// Gen2+ `Shelly.GetStatus` `sys.available_updates.stable.version`.
+pub fn fw_gen2(status: &Value) -> FwStatus {
+    FwStatus { installed: None, offered: nonempty(&status["sys"]["available_updates"]["stable"]["version"]), updating: false }
+}
+
 /// Request path for a command (Gen1 REST or Gen2 RPC).
 pub fn command_path(gen: u8, kind: Kind, index: u32, service: &str, data: &Map<String, Value>) -> Result<String> {
     let num = |k: &str| data.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()));
@@ -301,6 +344,13 @@ pub fn command_path(gen: u8, kind: Kind, index: u32, service: &str, data: &Map<S
                 format!("/rpc/Cover.GoToPosition?id={index}&pos={p}")
             }
         }
+        (Kind::Firmware, "install") => {
+            if gen1 {
+                "/ota?update=true".into()
+            } else {
+                "/rpc/Shelly.Update?stage=stable".into()
+            }
+        }
         (k, s) => bail!("{}.{s} not supported by Shelly", k.domain()),
     })
 }
@@ -315,6 +365,35 @@ pub struct ShellyDev {
     entities: Mutex<HashMap<String, (Kind, u32)>>,
     /// reading key → entity id
     keys: Mutex<HashMap<String, String>>,
+    fw: Mutex<FwEntity>,
+}
+
+/// The firmware entity's live facts.
+#[derive(Default)]
+struct FwEntity {
+    entity_id: Option<String>,
+    friendly: String,
+    installed: Option<String>,
+    offered: Option<String>,
+    /// Set by `update.install` until the version changes or [`OTA_TIMEOUT`].
+    installing_since: Option<std::time::Instant>,
+    updating: bool,
+    device_id: Option<String>,
+}
+
+impl FwEntity {
+    fn firmware(&self, gen: u8) -> Firmware {
+        Firmware {
+            installed: self.installed.clone(),
+            latest: self.offered.clone().or_else(|| self.installed.clone()),
+            title: Some("Shelly firmware".into()),
+            release_summary: None,
+            release_url: Some(if gen < 2 { RELEASE_NOTES_GEN1 } else { RELEASE_NOTES_GEN2 }.into()),
+            in_progress: self.updating || self.installing_since.is_some(),
+            percentage: None,
+            features: firmware::feat::INSTALL | firmware::feat::PROGRESS,
+        }
+    }
 }
 
 impl ShellyDev {
@@ -322,18 +401,69 @@ impl ShellyDev {
         get_json(&self.host, path, self.gen, self.username.as_deref(), self.password.as_deref()).await
     }
 
-    async fn readings(&self) -> Result<Vec<Reading>> {
+    async fn readings(&self) -> Result<(Vec<Reading>, FwStatus)> {
         if self.gen >= 2 {
-            Ok(parse_gen2(&self.get("/rpc/Shelly.GetStatus").await?))
+            let st = self.get("/rpc/Shelly.GetStatus").await?;
+            Ok((parse_gen2(&st), fw_gen2(&st)))
         } else {
-            Ok(parse_gen1(&self.get("/status").await?, self.roller_mode))
+            let st = self.get("/status").await?;
+            Ok((parse_gen1(&st, self.roller_mode), fw_gen1(&st)))
         }
+    }
+
+    /// Merge a poll's firmware facts and publish the `update` entity. Gen2
+    /// status doesn't carry the installed version: while an install runs,
+    /// `/shelly` is re-read to see the new one.
+    async fn update_firmware(&self, hub: &Arc<Hub>, polled: FwStatus) {
+        let installing = self.fw.lock().installing_since;
+        let fresh = match (polled.installed.clone(), installing) {
+            (Some(v), _) => Some(v),
+            (None, Some(_)) => self.get("/shelly").await.ok().and_then(|i| nonempty(&i["ver"]).or_else(|| nonempty(&i["fw"]))),
+            _ => None,
+        };
+        let (published, sw) = {
+            let mut f = self.fw.lock();
+            let before = f.installed.clone();
+            if let Some(v) = fresh {
+                f.installed = Some(v);
+            }
+            f.offered = polled.offered.filter(|o| Some(o) != f.installed.as_ref());
+            f.updating = polled.updating;
+            let changed = before != f.installed;
+            if let Some(t) = f.installing_since {
+                if changed || t.elapsed() > OTA_TIMEOUT {
+                    f.installing_since = None;
+                }
+            }
+            let sw = changed.then(|| (f.device_id.clone(), f.installed.clone()));
+            (f.entity_id.clone().map(|id| (id, f.friendly.clone(), f.firmware(self.gen))), sw)
+        };
+        if let Some((Some(dev), v)) = sw {
+            hub.registry.update_device(&dev, |d| d.sw_version = v.clone());
+        }
+        if let Some((id, friendly, fw)) = published {
+            let friendly = hub.states.get(&id).and_then(|s| s.attributes.get("friendly_name").and_then(Value::as_str).map(str::to_owned)).unwrap_or(friendly);
+            fw.publish(hub, &id, &friendly, Context::new());
+        }
+    }
+
+    /// `update.install`: start the device's own OTA (stable channel).
+    async fn install(&self, hub: &Arc<Hub>, entity_id: &str, call: &ServiceCall) -> Result<()> {
+        firmware::check_install(hub, entity_id, &call.data)?;
+        let resp = self.get(&command_path(self.gen, Kind::Firmware, 0, "install", &call.data)?).await?;
+        if let Some(e) = resp.get("error") {
+            bail!("Shelly error: {e}");
+        }
+        self.fw.lock().installing_since = Some(std::time::Instant::now());
+        firmware::mark_installing(hub, entity_id, &call.context);
+        Ok(())
     }
 
     /// Poll once and push states. Errors mark everything unavailable.
     async fn refresh(&self, hub: &Arc<Hub>) -> Result<()> {
         match self.readings().await {
-            Ok(rs) => {
+            Ok((rs, fw)) => {
+                self.update_firmware(hub, fw).await;
                 let keys = self.keys.lock().clone();
                 for r in rs {
                     if let Some(id) = keys.get(&r.key) {
@@ -345,7 +475,8 @@ impl ShellyDev {
                 Ok(())
             }
             Err(e) => {
-                for id in self.keys.lock().values() {
+                let fw_id = self.fw.lock().entity_id.clone();
+                for id in self.keys.lock().values().chain(fw_id.iter()) {
                     if let Some(s) = hub.states.get(id) {
                         hub.set_state(id, STATE_UNAVAILABLE, s.attributes, Context::new());
                     }
@@ -393,6 +524,15 @@ impl EntityOwner for ShellyOwner {
     async fn handle_service(&self, hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
         for id in &call.entity_ids {
             let Some((kind, idx)) = self.0.entities.lock().get(id).copied() else { continue };
+            if kind == Kind::Firmware {
+                if !firmware::skip(&hub, id, &call.service, &call.context)? {
+                    match call.service.as_str() {
+                        "install" => self.0.install(&hub, id, &call).await?,
+                        s => bail!("update.{s} not supported by Shelly"),
+                    }
+                }
+                continue;
+            }
             let path = command_path(self.0.gen, kind, idx, &call.service, &call.data)?;
             let resp = self.0.get(&path).await?;
             if let Some(e) = resp.get("error") {
@@ -445,14 +585,14 @@ impl Integration for Shelly {
         let dev_name = ctx.opt_str("name").or_else(|| info["name"].as_str().filter(|s| !s.is_empty()).map(str::to_owned)).unwrap_or_else(|| format!("Shelly {}", info["app"].as_str().or(model.as_deref()).unwrap_or(&mac)));
         let roller_mode = info["mode"].as_str() == Some("roller");
         let username = ctx.opt_str("username").or_else(|| ctx.opt_str("password").map(|_| "admin".into()));
-        let dev = Arc::new(ShellyDev { host: host.clone(), gen, roller_mode, username, password: ctx.opt_str("password"), entities: Mutex::new(HashMap::new()), keys: Mutex::new(HashMap::new()) });
-        let readings = dev.readings().await.map_err(|e| anyhow!("reading Shelly status: {e:#}"))?;
+        let dev = Arc::new(ShellyDev { host: host.clone(), gen, roller_mode, username, password: ctx.opt_str("password"), entities: Mutex::new(HashMap::new()), keys: Mutex::new(HashMap::new()), fw: Mutex::new(FwEntity::default()) });
+        let (readings, fw_status) = dev.readings().await.map_err(|e| anyhow!("reading Shelly status: {e:#}"))?;
         let device = Device {
             id: format!("shelly_{}", crate::core::slugify(&mac)),
             name: dev_name.clone(),
             manufacturer: Some("Shelly".into()),
             model,
-            sw_version: fw,
+            sw_version: fw.clone(),
             identifiers: vec![mac.clone()],
             ..Default::default()
         };
@@ -470,6 +610,14 @@ impl Integration for Shelly {
             }
             dev.keys.lock().insert(r.key.clone(), id);
         }
+        let fw_name = format!("{dev_name} Firmware");
+        let fw_id = ctx.add_entity(&format!("{mac}-firmware"), "update", &fw_name, Some(device.clone()), None, Some(owner.clone()));
+        dev.entities.lock().insert(fw_id.clone(), (Kind::Firmware, 0));
+        {
+            let mut f = dev.fw.lock();
+            *f = FwEntity { entity_id: Some(fw_id), friendly: fw_name, installed: fw, device_id: Some(device.id.clone()), ..Default::default() };
+        }
+        dev.update_firmware(&hub, fw_status).await;
         tracing::info!("shelly {host}: gen {gen}, {} entities", readings.len());
         ctx.spawn(async move {
             let mut failing = false;
@@ -601,11 +749,103 @@ mod tests {
     #[tokio::test]
     async fn unreachable_marks_unavailable() {
         let (h, _d) = hub();
-        let dev = ShellyDev { host: "127.0.0.1:1".into(), gen: 2, roller_mode: false, username: None, password: None, entities: Default::default(), keys: Default::default() };
+        let dev = ShellyDev { host: "127.0.0.1:1".into(), gen: 2, roller_mode: false, username: None, password: None, entities: Default::default(), keys: Default::default(), fw: Default::default() };
         h.states.set("switch.x", "on", Default::default(), false, Context::new());
         dev.keys.lock().insert("switch:0".into(), "switch.x".into());
         assert!(dev.refresh(&h).await.is_err());
         assert_eq!(h.states.get("switch.x").unwrap().state, "unavailable");
+    }
+
+    #[tokio::test]
+    async fn gen2_firmware_update_entity() {
+        // /shelly reports the installed version; status offers 1.4.4 on the stable channel.
+        let ver: DevState = Arc::new(Mutex::new(json!("1.4.2")));
+        let st: DevState = Arc::new(Mutex::new(json!({
+            "switch:0": {"id": 0, "output": false},
+            "sys": {"available_updates": {"stable": {"version": "1.4.4"}, "beta": {"version": "1.5.0-beta1"}}}
+        })));
+        let calls: Calls = Default::default();
+        type S = (DevState, DevState, Calls);
+        let app = Router::new()
+            .route("/shelly", get(|AxState((v, _, _)): AxState<S>| async move { Json(json!({"id": "shellyplus1-x", "mac": "A8032ABE0001", "model": "SNSW-001X16EU", "gen": 2, "app": "Plus1", "ver": v.lock().clone()})) }))
+            .route("/rpc/Shelly.GetStatus", get(|AxState((_, s, _)): AxState<S>| async move { Json(s.lock().clone()) }))
+            .route("/rpc/Switch.Set", get(|| async { Json(json!({"was_on": false})) }))
+            .route(
+                "/rpc/Shelly.Update",
+                get(|AxState((_, _, c)): AxState<S>, Query(q): Query<HashMap<String, String>>| async move {
+                    c.lock().push(format!("Shelly.Update stage={}", q["stage"]));
+                    Json(json!(null))
+                }),
+            )
+            .with_state((ver.clone(), st.clone(), calls.clone()));
+        let host = serve(app).await;
+        let (h, _d) = hub();
+        setup(&h, &host).await;
+        let id = h.states.domain("update")[0].entity_id.clone();
+        assert!(id.ends_with("_firmware"), "{id}");
+        let u = h.states.get(&id).unwrap();
+        assert_eq!(u.state, "on");
+        assert_eq!(u.attributes["installed_version"], "1.4.2");
+        assert_eq!(u.attributes["latest_version"], "1.4.4", "stable, not beta");
+        assert_eq!(u.attributes["device_class"], "firmware");
+        assert_eq!(u.attributes["entity_category"], "config");
+        assert_eq!(u.attributes["supported_features"], firmware::feat::INSTALL | firmware::feat::PROGRESS);
+        assert_eq!(u.attributes["release_url"], RELEASE_NOTES_GEN2);
+        // Skip persists and survives the next poll.
+        h.call_service("update", "skip", crate::core::Target::entities([id.clone()]), Default::default(), Context::new()).await.unwrap();
+        assert_eq!(h.states.get(&id).unwrap().state, "off");
+        assert!(h.call_service("update", "install", crate::core::Target::entities([id.clone()]), Default::default(), Context::new()).await.is_ok(), "skipped but still installable");
+        assert_eq!(calls.lock().clone(), vec!["Shelly.Update stage=stable"]);
+        let u = h.states.get(&id).unwrap();
+        assert_eq!(u.attributes["in_progress"], true);
+        assert!(h.call_service("update", "install", crate::core::Target::entities([id.clone()]), Default::default(), Context::new()).await.is_err(), "already installing");
+        // Still installing on the next poll; then the device comes back on 1.4.4.
+        h.call_service("update", "clear_skipped", crate::core::Target::entities([id.clone()]), Default::default(), Context::new()).await.unwrap();
+        *ver.lock() = json!("1.4.4");
+        st.lock()["sys"] = json!({"available_updates": {}});
+        // Trigger a poll through a switch command (refreshes after it).
+        let sw = h.states.domain("switch")[0].entity_id.clone();
+        h.call_service("switch", "turn_on", crate::core::Target::entities([sw]), Default::default(), Context::new()).await.unwrap();
+        let u = h.states.get(&id).unwrap();
+        assert_eq!((u.state.as_str(), u.attributes["installed_version"].clone(), u.attributes["in_progress"].clone()), ("off", json!("1.4.4"), json!(false)));
+        let dev_id = h.registry.entity(&id).unwrap().device_id.unwrap();
+        assert_eq!(h.registry.device(&dev_id).unwrap().sw_version.as_deref(), Some("1.4.4"));
+    }
+
+    #[tokio::test]
+    async fn gen1_firmware_install_and_progress() {
+        let st: DevState = Arc::new(Mutex::new(json!({"relays": [{"ison": false}], "update": {"status": "pending", "has_update": true, "new_version": "20230913-112003/v1.14.0-gcb84623", "old_version": "20221027-091427/v1.12.1-ga9117d3"}})));
+        let calls: Calls = Default::default();
+        let app = Router::new()
+            .route("/shelly", get(|| async { Json(json!({"type": "SHSW-1", "mac": "AABBCC000001", "fw": "20221027-091427/v1.12.1-ga9117d3"})) }))
+            .route("/status", get(|AxState((s, _)): AxState<(DevState, Calls)>| async move { Json(s.lock().clone()) }))
+            .route("/relay/0", get(|| async { Json(json!({"ison": true})) }))
+            .route(
+                "/ota",
+                get(|AxState((s, c)): AxState<(DevState, Calls)>, Query(q): Query<HashMap<String, String>>| async move {
+                    c.lock().push(format!("ota update={}", q["update"]));
+                    s.lock()["update"]["status"] = json!("updating");
+                    Json(json!({"status": "updating"}))
+                }),
+            )
+            .with_state((st.clone(), calls.clone()));
+        let host = serve(app).await;
+        let (h, _d) = hub();
+        setup(&h, &host).await;
+        let id = h.states.domain("update")[0].entity_id.clone();
+        let u = h.states.get(&id).unwrap();
+        assert_eq!((u.state.as_str(), u.attributes["latest_version"].clone()), ("on", json!("20230913-112003/v1.14.0-gcb84623")));
+        assert_eq!(u.attributes["release_url"], RELEASE_NOTES_GEN1);
+        h.call_service("update", "install", crate::core::Target::entities([id.clone()]), Default::default(), Context::new()).await.unwrap();
+        assert_eq!(calls.lock().clone(), vec!["ota update=true"]);
+        assert_eq!(h.states.get(&id).unwrap().attributes["in_progress"], true);
+        // Done: status reports the new version, nothing offered.
+        st.lock()["update"] = json!({"status": "idle", "has_update": false, "new_version": "20230913-112003/v1.14.0-gcb84623", "old_version": "20230913-112003/v1.14.0-gcb84623"});
+        let sw = h.states.domain("switch")[0].entity_id.clone();
+        h.call_service("switch", "turn_on", crate::core::Target::entities([sw]), Default::default(), Context::new()).await.unwrap();
+        let u = h.states.get(&id).unwrap();
+        assert_eq!((u.state.as_str(), u.attributes["in_progress"].clone()), ("off", json!(false)));
+        assert_eq!(fw_gen1(&json!({})), FwStatus::default());
     }
 
     #[test]

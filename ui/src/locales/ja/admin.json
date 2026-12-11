@@ -802,5 +802,13 @@
   "scope.temp.device_placeholder": "デバイス",
   "scope.temp.note": "メモ（任意）",
   "scope.temp.note_placeholder": "配管業者、火曜日",
-  "scope.temp.give_access": "アクセスを付与"
+  "scope.temp.give_access": "アクセスを付与",
+  "firmware.title": "デバイスのファームウェア",
+  "firmware.intro": "デバイスが提供するファームウェアのアップデートです。自動ではインストールされません。開くとリリースノートを読んでインストールできます。",
+  "firmware.none": "ここにファームウェアのバージョンを報告しているデバイスはまだありません。",
+  "firmware.all_current": "すべてのデバイスのファームウェアは最新です。",
+  "firmware.available": "{count, plural, other {# 件のアップデート}}",
+  "firmware.versions": "{installed} → {latest}",
+  "firmware.update": "アップデートあり",
+  "firmware.skipped": "スキップ済み"
 }

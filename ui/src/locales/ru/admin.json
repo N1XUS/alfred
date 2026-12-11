@@ -802,5 +802,13 @@
   "scope.temp.device_placeholder": "Устройство",
   "scope.temp.note": "Примечание (необязательно)",
   "scope.temp.note_placeholder": "Сантехник, вторник",
-  "scope.temp.give_access": "Выдать доступ"
+  "scope.temp.give_access": "Выдать доступ",
+  "firmware.title": "Прошивка устройств",
+  "firmware.intro": "Обновления прошивки, которые предлагают ваши устройства. Ничего не устанавливается само: откройте обновление, чтобы прочитать примечания к выпуску и установить его.",
+  "firmware.none": "Пока ни одно устройство не сообщает здесь версию прошивки.",
+  "firmware.all_current": "Прошивка всех устройств актуальна.",
+  "firmware.available": "{count, plural, one {# обновление} few {# обновления} many {# обновлений} other {# обновления}}",
+  "firmware.versions": "{installed} → {latest}",
+  "firmware.update": "Есть обновление",
+  "firmware.skipped": "Пропущено"
 }

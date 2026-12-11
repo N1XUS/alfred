@@ -853,5 +853,8 @@
   "moves.irrigation.skipped": "Riego omitido un día: se esperan {mm, number} mm de lluvia en las próximas 24 h",
   "house.import.json": "JSON del plano",
   "house.import.sketch": "Rectángulos de boceto; este formato no incluye puertas ni ventanas: añádelas por chat.",
-  "house.import.magicplan": "XML de Magicplan: solo habitaciones; añade puertas y ventanas por chat"
+  "house.import.magicplan": "XML de Magicplan: solo habitaciones; añade puertas y ventanas por chat",
+  "repairs.firmware.title": "{count, plural, one {Hay una actualización de firmware disponible} other {Hay # actualizaciones de firmware disponibles}}",
+  "repairs.firmware.description": "Para {names}. Nada se instala solo: revisa las actualizaciones e instala cada una cuando te venga bien. Mantén el dispositivo encendido hasta que termine.",
+  "repairs.fix.firmware": "Revisar actualizaciones"
 }

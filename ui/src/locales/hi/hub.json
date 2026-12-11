@@ -853,5 +853,8 @@
   "moves.irrigation.skipped": "एक दिन की सिंचाई छोड़ी गई: अगले 24 घंटों में {mm, number} mm बारिश की संभावना",
   "house.import.json": "प्लान JSON",
   "house.import.sketch": "स्केच आयत; इस फ़ॉर्मैट में दरवाज़े और खिड़कियाँ नहीं हैं: उन्हें चैट से जोड़ें।",
-  "house.import.magicplan": "Magicplan XML: केवल कमरे; दरवाज़े/खिड़कियाँ चैट से जोड़ें"
+  "house.import.magicplan": "Magicplan XML: केवल कमरे; दरवाज़े/खिड़कियाँ चैट से जोड़ें",
+  "repairs.firmware.title": "{count, plural, one {# फ़र्मवेयर अपडेट उपलब्ध है} other {# फ़र्मवेयर अपडेट उपलब्ध हैं}}",
+  "repairs.firmware.description": "इनके लिए: {names}। कुछ भी अपने-आप इंस्टॉल नहीं होता: अपडेट देखें और सुविधा अनुसार हर एक इंस्टॉल करें। पूरा होने तक डिवाइस चालू रखें।",
+  "repairs.fix.firmware": "अपडेट देखें"
 }

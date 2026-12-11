@@ -1,9 +1,13 @@
 // i18n: strict
-// valve.controls (open / stop / close, position slider) and update.card (installed vs latest version, skip).
+// valve.controls (open / stop / close, position slider) and update.card (installed vs latest version, release
+// notes, install with progress, skip). Firmware installs only when the user presses Install (and confirms).
 import { Icon } from "@rivetjs/kit/icon";
 import { Button } from "@rivetjs/ui/button";
-import { ArrowDown, ArrowUp, ExternalLink, RotateCcw, SkipForward, Square } from "lucide";
-import { callService, isUnavailable } from "../../api/store.ts";
+import { ProgressBar } from "@rivetjs/ui/progress-bar";
+import { signal } from "@rivetjs/reactivity";
+import { ArrowDown, ArrowUp, Download, ExternalLink, RotateCcw, SkipForward, Square } from "lucide";
+import { callService, entityName, isUnavailable } from "../../api/store.ts";
+import { confirm } from "../../components/confirm.tsx";
 import { entity } from "../../api/ws.ts";
 import { EntitySlider } from "../../components/controls.tsx";
 import { formatNumber } from "../../lib/format.ts";
@@ -65,22 +69,74 @@ export function ValveWidget(props: WidgetProps) {
   );
 }
 
+/** HA UpdateEntityFeature.INSTALL. */
+const UPDATE_INSTALL = 1;
+
+/** `in_progress` is a bool (or a percentage on older HA payloads); `update_percentage` the current percent. */
+export function updateProgress(a: Record<string, unknown>): { busy: boolean; pct: number | undefined } {
+  const p = a.in_progress;
+  const pct = num(a.update_percentage) ?? (typeof p === "number" ? p : undefined);
+  return { busy: p === true || typeof p === "number", pct };
+}
+
 export function UpdatePanel(props: { entityId: string }) {
   const st = entity(props.entityId);
   const a = () => st()?.attributes ?? {};
   const available = () => st()?.state === "on";
   const skipped = () => !!a().skipped_version && a().skipped_version === a().latest_version;
+  const progress = () => updateProgress(a());
+  const canInstall = () => ((num(a().supported_features) ?? 0) & UPDATE_INSTALL) !== 0 && !isUnavailable(st());
+  // Installable: offered, or skipped but still newer than what is installed.
+  const offered = () => available() || (skipped() && a().latest_version !== a().installed_version);
+  const starting = signal(false);
   const run = (service: string) => void callService("update", service, { entity_id: props.entityId });
+  const install = async () => {
+    const ok = await confirm({
+      title: t("dashboards.widget.update.install_q", { version: String(a().latest_version ?? ""), name: entityName(props.entityId, st()) }),
+      body: t("dashboards.widget.update.install_body"),
+      confirmLabel: t("dashboards.widget.update.install"),
+    });
+    if (!ok) return;
+    starting.set(true);
+    await callService("update", "install", { entity_id: props.entityId });
+    starting.set(false);
+  };
   return (
     <div class="flex flex-col gap-3">
+      {typeof a().title === "string" && a().title !== "" && <p class="text-sm font-medium text-foreground">{String(a().title)}</p>}
       <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
         <dt class="text-muted">{t("dashboards.widget.update.installed")}</dt>
         <dd class="font-mono tabular-nums">{String(a().installed_version ?? "–")}</dd>
         <dt class="text-muted">{t("dashboards.widget.update.latest")}</dt>
         <dd class={["font-mono tabular-nums", available() && "font-semibold text-accent"]}>{String(a().latest_version ?? "–")}</dd>
       </dl>
+      {typeof a().release_summary === "string" && a().release_summary !== "" && (
+        <p class="max-h-32 overflow-auto whitespace-pre-line text-sm text-muted">{String(a().release_summary)}</p>
+      )}
+      {progress().busy && (
+        <ProgressBar
+          aria-label={t("dashboards.widget.update.installing")}
+          size="sm"
+          value={progress().pct ?? 0}
+          isIndeterminate={progress().pct === undefined}
+        >
+          <div class="flex justify-between text-xs text-muted">
+            <span>{t("dashboards.widget.update.installing")}</span>
+            {progress().pct !== undefined && <ProgressBar.Output />}
+          </div>
+          <ProgressBar.Track>
+            <ProgressBar.Fill />
+          </ProgressBar.Track>
+        </ProgressBar>
+      )}
       <div class="flex flex-wrap items-center gap-1.5">
-        {available() && (
+        {canInstall() && offered() && !progress().busy && (
+          <Button size="sm" variant="primary" isPending={starting()} onPress={install}>
+            <Icon icon={Download} size={14} />
+            {t("dashboards.widget.update.install")}
+          </Button>
+        )}
+        {available() && !progress().busy && (
           <Button size="sm" variant="ghost" onPress={() => run("skip")}>
             <Icon icon={SkipForward} size={14} />
             {t("dashboards.widget.update.skip")}
