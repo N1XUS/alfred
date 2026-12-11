@@ -53,6 +53,9 @@ pub struct User {
     /// `config.language`, then the browser's (see [`crate::i18n::resolve`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// Own theme / accent / mode (docs/themes.md); `None` = the hub default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<crate::themes::Appearance>,
 }
 
 impl User {
@@ -88,6 +91,8 @@ struct Stored {
     totp: Option<Totp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    appearance: Option<crate::themes::Appearance>,
 }
 
 impl Stored {
@@ -101,7 +106,7 @@ impl From<Stored> for User {
     fn from(s: Stored) -> Self {
         let role = s.role();
         let scope = s.scope.unwrap_or_else(|| Scope::for_role(role));
-        User { id: s.id, username: s.username, name: s.name, role, is_admin: role.is_admin(), scope, local_only: s.local_only, expires_at: s.expires_at, password_hash: s.password_hash, mfa: s.totp.is_some(), totp: s.totp, language: s.language }
+        User { id: s.id, username: s.username, name: s.name, role, is_admin: role.is_admin(), scope, local_only: s.local_only, expires_at: s.expires_at, password_hash: s.password_hash, mfa: s.totp.is_some(), totp: s.totp, language: s.language, appearance: s.appearance }
     }
 }
 
@@ -119,6 +124,7 @@ impl From<&User> for Stored {
             password_hash: u.password_hash.clone(),
             totp: u.totp.clone(),
             language: u.language.clone(),
+            appearance: u.appearance.clone(),
         }
     }
 }
@@ -627,6 +633,7 @@ impl Auth {
             totp: None,
             mfa: false,
             language: None,
+            appearance: None,
         };
         self.save_user(&u)?;
         Ok(u)
@@ -670,6 +677,15 @@ impl Auth {
     pub fn set_language(&self, user_id: &str, language: Option<&str>) -> Result<User> {
         let mut u = self.user(user_id).ok_or_else(|| anyhow!("user not found"))?;
         u.language = crate::i18n::normalize_opt(language)?;
+        self.save_user(&u)?;
+        Ok(u)
+    }
+
+    /// A user's own theme / accent / mode (`None` or empty = follow the hub default). Checked by
+    /// the caller ([`crate::themes::validate_appearance`]).
+    pub fn set_appearance(&self, user_id: &str, appearance: Option<crate::themes::Appearance>) -> Result<User> {
+        let mut u = self.user(user_id).ok_or_else(|| anyhow!("user not found"))?;
+        u.appearance = appearance.filter(|a| !a.is_empty());
         self.save_user(&u)?;
         Ok(u)
     }

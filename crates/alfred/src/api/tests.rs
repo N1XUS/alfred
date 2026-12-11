@@ -1071,3 +1071,5 @@ mod reset;
 mod security;
 /// Languages and hub message keys.
 mod i18n;
+/// UI themes: per-user appearance, admin-only theme management.
+mod themes;

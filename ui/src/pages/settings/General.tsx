@@ -5,7 +5,6 @@ import { signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
 import { Avatar } from "@rivetjs/ui/avatar";
 import { Button } from "@rivetjs/ui/button";
-import { Segment } from "@rivetjs/ui/segment";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
 import { Save } from "lucide";
@@ -15,7 +14,7 @@ import { Panel, FIELD, SETTINGS_GRID } from "../../components/common.tsx";
 import { Pick } from "../../components/Pick.tsx";
 import { LocateButton } from "../../components/LocateButton.tsx";
 import { TimeZonePicker } from "../../components/TimeZonePicker.tsx";
-import { setTheme, theme } from "../../lib/theme.ts";
+import { HubThemes, MyAppearance } from "../../components/AppearanceSettings.tsx";
 import { AdminOnly } from "./AdminOnly.tsx";
 import { t } from "../../lib/i18n.ts";
 import { HubLanguages } from "../../components/LanguageSettings.tsx";
@@ -29,7 +28,6 @@ export function GeneralSection() {
   const tz = signal(c?.time_zone ?? "UTC");
   const units = signal<string>(c?.unit_system ?? "metric");
   const saving = signal(false);
-  const themeKey = signal<string | number | null>(untrack(theme));
 
   // The config may arrive after the page opens: fill the form once it does (never over the user's typing).
   let filled = !!c;
@@ -43,11 +41,6 @@ export function GeneralSection() {
     elevation.set(String(cfg.elevation));
     tz.set(cfg.time_zone ?? "UTC");
     units.set(cfg.unit_system ?? "metric");
-  });
-
-  clientEffect(() => {
-    const k = themeKey();
-    if (k) setTheme(String(k) as "system" | "light" | "dark");
   });
 
   const save = async () => {
@@ -173,16 +166,9 @@ export function GeneralSection() {
         </Panel>
       </div>
       <div class="flex flex-col gap-5">
-        <Panel>
-          <h2 class="mb-1 font-semibold">{t("settings.appearance.title")}</h2>
-          <p class="mb-3 text-sm text-muted">{t("settings.appearance.hint")}</p>
-          <Segment aria-label={t("settings.appearance.theme")} selectedKey={themeKey}>
-            <Segment.Item id="system">{t("settings.appearance.system")}</Segment.Item>
-            <Segment.Item id="light">{t("settings.appearance.light")}</Segment.Item>
-            <Segment.Item id="dark">{t("settings.appearance.dark")}</Segment.Item>
-          </Segment>
-        </Panel>
+        <MyAppearance />
         <HubLanguages />
+        {isAdmin() && <HubThemes />}
       </div>
     </div>
   );

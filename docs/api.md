@@ -40,7 +40,10 @@ All paths relative to hub base. UI must call them **relative** (`api/...`, never
 | DELETE | `/api/auth/blocked/:key` (admin) | – | `{ "cleared": n }`; an ip key also clears its `ip\|username` pairs |
 | POST | `/api/auth/logout` | – | `{}` |
 | GET | `/api/auth/me` | – | `User` (incl. `language`: own pick or absent) + `locale` (resolved UI/AI language) + `capabilities: { configure, admin, approve, owner, sensitive, all_entities }` (what the UI may offer) + `session: { guest_link, kiosk, chat, expires_at }` when signed in from a guest link |
-| PATCH | `/api/auth/me` | `{ "language": "uk" \| null }` | `User` + `locale`; 400 for a language the hub has not enabled |
+| PATCH | `/api/auth/me` | `{ "language"?: "uk" \| null, "appearance"?: { theme?, accent?, mode? } \| null }` (absent = unchanged, null = follow the hub) | `User` + `locale`; 400 for a language the hub has not enabled, an unknown theme or a non-`#rrggbb` accent |
+| GET | `/api/themes` | – | `{ themes: [{ id, builtin, light, dark }], default: { theme?, accent?, mode? }, custom }` (any signed-in session; docs/themes.md) |
+| PUT | `/api/themes/default` | `{ theme?, accent?, mode? }` | admin: hub default appearance; same shape as GET |
+| PUT | `/api/themes/custom` | JSON object or JSON / YAML text `name → { light: {var: value}, dark: {…} }` | admin: replaces custom themes; 400 lists every invalid entry, one per line |
 | GET | `/api/i18n` (public) | – | `{ locale, hub, locales: [{ code, name, dir, enabled }] }`; `locale` from Accept-Language among enabled languages |
 | GET | `/api/auth/tokens` | – | `[{ "id","name","created_at","last_used_at","kind":"session"\|"long_lived" }]` |
 | POST | `/api/auth/tokens` | `{ "name" }` | `{ "id","name","token" }` (token shown once); 403 restricted / guest (also `POST /api/remote/pair`) |

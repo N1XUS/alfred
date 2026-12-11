@@ -1,3 +1,4 @@
+import type { Appearance, ThemeDef } from "../lib/appearance.ts";
 import type { HubI18n } from "../lib/i18n.ts";
 // Types mirroring docs/api.md (Alfred HTTP / WebSocket API v1). Keep in sync with the contract.
 
@@ -118,6 +119,13 @@ export interface StepUpStatus {
   methods: ("password" | "totp")[];
 }
 
+/** `GET /api/themes`: built-in + custom themes and the hub default (docs/themes.md). */
+export interface ThemesInfo {
+  themes: ThemeDef[];
+  default: Appearance;
+  custom: Record<string, { light: Record<string, string>; dark: Record<string, string> }>;
+}
+
 export interface User {
   id: string;
   username: string;
@@ -137,6 +145,8 @@ export interface User {
   session?: { guest_link: string; kiosk: boolean; chat: boolean; expires_at: string | null };
   /** UI / assistant language the user picked (absent: the hub's). */
   language?: string;
+  /** Own theme / accent / mode (absent: the hub default; docs/themes.md). */
+  appearance?: Appearance;
   /** `GET /api/auth/me` only: the language to show (own choice while enabled → hub language → browser → en). */
   locale?: string;
   /** `GET /api/auth/me` only. */

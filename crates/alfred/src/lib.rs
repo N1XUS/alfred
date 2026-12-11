@@ -29,6 +29,7 @@ pub mod repairs;
 pub mod smart_charge;
 pub mod smart_mow;
 pub mod template;
+pub mod themes;
 #[cfg(test)]
 pub mod testkit;
 pub mod tls;
