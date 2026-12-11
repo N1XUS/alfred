@@ -7,7 +7,7 @@ pub mod registry;
 #[cfg(test)]
 mod tests_v2;
 
-pub use manifest::{parse_version, Manifest, OAuth2Manifest, ENTRY_FLOWS, IOT_CLASSES, PLUGIN_API, PLUGIN_API_MIN};
+pub use manifest::{parse_version, valid_card_path, Manifest, OAuth2Manifest, ENTRY_FLOWS, IOT_CLASSES, PLUGIN_API, PLUGIN_API_MIN};
 
 use crate::core::services::entity_service_desc;
 use crate::core::{bus::recv, Attributes, Context, EntityOwner, Event, Hub, ServiceCall, ServiceDesc, Target, STATE_UNAVAILABLE};
@@ -158,6 +158,13 @@ impl PluginManager {
         self.plugins.lock().get(id).map(|p| p.manifest.clone())
     }
 
+    /// Plugins declaring dashboard card modules: (id, name, plugin dir, module paths).
+    pub fn card_modules(&self) -> Vec<(String, String, PathBuf, Vec<String>)> {
+        let mut v: Vec<_> = self.plugins.lock().values().filter(|p| !p.manifest.cards.is_empty()).map(|p| (p.manifest.id.clone(), p.manifest.name.clone(), p.dir.clone(), p.manifest.cards.clone())).collect();
+        v.sort_by(|a, b| a.0.cmp(&b.0));
+        v
+    }
+
     /// OAuth spec of a plugin domain with `[oauth2]`.
     pub fn oauth_spec(&self, domain: &str) -> Option<crate::integrations::oauth2::Spec> {
         let id = self.plugin_for_domain(domain)?;
@@ -198,7 +205,7 @@ impl PluginManager {
 
     /// Register a plugin. One this hub cannot run is listed as `incompatible`
     /// (with the reason) and never started.
-    fn add(&self, dir: PathBuf, manifest: Manifest) {
+    pub(crate) fn add(&self, dir: PathBuf, manifest: Manifest) {
         let id = manifest.id.clone();
         let compat = manifest.check_compat(self.hub.version);
         if let Err(e) = &compat {

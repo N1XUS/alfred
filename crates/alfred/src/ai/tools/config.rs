@@ -645,6 +645,7 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
                 }
                 _ => bail!("dashboard or add_cards required"),
             };
+            crate::core::dashboards::validate(&d)?;
             d["id"] = json!(id);
             hub.storage.set(&key, &d)?;
             let summary = format!("Saved dashboard \"{}\"", d.get("title").and_then(Value::as_str).unwrap_or(&id));

@@ -68,6 +68,18 @@ pub struct Manifest {
     /// `options`; needs `config_flow`). Others use the hub's defaults.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entry_flows: Vec<String>,
+    /// Dashboard card modules (`cards = ["cards/my-card.js"]`, under the plugin's `cards/` folder). Listed in
+    /// Settings › Dashboard resources, loaded only after an admin enables them (docs/custom-cards.md).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cards: Vec<String>,
+}
+
+/// A plugin card module path: `cards/<file>.js` (or `.mjs`), relative, no `..`.
+pub fn valid_card_path(p: &str) -> bool {
+    p.len() <= 200
+        && p.starts_with("cards/")
+        && (p.ends_with(".js") || p.ends_with(".mjs"))
+        && p.split('/').all(|seg| !seg.is_empty() && seg != "." && seg != ".." && seg.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')))
 }
 
 /// Entry flow sources (flows bound to an existing entry).
@@ -166,6 +178,9 @@ impl Manifest {
     pub fn validate(&self) -> Result<()> {
         if !valid_slug(&self.id) {
             bail!("plugin id '{}' must match [a-z0-9_]+", self.id);
+        }
+        if let Some(c) = self.cards.iter().find(|c| !valid_card_path(c)) {
+            bail!("plugin.toml: cards: '{c}' must be a .js / .mjs file under cards/ (e.g. \"cards/my-card.js\")");
         }
         if self.command.is_empty() {
             bail!("plugin.toml: 'command' is required");
@@ -341,6 +356,16 @@ mod tests {
     fn native_domains_win() {
         let m = parse(&format!("{V1}api = \"2\"\nmulti_entry = true\ndomain = \"hue\"\n")).unwrap();
         assert!(m.check_compat("0.1.0").unwrap_err().to_string().contains("native integrations win"));
+    }
+
+    #[test]
+    fn card_modules_stay_under_cards() {
+        assert!(super::valid_card_path("cards/my-card.js"));
+        assert!(super::valid_card_path("cards/lib/x.mjs"));
+        for bad in ["my-card.js", "cards/../main.py", "cards/x.py", "/cards/x.js", "cards//x.js", "cards/./x.js"] {
+            assert!(!super::valid_card_path(bad), "{bad}");
+        }
+        assert!(parse("id = \"x\"\nname = \"X\"\ncommand = [\"true\"]\ncards = [\"../x.js\"]\n").is_err());
     }
 
     #[test]

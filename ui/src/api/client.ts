@@ -41,6 +41,7 @@ import type {
   ConversationSummary,
   CreatedToken,
   Dashboard,
+  DashboardResources,
   Device,
   DeviceRelated,
   DeviceAutomations,
@@ -516,6 +517,13 @@ export const api = {
     if (!res.ok) throw await errorFromResponse(res);
     return (await res.json()) as BackupsOverview;
   },
+  dashboardResources: () => request<DashboardResources>("dashboard_resources"),
+  /** Admin; asks for a step-up from away. */
+  addDashboardResource: (body: { name: string; content: string; enabled?: boolean }) => request<DashboardResources>("dashboard_resources", { method: "POST", body }),
+  updateDashboardResource: (id: string, body: { name?: string; enabled?: boolean; content?: string }) =>
+    request<DashboardResources>(`dashboard_resources/${enc(id)}`, { method: "PUT", body }),
+  deleteDashboardResource: (id: string) => request<DashboardResources>(`dashboard_resources/${enc(id)}`, { method: "DELETE" }),
+  dashboardResourceSettings: (body: { disabled: boolean }) => request<DashboardResources>("dashboard_resources/settings", { method: "PUT", body }),
   restart: () => request<Dict>("system/restart", { method: "POST" }),
   resetPlan: () => request<ResetPlan>("reset/plan"),
   /** Owner only, home network only; answers 401 step-up first (the app asks for the password and retries). */

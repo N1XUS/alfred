@@ -50,6 +50,11 @@ const KpiCard = lazyComponent(
   (m) => chunkLoaded(m).KpiCard,
   lazyOptions(() => <Skeleton class="col-span-2 h-[8.5rem] rounded-2xl" />, "this card"),
 );
+const CustomCard = lazyComponent(
+  () => import("../components/dashboard/CustomCard.tsx"),
+  (m) => chunkLoaded(m).CustomCard,
+  lazyOptions(() => <Skeleton class="col-span-full h-28 rounded-2xl" />, "this card"),
+);
 
 const DOMAIN_ORDER = [
   "light",
@@ -375,6 +380,7 @@ function DashboardCardView(props: { card: DashboardCard }) {
 function CardBody(props: { card: DashboardCard }) {
   const c = props.card;
   if (c.type === "heading") return <HeadingCard card={c} />;
+  if (String(c.type).startsWith("custom:")) return <CustomCard card={c} />;
   if (c.type === "activity") return <ActivityCard card={c} />;
   if (c.type === "energy") return <EnergyCard card={c} />;
   if (c.type === "statistics" || c.type === "sensor_graph") {
