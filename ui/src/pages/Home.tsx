@@ -33,7 +33,7 @@ import { activeId, ask, loadConversations, openConversation, sheetOpen } from ".
 import { navigate, route } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
 import { formatNumber, money } from "../lib/format.ts";
-import { t } from "../lib/i18n.ts";
+import { hubText, t } from "../lib/i18n.ts";
 import { onHubEvent, poll } from "../components/live.tsx";
 
 // The renderer (and anything heavy it pulls in) is its own chunk: the summary + composer paint first.
@@ -496,7 +496,7 @@ function SummaryCard(props: { card: CardSignal; live: () => Map<string, RoomLive
     <GlassCard label={t("home.summary.title")} title={t("home.summary.title")} onClose={props.onClose}>
       <Show when={!!h()?.configured}>
         <section class="pb-2" aria-label={t("home.heating.title")}>
-          <p class="text-sm leading-snug text-foreground">{h()!.headline}</p>
+          <p class="text-sm leading-snug text-foreground">{hubText(h()!, "headline")}</p>
           <dl class="mt-2 grid grid-cols-4 gap-2 text-xs">
             <div>
               <dt class="text-muted">{t("home.heating.now")}</dt>
@@ -599,7 +599,7 @@ function HeatingCard(props: { onClose: () => void }) {
       subtitle={h()?.configured ? t("home.heating.now_value", { power: fmtPower(h()!.power_w, h()!.power_measured) }) : ""}
       onClose={props.onClose}
     >
-      <p class="py-1 text-sm leading-snug text-foreground">{h()?.headline ?? ""}</p>
+      <p class="py-1 text-sm leading-snug text-foreground">{h() ? hubText(h()!, "headline") : ""}</p>
       <dl class="grid grid-cols-3 gap-2 pt-2 text-xs">
         <div>
           <dt class="text-muted">{t("common.time.today")}</dt>

@@ -26,7 +26,10 @@
 
 use super::model::{Flow, House, HState, Inputs};
 use chrono::{DateTime, Duration, Utc};
+use super::said::Said;
+use crate::i18n::Msg;
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 
 #[derive(Debug, Clone, Default)]
 pub struct ZoneLine {
@@ -513,6 +516,9 @@ pub struct Decision {
     pub to: String,
     pub subject: String,
     pub text: String,
+    /// `{text: key, params}` of `text` (docs/i18n.md); `null` in older stored decisions.
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub i18n: Value,
     /// What this block saved against the thermostat-only baseline (€, ≥ 0): its energy priced at the
     /// baseline's average price minus what it actually cost. Scaled so the blocks never add up to more
     /// than the plan's total saving.
@@ -542,6 +548,8 @@ pub struct Plan {
     pub baseline_violation_min: f64,
     pub decisions: Vec<Decision>,
     pub headline: String,
+    /// `{headline: key, params}`.
+    pub i18n: Value,
     pub buffer: Option<SeriesBuffer>,
     /// Planned starts of the buffer's source.
     pub starts: u32,
@@ -557,6 +565,43 @@ pub struct Plan {
 
 fn r2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
+}
+
+fn r1(v: f64) -> f64 {
+    (v * 10.0).round() / 10.0
+}
+
+fn yes(b: bool) -> &'static str {
+    if b {
+        "yes"
+    } else {
+        "no"
+    }
+}
+
+/// A decision from its translatable text.
+pub(super) fn decision(from: String, to: String, subject: String, text: Said) -> Decision {
+    Decision { from, to, subject, i18n: text.i18n("text"), text: text.en, saved: 0.0 }
+}
+
+/// A why-text with the block's times and its price reason: `why` = `cheap` (cheap tariff), `burn` (a fuel
+/// source charging the buffer in one long burn) or `price`. `times`: (param, RFC 3339, house-local "HH:MM").
+fn price_said(m: Msg, cheap: bool, burn: Option<bool>, price: f64, unit: &str, en: &[(&str, Value)], times: &[(&str, String, String)]) -> Said {
+    let why = if cheap {
+        "cheap"
+    } else if burn == Some(true) {
+        "burn"
+    } else {
+        "price"
+    };
+    let mut m = m.p("why", why).p("price", r2(price)).p("unit", unit);
+    let mut over: Vec<(&str, Value)> = en.to_vec();
+    over.push(("price", json!(format!("{price:.2}"))));
+    for (k, iso, local) in times {
+        m = m.p(k, iso.clone());
+        over.push((k, json!(local)));
+    }
+    Said::with_en(m, &over)
 }
 
 /// Minutes any zone spent below its band min (−0.1 tolerance).
@@ -638,6 +683,7 @@ fn describe(h: &House, hz: &Horizon, vars: Vec<Var>, slots: Vec<Vec<bool>>, r: R
             let (from, to) = (hz.times[s], hz.times[s] + step * (e - s) as i32);
             let pushed = decisions.len();
             let saved = block_saved(*v, s, e);
+            let times = [("from", iso(from), hm(from)), ("to", iso(to), hm(to))];
             match v {
                 Var::Circuit(c) => {
                     let zones: Vec<usize> = {
@@ -651,13 +697,13 @@ fn describe(h: &House, hz: &Horizon, vars: Vec<Var>, slots: Vec<Vec<bool>>, r: R
                     let coast_min = (e..next_on).map(|x| r.recs[x].op[z]).fold(f64::INFINITY, f64::min);
                     let until = (e..next_on).find(|x| r.recs[*x].op[z] < hz.zones[z].min[*x]).map(|x| hz.times[x]).unwrap_or(hz.times[next_on.min(k_n - 1)]);
                     let peak = (s..e.min(k_n)).map(|x| r.recs[x].op[z]).fold(f64::NEG_INFINITY, f64::max);
-                    let why = if cheap { format!("cheap tariff ({avg_price:.2} {unit})") } else { format!("{avg_price:.2} {unit}") };
+                    let subject = h.circuits[*c].name.clone();
                     let text = if next_on > e && coast_min.is_finite() && e < k_n {
-                        format!("{} on {}–{}: {why}, charging the slab so {} reaches {:.1}° and stays above {:.1}° until {}", h.circuits[*c].name, hm(from), hm(to), h.zones[z].name, peak, coast_min, hm(until))
+                        price_said(Msg::new("heating.decision.slab").p("subject", subject.clone()).p("zone", h.zones[z].name.clone()).p("peak", r1(peak)).p("low", r1(coast_min)).p("until", iso(until)), cheap, None, avg_price, unit, &[("peak", json!(format!("{peak:.1}"))), ("low", json!(format!("{coast_min:.1}"))), ("until", json!(hm(until)))], &times)
                     } else {
-                        format!("{} on {}–{}: {why}, keeping {} in its band", h.circuits[*c].name, hm(from), hm(to), h.zones[z].name)
+                        price_said(Msg::new("heating.decision.keep_band").p("subject", subject.clone()).p("zone", h.zones[z].name.clone()), cheap, None, avg_price, unit, &[], &times)
                     };
-                    decisions.push(Decision { from: iso(from), to: iso(to), subject: h.circuits[*c].name.clone(), text, saved: 0.0 });
+                    decisions.push(decision(iso(from), iso(to), subject, text));
                 }
                 Var::Emitter(i) => {
                     let em = &h.emitters[*i];
@@ -665,23 +711,25 @@ fn describe(h: &House, hz: &Horizon, vars: Vec<Var>, slots: Vec<Vec<bool>>, r: R
                     // A floor-comfort block starting within 2 h of the end of this run.
                     let horizon_2h = (e + (2.0 / hz.step_h).ceil() as usize).min(k_n);
                     let target = (s..horizon_2h).find_map(|x| hz.zones[z].floor_target[x].map(|t| (x, t)));
+                    let subject = format!("{} {}", h.zones[z].name, em.name.to_lowercase());
                     let text = match target {
                         Some((x, t)) => {
-                            let reached = r.recs.get(x).and_then(|rec| rec.floor[z]).unwrap_or(t);
-                            format!("{} {} on {}–{} so the floor is {:.0}° by {} (target {:.0}°){}", h.zones[z].name, em.name.to_lowercase(), hm(from), hm(to), reached.min(t + 2.0), hm(hz.times[x]), t, if cheap { ", cheap tariff" } else { "" })
+                            let reached = r.recs.get(x).and_then(|rec| rec.floor[z]).unwrap_or(t).min(t + 2.0);
+                            let m = Msg::new("heating.decision.floor").p("subject", subject.clone()).p("from", iso(from)).p("to", iso(to)).p("floor", reached.round()).p("at", iso(hz.times[x])).p("target", t.round()).p("cheap", yes(cheap));
+                            Said::with_en(m, &[("from", json!(hm(from))), ("to", json!(hm(to))), ("at", json!(hm(hz.times[x]))), ("floor", json!(format!("{reached:.0}"))), ("target", json!(format!("{t:.0}")))])
                         }
-                        None => format!("{} {} on {}–{}: {}, keeping {} in its band", h.zones[z].name, em.name.to_lowercase(), hm(from), hm(to), if cheap { format!("cheap tariff ({avg_price:.2} {unit})") } else { format!("{avg_price:.2} {unit}") }, h.zones[z].name),
+                        None => price_said(Msg::new("heating.decision.keep_band").p("subject", subject.clone()).p("zone", h.zones[z].name.clone()), cheap, None, avg_price, unit, &[], &times),
                     };
-                    decisions.push(Decision { from: iso(from), to: iso(to), subject: format!("{} {}", h.zones[z].name, em.name.to_lowercase()), text, saved: 0.0 });
+                    decisions.push(decision(iso(from), iso(to), subject, text));
                 }
                 Var::Buffer => {
                     let Some(b) = &h.buffer else { continue };
                     let kwh: f64 = (s..e).map(|x| r.recs[x].buffer_kw * hz.step_h).sum();
                     let end = r.recs.get(e.saturating_sub(1)).map_or(0.0, |x| b.stored_kwh(x.buffer_t));
                     let src = &h.sources[b.source];
-                    let why = if cheap { format!("cheap tariff ({avg_price:.2} {unit})") } else if !src.electric { "one long burn instead of short cycles".to_string() } else { format!("{avg_price:.2} {unit}") };
-                    let text = format!("Buffer tank charging {}–{}: {why}, storing {kwh:.0} kWh ({end:.0} kWh usable after) for the floors", hm(from), hm(to));
-                    decisions.push(Decision { from: iso(from), to: iso(to), subject: "Buffer tank".into(), text, saved: 0.0 });
+                    let m = Msg::new("heating.decision.buffer").p("kwh", kwh.round()).p("left", end.round());
+                    let text = price_said(m, cheap, Some(!src.electric), avg_price, unit, &[("kwh", json!(format!("{kwh:.0}"))), ("left", json!(format!("{end:.0}")))], &times);
+                    decisions.push(decision(iso(from), iso(to), "Buffer tank".into(), text));
                 }
             }
             if decisions.len() > pushed {
@@ -701,13 +749,9 @@ fn describe(h: &House, hz: &Horizon, vars: Vec<Var>, slots: Vec<Vec<bool>>, r: R
         if !trv_steps.is_empty() {
             let hours = trv_steps.len() as f64 * hz.step_h;
             let expensive = trv_steps.iter().filter(|k| hz.expensive(**k)).count() as f64 * hz.step_h;
-            decisions.push(Decision {
-                from: iso(hz.times[trv_steps[0]]),
-                to: iso(hz.times[*trv_steps.last().unwrap_or(&0)] + step),
-                subject: s.name.clone(),
-                text: format!("{} runs ≈{hours:.1} h only when radiators (TRVs) call for heat{}", s.name, if expensive > 0.0 { format!(", {expensive:.1} h of it in expensive hours") } else { String::new() }),
-                saved: 0.0,
-            });
+            let m = Msg::new("heating.decision.radiators").p("source", s.name.clone()).p("hours", r1(hours)).p("expensive", yes(expensive > 0.0)).p("expensive_h", r1(expensive));
+            let text = Said::with_en(m, &[("hours", json!(format!("{hours:.1}"))), ("expensive_h", json!(format!("{expensive:.1}")))]);
+            decisions.push(decision(iso(hz.times[trv_steps[0]]), iso(hz.times[*trv_steps.last().unwrap_or(&0)] + step), s.name.clone(), text));
         }
     }
     // The blocks never claim more than the plan saved in total.
@@ -721,13 +765,14 @@ fn describe(h: &House, hz: &Horizon, vars: Vec<Var>, slots: Vec<Vec<bool>>, r: R
     // Headline: the next heat-ahead decision (slab / mat); the TRV summary only as fallback.
     let live = |d: &&Decision| DateTime::parse_from_rfc3339(&d.to).map(|t| t.with_timezone(&Utc) > now).unwrap_or(false);
     let is_source = |d: &&Decision| h.sources.iter().any(|s| s.name == d.subject);
-    let headline = decisions
-        .iter()
-        .filter(live)
-        .find(|d| !is_source(d))
-        .or_else(|| decisions.iter().find(live))
-        .map(|d| d.text.clone())
-        .unwrap_or_else(|| "All rooms are within their comfort band; nothing needs to heat ahead.".into());
+    let lead = decisions.iter().filter(live).find(|d| !is_source(d)).or_else(|| decisions.iter().find(live));
+    let (headline, i18n) = match lead {
+        Some(d) => (d.text.clone(), if d.i18n.is_null() { Value::Null } else { json!({"headline": d.i18n["text"], "params": d.i18n["params"]}) }),
+        None => {
+            let s = Said::new(Msg::new("heating.headline.all_in_band"));
+            (s.en.clone(), s.i18n("headline"))
+        }
+    };
     let heat_kw: Vec<f64> = r.recs.iter().map(|x| r2(x.source_kw.iter().sum::<f64>() + x.direct_kw)).collect();
     Plan {
         computed_at: iso(now),
@@ -776,6 +821,7 @@ fn describe(h: &House, hz: &Horizon, vars: Vec<Var>, slots: Vec<Vec<bool>>, r: R
         baseline_violation_min: violation_minutes(h, hz, &b.recs),
         decisions,
         headline,
+        i18n,
         buffer: h.buffer.as_ref().map(|b| SeriesBuffer {
             charge_pct: r.recs.iter().map(|x| r2(100.0 * ((x.buffer_t - b.min_useful) / (b.max_c - b.min_useful).max(1.0)).clamp(0.0, 1.0))).collect(),
             kwh: r.recs.iter().map(|x| r2(b.stored_kwh(x.buffer_t))).collect(),

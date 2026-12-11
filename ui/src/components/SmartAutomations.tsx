@@ -13,7 +13,7 @@ import { api, errorMessage } from "../api/client.ts";
 import { heatingApi, type SmartAutomation, type TakeControlPlan } from "../api/heating.ts";
 import { attempt, isAdmin } from "../api/store.ts";
 import { ask } from "../lib/chat.ts";
-import { t } from "../lib/i18n.ts";
+import { hubText, t, type HubI18n } from "../lib/i18n.ts";
 import { navigate } from "../router.ts";
 import { Tip } from "./Tip.tsx";
 import { FormDialog } from "./common.tsx";
@@ -34,7 +34,7 @@ function SmartRow(props: { item: SmartAutomation; onTakeControl: (item: SmartAut
       } catch (err) {
         saved = !want;
         on.set(!want);
-        toast.danger(want ? t("automations.smart.turn_on_failed", { name: props.item.name }) : t("automations.smart.turn_off_failed", { name: props.item.name }), {
+        toast.danger(want ? t("automations.smart.turn_on_failed", { name: hubText(props.item, "name") }) : t("automations.smart.turn_off_failed", { name: hubText(props.item, "name") }), {
           description: errorMessage(err),
         });
       }
@@ -45,12 +45,12 @@ function SmartRow(props: { item: SmartAutomation; onTakeControl: (item: SmartAut
     <li class="flex items-start gap-3 px-4 py-3">
       <Icon icon={Flame} size={16} class="mt-0.5 shrink-0 text-warning" />
       <div class="min-w-0 flex-1">
-        <p class="text-sm font-medium">{props.item.name}</p>
-        <p class="text-xs text-muted">{props.item.plain}</p>
+        <p class="text-sm font-medium">{hubText(props.item, "name")}</p>
+        <p class="text-xs text-muted">{hubText(props.item, "plain")}</p>
       </div>
       {isAdmin() && props.item.convertible && props.item.enabled && (
         <Tip label={t("automations.smart.take_control")}>
-          <Button isIconOnly size="sm" variant="ghost" aria-label={t("automations.smart.take_control_of", { name: props.item.name })} onPress={() => props.onTakeControl(props.item)}>
+          <Button isIconOnly size="sm" variant="ghost" aria-label={t("automations.smart.take_control_of", { name: hubText(props.item, "name") })} onPress={() => props.onTakeControl(props.item)}>
             <Icon icon={SquarePen} size={14} />
           </Button>
         </Tip>
@@ -61,17 +61,17 @@ function SmartRow(props: { item: SmartAutomation; onTakeControl: (item: SmartAut
             isIconOnly
             size="sm"
             variant="ghost"
-            aria-label={t("automations.smart.change_name_with_alfred", { name: props.item.name })}
+            aria-label={t("automations.smart.change_name_with_alfred", { name: hubText(props.item, "name") })}
             onPress={() => {
               navigate("/");
-              void ask(t("automations.smart.ask", { name: props.item.name, plain: props.item.plain }));
+              void ask(t("automations.smart.ask", { name: hubText(props.item, "name"), plain: hubText(props.item, "plain") }));
             }}
           >
             <Icon icon={MessageCircle} size={14} />
           </Button>
         </Tip>
       )}
-      <Switch isSelected={on} isDisabled={!isAdmin() || busy()} aria-label={t("automations.smart.on_off", { name: props.item.name })} />
+      <Switch isSelected={on} isDisabled={!isAdmin() || busy()} aria-label={t("automations.smart.on_off", { name: hubText(props.item, "name") })} />
     </li>
   );
 }
@@ -114,7 +114,7 @@ export function SmartAutomations(props: { onCreated?: () => void } = {}) {
     if (!r) return;
     open.set(false);
     toast.success(t("automations.smart.created", { n: r.automations.length }), {
-      description: t("automations.smart.created_hint", { name: item.name }),
+      description: t("automations.smart.created_hint", { name: hubText(item, "name") }),
     });
     props.onCreated?.();
     await load();
@@ -138,7 +138,7 @@ export function SmartAutomations(props: { onCreated?: () => void } = {}) {
           </section>
         )
       }
-      <FormDialog open={open} title={t("automations.smart.take_control_q", { name: target()?.name ?? "" })} size="sm" saveLabel={t("automations.smart.take_control")} pending={busy()} isDisabled={!plan()} onSave={confirm}>
+      <FormDialog open={open} title={t("automations.smart.take_control_q", { name: target() ? hubText(target()!, "name") : "" })} size="sm" saveLabel={t("automations.smart.take_control")} pending={busy()} isDisabled={!plan()} onSave={confirm}>
         {() =>
           planError() ? (
             <p class="text-sm text-danger">{planError()}</p>
@@ -159,9 +159,10 @@ export function SmartAutomations(props: { onCreated?: () => void } = {}) {
                     {t("automations.smart.lost")}
                   </p>
                   <ul class="list-disc ps-5 text-muted">
-                    {plan()!.lost.map((l) => (
-                      <li>{l}</li>
-                    ))}
+                    {plan()!.lost.map((l, i) => {
+                      const line: { text: string; i18n?: HubI18n | null } = { text: l, i18n: plan()!.lost_i18n?.[i] };
+                      return <li>{hubText(line, "text")}</li>;
+                    })}
                   </ul>
                 </div>
               )}

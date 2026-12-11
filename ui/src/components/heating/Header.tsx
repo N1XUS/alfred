@@ -8,7 +8,7 @@ import { Cylinder, Flame, PiggyBank, Repeat, Sparkles, Zap } from "lucide";
 import { fmtPower, heating, heatingError, type SourceStatus } from "../../api/heating.ts";
 import { HEAT, ModeChip, Pill, QuickChips, Sparkline, TariffChip } from "./parts.tsx";
 import { formatNumber, money } from "../../lib/format.ts";
-import { t } from "../../lib/i18n.ts";
+import { hubText, t } from "../../lib/i18n.ts";
 
 /** "Boiler · stage 2/3 · 64% · 48° flow" */
 function sourceLine(s: SourceStatus): string {
@@ -85,7 +85,7 @@ export function HeatingHeader(props: { class?: string; compact?: boolean }) {
           {s()!.headline && (
             <p class="flex items-start gap-2 text-sm leading-snug text-foreground/85">
               <Icon icon={Sparkles} size={14} class="mt-0.5 shrink-0 text-accent" />
-              <span>{s()!.headline}</span>
+              <span>{hubText(s()!, "headline")}</span>
             </p>
           )}
 

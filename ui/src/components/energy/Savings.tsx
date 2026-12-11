@@ -16,7 +16,7 @@ import { analyzeSavings, dismissTip, getSavings, type SavedAmount, type SavingsP
 import { attempt, isAdmin } from "../../api/store.ts";
 import { ask } from "../../lib/chat.ts";
 import { formatCalendarDate, formatNumber, money } from "../../lib/format.ts";
-import { t } from "../../lib/i18n.ts";
+import { hubText, t } from "../../lib/i18n.ts";
 import type { IconData } from "../../lib/icons.ts";
 import { navigate } from "../../router.ts";
 import { Panel, SectionTitle } from "../common.tsx";
@@ -86,7 +86,7 @@ export function Savings() {
   const act = async (tip: SavingsTip) => {
     if (tip.action.ask) {
       navigate("/");
-      void ask(tip.action.ask);
+      void ask(hubText(tip.action, "ask"));
       return;
     }
     if (!tip.action.service) return;
@@ -94,9 +94,9 @@ export function Savings() {
     await attempt(async () => {
       await api.callService(domain, service, tip.action.data ?? {});
       window.dispatchEvent(new CustomEvent(`alfred:${domain}`));
-      toast.success(t("energy.savings.tip_done", { title: tip.title }));
+      toast.success(t("energy.savings.tip_done", { title: hubText(tip, "title") }));
       await load();
-    }, t("energy.savings.tip_failed", { title: tip.title }));
+    }, t("energy.savings.tip_failed", { title: hubText(tip, "title") }));
   };
   const analyzing = signal(false);
   const runAi = async () => {
@@ -142,7 +142,7 @@ export function Savings() {
             </span>
           </div>
           <Show when={report()!.days_tracked === 0}>
-            <p class="mt-1 text-sm text-muted">{report()!.text}</p>
+            <p class="mt-1 text-sm text-muted">{hubText(report()!, "text")}</p>
           </Show>
           <Show when={partial()}>
             <p class="mt-1 text-xs text-muted">{partial()}</p>
@@ -155,8 +155,8 @@ export function Savings() {
                   <li class="flex items-start gap-2.5 text-sm">
                     <Icon icon={domainIcon(d().domain)} size={16} class="mt-0.5 shrink-0 text-muted" />
                     <div class="min-w-0 flex-1">
-                      <p class="font-medium">{d().label}</p>
-                      <p class="text-xs leading-snug text-muted">{d().text}</p>
+                      <p class="font-medium">{hubText(d(), "label")}</p>
+                      <p class="text-xs leading-snug text-muted">{hubText(d(), "text")}</p>
                     </div>
                     <span class="shrink-0 tabular-nums">{d().money >= 0.005 ? money(d().money, report()!.unit) : "–"}</span>
                   </li>
@@ -194,7 +194,7 @@ export function Savings() {
                     <li class="flex items-center gap-2.5 text-sm">
                       <Icon icon={wasteIcon(k().kind)} size={16} class="shrink-0 text-muted" />
                       <span class="min-w-0 flex-1">
-                        {k().label}
+                        {hubText(k(), "label")}
                         <span class="ms-1.5 text-xs text-muted">{t("energy.savings.times", { n: k().count })}</span>
                       </span>
                       <span class="shrink-0 tabular-nums">{k().money >= 0.005 ? money(k().money, report()!.waste.unit) : k().kwh >= 0.01 ? `${formatNumber(k().kwh, 2)} kWh` : "–"}</span>
@@ -206,7 +206,7 @@ export function Savings() {
                 <For each={report()!.waste.recent} by={(e) => `${e.kind}|${e.name}|${e.start}`}>
                   {(e) => (
                     <li class="text-xs leading-snug text-muted">
-                      <span class="text-foreground">{e().name}</span> · {e().label.toLowerCase()} · {span(e().start, e().end)}
+                      <span class="text-foreground">{e().name}</span> · {hubText(e(), "label").toLocaleLowerCase()} · {span(e().start, e().end)}
                       {` · ${e().ongoing ? t("energy.savings.now") : t("energy.savings.ago", { at: e().end })}`}
                       {e().estimated ? ` ${t("energy.savings.estimated")}` : ""}
                     </li>
@@ -250,21 +250,21 @@ export function Savings() {
                           <Show when={tip().kind === "ai"}>
                             <Icon icon={Sparkles} size={14} class="me-1.5 inline align-[-2px] text-accent" title={t("energy.savings.found_by_ai")} />
                           </Show>
-                          {tip().title}
+                          {hubText(tip(), "title")}
                           <Show when={tip().monthly != null}>
                             <span class="ms-2 font-normal tabular-nums text-success">{t("energy.savings.tip_monthly", { amount: money(tip().monthly!, tip().unit, tip().monthly! >= 10 ? 0 : 2) })}</span>
                           </Show>
                         </p>
-                        <p class="text-xs leading-snug text-muted">{tip().why}</p>
+                        <p class="text-xs leading-snug text-muted">{hubText(tip(), "why")}</p>
                       </div>
                       <div class="flex shrink-0 items-center gap-1">
                         <Show when={isAdmin() || !!tip().action.ask}>
                           <Button size="sm" variant={tip().action.ask ? "secondary" : "primary"} onPress={() => void act(tip())}>
-                            {tip().action.label}
+                            {hubText(tip().action, "label")}
                           </Button>
                         </Show>
                         <Tip label={t("energy.savings.hide")}>
-                          <Button size="sm" variant="ghost" isIconOnly aria-label={t("energy.savings.hide_aria", { title: tip().title })} onPress={() => void hide(tip())}>
+                          <Button size="sm" variant="ghost" isIconOnly aria-label={t("energy.savings.hide_aria", { title: hubText(tip(), "title") })} onPress={() => void hide(tip())}>
                             <Icon icon={X} size={16} />
                           </Button>
                         </Tip>

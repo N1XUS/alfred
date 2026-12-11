@@ -7,7 +7,9 @@ use super::config::*;
 use super::learn::{Learned, ZoneSample};
 use super::model::{House, HState, Inputs};
 use super::planner::{self, Horizon, Plan, Policy, ZoneLine};
+use super::said::Said;
 use super::sim::horizon_for;
+use crate::i18n::Msg;
 use super::tariff;
 use crate::core::climate_schedule::{evaluate, Schedule};
 use crate::core::{Attributes, Context, Event, Hub, State, Target};
@@ -102,7 +104,8 @@ pub struct ZoneLive {
     pub humidity: Option<f64>,
     pub sensor_failed: bool,
     pub window_open: bool,
-    pub window_reason: Option<String>,
+    /// Why the zone counts as open: automation | contact | trv | drop.
+    pub window_reason: Option<&'static str>,
     window_contact_since: Option<DateTime<Utc>>,
     window_hold_until: Option<DateTime<Utc>>,
     pub door_open: bool,
@@ -112,7 +115,7 @@ pub struct ZoneLive {
     pub power_w: f64,
     pub power_measured: bool,
     pub heating: bool,
-    pub reason: String,
+    pub reason: Said,
 }
 
 /// Today's energy totals (reset at local midnight).
@@ -879,13 +882,13 @@ impl Runtime {
             let auto_paused = paused.contains(&z.id);
             zl.window_open = contact_open || device_open || drop_open || auto_paused;
             zl.window_reason = if auto_paused {
-                Some("paused by an automation".into())
+                Some("automation")
             } else if contact_open {
-                Some("window contact open".into())
+                Some("contact")
             } else if device_open {
-                Some("the radiator valve detected an open window".into())
+                Some("trv")
             } else if drop_open {
-                Some(format!("temperature fell {:.1}° in {} min", cfg.window_drop_c, cfg.window_drop_min))
+                Some("drop")
             } else {
                 None
             };
@@ -1199,7 +1202,7 @@ impl Runtime {
             sl.off_since = Some(now);
             sl.stages = 0;
             drop(l);
-            self.hub.notify("Heating watchdog", &format!("{} ran for {} h without a break; paused it for 10 minutes. Check the wiring and sensors.", s.name, cfg.burn_watchdog_h));
+            self.hub.notify_msg(Msg::new("heating.notify.watchdog.title"), Msg::new("heating.notify.watchdog.message").p("source", s.name.clone()).p("hours", cfg.burn_watchdog_h));
             return 0;
         }
         if stages > 0 && !was_on {
@@ -1445,7 +1448,7 @@ impl Runtime {
                     let warned = self.live.lock().battery_warned.get(id).cloned();
                     if warned.as_deref() != Some(&key) {
                         self.live.lock().battery_warned.insert(id.to_owned(), key.clone());
-                        self.hub.notify("Heating: battery low", &format!("{} ({}) battery at {b:.0}%", e.name, z.name));
+                        self.hub.notify_msg(Msg::new("heating.notify.battery.title"), Msg::new("heating.notify.battery.message").p("device", e.name.clone()).p("zone", z.name.clone()).p("level", b.round()));
                     }
                 }
             }
@@ -1456,24 +1459,25 @@ impl Runtime {
     // Entities & status
     // ------------------------------------------------------------------
 
-    fn zone_state(&self, cfg: &HouseConfig, zi: usize, mode: Mode, l: &Live) -> (&'static str, String) {
+    fn zone_state(&self, cfg: &HouseConfig, zi: usize, mode: Mode, l: &Live) -> (&'static str, Said) {
         let z = &cfg.zones[zi];
         let zl = l.zones.get(zi).cloned().unwrap_or_default();
         if mode == Mode::Off || l.persist.zones_off.contains(&z.id) {
-            return ("off", "Heating is off".into());
+            return ("off", Said::new(Msg::new("heating.zone.off")));
         }
         if zl.window_open {
-            return ("window", format!("Paused: {}", zl.window_reason.unwrap_or_else(|| "window open".into())));
+            let m = Msg::new("heating.zone.window").p("why", zl.window_reason.unwrap_or("open")).p("drop", cfg.window_drop_c).p("min", cfg.window_drop_min);
+            return ("window", Said::with_en(m, &[("drop", json!(format!("{:.1}", cfg.window_drop_c)))]));
         }
         if zl.sensor_failed {
-            return ("idle", format!("Sensors unavailable — frost protection at {}°", cfg.frost_temp));
+            return ("idle", Said::new(Msg::new("heating.zone.sensors_failed").p("temp", cfg.frost_temp)));
         }
         if matches!(mode, Mode::Away | Mode::Vacation) {
-            return ("away", if mode == Mode::Away { format!("Away: holding {}°", z.eco_at_time(Utc::now(), self.tz())) } else { "Vacation: frost-safe".into() });
+            return ("away", if mode == Mode::Away { Said::new(Msg::new("heating.zone.away").p("temp", z.eco_at_time(Utc::now(), self.tz()))) } else { Said::new(Msg::new("heating.zone.vacation")) });
         }
         let cooling = cfg.zones[zi].emitters.iter().filter_map(|e| e.entity_id.as_deref()).filter_map(|id| self.hub.states.get(id)).any(|s| s.attributes.get("hvac_action").and_then(Value::as_str) == Some("cooling"));
         if cooling {
-            return ("cooling", "Cooling".into());
+            return ("cooling", Said::new(Msg::new("heating.zone.cooling")));
         }
         if zl.heating {
             return ("heating", zl.reason.clone());
@@ -1488,15 +1492,15 @@ impl Runtime {
             let boost = l.persist.boost.get(&z.id).is_some_and(|t| Utc::now() < *t);
             let hold = !l.persist.disabled.iter().any(|d| d == "door_holdoff") && (l.zones[zi].door_closed_at.is_some_and(|c| Utc::now() < c + Duration::minutes(cfg.door_holdoff_min as i64)) || l.zones[zi].door_open);
             l.zones[zi].reason = if boost {
-                "Boost".into()
+                Said::new(Msg::new("heating.zone.boost"))
             } else if hold {
-                "Door just opened — waiting before topping up".into()
+                Said::new(Msg::new("heating.zone.door_hold"))
             } else if let Some(d) = d {
-                d.text.clone()
+                Said::stored(&d.text, &d.i18n, "text")
             } else if l.zones[zi].heating {
-                "Heating to the comfort band".into()
+                Said::new(Msg::new("heating.zone.heating"))
             } else {
-                "In the comfort band".into()
+                Said::new(Msg::new("heating.zone.in_band"))
             };
         }
     }
@@ -1544,7 +1548,7 @@ impl Runtime {
             a.insert("max_temp".into(), json!(28));
             a.insert("target_temp_step".into(), json!(0.5));
             a.insert("window_open".into(), json!(zl.window_open));
-            a.insert("reason".into(), json!(reason));
+            a.insert("reason".into(), json!(reason.en));
             a.insert("native_schedule".into(), json!(true));
             // When a manual change ends: stated, so nobody (user or assistant) has to guess.
             let local = |t: DateTime<Utc>| t.with_timezone(&tz).format("%a %H:%M").to_string();
@@ -1627,7 +1631,8 @@ impl Runtime {
         let mode = self.effective_mode();
         let l = self.live.lock();
         if !cfg.is_configured() {
-            return json!({ "configured": false, "mode": l.persist.mode.as_str(), "effective_mode": mode.as_str(), "headline": "Heating is not set up yet. Ask Alfred: \"set up heating\".", "price": {"current": cfg.tariff.price, "unit": cfg.tariff.unit}, "tariff": {"price": cfg.tariff.price, "level": "normal", "unit": cfg.tariff.unit}, "power_w": 0, "power_measured": false, "today": {"kwh": 0, "cost": 0, "baseline_cost": 0, "saved": 0}, "sources": [], "zones": [], "plan": null, "dhw": [], "buffer": null, "starts_today": 0 });
+            let headline = Said::new(Msg::new("heating.headline.not_set_up"));
+            return json!({ "configured": false, "mode": l.persist.mode.as_str(), "effective_mode": mode.as_str(), "headline": headline.en, "i18n": headline.i18n("headline"), "price": {"current": cfg.tariff.price, "unit": cfg.tariff.unit}, "tariff": {"price": cfg.tariff.price, "level": "normal", "unit": cfg.tariff.unit}, "power_w": 0, "power_measured": false, "today": {"kwh": 0, "cost": 0, "baseline_cost": 0, "saved": 0}, "sources": [], "zones": [], "plan": null, "dhw": [], "buffer": null, "starts_today": 0 });
         }
         let house = l.house.clone();
         let mut gi = 0usize;
@@ -1658,23 +1663,24 @@ impl Runtime {
                 }));
             }
             let hist = l.history.get(&z.id).map(|h| json!({"times": h.iter().map(|x| x.0.to_rfc3339()).collect::<Vec<_>>(), "temp": h.iter().map(|x| x.1).collect::<Vec<_>>(), "heating": h.iter().map(|x| x.2).collect::<Vec<_>>()}));
-            let mut lines = vec![];
+            let mut lines: Vec<Said> = vec![];
             if let Some(f) = zl.floor {
-                lines.push(format!("Floor {f:.1}°"));
+                lines.push(Said::with_en(Msg::new("heating.zone.floor").p("temp", r1(f)), &[("temp", json!(format!("{f:.1}")))]));
             }
             if let Some(lz) = self.learned.lock().zone(&z.id) {
                 if lz.loss_confidence < 0.5 {
-                    lines.push(format!("Learning this room ({:.0}%)", lz.loss_confidence * 100.0));
+                    lines.push(Said::new(Msg::new("heating.zone.learning_pct").p("pct", (lz.loss_confidence * 100.0).round())));
                 }
             } else {
-                lines.push("Learning this room".into());
+                lines.push(Said::new(Msg::new("heating.zone.learning")));
             }
             zones.push(json!({
                 "id": z.id, "name": z.name, "entity_id": zone_entity(&z.id), "area_id": z.area_id,
                 "operative": zl.operative.map(r1), "air": zl.air.map(r1), "floor_surface": zl.floor.map(r1),
                 "target": r1(target), "band": {"min": r1(target - z.band_below), "ideal": r1(target), "max": r1(target + z.band_above)},
                 "humidity": zl.humidity, "hvac_action": match state { "heating" => "heating", "cooling" => "cooling", "off" => "off", _ => "idle" },
-                "state": state, "window_open": zl.window_open, "reason": reason, "next_change": next, "status_lines": lines,
+                "state": state, "window_open": zl.window_open, "reason": reason.en, "i18n": reason.i18n("reason"), "next_change": next,
+                "status_lines": lines.iter().map(|x| x.en.clone()).collect::<Vec<_>>(), "status_i18n": Said::list(&lines),
                 "emitters": emitters, "power_w": zl.power_w.round(), "power_measured": zl.power_measured,
                 "today_kwh": r2(l.today.zone_kwh.get(&z.id).copied().unwrap_or(0.0)), "today_cost": r2(l.today.zone_cost.get(&z.id).copied().unwrap_or(0.0)),
                 "history": hist,
@@ -1693,11 +1699,17 @@ impl Runtime {
         let plan = l.plan.as_ref().map(|p| {
             json!({"times": p.times, "price": p.price, "heat_kw": p.heat_kw, "zones": p.zones.iter().map(|z| json!({"id": z.id, "operative": z.operative, "min": z.min, "max": z.max})).collect::<Vec<_>>(), "decisions": p.decisions, "cost": p.cost, "baseline_cost": p.baseline_cost, "buffer": p.buffer, "starts": p.starts})
         });
-        let headline = l.plan.as_ref().map(|p| p.headline.clone()).unwrap_or_else(|| "Planning…".into());
+        let (headline, headline_i18n) = match l.plan.as_ref() {
+            Some(p) => (p.headline.clone(), p.i18n.clone()),
+            None => {
+                let s = Said::new(Msg::new("heating.headline.planning"));
+                (s.en.clone(), s.i18n("headline"))
+            }
+        };
         let midnight = now.with_timezone(&tz).date_naive().and_hms_opt(0, 0, 0).and_then(|t| t.and_local_timezone(tz).earliest()).map_or(now - Duration::hours(24), |t| t.with_timezone(&Utc));
         let done_today: Vec<Value> = crate::moves::between(&self.hub, midnight, now + Duration::minutes(1), Some("heating")).iter().map(|m| crate::moves::to_json(m, tz)).collect();
         json!({
-            "configured": true, "mode": l.persist.mode.as_str(), "effective_mode": mode.as_str(), "headline": headline,
+            "configured": true, "mode": l.persist.mode.as_str(), "effective_mode": mode.as_str(), "headline": headline, "i18n": headline_i18n,
             "price": {"current": l.price_now, "unit": cfg.tariff.unit}, "tariff": {"price": l.price_now, "level": level, "unit": cfg.tariff.unit},
             "power_w": total_w.round(), "power_measured": measured_all,
             "today": {"date": l.today.date, "kwh": r2(l.today.kwh), "cost": r2(l.today.cost), "baseline_cost": r2(l.today.baseline_cost), "saved": r2((l.today.baseline_cost - l.today.cost).max(0.0)), "decisions": done_today},

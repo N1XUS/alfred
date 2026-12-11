@@ -10,7 +10,7 @@ import { heating, heatingCall, modeLabel, type EmitterKind, type SystemMode, typ
 import type { State } from "../../api/types.ts";
 import type { IconData } from "../../lib/icons.ts";
 import { TONE } from "../../widgets/arc.tsx";
-import { t } from "../../lib/i18n.ts";
+import { hubText, t } from "../../lib/i18n.ts";
 
 // Heat / cool hues follow the climate widgets (widgets/arc.tsx TONE) so every thermostat view matches.
 export const HEAT = TONE.heat;
@@ -58,7 +58,7 @@ export function zoneView(z: ZoneStatus, st: State | undefined): ZoneView {
     target: numOr(a.temperature, z.target) ?? z.target,
     action,
     state,
-    reason: String(a.heating_reason ?? z.reason),
+    reason: a.heating_reason ? String(a.heating_reason) : hubText(z, "reason"),
     windowOpen,
     next: next === undefined ? z.next_change : next,
     humidity: numOr(a.current_humidity, z.humidity),

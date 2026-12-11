@@ -322,6 +322,8 @@ async fn coil_priority_interlock_and_sensor_failsafe() {
     assert!(is_on(&h, "switch.boiler"), "boiler on for the coil");
     let st = call(&h, "heating", "status", json!({})).await.unwrap().response;
     assert_eq!(st["dhw"][0]["state"], "charging", "{}", st["dhw"]);
+    assert_eq!(st["dhw"][0]["reason"], "Below 40°: topping up");
+    assert_eq!(st["dhw"][0]["i18n"], json!({"reason": "heating.dhw.top_up", "params": {"temp": 40.0}}));
     assert!(h.states.get("water_heater.cylinder").is_some(), "water_heater entity");
     // Charged: the coil stops (after its minimum on time) and the radiators get the boiler back.
     temp(&h, "sensor.cyl", 52.0);
@@ -335,6 +337,8 @@ async fn coil_priority_interlock_and_sensor_failsafe() {
     assert!(!is_on(&h, "switch.cyl_valve"), "no charge without the cylinder sensor");
     let st = call(&h, "heating", "status", json!({})).await.unwrap().response;
     assert_eq!(st["dhw"][0]["sensor_failed"], true);
+    assert_eq!(st["dhw"][0]["reason"], "Cylinder sensor unavailable: not charging");
+    assert_eq!(st["dhw"][0]["i18n"]["reason"], "heating.dhw.no_sensor");
 }
 
 #[tokio::test]

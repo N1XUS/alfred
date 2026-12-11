@@ -12,7 +12,7 @@ import { entity } from "../../api/ws.ts";
 import { COOL, EmitterIcons, HEAT, Sparkline, stateLabel, stateSurface, stateText, zoneView } from "./parts.tsx";
 import { HeatingRoomCard } from "./RoomCard.tsx";
 import { formatNumber, money, timeOnly } from "../../lib/format.ts";
-import { t } from "../../lib/i18n.ts";
+import { hubText, t } from "../../lib/i18n.ts";
 
 export function HeatingTiles(props: { compact?: boolean; class?: string }) {
   const zones = computed(() => (heating()?.configured ? heating()!.zones : []));
@@ -128,14 +128,14 @@ const dhwLabel = (s: DhwStatus["state"]) => t(`energy.heating.dhw.state.${s}`);
 
 /** "Next charge 23:30–01:00" / "Ready for 06:30" — the plan in one line. */
 function dhwNext(d: DhwStatus): string {
-  if (d.state === "off") return d.reason;
+  if (d.state === "off") return hubText(d, "reason");
   if (d.charging && d.next_charge) return t("energy.heating.dhw.charging_until", { time: timeOnly(d.next_charge.to) });
   if (d.next_charge)
     return t(d.next_charge.kind === "legionella" ? "energy.heating.dhw.next_charge_legionella" : "energy.heating.dhw.next_charge", {
       from: timeOnly(d.next_charge.from),
       to: timeOnly(d.next_charge.to),
     });
-  return d.ready_by ? t("energy.heating.dhw.ready_for", { time: timeOnly(d.ready_by) }) : d.reason;
+  return d.ready_by ? t("energy.heating.dhw.ready_for", { time: timeOnly(d.ready_by) }) : hubText(d, "reason");
 }
 
 function HotWaterTile(props: { cylinder: DhwStatus; compact?: boolean }) {
