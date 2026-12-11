@@ -129,11 +129,13 @@ export function registerFormatter(type: string, fn: (v: unknown, loc: string) =>
 }
 
 const pluralRules = new Map<string, Intl.PluralRules>();
+/** Plural rules region where the catalog's variant differs from the CLDR default (`pt` = Brazil, which counts 0 as "one"). */
+const PLURAL_LOCALE: Record<string, string> = { pt: "pt-PT" };
 /** CLDR plural category of `n` in `loc` ("one", "few", "many", …). */
 export function pluralCategory(n: number, loc: string = locale()): Intl.LDMLPluralRule {
   let r = pluralRules.get(loc);
   if (!r) {
-    r = new Intl.PluralRules(loc);
+    r = new Intl.PluralRules(PLURAL_LOCALE[loc] ?? loc);
     pluralRules.set(loc, r);
   }
   return r.select(n);

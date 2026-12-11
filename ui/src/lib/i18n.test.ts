@@ -99,6 +99,9 @@ describe("plurals", () => {
   it("ar: zero, one, two, few, many, other", () => {
     assert.equal(pluralCategory(0, "ar"), "zero");
     assert.equal(pluralCategory(1, "ar"), "one");
+    // European Portuguese: 0 is "other" (CLDR's default pt is Brazil, where 0 is "one").
+    assert.equal(pluralCategory(0, "pt"), "other");
+    assert.equal(pluralCategory(1, "pt"), "one");
     assert.equal(pluralCategory(2, "ar"), "two");
     assert.equal(pluralCategory(3, "ar"), "few");
     assert.equal(pluralCategory(11, "ar"), "many");
