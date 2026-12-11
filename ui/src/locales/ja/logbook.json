@@ -1,1 +1,27 @@
-{}
+{
+  "title": "ログブックと履歴",
+  "subtitle": "家で何が変わったか、値がどう推移したか。",
+  "tabs_label": "ログブックまたは履歴",
+  "tab.logbook": "ログブック",
+  "tab.history": "履歴",
+  "prev_day": "前日",
+  "next_day": "翌日",
+  "day": "日付",
+  "entity_optional": "エンティティ（任意）",
+  "all_entities": "すべてのエンティティ",
+  "clear_filter": "フィルターをクリア",
+  "loading": "ログブックを読み込み中…",
+  "empty_title": "記録はありません",
+  "empty_hint": "この日とフィルターに該当するイベントはありません。",
+  "by_user": "ユーザーによる操作",
+  "history.add_entity": "エンティティを追加",
+  "history.range": "範囲",
+  "history.range_h": "{n}時間",
+  "history.range_d": "{n}日",
+  "history.range_y": "{n}年",
+  "history.empty_title": "グラフにするエンティティを選択",
+  "history.empty_hint": "上で1つ以上のエンティティを追加すると履歴が表示されます。",
+  "history.remove": "削除",
+  "history.remove_entity": "{id} を削除",
+  "history.stats_hint": "{period, select, hour {1時間} day {1日} other {1週間}}ごとの長期統計: 破線は最小値と最大値、実線は平均値を示します（合計値は{period, select, hour {1時間} day {1日} other {1週間}}ごとの変化量を示します）。"
+}
