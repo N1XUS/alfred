@@ -29,6 +29,7 @@ mod voice;
 mod wifi;
 mod ws;
 mod zigbee2mqtt;
+mod zones;
 mod zwave_matter;
 
 use crate::ai::Assistant;
@@ -125,6 +126,7 @@ pub fn router(state: AppState) -> axum::Router {
         .merge(zwave_matter::routes())
         .merge(zigbee2mqtt::routes())
         .merge(wifi::routes())
+        .merge(zones::routes())
         .route("/api/websocket", axum::routing::get(ws::handler))
         .with_state(state)
         .fallback_service(ui)

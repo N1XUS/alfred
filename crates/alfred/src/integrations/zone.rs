@@ -1,17 +1,148 @@
 //! Zones, persons and device trackers.
 //!
-//! - `zone` (auto): `zone.home` from the core config + `device_tracker.see`
-//!   (mobile apps report GPS / location names).
+//! - `zone` (auto): `zone.home` from the core config (radius `home_radius`), the
+//!   zones added in Settings › Zones (stored `zones/<id>`, REST `/api/zones`, docs/map.md)
+//!   and `device_tracker.see` (mobile apps report GPS / location names).
 //! - `person` (entries): `person.<name>` following one or more device trackers.
 
 use super::{Integration, Meta, SetupCtx};
 use crate::core::{slugify, value_to_list, Attributes, Context, Hub, State};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
 const HOME_RADIUS: f64 = 100.0;
+/// Zone radius bounds in metres (home and added zones).
+pub const MIN_RADIUS: f64 = 1.0;
+pub const MAX_RADIUS: f64 = 100_000.0;
+const K_ZONES: &str = "zones/";
+
+/// A zone added in Settings › Zones (`zone.<slug>`; HA's storage zones).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ZoneCfg {
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    pub latitude: f64,
+    pub longitude: f64,
+    #[serde(default = "default_radius")]
+    pub radius: f64,
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// Passive zones never become a tracker's state (only automations use them).
+    #[serde(default)]
+    pub passive: bool,
+}
+
+fn default_radius() -> f64 {
+    HOME_RADIUS
+}
+
+impl ZoneCfg {
+    /// Trim and check: a name, coordinates in range, radius within bounds.
+    pub fn validate(&mut self) -> Result<()> {
+        self.name = self.name.trim().to_owned();
+        if self.name.is_empty() || self.name.chars().count() > 100 {
+            bail!("zone name required (at most 100 characters)");
+        }
+        if !self.latitude.is_finite() || !self.longitude.is_finite() || !(-90.0..=90.0).contains(&self.latitude) || !(-180.0..=180.0).contains(&self.longitude) {
+            bail!("latitude / longitude out of range");
+        }
+        if !(MIN_RADIUS..=MAX_RADIUS).contains(&self.radius) {
+            bail!("radius must be {MIN_RADIUS}–{MAX_RADIUS} m");
+        }
+        self.icon = self.icon.take().map(|i| i.trim().to_owned()).filter(|i| !i.is_empty() && i.len() <= 64);
+        Ok(())
+    }
+}
+
+/// Stored zones, by name.
+pub fn list(hub: &Hub) -> Result<Vec<ZoneCfg>> {
+    let mut v: Vec<ZoneCfg> = hub.storage.scan::<ZoneCfg>(K_ZONES)?.into_iter().map(|(_, z)| z).collect();
+    v.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.id.cmp(&b.id)));
+    Ok(v)
+}
+
+/// Save a new zone (id from its name, made unique) and publish its state.
+pub fn create(hub: &Hub, mut z: ZoneCfg) -> Result<ZoneCfg> {
+    z.validate()?;
+    let base = match slugify(&z.name) {
+        s if s.is_empty() || s == "home" => "zone".to_owned(),
+        s => s,
+    };
+    let mut id = base.clone();
+    let mut n = 2;
+    while hub.storage.get::<ZoneCfg>(&format!("{K_ZONES}{id}"))?.is_some() {
+        id = format!("{base}_{n}");
+        n += 1;
+    }
+    z.id = id;
+    hub.storage.set(&format!("{K_ZONES}{}", z.id), &z)?;
+    sync(hub);
+    Ok(z)
+}
+
+/// Replace a stored zone (`None` when there is none with this id).
+pub fn update(hub: &Hub, id: &str, mut z: ZoneCfg) -> Result<Option<ZoneCfg>> {
+    let key = format!("{K_ZONES}{id}");
+    if hub.storage.get::<ZoneCfg>(&key)?.is_none() {
+        return Ok(None);
+    }
+    z.validate()?;
+    z.id = id.to_owned();
+    hub.storage.set(&key, &z)?;
+    sync(hub);
+    Ok(Some(z))
+}
+
+/// Delete a stored zone and its entity.
+pub fn delete(hub: &Hub, id: &str) -> Result<bool> {
+    let key = format!("{K_ZONES}{id}");
+    if hub.storage.get::<ZoneCfg>(&key)?.is_none() {
+        return Ok(false);
+    }
+    hub.storage.delete(&key)?;
+    if let Some(e) = hub.registry.entity_by_unique_id("zone", id) {
+        hub.states.remove(&e.entity_id, Context::new());
+        hub.registry.remove_entity(&e.entity_id);
+    }
+    sync(hub);
+    Ok(true)
+}
+
+fn zone_attrs(z: &ZoneCfg) -> Attributes {
+    let mut a = Attributes::new();
+    a.insert("friendly_name".into(), json!(z.name));
+    a.insert("latitude".into(), json!(z.latitude));
+    a.insert("longitude".into(), json!(z.longitude));
+    a.insert("radius".into(), json!(z.radius));
+    a.insert("passive".into(), json!(z.passive));
+    a.insert("icon".into(), json!(z.icon.clone().unwrap_or_else(|| "map-marker-radius".into())));
+    a.insert("editable".into(), json!(true));
+    a.insert("id".into(), json!(z.id));
+    a
+}
+
+/// Publish `zone.home` and every stored zone; the state is the number of persons inside.
+pub fn sync(hub: &Hub) {
+    let persons = hub.states.domain("person");
+    let home = home_zone_attrs(hub);
+    hub.set_state("zone.home", &persons.iter().filter(|p| p.state == "home").count().to_string(), home, Context::new());
+    for z in list(hub).unwrap_or_default() {
+        let entity_id = hub.register_entity("zone", Some(&z.id), "zone", &z.name, None, None, None);
+        let attrs = zone_attrs(&z);
+        let probe = State { entity_id: entity_id.clone(), state: String::new(), attributes: attrs.clone(), last_changed: chrono::Utc::now(), last_updated: chrono::Utc::now(), context: Context::new() };
+        let inside = persons.iter().filter(|p| in_zone(p, &probe)).count();
+        let cur = hub.states.get(&entity_id);
+        let state = inside.to_string();
+        if cur.is_some_and(|c| c.state == state && c.attributes == attrs) {
+            continue;
+        }
+        hub.set_state(&entity_id, &state, attrs, Context::new());
+    }
+}
 
 /// Great-circle distance in meters.
 pub fn distance_m(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
@@ -56,20 +187,16 @@ pub fn in_zone(s: &State, zone: &State) -> bool {
     st.eq_ignore_ascii_case(&zone.name()) || slugify(st) == zone.object_id()
 }
 
-fn home_zone_attrs(hub: &Arc<Hub>) -> Attributes {
+fn home_zone_attrs(hub: &Hub) -> Attributes {
     let c = hub.core_config();
     let mut a = Attributes::new();
     a.insert("friendly_name".into(), json!(c.location_name));
     a.insert("latitude".into(), json!(c.latitude));
     a.insert("longitude".into(), json!(c.longitude));
-    a.insert("radius".into(), json!(HOME_RADIUS));
+    a.insert("radius".into(), json!(if c.home_radius.is_finite() && c.home_radius > 0.0 { c.home_radius } else { HOME_RADIUS }));
     a.insert("passive".into(), json!(false));
     a.insert("icon".into(), json!("home"));
     a
-}
-
-fn persons_home(hub: &Arc<Hub>) -> usize {
-    hub.states.domain("person").iter().filter(|p| p.state == "home").count()
 }
 
 /// Parse `gps` as `[lat, lon]`, `"lat,lon"` or `{latitude, longitude}`.
@@ -131,12 +258,10 @@ impl Integration for Zone {
 
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
         let hub = ctx.hub.clone();
-        let id = ctx.add_entity("home", "zone", "home", None, None, None);
+        ctx.add_entity("home", "zone", "home", None, None, None);
         let update = {
             let hub = hub.clone();
-            move || {
-                hub.set_state(&id, &persons_home(&hub).to_string(), home_zone_attrs(&hub), Context::new());
-            }
+            move || sync(&hub)
         };
         update();
         let mut rx = hub.bus.subscribe();

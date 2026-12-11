@@ -1071,3 +1071,5 @@ mod reset;
 mod security;
 /// Languages and hub message keys.
 mod i18n;
+/// Zones API, home radius and map tile settings.
+mod zones;
