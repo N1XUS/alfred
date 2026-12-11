@@ -1,1 +1,26 @@
-{}
+{
+  "title": "Multimédia",
+  "subtitle": "Explore pastas locais, servidores e leitores, e reproduza em qualquer coluna ou ecrã.",
+  "choose_player_first": "Escolha primeiro um leitor",
+  "choose_player_hint": "Escolha um destino em “Reproduzir em”.",
+  "playing": "A reproduzir {title}",
+  "playing_on": "em {player}",
+  "sources": "Fontes multimédia",
+  "player_library": "Biblioteca de {player}",
+  "play_on": "Reproduzir em",
+  "choose_player": "Escolher um leitor…",
+  "no_player": "Nenhum leitor consegue reproduzir multimédia",
+  "browse": "Explorar",
+  "grid_view": "Vista em grelha",
+  "list_view": "Vista em lista",
+  "reload": "Recarregar",
+  "path": "Caminho multimédia",
+  "play_all": "Reproduzir tudo",
+  "loading": "A carregar multimédia…",
+  "empty_title": "Nada aqui",
+  "empty_hint": "Esta pasta não tem conteúdo reproduzível nem navegável.",
+  "play": "Reproduzir",
+  "play_item": "Reproduzir {title}",
+  "not_shown": "{n, plural, one {Mais # item não apresentado} other {Mais # itens não apresentados}}",
+  "choose_player_to_play": "Escolha um leitor em “Reproduzir em” para reproduzir multimédia."
+}
