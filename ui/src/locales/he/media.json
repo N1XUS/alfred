@@ -22,5 +22,9 @@
   "play": "השמעה",
   "play_item": "השמעת {title}",
   "not_shown": "{n, plural, one {עוד פריט אחד לא מוצג} two {עוד שני פריטים לא מוצגים} other {עוד # פריטים לא מוצגים}}",
-  "choose_player_to_play": "בחרו נגן ב„השמעה ב־” כדי להשמיע מדיה."
+  "choose_player_to_play": "בחרו נגן ב„השמעה ב־” כדי להשמיע מדיה.",
+  "search": "חיפוש",
+  "search_placeholder": "חיפוש שירים, אמנים, אלבומים, פלייליסטים…",
+  "search_results": "תוצאות עבור „{query}”",
+  "search_empty": "לא נמצא דבר עבור „{query}”."
 }

@@ -22,5 +22,9 @@
   "play": "再生",
   "play_item": "{title} を再生",
   "not_shown": "{n, plural, other {ほか#件は表示されていません}}",
-  "choose_player_to_play": "メディアを再生するには「再生先」でプレーヤーを選んでください。"
+  "choose_player_to_play": "メディアを再生するには「再生先」でプレーヤーを選んでください。",
+  "search": "検索",
+  "search_placeholder": "曲、アーティスト、アルバム、プレイリストを検索…",
+  "search_results": "「{query}」の検索結果",
+  "search_empty": "「{query}」に一致するものは見つかりませんでした。"
 }

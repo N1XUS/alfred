@@ -874,5 +874,6 @@
   "flows.jellyfin.pick_user": "مستخدم المكتبة",
   "flows.jellyfin.pick_user_hint": "تم الاتصال بـ {server}. اختر المستخدم الذي يتصفح Alfred مكتباته ويشغّلها.",
   "flows.jellyfin.pick_user_missing": "اختر أحد مستخدمي الخادم",
-  "flows.field.user": "المستخدم"
+  "flows.field.user": "المستخدم",
+  "notify.oauth_scope.message": "تحتاج ميزة جديدة إلى إذن لم يُمنح لهذا الاتصال بعد. افتح الإعدادات ← التكاملات واضغط «إعادة الاتصال»."
 }

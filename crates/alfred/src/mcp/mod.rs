@@ -85,6 +85,11 @@ Sensitive actions (locks, alarms, opening covers/garage doors, notifications, de
 the server asks the user through elicitation when the client supports it, otherwise the tool returns confirmation_required with a confirm_token that you pass to confirm_action within 60 s after the user agreed in the conversation. \
 Configuration changes are validated before they are saved; list_changes and undo_change revert recent changes. Keep the user informed with a one-line summary after each change.";
 
+/// [`INSTRUCTIONS`] plus the music / mood guidance shared with the built-in assistant.
+fn instructions() -> String {
+    format!("{INSTRUCTIONS} {}", crate::integrations::media_source::ASSISTANT_GUIDANCE.trim_end())
+}
+
 fn capabilities(era: &Era) -> Value {
     let mut c = json!({
         "tools": { "listChanged": true },
@@ -618,7 +623,7 @@ fn initialize(st: &AppState, mcp: &Arc<Mcp>, user: &User, info: &TokenInfo, base
         "protocolVersion": version,
         "capabilities": capabilities(&era),
         "serverInfo": server_info(),
-        "instructions": INSTRUCTIONS,
+        "instructions": instructions(),
     });
     let mut r = json_response(StatusCode::OK, rpc_ok(&id, result));
     if let Ok(v) = HeaderValue::from_str(&s.id) {
@@ -633,7 +638,7 @@ pub async fn dispatch(cx: &Cx, method: &str, params: &Value, out: Option<&mpsc::
     let r = match method {
         "ping" => json!({}),
         "server/discover" => {
-            let mut v = json!({ "supportedVersions": all_versions(), "capabilities": capabilities(&Era::Modern), "serverInfo": server_info(), "instructions": INSTRUCTIONS });
+            let mut v = json!({ "supportedVersions": all_versions(), "capabilities": capabilities(&Era::Modern), "serverInfo": server_info(), "instructions": instructions() });
             if cx.era != Era::Modern {
                 v["protocolVersion"] = json!(match &cx.era {
                     Era::Legacy(v) => v.clone(),

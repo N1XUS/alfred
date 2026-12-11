@@ -22,5 +22,9 @@
   "play": "Play",
   "play_item": "Play {title}",
   "not_shown": "{n, plural, one {# more item not shown} other {# more items not shown}}",
-  "choose_player_to_play": "Choose a player in “Play on” to play media."
+  "choose_player_to_play": "Choose a player in “Play on” to play media.",
+  "search": "Search",
+  "search_placeholder": "Search songs, artists, albums, playlists…",
+  "search_results": "Results for “{query}”",
+  "search_empty": "Nothing found for “{query}”."
 }

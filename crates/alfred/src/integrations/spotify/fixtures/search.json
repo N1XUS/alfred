@@ -1,0 +1,26 @@
+{
+  "tracks": {"href": "https://api.spotify.com/v1/search?query=jazz&type=track&offset=0&limit=5", "limit": 5, "next": null, "offset": 0, "total": 1, "items": [
+    {"type": "track", "name": "So What", "uri": "spotify:track:4vLYewWIvqHfKtJDk8c8tq", "duration_ms": 562000,
+     "artists": [{"name": "Miles Davis", "uri": "spotify:artist:0kbYTNQb4Pb1rPbbaF0pT4"}],
+     "album": {"name": "Kind Of Blue", "uri": "spotify:album:1weenld61qoidwYuZ1GESA", "images": [{"url": "https://i.scdn.co/image/kob640", "width": 640, "height": 640}, {"url": "https://i.scdn.co/image/kob300", "width": 300, "height": 300}]}}
+  ]},
+  "artists": {"items": [
+    {"type": "artist", "name": "Miles Davis", "uri": "spotify:artist:0kbYTNQb4Pb1rPbbaF0pT4", "images": [{"url": "https://i.scdn.co/image/miles", "width": 320}]}
+  ]},
+  "albums": {"items": [
+    {"type": "album", "name": "Kind Of Blue", "uri": "spotify:album:1weenld61qoidwYuZ1GESA", "artists": [{"name": "Miles Davis"}], "images": [{"url": "https://i.scdn.co/image/kob300", "width": 300}]}
+  ]},
+  "playlists": {"items": [
+    null,
+    {"type": "playlist", "name": "Jazz for a Romantic Dinner", "uri": "spotify:playlist:37i9dQZF1DX4WYpdgoIcn6", "owner": {"display_name": "Spotify"}, "images": [{"url": "https://i.scdn.co/image/romjazz", "width": null}]}
+  ]},
+  "shows": {"items": [
+    {"type": "show", "name": "Jazz Talk", "publisher": "Some Network", "uri": "spotify:show:5CfCWKI5pZ28U0uOzXkDHe", "images": [{"url": "https://i.scdn.co/image/show", "width": 300}]}
+  ]},
+  "episodes": {"items": [
+    {"type": "episode", "name": "Episode 12: Bebop", "uri": "spotify:episode:512ojhOuo1ktJprKbVcKyQ", "images": [{"url": "https://i.scdn.co/image/ep12", "width": 300}]}
+  ]},
+  "audiobooks": {"items": [
+    {"type": "audiobook", "name": "Kind of Blue: The Story", "uri": "spotify:audiobook:7iHfbu1YPACw6oZPAFJtqe", "authors": [{"name": "A. Author"}], "images": [{"url": "https://i.scdn.co/image/book", "width": 300}]}
+  ]}
+}

@@ -22,5 +22,9 @@
   "play": "Redă",
   "play_item": "Redă {title}",
   "not_shown": "{n, plural, one {încă # element neafișat} few {încă # elemente neafișate} other {încă # de elemente neafișate}}",
-  "choose_player_to_play": "Alegeți un player în „Redă pe” pentru a reda media."
+  "choose_player_to_play": "Alegeți un player în „Redă pe” pentru a reda media.",
+  "search": "Căutare",
+  "search_placeholder": "Căutați melodii, artiști, albume, playlisturi…",
+  "search_results": "Rezultate pentru „{query}”",
+  "search_empty": "Nu s-a găsit nimic pentru „{query}”."
 }

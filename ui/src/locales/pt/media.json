@@ -22,5 +22,9 @@
   "play": "Reproduzir",
   "play_item": "Reproduzir {title}",
   "not_shown": "{n, plural, one {Mais # item não apresentado} other {Mais # itens não apresentados}}",
-  "choose_player_to_play": "Escolha um leitor em “Reproduzir em” para reproduzir multimédia."
+  "choose_player_to_play": "Escolha um leitor em “Reproduzir em” para reproduzir multimédia.",
+  "search": "Pesquisar",
+  "search_placeholder": "Pesquisar músicas, artistas, álbuns, playlists…",
+  "search_results": "Resultados para «{query}»",
+  "search_empty": "Nada encontrado para «{query}»."
 }

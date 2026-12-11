@@ -60,6 +60,7 @@ pub mod media_player {
     pub const BROWSE_MEDIA: u64 = 131072;
     pub const REPEAT_SET: u64 = 262144;
     pub const GROUPING: u64 = 524288;
+    pub const SEARCH_MEDIA: u64 = 4194304;
 }
 
 pub mod remote {

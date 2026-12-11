@@ -874,5 +874,6 @@
   "flows.jellyfin.pick_user": "媒體庫使用者",
   "flows.jellyfin.pick_user_hint": "已連線到 {server}。請選擇 Alfred 瀏覽和播放其媒體庫的使用者。",
   "flows.jellyfin.pick_user_missing": "請選擇伺服器上的一個使用者",
-  "flows.field.user": "使用者"
+  "flows.field.user": "使用者",
+  "notify.oauth_scope.message": "新功能需要此連線尚未取得的權限。請開啟「設定 → 整合」並按下「重新連線」。"
 }

@@ -22,5 +22,9 @@
   "play": "Odtwórz",
   "play_item": "Odtwórz {title}",
   "not_shown": "{n, plural, one {# element nie jest wyświetlany} few {# elementy nie są wyświetlane} many {# elementów nie jest wyświetlanych} other {# elementu nie wyświetlono}}",
-  "choose_player_to_play": "Wybierz odtwarzacz w polu „Odtwarzaj na”, aby odtworzyć multimedia."
+  "choose_player_to_play": "Wybierz odtwarzacz w polu „Odtwarzaj na”, aby odtworzyć multimedia.",
+  "search": "Szukaj",
+  "search_placeholder": "Szukaj utworów, wykonawców, albumów, playlist…",
+  "search_results": "Wyniki dla „{query}”",
+  "search_empty": "Nic nie znaleziono dla „{query}”."
 }

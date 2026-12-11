@@ -20,8 +20,18 @@
 //!   shuffle_set / repeat_set / select_source (transfer playback) /
 //!   play_media (spotify URIs or open.spotify.com links; `enqueue: add` queues)
 //!   / browse_media (playlists, liked songs, saved albums, recently played,
-//!   top artists / tracks). Playback control needs Spotify Premium (403
+//!   top artists / tracks) / search_media (HA 2025: `/v1/search`, market
+//!   from_token, ≤ 10 per type). Playback control needs Spotify Premium (403
 //!   PREMIUM_REQUIRED is reported as such).
+//! - Domain services: `spotify.play_on` (resolve a Connect device by name,
+//!   Alfred media_player name / alias or room → transfer → volume → play),
+//!   `get_queue`, `skip` (n tracks), `like` / `unlike` (tracks, albums,
+//!   episodes, shows, audiobooks in the library; playlists followed).
+//! - Scopes: library / playlist-modify scopes were added later; older links
+//!   keep working and are asked to Reconnect only when a request is refused
+//!   with "Insufficient client scope".
+//! - Not used (unavailable to new developer apps): recommendations,
+//!   audio-features, related-artists, featured / category playlists.
 
 pub mod api;
 pub mod model;
@@ -51,6 +61,11 @@ const POLL_IDLE: Duration = Duration::from_secs(30);
 const WAKE_DELAY: Duration = Duration::from_millis(1000);
 /// Devices are refreshed every n-th poll (and after source changes).
 const DEVICES_EVERY: u32 = 4;
+/// Search results per type: default / max (Development Mode apps get at most 10).
+const SEARCH_LIMIT: u64 = 5;
+const SEARCH_LIMIT_MAX: u64 = 10;
+/// Internal data key: a non-Spotify media_player the `spotify.*` call targeted.
+const HINT: &str = "_device_entity";
 
 pub struct Spotify;
 
@@ -71,6 +86,11 @@ pub const SCOPES: &[&str] = &[
     "user-read-recently-played",
     "user-top-read",
     "user-read-private",
+    // Added with search / queue / library: links made before ask to Reconnect
+    // only when a request needs them (403 "Insufficient client scope").
+    "user-library-modify",
+    "playlist-modify-public",
+    "playlist-modify-private",
 ];
 
 /// (accounts base, api base). Overridable only in tests.
@@ -382,9 +402,136 @@ impl Player {
                 let node = self.browse(s("media_content_id").as_deref()).await?;
                 return Ok(browse_response(&self.entity_id, &node));
             }
+            "search_media" => return self.search(data).await,
             other => bail!("media_player.{other} is not supported by Spotify"),
         }
         Ok(Value::Null)
+    }
+
+    /// `media_player.search_media` (HA 2025): `/v1/search` across the asked
+    /// types; response `{entity_id: {result: [BrowseMedia…]}}`.
+    async fn search(&self, data: &Map<String, Value>) -> Result<Value> {
+        let query = data.get("search_query").and_then(Value::as_str).map(str::trim).filter(|q| !q.is_empty()).ok_or_else(|| anyhow!("search_query is required"))?;
+        let mut wanted: Vec<String> = vec![];
+        for k in ["media_content_type", "media_filter_classes"] {
+            match data.get(k) {
+                Some(Value::String(x)) => wanted.extend(x.split(',').map(str::to_owned)),
+                Some(Value::Array(a)) => wanted.extend(a.iter().filter_map(Value::as_str).map(str::to_owned)),
+                _ => {}
+            }
+        }
+        let types = model::search_types(&wanted)?;
+        let limit = data.get("limit").and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok())).unwrap_or(SEARCH_LIMIT).clamp(1, SEARCH_LIMIT_MAX);
+        let q: String = query.chars().take(200).collect();
+        let (t, l) = (types.join(","), limit.to_string());
+        let v = self.session.get(&with_query("/v1/search", &[("q", q.as_str()), ("type", t.as_str()), ("market", "from_token"), ("limit", l.as_str())])).await?.unwrap_or_default();
+        Ok(model::search_response(&self.entity_id, &model::search_results(&v, &types), &types))
+    }
+
+    /// `spotify.*` services (see [`register_services`]). `hint`: a non-Spotify
+    /// media_player the call targeted (the speaker to play on).
+    async fn spotify(&self, service: &str, data: &Map<String, Value>, hint: Option<String>) -> Result<Value> {
+        if oauth2::link_state(&self.hub, &self.entry_id) == "reauth_required" {
+            bail!("the Spotify sign-in expired or was revoked: use Reconnect");
+        }
+        let s = |k: &str| data.get(k).and_then(Value::as_str).map(str::trim).filter(|x| !x.is_empty()).map(str::to_owned);
+        let num = |k: &str| data.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse().ok()));
+        let out = match service {
+            "play_on" => {
+                let want = s("device").or(hint).ok_or_else(|| anyhow!("device is required: a speaker, TV or room name (or a media_player entity id)"))?;
+                let volume = num("volume_level").or_else(|| num("volume_pct").map(|p| p / 100.0));
+                let shuffle = data.get("shuffle").and_then(Value::as_bool);
+                self.play_on(&want, s("media_content_id").as_deref(), volume, shuffle).await?
+            }
+            "get_queue" => {
+                let max = num("limit").map(|n| n.clamp(1.0, 50.0) as usize).unwrap_or(10);
+                let v = self.session.get("/v1/me/player/queue").await?.unwrap_or_default();
+                self.per_entity(model::parse_queue(&v, max))
+            }
+            "skip" => {
+                let n = num("count").unwrap_or(1.0).clamp(1.0, 20.0) as usize;
+                for _ in 0..n {
+                    self.cmd(Method::POST, "/v1/me/player/next", &[], None).await?;
+                }
+                self.tweak(|_| {});
+                self.per_entity(json!({ "skipped": n }))
+            }
+            "like" | "unlike" => {
+                let save = service == "like";
+                let uri = match s("media_content_id") {
+                    Some(id) => id,
+                    None => self.current_uri(s("item").as_deref().unwrap_or("track"))?,
+                };
+                let (kind, id) = model::parse_media_id(&uri)?;
+                let (method, path) = model::library_request(&kind, &id, save)?;
+                self.session.request(method, &path, None).await?;
+                self.per_entity(json!({ "uri": format!("spotify:{kind}:{id}"), "saved": save }))
+            }
+            other => bail!("spotify.{other} is not a Spotify service"),
+        };
+        Ok(out)
+    }
+
+    /// `{entity_id: v}` (per-entity responses merge across players).
+    fn per_entity(&self, v: Value) -> Value {
+        let mut m = Map::new();
+        m.insert(self.entity_id.clone(), v);
+        Value::Object(m)
+    }
+
+    /// URI of what is playing: the track / episode, its album, or the playlist it plays from.
+    fn current_uri(&self, item: &str) -> Result<String> {
+        let s = self.snap.lock();
+        let p = s.player.as_ref().ok_or_else(|| anyhow!("nothing is playing on Spotify: pass media_content_id"))?;
+        let uri = match item {
+            "track" | "episode" | "" => p["item"]["uri"].as_str(),
+            "album" => p["item"]["album"]["uri"].as_str(),
+            "playlist" => p["context"]["uri"].as_str().filter(|u| u.contains(":playlist:")),
+            other => bail!("item must be track, album or playlist, not '{other}'"),
+        };
+        uri.map(str::to_owned).ok_or_else(|| anyhow!("nothing to save: no current {item} on Spotify"))
+    }
+
+    /// Transfer playback to the Connect device named `want` (a device, an
+    /// Alfred media_player / alias, or a room) and start `uri` there (resume
+    /// without one), optionally at a volume and with shuffle.
+    async fn play_on(&self, want: &str, uri: Option<&str>, volume: Option<f64>, shuffle: Option<bool>) -> Result<Value> {
+        let body = uri.map(model::parse_media_id).transpose()?.map(|(k, id)| model::play_body(&k, &id));
+        let devices = self.fetch_devices().await?;
+        self.snap.lock().devices = devices.clone();
+        let names = hub_names(&self.hub, want);
+        let dev = match model::resolve_device(&devices, &names) {
+            model::Resolve::Found(d) => d.clone(),
+            model::Resolve::Ambiguous(n) => bail!("'{want}' matches several Spotify Connect devices: {}; say which one", n.join(", ")),
+            model::Resolve::NotFound if devices.is_empty() => bail!("'{want}' is off or not available to Spotify Connect: no Connect device is visible right now (open Spotify on the speaker or wake it)"),
+            model::Resolve::NotFound => {
+                let visible: Vec<&str> = devices.iter().map(|d| d.name.as_str()).collect();
+                bail!("'{want}' is off or not available to Spotify Connect; visible devices: {}", visible.join(", "))
+            }
+        };
+        let q = [("device_id", dev.id.as_str())];
+        if !dev.is_active {
+            self.cmd(Method::PUT, "/v1/me/player", &[], Some(json!({ "device_ids": [dev.id], "play": false }))).await?;
+        }
+        let pct = volume.map(|v| ((v.clamp(0.0, 1.0)) * 100.0).round() as u64).filter(|_| dev.supports_volume);
+        // Volume first so music never starts loud; a device still waking up
+        // may refuse it, then it is set again once playing.
+        let mut volume_pending = false;
+        if let Some(p) = pct {
+            let p = p.to_string();
+            volume_pending = self.cmd(Method::PUT, "/v1/me/player/volume", &[("volume_percent", p.as_str()), q[0]], None).await.is_err();
+        }
+        self.cmd(Method::PUT, "/v1/me/player/play", &q, body).await?;
+        if let (true, Some(p)) = (volume_pending, pct) {
+            let p = p.to_string();
+            self.cmd(Method::PUT, "/v1/me/player/volume", &[("volume_percent", p.as_str()), q[0]], None).await?;
+        }
+        if let Some(on) = shuffle {
+            self.cmd(Method::PUT, "/v1/me/player/shuffle", &[("state", if on { "true" } else { "false" }), q[0]], None).await?;
+        }
+        self.devices_dirty.store(true, Ordering::Relaxed);
+        self.tweak(|_| {});
+        Ok(self.per_entity(json!({ "device": dev.name, "device_id": dev.id, "volume_level": pct.map(|p| p as f64 / 100.0) })))
     }
 
     /// Offset-paged list: up to `max` items.
@@ -461,6 +608,143 @@ impl Player {
     }
 }
 
+/// Names to look a Connect device up by, best first: `want` itself, then
+/// what Alfred knows the speaker as when `want` names a media_player (entity
+/// id, name or alias: its names, device name and room), or the speakers of a
+/// room when `want` names an area (their names, then the room name).
+fn hub_names(hub: &Hub, want: &str) -> Vec<String> {
+    let w = model::norm(want);
+    let mut names = vec![want.to_owned()];
+    let entity_names = |id: &str| -> Vec<String> {
+        let mut v = vec![];
+        if let Some(e) = hub.registry.entity(id) {
+            v.extend(e.name.clone());
+            v.extend(e.aliases.clone());
+            if let Some(d) = e.device_id.as_deref().and_then(|d| hub.registry.device(d)) {
+                v.push(d.name);
+            }
+        }
+        if let Some(st) = hub.states.get(id) {
+            v.push(st.name());
+        }
+        v
+    };
+    let players: Vec<String> = hub
+        .states
+        .all()
+        .into_iter()
+        .map(|s| s.entity_id)
+        .filter(|id| id.starts_with("media_player.") && hub.registry.entity(id).is_none_or(|e| e.platform != DOMAIN))
+        .collect();
+    let area_name = |id: &str| hub.registry.entity_area(id).and_then(|a| hub.registry.area(&a)).map(|a| a.name);
+    for id in &players {
+        let own = entity_names(id);
+        if id == want.trim() || own.iter().any(|n| model::norm(n) == w) {
+            names.extend(own);
+            names.extend(area_name(id));
+        }
+    }
+    for a in hub.registry.areas() {
+        if a.id == want.trim() || model::norm(&a.name) == w {
+            for id in players.iter().filter(|id| hub.registry.entity_area(id).as_deref() == Some(a.id.as_str())) {
+                names.extend(entity_names(id));
+            }
+            names.push(a.name);
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    names.retain(|n| seen.insert(model::norm(n)));
+    names
+}
+
+/// Spotify players (media_player entities of this integration with a live owner).
+fn players(hub: &Hub) -> Vec<String> {
+    let mut v: Vec<String> = hub.registry.entities().into_iter().filter(|e| e.platform == DOMAIN && e.entity_id.starts_with("media_player.") && hub.services.owner(&e.entity_id).is_some()).map(|e| e.entity_id).collect();
+    v.sort();
+    v
+}
+
+/// `spotify.play_on` / `get_queue` / `skip` / `like` / `unlike`: domain
+/// services on a Spotify player (entity_id; optional with a single linked
+/// account). Registered once; handled by whichever entry owns the player.
+fn register_services(hub: &Arc<Hub>) {
+    if hub.services.handler(DOMAIN, "play_on").is_some() {
+        return;
+    }
+    let handler = |service: &'static str| -> crate::core::ServiceFn {
+        Arc::new(move |hub: Arc<Hub>, call: ServiceCall| {
+            Box::pin(async move {
+                let all = players(&hub);
+                let (mine, other): (Vec<String>, Vec<String>) = call.entity_ids.iter().cloned().partition(|id| all.contains(id));
+                // Targeting only other players would let a user who may control
+                // those drive the Spotify account: the Spotify player must be
+                // targeted (or nothing, which the permission gate keeps to
+                // users who may control everything).
+                if mine.is_empty() && !other.is_empty() {
+                    bail!("target the Spotify player (entity_id: {}) and name the speaker in device", if all.is_empty() { "media_player.spotify_…".to_owned() } else { all.join(" / ") });
+                }
+                let targets = match (mine.is_empty(), all.as_slice()) {
+                    (false, _) => mine,
+                    (true, []) => bail!("no Spotify account is linked"),
+                    (true, [one]) => vec![one.clone()],
+                    (true, many) => bail!("several Spotify accounts are linked: pass entity_id ({})", many.join(", ")),
+                };
+                let mut data = call.data.clone();
+                if let Some(o) = other.iter().find(|id| id.starts_with("media_player.")) {
+                    data.insert(HINT.into(), json!(o));
+                }
+                let mut merged = Map::new();
+                for id in targets {
+                    let owner = hub.services.owner(&id).ok_or_else(|| anyhow!("{id} is not loaded"))?;
+                    let sub = ServiceCall { domain: DOMAIN.into(), service: service.into(), entity_ids: vec![id.clone()], data: data.clone(), context: call.context.clone() };
+                    if let Value::Object(o) = owner.handle_service(hub.clone(), sub).await? {
+                        merged.extend(o);
+                    }
+                }
+                Ok(Value::Object(merged))
+            })
+        })
+    };
+    let player = json!({ "description": "Spotify player (media_player.spotify_…); optional with one linked account", "required": false });
+    hub.register_service(
+        DOMAIN,
+        "play_on",
+        "Play on a speaker",
+        "Play Spotify on a named speaker, TV or room: finds the Spotify Connect device (by its name, an Alfred media player's name / alias, or a room), transfers playback there and starts media_content_id (resumes without one). Fails clearly when the speaker is off or not visible to Spotify Connect. Needs Premium.",
+        json!({
+            "entity_id": player,
+            "device": { "description": "Speaker / TV / room name, Connect device id, or a media_player entity id", "required": true, "example": "Kitchen" },
+            "media_content_id": { "description": "spotify: URI or open.spotify.com link from search_media / browse_media; empty = resume", "example": "spotify:playlist:37i9dQZF1DX4WYpdgoIcn6" },
+            "volume_level": { "description": "Start volume 0–1 (set before playback starts)", "example": 0.25 },
+            "shuffle": { "description": "Shuffle on / off", "example": true }
+        }),
+        handler("play_on"),
+    );
+    hub.register_service(
+        DOMAIN,
+        "get_queue",
+        "Get queue",
+        "What is playing and the upcoming tracks (response: {entity_id: {currently_playing, queue: [{title, artist, album, media_content_id, duration}]}})",
+        json!({ "entity_id": player, "limit": { "description": "Upcoming items to return (1–50, default 10)", "example": 10 } }),
+        handler("get_queue"),
+    );
+    hub.register_service(
+        DOMAIN,
+        "skip",
+        "Skip tracks",
+        "Skip ahead n tracks (default 1)",
+        json!({ "entity_id": player, "count": { "description": "Tracks to skip (1–20)", "example": 3 } }),
+        handler("skip"),
+    );
+    let lib = json!({
+        "entity_id": player,
+        "media_content_id": { "description": "spotify: URI or open.spotify.com link (track, album, playlist, episode, podcast, audiobook); empty = what is playing", "required": false },
+        "item": { "description": "Without media_content_id: track (default), album (of the current track) or playlist (the one playing)", "example": "track" }
+    });
+    hub.register_service(DOMAIN, "like", "Like / save", "Like the current track, or save an album / podcast / episode / audiobook to the library, or follow a playlist", lib.clone(), handler("like"));
+    hub.register_service(DOMAIN, "unlike", "Unlike / remove", "Remove a track, album, podcast, episode or audiobook from the library, or unfollow a playlist (default: the current track)", lib, handler("unlike"));
+}
+
 struct Owner(Arc<Player>);
 
 #[async_trait]
@@ -471,6 +755,10 @@ impl EntityOwner for Owner {
     async fn handle_service(&self, _hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
         match call.domain.as_str() {
             "media_player" => self.0.media(&call.service, &call.data).await,
+            DOMAIN => {
+                let hint = call.data.get(HINT).and_then(Value::as_str).map(str::to_owned);
+                self.0.spotify(&call.service, &call.data, hint).await
+            }
             d => bail!("{d}.{} is not supported by Spotify", call.service),
         }
     }
@@ -542,6 +830,7 @@ impl Integration for Spotify {
             wake: Notify::new(),
         });
         ctx.hub.services.set_owner(&entity_id, Arc::new(Owner(player.clone())));
+        register_services(&ctx.hub);
         player.publish();
         ctx.spawn(player.run());
         Ok(())

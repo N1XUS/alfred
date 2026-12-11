@@ -874,5 +874,6 @@
   "flows.jellyfin.pick_user": "Library user",
   "flows.jellyfin.pick_user_hint": "Connected to {server}. Pick the user whose libraries Alfred browses and plays from.",
   "flows.jellyfin.pick_user_missing": "Pick one of the server's users",
-  "flows.field.user": "User"
+  "flows.field.user": "User",
+  "notify.oauth_scope.message": "A new feature needs a permission this link was not granted yet. Open Settings → Integrations and press Reconnect."
 }

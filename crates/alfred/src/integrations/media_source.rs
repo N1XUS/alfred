@@ -499,6 +499,15 @@ pub async fn browse(hub: &Arc<Hub>, entity_id: Option<&str>, id: Option<&str>, c
     }
 }
 
+/// Assistant guidance for music and moods (system prompt of the built-in
+/// assistant and the MCP server instructions). Generic: whichever music
+/// source is set up (Spotify, Plex, Jellyfin, Sonos favorites, local media).
+pub const ASSISTANT_GUIDANCE: &str = "Music: find what to play with media_player.search_media (Spotify) or browse_media and play results by their media_content_id; never invent media ids or spotify: URIs. \
+To play on a named speaker or room with Spotify use spotify.play_on (device = speaker/room name). \
+Moods (romantic, focus, party, relax, sleep…): set the lights to fit (warm and dim for romantic/relax/sleep, bright neutral for focus, colourful for party), \
+search the music source that is set up for a fitting playlist and start it at a low volume (20–30%) on the speaker in that room, \
+then offer to save lights and music as a scene (save_scene; a media player entry {state: playing, media_content_id, source, volume_level} replays it).\n";
+
 /// HA `media_player.browse_media` response shape for owners: `{entity_id: tree}`.
 pub fn browse_response(entity_id: &str, node: &BrowseMedia) -> Value {
     let mut m = Map::new();

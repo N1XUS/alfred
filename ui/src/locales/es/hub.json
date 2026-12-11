@@ -874,5 +874,6 @@
   "flows.jellyfin.pick_user": "Usuario de la biblioteca",
   "flows.jellyfin.pick_user_hint": "Conectado a {server}. Elige el usuario cuyas bibliotecas explora y reproduce Alfred.",
   "flows.jellyfin.pick_user_missing": "Elige uno de los usuarios del servidor",
-  "flows.field.user": "Usuario"
+  "flows.field.user": "Usuario",
+  "notify.oauth_scope.message": "Una función nueva necesita un permiso que esta conexión aún no tiene. Abre Ajustes → Integraciones y pulsa Reconectar."
 }

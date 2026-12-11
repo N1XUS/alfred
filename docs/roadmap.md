@@ -88,7 +88,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 
 ## Stage 2 — popular devices + media + cameras
 - ☑ Wi-Fi lights/plugs: WLED, TP-Link Kasa/Tapo, Yeelight, LIFX, Nanoleaf, Govee LAN, Xiaomi Miio (local protocols, mDNS / passive SSDP discovery, explicit `scan_network`; docs/wifi-devices.md)
-- ☑ Media: Chromecast (cast v2), Sonos (UPnP/SOAP + GENA), DLNA renderer/server, Kodi, Jellyfin/Plex, Spotify (Web API); media sources + browse API (docs/media.md). Apple TV: discovery only (control needs Companion pairing + MRP)
+- ☑ Media: Chromecast (cast v2), Sonos (UPnP/SOAP + GENA), DLNA renderer/server, Kodi, Jellyfin/Plex, Spotify (Web API; search_media, play_on a named speaker/room, queue, like/save; mood guidance for the assistant); media sources + browse API (docs/media.md). Apple TV: discovery only (control needs Companion pairing + MRP)
 - ✅ Cameras: ONVIF, RTSP, snapshots, go2rtc/WebRTC live view, Frigate events (docs/cameras.md)
 - ✅ Bluetooth LE: BTHome, Xiaomi (+ATC/pvvx), Govee, SwitchBot, iBeacon, Inkbird, ThermoBeacon passive sensors; Linux adapter (kernel mgmt API) + ESPHome BT proxies; diagnostic panel under Advanced (docs/bluetooth.md). GATT control (SwitchBot Bot/Curtain) not done
 - ◐ TV extras: ☑ webOS `notify.<tv>`, app/channel browser, media URLs via browser, TTS via the TV's DLNA renderer; ☐ Samsung SmartThings, Samsung notify

@@ -22,5 +22,9 @@
   "play": "Reproducir",
   "play_item": "Reproducir {title}",
   "not_shown": "{n, plural, one {# elemento más no mostrado} other {# elementos más no mostrados}}",
-  "choose_player_to_play": "Elige un reproductor en «Reproducir en» para reproducir contenido."
+  "choose_player_to_play": "Elige un reproductor en «Reproducir en» para reproducir contenido.",
+  "search": "Buscar",
+  "search_placeholder": "Buscar canciones, artistas, álbumes, listas…",
+  "search_results": "Resultados de «{query}»",
+  "search_empty": "No se encontró nada para «{query}»."
 }

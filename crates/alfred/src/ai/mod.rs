@@ -653,6 +653,10 @@ impl Assistant {
                 s.push_str("- Sensitive actions (locks, alarm panels, opening covers/valves/garage doors, notifications, deleting automations, removing integrations, tokens, restart) return confirmation_required. Then ask the user to confirm in one short sentence. Only after they explicitly say yes in their next message, call confirm_action with the confirm_token. They can also tap Approve in the app. Never confirm on your own.\n");
             }
         }
+        if control {
+            s.push_str("- ");
+            s.push_str(crate::integrations::media_source::ASSISTANT_GUIDANCE);
+        }
         s.push_str("- Replies appear in a small floating chat panel: keep them to one to three short sentences, no tables, no long lists, no markdown headings. The app shows tool results (changed devices, saved automations, confirmations) as chips, so do not repeat raw data.\n");
         if !c.system_prompt_extra.is_empty() {
             s.push_str("\nHousehold notes from the owner:\n");

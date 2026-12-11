@@ -1,6 +1,7 @@
 //! Spotify Web API client: bearer requests with refresh-on-401 (tokens from
 //! the generic OAuth2 session), error mapping (429 Retry-After, 403
-//! PREMIUM_REQUIRED, 404 NO_ACTIVE_DEVICE).
+//! PREMIUM_REQUIRED, 404 NO_ACTIVE_DEVICE, 403 "Insufficient client scope" →
+//! the entry is marked `reauth_required`).
 //!
 //! Tokens never appear in errors or logs: errors carry only the HTTP status
 //! and Spotify's (truncated) error message / reason.
@@ -20,6 +21,9 @@ pub enum SpotifyError {
     PremiumRequired,
     NoActiveDevice,
     Unauthorized,
+    /// The link lacks a scope this request needs (linked before the scope was
+    /// added): the user must Reconnect to grant it.
+    InsufficientScope,
     Http(u16, String),
 }
 
@@ -30,6 +34,7 @@ impl std::fmt::Display for SpotifyError {
             Self::PremiumRequired => write!(f, "Spotify Premium is required to control playback"),
             Self::NoActiveDevice => write!(f, "no active Spotify device: start Spotify on a device or pick one as source"),
             Self::Unauthorized => write!(f, "Spotify rejected the access token"),
+            Self::InsufficientScope => write!(f, "this Spotify link was made before this feature existed and lacks the permission it needs: use Reconnect on the Spotify integration to grant it"),
             Self::Http(s, m) => write!(f, "Spotify API error {s}: {m}"),
         }
     }
@@ -53,6 +58,7 @@ pub fn map_api_error(status: u16, retry_after: Option<&str>, body: &str) -> Spot
     let msg = err["message"].as_str().or_else(|| err.as_str()).unwrap_or_default();
     match status {
         429 => SpotifyError::RateLimited(Duration::from_secs(retry_after.and_then(|r| r.trim().parse::<u64>().ok()).unwrap_or(5).clamp(1, 3600))),
+        401 | 403 if msg.to_ascii_lowercase().contains("insufficient client scope") => SpotifyError::InsufficientScope,
         401 => SpotifyError::Unauthorized,
         403 if reason == "PREMIUM_REQUIRED" || msg.to_ascii_lowercase().contains("premium required") => SpotifyError::PremiumRequired,
         404 if reason == "NO_ACTIVE_DEVICE" => SpotifyError::NoActiveDevice,
@@ -131,7 +137,12 @@ impl Session {
             let method = method.clone();
             async move { Ok(self.client.call(&tok, method, path, body).await) }
         };
-        self.auth.with_retry(send, |r| matches!(r, Err(e) if spotify_error(e) == Some(&SpotifyError::Unauthorized))).await?
+        let r = self.auth.with_retry(send, |r| matches!(r, Err(e) if spotify_error(e) == Some(&SpotifyError::Unauthorized))).await?;
+        if matches!(&r, Err(e) if spotify_error(e) == Some(&SpotifyError::InsufficientScope)) {
+            // Only now, when a request actually needs a newer scope: ask to Reconnect.
+            self.auth.require_reauth(crate::i18n::Msg::new("notify.oauth_scope.message"));
+        }
+        r
     }
 
     pub async fn get(&self, path: &str) -> Result<Option<Value>> {

@@ -874,5 +874,6 @@
   "flows.jellyfin.pick_user": "ライブラリのユーザー",
   "flows.jellyfin.pick_user_hint": "{server} に接続しました。Alfred がライブラリを閲覧・再生するユーザーを選んでください。",
   "flows.jellyfin.pick_user_missing": "サーバーのユーザーを 1 人選んでください",
-  "flows.field.user": "ユーザー"
+  "flows.field.user": "ユーザー",
+  "notify.oauth_scope.message": "新しい機能に、この接続にまだ許可されていない権限が必要です。設定 → 連携 を開き、「再接続」を押してください。"
 }

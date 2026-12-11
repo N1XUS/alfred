@@ -173,6 +173,7 @@ export const MEDIA = {
   SELECT_SOUND_MODE: 65536,
   BROWSE_MEDIA: 131072,
   GROUPING: 524288,
+  SEARCH_MEDIA: 4194304,
 };
 /** Without feature info, assume the basic set (play/pause, tracks, volume): the previous UI behaviour. */
 export function mediaSupports(st: State | undefined, name: string, bit: number): boolean {
@@ -181,6 +182,7 @@ export function mediaSupports(st: State | undefined, name: string, bit: number):
 // Strict checks (missing info = unsupported) for the media browser and seeking.
 export const canPlayMedia = (st: State | undefined) => feature(st, "play_media", MEDIA.PLAY_MEDIA);
 export const canBrowseMedia = (st: State | undefined) => feature(st, "browse_media", MEDIA.BROWSE_MEDIA);
+export const canSearchMedia = (st: State | undefined) => feature(st, "search_media", MEDIA.SEARCH_MEDIA);
 export const canSeek = (st: State | undefined) => feature(st, "seek", MEDIA.SEEK);
 export const mediaSources = (st: State | undefined) => list(attr(st).source_list);
 

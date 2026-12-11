@@ -874,5 +874,6 @@
   "flows.jellyfin.pick_user": "लाइब्रेरी उपयोगकर्ता",
   "flows.jellyfin.pick_user_hint": "{server} से कनेक्ट हो गया। वह उपयोगकर्ता चुनें जिसकी लाइब्रेरी Alfred ब्राउज़ और प्ले करे।",
   "flows.jellyfin.pick_user_missing": "सर्वर के उपयोगकर्ताओं में से एक चुनें",
-  "flows.field.user": "उपयोगकर्ता"
+  "flows.field.user": "उपयोगकर्ता",
+  "notify.oauth_scope.message": "एक नई सुविधा को ऐसी अनुमति चाहिए जो इस कनेक्शन को अभी नहीं मिली है। सेटिंग्स → इंटीग्रेशन खोलें और फिर से कनेक्ट करें दबाएँ।"
 }

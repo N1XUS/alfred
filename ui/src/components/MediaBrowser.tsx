@@ -2,10 +2,12 @@
 // Media browser: navigates `api/media_source/browse` trees (breadcrumbs = the stack of opened nodes) and plays items
 // on a chosen media_player ("Play on…": players with PLAY_MEDIA). The library is either the media sources (no entity:
 // local folders, TTS cache, DLNA, Jellyfin / Plex) or the target player's own library (Kodi, Spotify, Sonos favorites…).
+// Players with SEARCH_MEDIA (Spotify) get a search box: `media_player.search_media` results open as a node on the stack.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
+import { SearchField } from "@rivetjs/ui/search-field";
 import { Pick } from "./Pick.tsx";
 import { Spinner } from "@rivetjs/ui/spinner";
 import { toast } from "@rivetjs/ui/toast";
@@ -34,14 +36,14 @@ import {
   User,
   Video,
 } from "lucide";
-import { errorMessage } from "../api/client.ts";
+import { api, errorMessage } from "../api/client.ts";
 import { mediaApi, mediaUrl, type BrowseMedia } from "../api/media.ts";
-import { canBrowseMedia, canPlayMedia } from "../widgets/caps.ts";
+import { canBrowseMedia, canPlayMedia, canSearchMedia } from "../widgets/caps.ts";
 import { callService, entityName } from "../api/store.ts";
 import { entity, entityIds } from "../api/ws.ts";
 import type { IconData } from "../lib/icons.ts";
 import { t } from "../lib/i18n.ts";
-import { Empty, FIELD, LoadError } from "./common.tsx";
+import { Empty, FIELD, FIELD_CLASS, LoadError } from "./common.tsx";
 import { Tip } from "./Tip.tsx";
 
 const CLASS_ICON: Record<string, IconData> = {
@@ -71,6 +73,10 @@ const mediaClassIcon = (cls: string | null | undefined): IconData => CLASS_ICON[
 /** Children classes shown as a list by default (long, text-first entries). */
 const LIST_CLASSES = new Set(["track", "episode", "channel", "podcast", "url"]);
 
+/** Synthetic node holding search results (never sent to the browse API). */
+const SEARCH_TYPE = "alfred_search";
+const isSearch = (n: BrowseMedia | undefined) => n?.media_content_type === SEARCH_TYPE;
+
 const itemKey = (n: BrowseMedia) => `${n.media_content_type}|${n.media_content_id}|${n.title}`;
 
 type View = "auto" | "grid" | "list";
@@ -89,6 +95,8 @@ export function MediaBrowser(props: { target?: string; class?: string }) {
   const library = signal<string>(props.target && canBrowseMedia(entity(props.target)()) ? "player" : "sources");
   const targetBrowses = computed(() => !!target() && canBrowseMedia(entity(target())()));
   const browseEntity = computed(() => (library() === "player" && targetBrowses() ? target() : ""));
+  const searchable = computed(() => !!browseEntity() && canSearchMedia(entity(browseEntity())()));
+  const query = signal("");
 
   const stack = signal<BrowseMedia[]>([]);
   const loading = signal(false);
@@ -120,8 +128,41 @@ export function MediaBrowser(props: { target?: string; class?: string }) {
     }
   }
 
+  /** `media_player.search_media` on the browsed player; results replace an open search node, else stack on top. */
+  async function search(q: string) {
+    const text = q.trim();
+    const player = browseEntity();
+    if (!text || !player) return;
+    const id = ++seq;
+    loading.set(true);
+    error.set("");
+    try {
+      const res = await api.callService("media_player", "search_media", { entity_id: player, search_query: text });
+      if (id !== seq) return;
+      const out = (res?.response as Record<string, { result?: BrowseMedia[] }> | null)?.[player]?.result ?? [];
+      const node: BrowseMedia = {
+        title: t("media.search_results", { query: text }),
+        media_class: "directory",
+        media_content_id: text,
+        media_content_type: SEARCH_TYPE,
+        can_play: false,
+        can_expand: true,
+        children: out,
+        not_shown: 0,
+      };
+      const s = stack();
+      stack.set([...(isSearch(s[s.length - 1]) ? s.slice(0, -1) : s), node]);
+    } catch (err) {
+      if (id !== seq) return;
+      error.set(errorMessage(err));
+    } finally {
+      if (id === seq) loading.set(false);
+    }
+  }
+
   function reload() {
     const s = stack();
+    if (isSearch(s[s.length - 1])) return void search(s[s.length - 1].media_content_id);
     if (s.length <= 1) return void open(null);
     const top = s[s.length - 1];
     stack.set(s.slice(0, -1));
@@ -213,6 +254,21 @@ export function MediaBrowser(props: { target?: string; class?: string }) {
         </div>
       </div>
 
+      {searchable() && (
+        <SearchField
+          class={`${FIELD_CLASS.searchField} w-full`}
+          value={query}
+          aria-label={t("media.search")}
+          onSubmit={(q: string) => void search(q)}
+        >
+          <SearchField.Group>
+            <SearchField.SearchIcon />
+            <SearchField.Input placeholder={t("media.search_placeholder")} />
+            <SearchField.ClearButton />
+          </SearchField.Group>
+        </SearchField>
+      )}
+
       <nav aria-label={t("media.path")} class="flex min-h-8 flex-wrap items-center gap-0.5 text-sm">
         <For each={stack} by={(n) => itemKey(n)}>
           {(node, i) => (
@@ -262,7 +318,11 @@ export function MediaBrowser(props: { target?: string; class?: string }) {
             <span>{t("media.loading")}</span>
           </div>
         ) : current() && !children().length && !loading() ? (
-          <Empty icon={FolderOpen} title={t("media.empty_title")} description={t("media.empty_hint")} />
+          isSearch(current()) ? (
+            <Empty icon={FolderOpen} title={t("media.empty_title")} description={t("media.search_empty", { query: current()?.media_content_id ?? "" })} />
+          ) : (
+            <Empty icon={FolderOpen} title={t("media.empty_title")} description={t("media.empty_hint")} />
+          )
         ) : asList() ? (
           <ul class="flex flex-col divide-y divide-separator">
             <For each={children} by={itemKey}>

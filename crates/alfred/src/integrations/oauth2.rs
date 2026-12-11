@@ -704,13 +704,26 @@ impl Session {
         }
     }
 
-    fn mark_reauth(&self, mut t: Token) {
+    /// Ask the user to Reconnect although the token still works (e.g. the
+    /// provider refused a request for a scope the link was not granted):
+    /// marks the entry `reauth_required` once and posts `message` (a `hub` key).
+    pub fn require_reauth(&self, message: crate::i18n::Msg) {
+        if let Some(t) = token(&self.hub, &self.entry_id).filter(|t| !t.reauth) {
+            self.mark_reauth_with(t, message);
+        }
+    }
+
+    fn mark_reauth(&self, t: Token) {
+        self.mark_reauth_with(t, crate::i18n::Msg::new("notify.oauth_expired.message"));
+    }
+
+    fn mark_reauth_with(&self, mut t: Token, message: crate::i18n::Msg) {
         t.reauth = true;
         let _ = store_token(&self.hub, &self.entry_id, &t);
         let stored = |prefix: &str| self.hub.storage.get::<ConfigEntry>(&format!("{prefix}{}", self.entry_id)).ok().flatten();
         let title = stored("config_entries/").or_else(|| stored("plugin_entries/")).map(|e| e.title).unwrap_or_else(|| self.domain.clone());
         tracing::warn!("oauth2 {}: entry {} needs reauthorization", self.domain, self.entry_id);
-        self.hub.notify_msg(crate::i18n::Msg::new("notify.reauth.title").p("title", title), crate::i18n::Msg::new("notify.oauth_expired.message"));
+        self.hub.notify_msg(crate::i18n::Msg::new("notify.reauth.title").p("title", title), message);
     }
 }
 

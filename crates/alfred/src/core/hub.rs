@@ -574,7 +574,7 @@ impl Hub {
 
     fn result(&self, domain: &str, service: &str, entity_ids: &[String], context: &Context, response: Value) -> CallResult {
         // Reads (get_forecasts, get_events …) are not commands.
-        if !service.starts_with("get_") && !entity_ids.is_empty() {
+        if !service.starts_with("get_") && !matches!(service, "browse_media" | "search_media") && !entity_ids.is_empty() {
             let now = Utc::now();
             let mut c = self.commands.write();
             for id in entity_ids {

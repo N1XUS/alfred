@@ -22,5 +22,9 @@
   "play": "播放",
   "play_item": "播放 {title}",
   "not_shown": "{n, plural, other {還有 # 個項目未顯示}}",
-  "choose_player_to_play": "在「播放到」中選擇播放器以播放媒體。"
+  "choose_player_to_play": "在「播放到」中選擇播放器以播放媒體。",
+  "search": "搜尋",
+  "search_placeholder": "搜尋歌曲、藝人、專輯、播放清單…",
+  "search_results": "「{query}」的搜尋結果",
+  "search_empty": "找不到與「{query}」相關的內容。"
 }

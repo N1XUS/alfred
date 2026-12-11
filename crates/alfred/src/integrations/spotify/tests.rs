@@ -19,6 +19,9 @@ const E401: &str = include_str!("fixtures/error_401.json");
 const E403: &str = include_str!("fixtures/error_403_premium.json");
 const E404: &str = include_str!("fixtures/error_404_no_device.json");
 const E429: &str = include_str!("fixtures/error_429.json");
+const E403_SCOPE: &str = include_str!("fixtures/error_403_scope.json");
+const SEARCH: &str = include_str!("fixtures/search.json");
+const QUEUE: &str = include_str!("fixtures/queue.json");
 
 fn j(s: &str) -> Value {
     serde_json::from_str(s).unwrap()
@@ -174,6 +177,8 @@ struct Fake {
     fail_next_401: AtomicBool,
     premium: AtomicBool,
     rate_limit_once: AtomicBool,
+    /// Library writes answer 403 "Insufficient client scope" (a link made before the scope was added).
+    no_library_scope: AtomicBool,
 }
 
 fn json_resp(status: u16, body: &str) -> Response {
@@ -222,6 +227,18 @@ fn handle(f: &Fake, method: HMethod, uri: Uri, headers: HeaderMap, body: String)
         ("GET", "/v1/me/playlists") => json_resp(200, PLAYLISTS),
         ("GET", "/v1/playlists/37i9dQZF1DXcBWIGoYBM5M") => json_resp(200, r#"{"name":"Today's Top Hits","uri":"spotify:playlist:37i9dQZF1DXcBWIGoYBM5M","images":[{"url":"https://i.scdn.co/image/pl1"}]}"#),
         ("GET", "/v1/playlists/37i9dQZF1DXcBWIGoYBM5M/tracks") => json_resp(200, PLAYLIST_TRACKS),
+        ("GET", "/v1/search") => {
+            f.log.lock().push(format!("GET {pq}"));
+            json_resp(200, SEARCH)
+        }
+        ("GET", "/v1/me/player/queue") => json_resp(200, QUEUE),
+        (m @ ("PUT" | "DELETE"), p) if p.starts_with("/v1/me/tracks") || p.starts_with("/v1/me/albums") || p.starts_with("/v1/me/episodes") || (p.starts_with("/v1/playlists/") && p.ends_with("/followers")) => {
+            f.log.lock().push(format!("{m} {pq}"));
+            if f.no_library_scope.load(Ordering::SeqCst) {
+                return json_resp(403, E403_SCOPE);
+            }
+            StatusCode::OK.into_response()
+        }
         (m @ ("PUT" | "POST"), p) if p.starts_with("/v1/me/player") => {
             f.log.lock().push(format!("{m} {pq} {body}").trim_end().to_owned());
             if f.premium.load(Ordering::SeqCst) {
@@ -533,4 +550,286 @@ fn schema_has_no_credentials() {
     for k in ["refresh_token", "client_id", "client_secret", "authorization_response", "redirect_uri"] {
         assert!(s["properties"].get(k).is_none(), "{k}: credentials live in the OAuth2 stores");
     }
+}
+
+// ---------------------------------------------------------------- search, play_on, queue, library
+
+#[test]
+fn search_types_from_ha_types_and_classes() {
+    let v = |x: &[&str]| x.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    assert_eq!(search_types(&[]).unwrap(), DEFAULT_SEARCH_TYPES);
+    assert_eq!(search_types(&v(&["playlist"])).unwrap(), ["playlist"]);
+    assert_eq!(search_types(&v(&["podcast", "episode", "track"])).unwrap(), ["track", "show", "episode"], "Spotify order, HA podcast = show");
+    assert_eq!(search_types(&v(&["music", "playlist"])).unwrap(), ["track", "artist", "album", "playlist"]);
+    assert_eq!(search_types(&v(&["book", "spotify://artist"])).unwrap(), ["artist", "audiobook"]);
+    assert!(search_types(&v(&["movie"])).is_err());
+}
+
+#[test]
+fn search_results_per_type() {
+    let all = search_results(&j(SEARCH), SEARCH_TYPES);
+    let got: Vec<(&str, &str, &str, bool, bool)> = all.iter().map(|b| (b.media_class.as_str(), b.media_content_type.as_str(), b.media_content_id.as_str(), b.can_play, b.can_expand)).collect();
+    assert_eq!(
+        got,
+        [
+            ("track", "track", "spotify:track:4vLYewWIvqHfKtJDk8c8tq", true, false),
+            ("artist", "artist", "spotify:artist:0kbYTNQb4Pb1rPbbaF0pT4", true, true),
+            ("album", "album", "spotify:album:1weenld61qoidwYuZ1GESA", true, true),
+            ("playlist", "playlist", "spotify:playlist:37i9dQZF1DX4WYpdgoIcn6", true, true),
+            ("podcast", "podcast", "spotify:show:5CfCWKI5pZ28U0uOzXkDHe", true, false),
+            ("episode", "episode", "spotify:episode:512ojhOuo1ktJprKbVcKyQ", true, false),
+            ("podcast", "audiobook", "spotify:audiobook:7iHfbu1YPACw6oZPAFJtqe", true, false),
+        ],
+        "null playlist entries skipped"
+    );
+    assert_eq!(all[0].title, "So What – Miles Davis");
+    assert_eq!(all[0].thumbnail.as_deref(), Some("https://i.scdn.co/image/kob300"));
+    assert_eq!(all[3].title, "Jazz for a Romantic Dinner");
+    assert_eq!(all[4].title, "Jazz Talk – Some Network");
+    assert_eq!(all[6].title, "Kind of Blue: The Story – A. Author");
+    // Only the asked types are read.
+    assert_eq!(search_results(&j(SEARCH), &["playlist"]).len(), 1);
+    // Audiobooks play as a context.
+    assert_eq!(parse_media_id("spotify:audiobook:7iHfbu1YPACw6oZPAFJtqe").unwrap().0, "audiobook");
+    assert_eq!(play_body("audiobook", "x"), json!({"context_uri": "spotify:audiobook:x"}));
+
+    let r = search_response("media_player.spotify_jane", &search_results(&j(SEARCH), &["playlist"]), &["playlist"]);
+    let one = &r["media_player.spotify_jane"];
+    assert_eq!(one["result_media_class"], "playlist");
+    let item = &one["result"][0];
+    assert_eq!(item["media_content_id"], "spotify:playlist:37i9dQZF1DX4WYpdgoIcn6");
+    assert_eq!(item["title"], "Jazz for a Romantic Dinner");
+    assert_eq!(item["thumbnail"], "https://i.scdn.co/image/romjazz");
+    assert_eq!(item["can_play"], true);
+    assert_eq!(search_response("x", &[], &["track", "album"])["x"]["result_media_class"], Value::Null);
+}
+
+#[test]
+fn queue_parsing() {
+    let q = parse_queue(&j(QUEUE), 10);
+    assert_eq!(q["currently_playing"]["title"], "Bohemian Rhapsody");
+    let items = q["queue"].as_array().unwrap();
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[0]["artist"], "Queen, David Bowie");
+    assert_eq!(items[0]["album"], "Hot Space");
+    assert_eq!(items[0]["duration"], 248.0);
+    assert_eq!(items[0]["media_content_id"], "spotify:track:2fuCquhmrzHpu5xcA1ci9x");
+    assert_eq!(items[1]["media_content_type"], "episode");
+    assert_eq!(items[1]["artist"], "Jazz Talk");
+    assert_eq!(items[1]["thumbnail"], "https://i.scdn.co/image/show");
+    assert_eq!(items[2]["thumbnail"], Value::Null);
+    assert_eq!(parse_queue(&j(QUEUE), 1)["queue"].as_array().unwrap().len(), 1);
+    assert_eq!(parse_queue(&json!({}), 5), json!({"currently_playing": null, "queue": []}));
+}
+
+#[test]
+fn library_requests() {
+    let r = |k: &str, save: bool| library_request(k, "abc", save).map(|(m, p)| format!("{m} {p}"));
+    assert_eq!(r("track", true).unwrap(), "PUT /v1/me/tracks?ids=abc");
+    assert_eq!(r("track", false).unwrap(), "DELETE /v1/me/tracks?ids=abc");
+    assert_eq!(r("album", true).unwrap(), "PUT /v1/me/albums?ids=abc");
+    assert_eq!(r("show", true).unwrap(), "PUT /v1/me/shows?ids=abc");
+    assert_eq!(r("playlist", true).unwrap(), "PUT /v1/playlists/abc/followers");
+    assert_eq!(r("playlist", false).unwrap(), "DELETE /v1/playlists/abc/followers");
+    assert!(r("artist", true).is_err());
+}
+
+#[test]
+fn connect_device_resolution() {
+    let devs = parse_devices(&j(DEVICES));
+    let n = |x: &[&str]| x.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    let found = |names: &[&str]| match resolve_device(&devs, &n(names)) {
+        Resolve::Found(d) => d.id.clone(),
+        other => panic!("{names:?}: {other:?}"),
+    };
+    assert_eq!(found(&["living room tv"]), "dev-living", "name, any case");
+    assert_eq!(found(&["Living-Room TV"]), "dev-living", "punctuation ignored");
+    assert_eq!(found(&["dev-kitchen"]), "dev-kitchen", "device id");
+    assert_eq!(found(&["Kitchen"]), "dev-kitchen", "room name inside the device name");
+    assert_eq!(found(&["telly", "Living Room TV", "Lounge"]), "dev-living", "Alfred's name for the speaker");
+    assert_eq!(found(&["the kitchen speaker please", "Kitchen"]), "dev-kitchen", "falls through to the next name");
+    assert_eq!(resolve_device(&devs, &n(&["Bedroom"])), Resolve::NotFound);
+    assert_eq!(resolve_device(&devs, &n(&["kit"])), Resolve::NotFound, "whole words only");
+    let two = vec![Device { id: "a".into(), name: "Living Room TV".into(), ..Default::default() }, Device { id: "b".into(), name: "Living Room Sonos".into(), ..Default::default() }];
+    assert_eq!(resolve_device(&two, &n(&["living room"])), Resolve::Ambiguous(vec!["Living Room TV".into(), "Living Room Sonos".into()]));
+    assert!(matches!(resolve_device(&two, &n(&["living room", "Living Room Sonos"])), Resolve::Found(d) if d.id == "b"), "a later, exact name settles it");
+}
+
+#[test]
+fn scope_error_maps() {
+    assert_eq!(map_api_error(403, None, E403_SCOPE), SpotifyError::InsufficientScope);
+    assert!(SpotifyError::InsufficientScope.to_string().contains("Reconnect"));
+    for s in ["user-library-modify", "playlist-modify-public", "playlist-modify-private"] {
+        assert!(SCOPES.contains(&s), "{s}");
+    }
+}
+
+/// A linked account on the fake Web API (new-style link); returns the player id.
+async fn linked(hub: &Arc<Hub>, base: &str, fake: &Fake) -> (Arc<IntegrationManager>, String) {
+    let mgr = IntegrationManager::new(hub.clone());
+    oauth2::set_credential(hub, DOMAIN, &oauth2::AppCredential { client_id: "abc123".into(), client_secret: String::new() }).unwrap();
+    *fake.valid_refresh.lock() = "rt-1".into();
+    let exp = chrono::Utc::now().timestamp() + 3600;
+    oauth2::store_token(hub, "sp1", &oauth2::Token { access_token: "at-1".into(), refresh_token: Some("rt-1".into()), expires_at: exp, ..Default::default() }).unwrap();
+    mgr.create_entry_with_id("sp1", DOMAIN, "Spotify", options(base)).await.unwrap();
+    let id = "media_player.spotify_jane_doe".to_owned();
+    wait_state(hub, &id, "playing").await;
+    (mgr, id)
+}
+
+async fn svc(hub: &Arc<Hub>, domain: &str, service: &str, data: Value) -> Result<Value> {
+    Ok(hub.call_service(domain, service, crate::core::Target::default(), data.as_object().cloned().unwrap_or_default(), Context::new()).await?.response)
+}
+
+fn commands(fake: &Fake, from: usize) -> Vec<String> {
+    fake.log.lock()[from..].iter().filter(|l| ["PUT", "POST", "DELETE"].iter().any(|m| l.starts_with(m))).cloned().collect()
+}
+
+#[tokio::test]
+async fn e2e_search_media() {
+    let (fake, base) = fake_spotify().await;
+    let (hub, _d) = test_hub();
+    let (_mgr, id) = linked(&hub, &base, &fake).await;
+    let st = hub.states.get(&id).unwrap();
+    assert_ne!(st.attributes["supported_features"].as_u64().unwrap() & crate::core::features::media_player::SEARCH_MEDIA, 0);
+
+    let r = svc(&hub, "media_player", "search_media", json!({"entity_id": id, "search_query": "romantic jazz", "media_filter_classes": ["playlist"], "limit": 50})).await.unwrap();
+    let res = r[&id]["result"].as_array().unwrap();
+    assert_eq!(res.len(), 1);
+    assert_eq!(res[0]["media_content_id"], "spotify:playlist:37i9dQZF1DX4WYpdgoIcn6");
+    assert_eq!(res[0]["can_play"], true);
+    let q = fake.log.lock().iter().rev().find(|l| l.starts_with("GET /v1/search")).cloned().unwrap();
+    let u = url::Url::parse(&format!("http://x{}", q.trim_start_matches("GET "))).unwrap();
+    let qp: std::collections::HashMap<String, String> = u.query_pairs().into_owned().collect();
+    assert_eq!((qp["q"].as_str(), qp["type"].as_str(), qp["market"].as_str(), qp["limit"].as_str()), ("romantic jazz", "playlist", "from_token", "10"), "limit capped");
+
+    // Default types; a type string; errors.
+    let r = svc(&hub, "media_player", "search_media", json!({"entity_id": id, "search_query": "miles"})).await.unwrap();
+    assert_eq!(r[&id]["result"].as_array().unwrap().len(), 4, "track, album, artist, playlist");
+    let r = svc(&hub, "media_player", "search_media", json!({"entity_id": id, "search_query": "jazz", "media_content_type": "podcast"})).await.unwrap();
+    assert_eq!(r[&id]["result"][0]["media_content_id"], "spotify:show:5CfCWKI5pZ28U0uOzXkDHe");
+    assert!(svc(&hub, "media_player", "search_media", json!({"entity_id": id})).await.unwrap_err().to_string().contains("search_query"));
+
+    // Described for the assistant (list_services) with its response.
+    let d = hub.describe_services();
+    let s = d.iter().find(|x| x.domain == "media_player" && x.service == "search_media").unwrap();
+    assert!(s.description.contains("media_content_id") && s.fields.contains_key("search_query"));
+    for svc in ["play_on", "get_queue", "skip", "like", "unlike"] {
+        assert!(d.iter().any(|x| x.domain == DOMAIN && x.service == svc), "{svc}");
+    }
+    // Searching is not a command (no "who changed it" attribution).
+    assert!(hub.last_command(&id).is_none_or(|c| c.service != "media_player.search_media"));
+}
+
+#[tokio::test]
+async fn e2e_play_on_named_speaker() {
+    let (fake, base) = fake_spotify().await;
+    let (hub, _d) = test_hub();
+    let (_mgr, id) = linked(&hub, &base, &fake).await;
+    // Alfred knows the TV as "telly" (a cast media_player in the Lounge).
+    let tv = hub.register_entity("cast", Some("tv1"), "media_player", "Living Room TV", None, Some("Lounge"), None);
+    hub.registry.update_entity(&tv, |e| e.aliases = vec!["Telly".into()]);
+    hub.set_state(&tv, "idle", Attributes::new(), Context::new());
+
+    // By alias: transfer (the TV is not active) → volume → play.
+    let n = fake.log.lock().len();
+    let r = svc(&hub, DOMAIN, "play_on", json!({"device": "telly", "media_content_id": "spotify:playlist:37i9dQZF1DX4WYpdgoIcn6", "volume_level": 0.25})).await.unwrap();
+    assert_eq!(r[&id]["device"], "Living Room TV");
+    assert_eq!(r[&id]["volume_level"], 0.25);
+    assert_eq!(
+        commands(&fake, n),
+        [
+            r#"PUT /v1/me/player {"device_ids":["dev-living"],"play":false}"#,
+            "PUT /v1/me/player/volume?volume_percent=25&device_id=dev-living",
+            r#"PUT /v1/me/player/play?device_id=dev-living {"context_uri":"spotify:playlist:37i9dQZF1DX4WYpdgoIcn6"}"#,
+        ]
+    );
+
+    // By room (area): the Lounge's TV. The active kitchen speaker needs no transfer.
+    let n = fake.log.lock().len();
+    let r = svc(&hub, DOMAIN, "play_on", json!({"entity_id": id, "device": "lounge", "media_content_id": "spotify:track:4u7EnebtmKWzUH433cf5Qv"})).await.unwrap();
+    assert_eq!(r[&id]["device"], "Living Room TV");
+    let n2 = fake.log.lock().len();
+    svc(&hub, DOMAIN, "play_on", json!({"device": "Kitchen", "shuffle": true})).await.unwrap();
+    let all = commands(&fake, n);
+    assert_eq!(all[1], r#"PUT /v1/me/player/play?device_id=dev-living {"uris":["spotify:track:4u7EnebtmKWzUH433cf5Qv"]}"#);
+    assert_eq!(commands(&fake, n2), ["PUT /v1/me/player/play?device_id=dev-kitchen", "PUT /v1/me/player/shuffle?state=true&device_id=dev-kitchen"], "resume, no transfer");
+
+    // Not visible to Spotify Connect.
+    let e = svc(&hub, DOMAIN, "play_on", json!({"device": "Bedroom", "media_content_id": "spotify:track:4u7EnebtmKWzUH433cf5Qv"})).await.unwrap_err().to_string();
+    assert!(e.contains("off or not available to Spotify Connect") && e.contains("Kitchen Speaker, Living Room TV"), "{e}");
+    assert!(svc(&hub, DOMAIN, "play_on", json!({})).await.unwrap_err().to_string().contains("device is required"));
+    assert!(svc(&hub, DOMAIN, "play_on", json!({"device": "Kitchen", "media_content_id": "spotify:track:../x"})).await.is_err());
+    // Targeting only another player is refused (it would bypass the permission gate).
+    assert!(svc(&hub, DOMAIN, "play_on", json!({"entity_id": tv, "device": "Kitchen"})).await.unwrap_err().to_string().contains("target the Spotify player"));
+    // With the Spotify player targeted too, the other player names the speaker.
+    let r = svc(&hub, DOMAIN, "play_on", json!({"entity_id": [id.clone(), tv.clone()]})).await.unwrap();
+    assert_eq!(r[&id]["device"], "Living Room TV");
+}
+
+#[tokio::test]
+async fn e2e_queue_skip_and_library() {
+    let (fake, base) = fake_spotify().await;
+    let (hub, _d) = test_hub();
+    let (_mgr, id) = linked(&hub, &base, &fake).await;
+    let r = svc(&hub, DOMAIN, "get_queue", json!({"limit": 2})).await.unwrap();
+    assert_eq!(r[&id]["currently_playing"]["title"], "Bohemian Rhapsody");
+    assert_eq!(r[&id]["queue"].as_array().unwrap().len(), 2);
+
+    let n = fake.log.lock().len();
+    svc(&hub, DOMAIN, "skip", json!({"count": 3})).await.unwrap();
+    svc(&hub, DOMAIN, "like", json!({})).await.unwrap();
+    svc(&hub, DOMAIN, "like", json!({"item": "album"})).await.unwrap();
+    svc(&hub, DOMAIN, "like", json!({"item": "playlist"})).await.unwrap();
+    let r = svc(&hub, DOMAIN, "unlike", json!({"media_content_id": "https://open.spotify.com/track/2fuCquhmrzHpu5xcA1ci9x"})).await.unwrap();
+    assert_eq!(r[&id], json!({"uri": "spotify:track:2fuCquhmrzHpu5xcA1ci9x", "saved": false}));
+    assert_eq!(
+        commands(&fake, n),
+        [
+            "POST /v1/me/player/next",
+            "POST /v1/me/player/next",
+            "POST /v1/me/player/next",
+            "PUT /v1/me/tracks?ids=4u7EnebtmKWzUH433cf5Qv",
+            "PUT /v1/me/albums?ids=1GbtB4zTqAsyfZEsm1RZfx",
+            "PUT /v1/playlists/37i9dQZF1DXcBWIGoYBM5M/followers",
+            "DELETE /v1/me/tracks?ids=2fuCquhmrzHpu5xcA1ci9x",
+        ]
+    );
+    assert!(svc(&hub, DOMAIN, "like", json!({"media_content_id": "spotify:artist:0kbYTNQb4Pb1rPbbaF0pT4"})).await.is_err());
+}
+
+#[tokio::test]
+async fn e2e_missing_scope_asks_to_reconnect() {
+    let (fake, base) = fake_spotify().await;
+    let (hub, _d) = test_hub();
+    let (_mgr, id) = linked(&hub, &base, &fake).await;
+    // Reads keep working with the old scopes: no re-link forced.
+    svc(&hub, DOMAIN, "get_queue", json!({})).await.unwrap();
+    assert_eq!(oauth2::link_state(&hub, "sp1"), "linked");
+    // A library write is refused for the missing scope → Reconnect.
+    fake.no_library_scope.store(true, Ordering::SeqCst);
+    let e = svc(&hub, DOMAIN, "like", json!({})).await.unwrap_err();
+    assert_eq!(spotify_error(&e), Some(&SpotifyError::InsufficientScope));
+    assert_eq!(oauth2::link_state(&hub, "sp1"), "reauth_required");
+    assert!(hub.notifications.list().iter().any(|n| n.message.contains("Reconnect") && n.message.contains("permission")));
+    assert!(svc(&hub, DOMAIN, "like", json!({"entity_id": id})).await.unwrap_err().to_string().contains("Reconnect"));
+}
+
+/// A mood scene with music: source (Connect speaker) → volume → play_media.
+#[tokio::test]
+async fn e2e_scene_replays_music_on_a_speaker() {
+    let (fake, base) = fake_spotify().await;
+    let (hub, _d) = test_hub();
+    let (_mgr, id) = linked(&hub, &base, &fake).await;
+    let n = fake.log.lock().len();
+    let ents: Map<String, Value> = serde_json::from_value(json!({ &id: {"state": "playing", "media_content_id": "spotify:playlist:37i9dQZF1DX4WYpdgoIcn6", "source": "Living Room TV", "volume_level": 0.2} })).unwrap();
+    crate::automation::engine::apply_scene_states(&hub, &ents, Context::new()).await;
+    assert_eq!(
+        commands(&fake, n),
+        [
+            r#"PUT /v1/me/player {"device_ids":["dev-living"],"play":true}"#,
+            "PUT /v1/me/player/volume?volume_percent=20",
+            r#"PUT /v1/me/player/play {"context_uri":"spotify:playlist:37i9dQZF1DX4WYpdgoIcn6"}"#,
+        ]
+    );
 }

@@ -1,0 +1,11 @@
+{
+  "currently_playing": {"type": "track", "name": "Bohemian Rhapsody", "uri": "spotify:track:4u7EnebtmKWzUH433cf5Qv", "duration_ms": 354320,
+    "artists": [{"name": "Queen"}], "album": {"name": "A Night at the Opera", "images": [{"url": "https://i.scdn.co/image/medium", "width": 300}]}},
+  "queue": [
+    {"type": "track", "name": "Under Pressure", "uri": "spotify:track:2fuCquhmrzHpu5xcA1ci9x", "duration_ms": 248000,
+     "artists": [{"name": "Queen"}, {"name": "David Bowie"}], "album": {"name": "Hot Space", "images": [{"url": "https://i.scdn.co/image/hs", "width": 300}]}},
+    {"type": "episode", "name": "Episode 12: Bebop", "uri": "spotify:episode:512ojhOuo1ktJprKbVcKyQ", "duration_ms": 1800000,
+     "show": {"name": "Jazz Talk", "images": [{"url": "https://i.scdn.co/image/show", "width": 300}]}},
+    {"type": "track", "name": "Killer Queen", "uri": "spotify:track:7GqWnsKhMtEW0nzki5o0d8", "duration_ms": 180000, "artists": [{"name": "Queen"}], "album": {"name": "Sheer Heart Attack", "images": []}}
+  ]
+}

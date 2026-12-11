@@ -1,5 +1,6 @@
 //! Pure Spotify data mapping: player state → HA media_player attributes,
-//! Connect devices, media ids / URIs, browse tree nodes.
+//! Connect devices (and resolving one by name), media ids / URIs, browse
+//! tree nodes, search results, the play queue.
 
 use crate::core::features::media_player as f;
 use crate::core::Attributes;
@@ -8,7 +9,7 @@ use anyhow::{bail, Result};
 use serde_json::{json, Value};
 
 /// Features of a Spotify player (control needs Premium; browsing does not).
-pub const FEATURES: u64 = f::PAUSE | f::PLAY | f::SEEK | f::VOLUME_SET | f::PREVIOUS_TRACK | f::NEXT_TRACK | f::PLAY_MEDIA | f::SELECT_SOURCE | f::SHUFFLE_SET | f::REPEAT_SET | f::BROWSE_MEDIA;
+pub const FEATURES: u64 = f::PAUSE | f::PLAY | f::SEEK | f::VOLUME_SET | f::PREVIOUS_TRACK | f::NEXT_TRACK | f::PLAY_MEDIA | f::SELECT_SOURCE | f::SHUFFLE_SET | f::REPEAT_SET | f::BROWSE_MEDIA | f::SEARCH_MEDIA;
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Device {
@@ -181,7 +182,7 @@ pub fn player_attrs(s: &Snapshot) -> (String, Attributes) {
 
 // ---------------------------------------------------------------- media ids
 
-pub const KINDS: &[&str] = &["track", "album", "playlist", "artist", "episode", "show"];
+pub const KINDS: &[&str] = &["track", "album", "playlist", "artist", "episode", "show", "audiobook"];
 
 fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric())
@@ -214,7 +215,7 @@ pub fn parse_media_id(s: &str) -> Result<(String, String)> {
         bail!("media_content_id must be a Spotify URI (spotify:track:…) or an open.spotify.com link");
     };
     if !KINDS.contains(&kind.as_str()) {
-        bail!("unsupported Spotify media type '{}' (track, album, playlist, artist, episode, show)", clip(&kind));
+        bail!("unsupported Spotify media type '{}' (track, album, playlist, artist, episode, show, audiobook)", clip(&kind));
     }
     if !valid_id(&id) {
         bail!("invalid Spotify id");
@@ -310,4 +311,191 @@ pub fn items<'a>(page: &'a Value, wrap: Option<&str>) -> Vec<&'a Value> {
 pub fn dedup(v: Vec<BrowseMedia>) -> Vec<BrowseMedia> {
     let mut seen = std::collections::HashSet::new();
     v.into_iter().filter(|b| seen.insert(b.media_content_id.clone())).collect()
+}
+
+
+// ---------------------------------------------------------------- search
+
+/// Spotify `/v1/search` types.
+pub const SEARCH_TYPES: &[&str] = &["track", "artist", "album", "playlist", "show", "episode", "audiobook"];
+/// Types searched when the caller names none.
+pub const DEFAULT_SEARCH_TYPES: &[&str] = &["track", "artist", "album", "playlist"];
+
+/// HA media types / classes (`media_content_type`, `media_filter_classes`) or
+/// Spotify type names → Spotify search types, in [`SEARCH_TYPES`] order.
+pub fn search_types(wanted: &[String]) -> Result<Vec<&'static str>> {
+    let mut out: Vec<&'static str> = vec![];
+    for w in wanted.iter().map(|w| w.trim().to_ascii_lowercase()).filter(|w| !w.is_empty()) {
+        let add: &[&'static str] = match w.trim_start_matches("spotify://") {
+            "track" | "tracks" | "song" | "songs" => &["track"],
+            "music" => DEFAULT_SEARCH_TYPES,
+            "artist" | "artists" => &["artist"],
+            "album" | "albums" => &["album"],
+            "playlist" | "playlists" => &["playlist"],
+            "show" | "shows" | "podcast" | "podcasts" => &["show"],
+            "episode" | "episodes" => &["episode"],
+            "audiobook" | "audiobooks" | "book" | "books" => &["audiobook"],
+            other => bail!("can't search Spotify for '{}': use track, artist, album, playlist, podcast, episode or audiobook", clip(other)),
+        };
+        out.extend(add.iter().filter(|a| !out.contains(a)).copied().collect::<Vec<_>>());
+    }
+    if out.is_empty() {
+        out = DEFAULT_SEARCH_TYPES.to_vec();
+    }
+    out.sort_by_key(|t| SEARCH_TYPES.iter().position(|x| x == t));
+    Ok(out)
+}
+
+pub fn show_node(v: &Value) -> Option<BrowseMedia> {
+    let uri = v["uri"].as_str().filter(|u| u.starts_with("spotify:show:"))?;
+    let name = v["name"].as_str().unwrap_or("Podcast");
+    let title = match v["publisher"].as_str().filter(|p| !p.is_empty()) {
+        Some(p) => format!("{name} – {p}"),
+        None => name.to_owned(),
+    };
+    Some(BrowseMedia::item(title, uri, "podcast", "podcast").thumb(pick_image(&v["images"])))
+}
+
+pub fn episode_node(v: &Value) -> Option<BrowseMedia> {
+    let uri = v["uri"].as_str().filter(|u| u.starts_with("spotify:episode:"))?;
+    let name = v["name"].as_str().unwrap_or("Episode");
+    let title = match v["show"]["name"].as_str() {
+        Some(s) => format!("{name} – {s}"),
+        None => name.to_owned(),
+    };
+    let images = if v["images"].is_array() { &v["images"] } else { &v["show"]["images"] };
+    Some(BrowseMedia::item(title, uri, "episode", "episode").thumb(pick_image(images)))
+}
+
+pub fn audiobook_node(v: &Value) -> Option<BrowseMedia> {
+    let uri = v["uri"].as_str().filter(|u| u.starts_with("spotify:audiobook:"))?;
+    let name = v["name"].as_str().unwrap_or("Audiobook");
+    let by: Vec<&str> = v["authors"].as_array().map(|a| a.iter().filter_map(|x| x["name"].as_str()).collect()).unwrap_or_default();
+    let title = if by.is_empty() { name.to_owned() } else { format!("{name} – {}", by.join(", ")) };
+    Some(BrowseMedia::item(title, uri, "audiobook", "podcast").thumb(pick_image(&v["images"])))
+}
+
+/// `/v1/search` answer → result nodes, grouped by type in `types` order.
+/// Spotify pads result pages with `null`s (removed playlists): skipped.
+pub fn search_results(v: &Value, types: &[&str]) -> Vec<BrowseMedia> {
+    let mut out = vec![];
+    for t in types {
+        let page = &v[format!("{t}s")];
+        let nodes = items(page, None).into_iter().filter_map(|i| match *t {
+            "track" => track_node(i, None),
+            "artist" => artist_node(i),
+            "album" => album_node(i),
+            "playlist" => playlist_node(i),
+            "show" => show_node(i),
+            "episode" => episode_node(i),
+            _ => audiobook_node(i),
+        });
+        out.extend(nodes);
+    }
+    out
+}
+
+/// HA `media_player.search_media` response for one player:
+/// `{entity_id: {result: [BrowseMedia…], result_media_class}}`.
+pub fn search_response(entity_id: &str, results: &[BrowseMedia], types: &[&str]) -> Value {
+    let class = match types {
+        [one] => Some(match *one {
+            "show" | "audiobook" => "podcast",
+            t => t,
+        }),
+        _ => None,
+    };
+    let mut m = serde_json::Map::new();
+    m.insert(entity_id.to_owned(), json!({ "result": results.iter().map(BrowseMedia::to_value).collect::<Vec<_>>(), "result_media_class": class }));
+    Value::Object(m)
+}
+
+// ---------------------------------------------------------------- queue
+
+/// A queue entry for `spotify.get_queue` (tracks and episodes).
+pub fn queue_item(v: &Value) -> Option<Value> {
+    let uri = v["uri"].as_str()?;
+    let episode = v["type"] == "episode";
+    let artist = if episode { v["show"]["name"].as_str().map(str::to_owned) } else { artists(&v["artists"]) };
+    let images = if episode { if v["images"].is_array() { &v["images"] } else { &v["show"]["images"] } } else { &v["album"]["images"] };
+    Some(json!({
+        "title": v["name"].as_str().unwrap_or("Unknown"),
+        "artist": artist,
+        "album": if episode { Value::Null } else { v["album"]["name"].clone() },
+        "media_content_id": uri,
+        "media_content_type": if episode { "episode" } else { "track" },
+        "duration": v["duration_ms"].as_f64().map(|d| (d / 1000.0).round()),
+        "thumbnail": pick_image(images),
+    }))
+}
+
+/// `/v1/me/player/queue` → `{currently_playing, queue: [..max]}`.
+pub fn parse_queue(v: &Value, max: usize) -> Value {
+    let queue: Vec<Value> = v["queue"].as_array().map(|a| a.iter().filter_map(queue_item).take(max).collect()).unwrap_or_default();
+    json!({ "currently_playing": queue_item(&v["currently_playing"]), "queue": queue })
+}
+
+// ---------------------------------------------------------------- library
+
+/// Save (`save` = true) or remove a Spotify item in the user's library:
+/// (method, path). Tracks / albums / episodes / shows go to the library,
+/// playlists are followed / unfollowed.
+pub fn library_request(kind: &str, id: &str, save: bool) -> Result<(reqwest::Method, String)> {
+    let m = if save { reqwest::Method::PUT } else { reqwest::Method::DELETE };
+    let path = match kind {
+        "track" | "album" | "episode" | "show" | "audiobook" => format!("/v1/me/{kind}s?ids={id}"),
+        "playlist" => format!("/v1/playlists/{id}/followers"),
+        other => bail!("{other}s can't be saved to the library (tracks, albums, playlists, episodes, podcasts, audiobooks)"),
+    };
+    Ok((m, path))
+}
+
+// ---------------------------------------------------------------- Connect device by name
+
+/// Lowercase words of letters / digits ("Jane's Living-Room TV" → "janes living room tv").
+pub fn norm(s: &str) -> String {
+    s.to_lowercase().replace(['\'', '’'], "").split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Resolve<'a> {
+    Found(&'a Device),
+    /// Several devices fit equally well (names).
+    Ambiguous(Vec<String>),
+    NotFound,
+}
+
+/// Find the Connect device for `want`, trying `names` in order (the asked
+/// name first, then what the hub knows the speaker / room as): a device id,
+/// then an exact (normalized) name, then a name containing the other (whole
+/// words). The first name with a single fitting device wins.
+pub fn resolve_device<'a>(devices: &'a [Device], names: &[String]) -> Resolve<'a> {
+    if let Some(d) = names.first().and_then(|w| devices.iter().find(|d| d.id == w.trim())) {
+        return Resolve::Found(d);
+    }
+    let names: Vec<String> = names.iter().map(|n| norm(n)).filter(|n| !n.is_empty()).collect();
+    for n in &names {
+        if let Some(d) = devices.iter().find(|d| norm(&d.name) == *n) {
+            return Resolve::Found(d);
+        }
+    }
+    let has_words = |hay: &str, needle: &str| format!(" {hay} ").contains(&format!(" {needle} "));
+    let mut ambiguous = None;
+    for n in &names {
+        let hits: Vec<&Device> = devices
+            .iter()
+            .filter(|d| {
+                let dn = norm(&d.name);
+                !dn.is_empty() && (has_words(&dn, n) || has_words(n, &dn))
+            })
+            .collect();
+        match hits.as_slice() {
+            [one] => return Resolve::Found(one),
+            [] => {}
+            many => {
+                ambiguous.get_or_insert_with(|| many.iter().map(|d| d.name.clone()).collect());
+            }
+        }
+    }
+    ambiguous.map(Resolve::Ambiguous).unwrap_or(Resolve::NotFound)
 }

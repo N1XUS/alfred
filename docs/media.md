@@ -98,8 +98,25 @@ Local protocols only (except Spotify Web API / plex.tv PIN login). All players a
 - Links from the former Spotify-only flow (refresh token + client id in the entry options) migrate on load: token pinned to its client id, client id becomes the application credentials when none are stored; no re-linking
 - Player: Connect devices as `source_list`, transport, seek, volume, shuffle / repeat, `play_media` (spotify URIs, open.spotify.com links, `enqueue`)
 - `browse_media`: playlists, liked songs, saved albums, recently played, top artists / tracks
+- `media_player.search_media` (HA 2025, `SEARCH_MEDIA` feature): `/v1/search`, `market=from_token`
+  - Fields: `search_query`; `media_content_type` and / or `media_filter_classes` (music = track+artist+album+playlist; track, artist, album, playlist, podcast → show, episode, audiobook; default music); `limit` per type (default 5, max 10: Development Mode apps)
+  - Response `{entity_id: {result: [{title, media_content_id (spotify: URI), media_content_type, media_class, thumbnail, can_play, can_expand}], result_media_class}}`; `call_service` (UI, REST, assistant, MCP) returns it as `response`
+  - UI: media browser search box when the browsed player has `SEARCH_MEDIA`; results open as a breadcrumb node
+- `spotify.play_on`: `device` (Connect device name / id, an Alfred media_player entity id / name / alias, or a room) + optional `media_content_id`, `volume_level`, `shuffle`; `entity_id` = Spotify player (optional with one account)
+  - Resolution order: device id → exact name (case / punctuation ignored) → whole-word containment ("Kitchen" → "Kitchen Speaker"); names tried: asked name, then the matching Alfred player's names / aliases / device name / room, or a room's players then the room name; first name with a single fitting device wins; several → error listing them
+  - Requests: transfer (`PUT /v1/me/player`, play false; skipped when already active) → volume (before playback; retried after play if the waking device refused) → `PUT /v1/me/player/play?device_id=` → shuffle
+  - Not visible: "'X' is off or not available to Spotify Connect; visible devices: …"
+  - Targeting only a non-Spotify player is refused (permission gate checks the target); with the Spotify player targeted too, the other player names the speaker
+- `spotify.get_queue` (`limit` 1–50, default 10) → `{entity_id: {currently_playing, queue: [{title, artist, album, media_content_id, media_content_type, duration, thumbnail}]}}`; `spotify.skip` (`count` 1–20)
+- `spotify.like` / `spotify.unlike`: `media_content_id` or the current `item` (track default, album, playlist = playing context); tracks / albums / episodes / shows / audiobooks → `PUT|DELETE /v1/me/<type>s?ids=`, playlists → `/v1/playlists/<id>/followers`
+- Scenes: a `media_player` entry `{state: playing, media_content_id, source?, volume_level?}` replays as select_source → volume_set → play_media (any player; Spotify source = Connect device)
+- Assistant / MCP guidance (`media_source::ASSISTANT_GUIDANCE`, system prompt + MCP server instructions): search before playing, never invent `spotify:` URIs; moods → lights + fitting playlist at 20–30 % on the room's speaker, then offer `save_scene`
+- Scopes: playback-state / modify-playback / currently-playing / playlist-read-private + collaborative / library-read / recently-played / top-read / private, plus `user-library-modify`, `playlist-modify-public`, `playlist-modify-private` (library + follow)
+  - Links made before these scopes keep working; only a request refused with 403 "Insufficient client scope" marks the entry `reauth_required` (notification `notify.oauth_scope.message`, Reconnect); never forced up front
+- Not used (unavailable to new developer apps since 2024-11): recommendations, audio-features / analysis, related-artists, featured / category playlists
+- Polling unchanged (5 s playing / 30 s idle, devices every 4th poll); 429 Retry-After honoured
 - Limitations:
-  - Playback control needs Premium (browsing works on Free)
+  - Playback control needs Premium (browsing, search, queue read and library work on Free; play_on / skip need Premium)
   - The exact redirect URI must be registered in the Spotify app
   - Development Mode apps only work for users on the app's allowlist
   - No `volume_up` / `volume_down`

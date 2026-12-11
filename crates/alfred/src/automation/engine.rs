@@ -910,6 +910,10 @@ pub async fn apply_scene_states(hub: &Arc<Hub>, entities: &Map<String, Value>, c
             };
             let Some((domain, _)) = crate::core::split_entity_id(eid) else { return };
             let st = state.unwrap_or_default();
+            if domain == "media_player" && st == "playing" && data.get("media_content_id").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) {
+                apply_media_scene(&hub, eid, &data, ctx).await;
+                return;
+            }
             let svc: Option<(&str, Map<String, Value>)> = match (domain, st.as_str()) {
                 ("cover", "open") if data.contains_key("current_position") => {
                     let mut d = Map::new();
@@ -950,6 +954,28 @@ pub async fn apply_scene_states(hub: &Arc<Hub>, entities: &Map<String, Value>, c
         }
     });
     futures::future::join_all(futs).await;
+}
+
+/// A scene's playing media player with `media_content_id`: source (e.g. the
+/// Spotify Connect speaker), then volume, then play_media; so a mood scene
+/// starts its music on the right speaker at a low volume.
+async fn apply_media_scene(hub: &Arc<Hub>, eid: &str, data: &Map<String, Value>, ctx: Context) {
+    let one = |k: &str, v: &Value| Map::from_iter([(k.to_owned(), v.clone())]);
+    let mut steps: Vec<(&str, Map<String, Value>)> = vec![];
+    if let Some(src) = data.get("source").filter(|v| v.is_string()) {
+        steps.push(("select_source", one("source", src)));
+    }
+    if let Some(v) = data.get("volume_level").filter(|v| v.is_number()) {
+        steps.push(("volume_set", one("volume_level", v)));
+    }
+    let mut play = one("media_content_id", &data["media_content_id"]);
+    play.insert("media_content_type".into(), data.get("media_content_type").cloned().unwrap_or_else(|| json!("music")));
+    steps.push(("play_media", play));
+    for (service, d) in steps {
+        if let Err(e) = hub.call_service("media_player", service, Target::entities([eid.to_owned()]), d, ctx.clone()).await {
+            tracing::warn!("scene: {eid} → {service}: {e:#}");
+        }
+    }
 }
 
 // ------------------------------------------------------------------ owners

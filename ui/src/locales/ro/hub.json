@@ -874,5 +874,6 @@
   "flows.jellyfin.pick_user": "Utilizatorul bibliotecii",
   "flows.jellyfin.pick_user_hint": "Conectat la {server}. Alege utilizatorul ale cărui biblioteci le răsfoiește și redă Alfred.",
   "flows.jellyfin.pick_user_missing": "Alege unul dintre utilizatorii serverului",
-  "flows.field.user": "Utilizator"
+  "flows.field.user": "Utilizator",
+  "notify.oauth_scope.message": "O funcție nouă are nevoie de o permisiune pe care această conexiune nu o are încă. Deschideți Setări → Integrări și apăsați Reconectează."
 }

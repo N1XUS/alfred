@@ -874,5 +874,6 @@
   "flows.jellyfin.pick_user": "משתמש הספרייה",
   "flows.jellyfin.pick_user_hint": "מחובר ל-{server}. בחר את המשתמש שאת הספריות שלו Alfred מציג ומנגן.",
   "flows.jellyfin.pick_user_missing": "בחר אחד ממשתמשי השרת",
-  "flows.field.user": "משתמש"
+  "flows.field.user": "משתמש",
+  "notify.oauth_scope.message": "תכונה חדשה צריכה הרשאה שעדיין לא ניתנה לחיבור הזה. פתחו את הגדרות ← שילובים ולחצו על \"חיבור מחדש\"."
 }
