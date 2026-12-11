@@ -39,15 +39,16 @@ Tier 2 — daily polish
 - ◐ Automations: ✅ zone, tag, calendar, conversation triggers (sentence templates with optional / alternatives / slots; a matched sentence runs the automation instead of the AI, reply via `set_conversation_response`, never sent to the cloud); ✅ device triggers/conditions/actions (2026-12-09: pick a device → plain-language steps; `automation/device.rs`, `device_automations` tool)
 - ✅ Script `fields:` + run dialog; `response_variable`, `continue_on_error`, `stop` (+ `response_variable` return)
 - ◐ ✅ Trace timeline (step offsets, waits, inputs, changed variables; script recent runs); ☐ scene live capture
-- ☐ Dashboards: more card types, conditional cards, badges, custom cards API
-- ☐ Panels: map + zone editor, calendar, developer tools, global search, notifications inbox
-- ☐ i18n
+- ◐ Dashboards (2026-12-10): ✅ visibility conditions, badges, heading / activity / KPI cards; ☐ custom cards API
+- ◐ Panels (2026-12-10): ✅ calendar (month/week/day/list), developer tools (states, actions, template, events), global search, notifications inbox; ☐ map + zone editor
+- ✅ i18n (2026-12-11): 14 UI languages, RTL he/ar, per-user + hub language, hub messages as keys (docs/i18n.md); ☐ native review, remaining API error texts
 - ✅ Backups: scheduled (daily/weekly, catch-up after outage), encrypted, retention, folder (NAS/USB mount) + WebDAV copy, upload + one-tap restore; ☐ S3, partial restore
 
 Tier 3 — appliance
 - ☐ P5 Flashable Alfred Pi image with Mosquitto + Zigbee2MQTT bundled; OTA OS updates
 - ◐ Repairs / issue registry ✅ + system health ✅ (Settings → System, home glance); ☐ diagnostics download
 - ☐ Firmware update entities (ESPHome, Shelly, Tuya OTA, Z2M)
+- ✅ Selective factory reset (2026-12-10): per-category checklist, presets, backup first, owner + step-up, home network only (docs/reset.md)
 - ☑ Security: TOTP two-factor (QR enrol, recovery codes, admin reset), failed-login backoff visible + clearable (Settings → Security, Repairs warning)
 - ☑ Security: trusted home networks skip the 2FA code (never via relay)
 - ◐ Security: per-area/entity permissions (phases 1–3 done: roles, scopes enforced everywhere, role picker, scope editor + view as, guest links with PIN / kiosk, satellite rooms, access log, step-up from away, temporary access — docs/design/user-roles.md)
@@ -147,13 +148,13 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 - ☐ Scene editor live capture
 
 ## Stage 5 — frontend
-- ☐ Dashboards: sections/grid/stack layouts, conditional cards, badges, map/history/logbook/glance/picture-elements/media/iframe cards, YAML mode
+- ◐ Dashboards: ✅ visibility conditions, badges, heading / activity / KPI cards; ☐ sections/grid/stack layouts, map/history/logbook/glance/picture-elements/media/iframe cards, YAML mode
 - ☐ Custom cards API (web components) + store
-- ☐ Panels: map (+ zone editor), calendar, todo (media browser: bottom sheet from the media widget)
-- ☐ Developer tools: states editor, action caller w/ response, live template preview, events listener, statistics fixer
+- ◐ Panels: ✅ calendar; ☐ map (+ zone editor), todo (media browser: bottom sheet from the media widget)
+- ◐ Developer tools: ✅ states editor, action caller w/ response, live template preview, events listener; ☐ statistics fixer
 - ◐ Device page: ✅ entities, automations/scripts/scenes using it, 24 h activity + charts (device sheet); ☐ diagnostics download
-- ☐ Global search + quick bars; notifications inbox
-- ☐ i18n (@rivetjs/i18n catalogs; integration strings); custom themes / accent / per-user theme
+- ◐ ✅ Global search, notifications inbox; ☐ quick bars
+- ◐ ✅ i18n (catalogs, 14 languages, integration + hub strings); ☐ custom themes / accent / per-user theme
 
 ## Stage 6 — platform
 - ◐ Config flows: ✅ OAuth2 application credentials + reauth, ✅ reconfigure with write-only secrets; ☐ multi-step
@@ -164,7 +165,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 - ☐ Data export: Prometheus `/metrics`, InfluxDB, MQTT statestream; recorder include/exclude UI
 
 ## Stage 7 — security + cloud
-- ☐ Auth: MFA/TOTP, trusted networks, local-only users, IP ban list; per-area/entity permissions
+- ◐ Auth: ✅ MFA/TOTP, trusted networks, per-area/entity permissions (roles); ☐ local-only users, IP ban list
 - ◐ Exposure: ✅ HomeKit bridge; ☐ Matter bridge; Alexa / Google Home skipped (no such speakers in this home)
 - ◐ Climate cloud: ✅ Netatmo, ✅ Tado; ☐ Ecobee, Daikin, Nest thermostat
 - ✅ Weather: built-in met.no (`met`, default entry, coordinates rounded), `weather.get_forecasts` daily/hourly
