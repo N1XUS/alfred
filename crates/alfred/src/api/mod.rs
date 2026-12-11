@@ -140,34 +140,74 @@ pub fn router(state: AppState) -> axum::Router {
 #[derive(Debug)]
 pub struct ApiError(pub StatusCode, pub String);
 
+fn api_error_code(status: StatusCode) -> &'static str {
+    match status {
+        StatusCode::NOT_FOUND => "not_found",
+        StatusCode::UNAUTHORIZED => "unauthorized",
+        StatusCode::FORBIDDEN => "forbidden",
+        StatusCode::BAD_REQUEST => "invalid",
+        StatusCode::TOO_MANY_REQUESTS => "rate_limited",
+        _ => "error",
+    }
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let code = match self.0 {
-            StatusCode::NOT_FOUND => "not_found",
-            StatusCode::UNAUTHORIZED => "unauthorized",
-            StatusCode::FORBIDDEN => "forbidden",
-            StatusCode::BAD_REQUEST => "invalid",
-            StatusCode::TOO_MANY_REQUESTS => "rate_limited",
-            _ => "error",
-        };
-        (self.0, Json(json!({ "error": code, "message": self.1 }))).into_response()
+        (self.0, Json(json!({ "error": api_error_code(self.0), "message": self.1 }))).into_response()
+    }
+}
+
+/// An error response like [`ApiError`] (`{error, message}`), plus `i18n: {message: <key>, params}`
+/// when the error carries a hub message ([`crate::i18n::MsgError`]); the UI shows it translated.
+pub struct MsgApiError(pub StatusCode, pub anyhow::Error);
+
+impl MsgApiError {
+    pub fn msg(status: StatusCode, m: crate::i18n::Msg) -> Self {
+        MsgApiError(status, crate::i18n::error(m))
+    }
+}
+
+impl IntoResponse for MsgApiError {
+    fn into_response(self) -> Response {
+        // English stays the full error text (with its context); the key renders the main part.
+        let mut v = json!({ "error": api_error_code(self.0), "message": format!("{:#}", self.1) });
+        if let Some(m) = crate::i18n::msg_of(&self.1) {
+            v["i18n"] = crate::i18n::fields(&[("message", m)]);
+        }
+        (self.0, Json(v)).into_response()
+    }
+}
+
+impl From<ApiError> for MsgApiError {
+    fn from(e: ApiError) -> Self {
+        MsgApiError(e.0, anyhow::anyhow!(e.1))
+    }
+}
+
+/// The status an error maps to when a handler passes it on with `?`.
+fn status_of(e: &anyhow::Error, msg: &str) -> StatusCode {
+    if e.downcast_ref::<crate::auth::Forbidden>().is_some() || e.downcast_ref::<crate::auth::perm::Deny>().is_some() {
+        StatusCode::FORBIDDEN
+    } else if msg.contains("not found") {
+        StatusCode::NOT_FOUND
+    } else if msg.contains("too many") {
+        StatusCode::TOO_MANY_REQUESTS
+    } else {
+        StatusCode::BAD_REQUEST
     }
 }
 
 impl From<anyhow::Error> for ApiError {
     fn from(e: anyhow::Error) -> Self {
         let msg = format!("{e:#}");
-        if e.downcast_ref::<crate::auth::Forbidden>().is_some() || e.downcast_ref::<crate::auth::perm::Deny>().is_some() {
-            return ApiError(StatusCode::FORBIDDEN, msg);
-        }
-        let status = if msg.contains("not found") {
-            StatusCode::NOT_FOUND
-        } else if msg.contains("too many") {
-            StatusCode::TOO_MANY_REQUESTS
-        } else {
-            StatusCode::BAD_REQUEST
-        };
-        ApiError(status, msg)
+        ApiError(status_of(&e, &msg), msg)
+    }
+}
+
+impl From<anyhow::Error> for MsgApiError {
+    fn from(e: anyhow::Error) -> Self {
+        let status = status_of(&e, &format!("{e:#}"));
+        MsgApiError(status, e)
     }
 }
 

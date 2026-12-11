@@ -90,14 +90,18 @@ async fn reset_needs_a_fresh_password_even_at_home_and_the_hub_name() {
     b["confirm_name"] = json!("Home");
     let (st, v) = call(t, "POST", "/api/reset", Some(&r.owner), Some(b), HOME).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(v["message"].as_str().unwrap().contains("Maple House"), "{v}");
+    assert_eq!(v["message"], "Type the hub's name, Maple House, to confirm.", "{v}");
+    assert_eq!((v["i18n"]["message"].as_str(), v["i18n"]["params"]["name"].as_str()), (Some("reset.error.confirm_name"), Some("Maple House")));
     let mut b = fresh_start();
     b["categories"] = json!(["everything"]);
     assert_eq!(call(t, "POST", "/api/reset", Some(&r.owner), Some(b), HOME).await.0, StatusCode::UNPROCESSABLE_ENTITY);
     let mut b = fresh_start();
     b["categories"] = json!(["backups"]);
     b["backup_first"] = json!(true);
-    assert_eq!(call(t, "POST", "/api/reset", Some(&r.owner), Some(b), HOME).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    let (st, v) = call(t, "POST", "/api/reset", Some(&r.owner), Some(b), HOME).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(v["i18n"]["message"], "reset.error.backup_erased", "{v}");
+    assert!(v["message"].as_str().unwrap().contains("untick Backups"));
     let bob = t.state.auth.users().into_iter().find(|u| u.username == "bob").unwrap().id;
     let mut b = fresh_start();
     b["keep_users"] = json!([bob]);
@@ -137,6 +141,8 @@ async fn reset_is_refused_through_remote_access_even_after_step_up() {
     assert_eq!(st, StatusCode::OK, "{v}");
     let (st, v) = relay(t, "POST", "/api/reset", &r.owner, Some(fresh_start())).await;
     assert_eq!(st, StatusCode::FORBIDDEN, "{v}");
+    assert_eq!((v["error"].as_str(), v["i18n"]["message"].as_str()), (Some("forbidden"), Some("reset.error.remote")));
+    assert_eq!(v["message"], "Resetting works only from your home network, not through remote access.");
     assert!(!reset::is_staged(&t.state.hub.config_dir));
     // The checklist can be looked at from away, but says it only works at home.
     let (st, v) = relay(t, "GET", "/api/reset/plan", &r.owner, None).await;

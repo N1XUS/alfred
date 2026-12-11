@@ -2,6 +2,7 @@
 //! contiguous range of them and reports progress as HA assist_pipeline style
 //! events (`run-start`, `stt-vad-start`, `intent-end`, …, `run-end`).
 
+use crate::i18n::Msg;
 use super::audio::{self, EnergyVad, VadEvent};
 use super::stt::{SttOptions, SttResult};
 use super::wyoming::{self, AudioFmt, Event};
@@ -86,10 +87,16 @@ impl Emitter {
     }
 }
 
-struct Fail(String, String);
+/// Error code, English message, and the message key when the text is a hub message.
+struct Fail(String, String, Option<Msg>);
 
 fn fail(code: &str, msg: impl std::fmt::Display) -> Fail {
-    Fail(code.into(), msg.to_string())
+    Fail(code.into(), msg.to_string(), None)
+}
+
+/// [`fail`] with a translatable message (`voice.run.*`).
+fn fail_msg(code: &str, m: Msg) -> Fail {
+    Fail(code.into(), m.en(), Some(m))
 }
 
 /// Run a pipeline; events go to `events` (ends with `run-end`).
@@ -101,9 +108,13 @@ pub async fn run(voice: Arc<Voice>, mut req: RunRequest, events: mpsc::Unbounded
         o.extend(std::mem::take(&mut req.run_start_extra));
     }
     em.emit("run-start", start);
-    if let Err(Fail(code, message)) = stages(&voice, &mut req, &em, &mut out).await {
+    if let Err(Fail(code, message, msg)) = stages(&voice, &mut req, &em, &mut out).await {
         tracing::debug!("voice pipeline error {code}: {message}");
-        em.emit("error", json!({ "code": code, "message": message }));
+        let mut data = json!({ "code": code, "message": message });
+        if let Some(m) = msg {
+            data["i18n"] = crate::i18n::fields(&[("message", &m)]);
+        }
+        em.emit("error", data);
         out.error = Some((code, message));
     }
     em.emit("run-end", Value::Null);
@@ -112,13 +123,13 @@ pub async fn run(voice: Arc<Voice>, mut req: RunRequest, events: mpsc::Unbounded
 
 async fn stages(voice: &Arc<Voice>, req: &mut RunRequest, em: &Emitter, out: &mut RunOutcome) -> Result<(), Fail> {
     if req.end < req.start {
-        return Err(fail("invalid-stages", "end stage is before start stage"));
+        return Err(fail_msg("invalid-stages", Msg::new("voice.run.invalid_stages")));
     }
     let p = req.pipeline.clone();
     let mut text = req.text.clone().unwrap_or_default();
     let mut closed = false;
     if req.start <= Stage::Stt {
-        let mut audio = req.audio.take().ok_or_else(|| fail("no-audio", "this run needs an audio stream"))?;
+        let mut audio = req.audio.take().ok_or_else(|| fail_msg("no-audio", Msg::new("voice.run.no_audio")))?;
         let rate = req.sample_rate.max(8000);
         if req.start == Stage::WakeWord {
             wake_word(voice, &p, &mut audio, rate, em).await?;
@@ -133,7 +144,7 @@ async fn stages(voice: &Arc<Voice>, req: &mut RunRequest, em: &Emitter, out: &mu
     }
     if req.start <= Stage::Intent {
         if text.trim().is_empty() {
-            return Err(fail("intent-failed", "no text to process"));
+            return Err(fail_msg("intent-failed", Msg::new("voice.run.no_text")));
         }
         let offline = closed || p.conversation_engine == super::AGENT_INTENTS;
         let engine = if offline { super::AGENT_INTENTS } else { p.conversation_engine.as_str() };
@@ -156,9 +167,9 @@ async fn stages(voice: &Arc<Voice>, req: &mut RunRequest, em: &Emitter, out: &mu
     }
     // tts
     if text.trim().is_empty() {
-        return Err(fail("tts-failed", "nothing to say"));
+        return Err(fail_msg("tts-failed", Msg::new("voice.run.nothing_to_say")));
     }
-    let engine = voice.tts_engine(&p).ok_or_else(|| fail("tts-not-supported", "no text-to-speech provider configured (add a Wyoming TTS service, e.g. wyoming-piper)"))?;
+    let engine = voice.tts_engine(&p).ok_or_else(|| fail_msg("tts-not-supported", Msg::new("voice.run.no_tts")))?;
     let sel = voice.tts_voice(&p, &engine);
     em.emit("tts-start", json!({ "engine": engine, "language": p.language, "voice": sel.name, "tts_input": text }));
     let o = voice.speak(&engine, &sel, &text).await.map_err(|e| fail("tts-failed", format!("{e:#}")))?;
@@ -175,8 +186,8 @@ fn to16k(chunk: &[u8], rate: u32) -> Vec<u8> {
 }
 
 async fn wake_word(voice: &Arc<Voice>, p: &Pipeline, audio: &mut mpsc::Receiver<Vec<u8>>, rate: u32, em: &Emitter) -> Result<(), Fail> {
-    let engine = voice.wake_engine(p).ok_or_else(|| fail("wake-provider-missing", "no wake word provider configured (add wyoming-openwakeword)"))?;
-    let prov = voice.provider(&engine).ok_or_else(|| fail("wake-provider-missing", format!("{engine} not found")))?;
+    let engine = voice.wake_engine(p).ok_or_else(|| fail_msg("wake-provider-missing", Msg::new("voice.run.no_wake")))?;
+    let prov = voice.provider(&engine).ok_or_else(|| fail_msg("wake-provider-missing", Msg::new("voice.run.wake_not_found").p("engine", engine.clone())))?;
     let name = p.wake_word_id.clone().or_else(|| prov.models.first().map(|m| m.name.clone()));
     em.emit("wake_word-start", json!({ "engine": engine, "metadata": { "format": "wav", "codec": "pcm", "bit_rate": 16, "sample_rate": 16000, "channel": 1 }, "wake_word_id": name }));
     let (mut r, mut w) = wyoming::connect(&prov.host, prov.port).await.map_err(|e| fail("wake-stream-failed", format!("{e:#}")))?;
@@ -210,7 +221,7 @@ async fn wake_word(voice: &Arc<Voice>, p: &Pipeline, audio: &mut mpsc::Receiver<
                             break;
                         }
                     }
-                    return Err(fail("wake-word-timeout", "audio ended before the wake word was heard"));
+                    return Err(fail_msg("wake-word-timeout", Msg::new("voice.run.wake_audio_ended")));
                 };
                 let c = to16k(&c, rate);
                 ms += c.len() as u64 / 32;
@@ -221,9 +232,9 @@ async fn wake_word(voice: &Arc<Voice>, p: &Pipeline, audio: &mut mpsc::Receiver<
                     em.emit("wake_word-end", json!({ "wake_word_output": { "wake_word_id": e.str("name").or(name.as_deref()), "timestamp": e.u64("timestamp").unwrap_or(ms) } }));
                     return Ok(());
                 }
-                Some(e) if e.kind == "not-detected" => return Err(fail("wake-word-timeout", "wake word not detected")),
+                Some(e) if e.kind == "not-detected" => return Err(fail_msg("wake-word-timeout", Msg::new("voice.run.wake_not_detected"))),
                 Some(_) => {}
-                None => return Err(fail("wake-stream-failed", "wake word service closed the connection")),
+                None => return Err(fail_msg("wake-stream-failed", Msg::new("voice.run.wake_closed"))),
             }
         }
     }
@@ -238,7 +249,7 @@ impl Drop for AbortOnDrop {
 
 async fn stt(voice: &Arc<Voice>, p: &Pipeline, audio: &mut mpsc::Receiver<Vec<u8>>, rate: u32, use_vad: bool, em: &Emitter) -> Result<SttResult, Fail> {
     let chain = voice.stt_chain(p);
-    let first_id = chain.first().cloned().ok_or_else(|| fail("stt-provider-missing", "no speech-to-text provider configured (add a Wyoming STT service: wyoming-vosk on the hub or wyoming-faster-whisper elsewhere)"))?;
+    let first_id = chain.first().cloned().ok_or_else(|| fail_msg("stt-provider-missing", Msg::new("voice.run.no_stt")))?;
     let first = voice.stt(&first_id).map_err(|e| fail("stt-provider-missing", format!("{e:#}")))?;
     let opts = SttOptions { language: p.language.clone() };
     em.emit("stt-start", json!({ "engine": first_id, "chain": chain, "metadata": { "language": p.language, "format": "wav", "codec": "pcm", "bit_rate": 16, "sample_rate": 16000, "channel": 1 } }));
@@ -319,7 +330,7 @@ async fn stt(voice: &Arc<Voice>, p: &Pipeline, audio: &mut mpsc::Receiver<Vec<u8
     }
     em.emit("stt-end", json!({ "stt_output": { "text": best.text, "engine": best.engine, "confidence": best.confidence } }));
     if best.is_no_match() {
-        return Err(fail("stt-no-text-recognized", "no speech recognized"));
+        return Err(fail_msg("stt-no-text-recognized", Msg::new("voice.run.no_speech")));
     }
     Ok(best)
 }

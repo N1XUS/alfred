@@ -48,6 +48,20 @@ pub struct SafeMode {
     /// The crash note from the failed starts, when one was written.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub crash: Option<String>,
+    /// `{ "reason": "system.safe_mode.reason", "params": { forced, n } }` (docs/i18n.md).
+    pub i18n: serde_json::Value,
+}
+
+impl SafeMode {
+    /// The reason as a hub message (`reason` is its English text).
+    pub fn reason_msg(forced: bool, failed: u32) -> crate::i18n::Msg {
+        crate::i18n::Msg::new("system.safe_mode.reason").p("forced", if forced { "yes" } else { "no" }).p("n", failed)
+    }
+
+    fn new(forced: bool, failed: u32, crash: Option<String>) -> Self {
+        let m = Self::reason_msg(forced, failed);
+        SafeMode { reason: m.en(), failed_starts: failed, forced, crash, i18n: crate::i18n::fields(&[("reason", &m)]) }
+    }
 }
 
 #[derive(Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -129,14 +143,9 @@ fn count_start(dir: &Path, build: &str, force: bool) -> Option<SafeMode> {
     write_boots(dir, &b);
     let crash = recent_crash(dir, b.since);
     if force {
-        Some(SafeMode { reason: "Started in safe mode on request (ALFRED_SAFE_MODE).".into(), failed_starts: 0, forced: true, crash })
+        Some(SafeMode::new(true, 0, crash))
     } else if failed >= SAFE_AFTER {
-        Some(SafeMode {
-            reason: format!("Alfred did not stay up {failed} times in a row, so it started without integrations, plugins and automations. Check the crash note and the logs, turn off whatever is failing, then start normally."),
-            failed_starts: failed,
-            forced: false,
-            crash,
-        })
+        Some(SafeMode::new(false, failed, crash))
     } else {
         None
     }
@@ -312,6 +321,10 @@ mod tests {
         }
         let s = count_start(d, "1.0:10:1", false).expect("safe mode");
         assert_eq!(s.failed_starts, SAFE_AFTER);
+        assert!(s.reason.starts_with(&format!("Alfred did not stay up {SAFE_AFTER} times in a row, so it started without integrations")), "{}", s.reason);
+        assert_eq!(s.i18n["reason"], "system.safe_mode.reason");
+        assert_eq!((s.i18n["params"]["forced"].as_str(), s.i18n["params"]["n"].as_u64()), (Some("no"), Some(u64::from(SAFE_AFTER))));
+        assert_eq!(SafeMode::reason_msg(true, 0).en(), "Started in safe mode on request (ALFRED_SAFE_MODE).");
         assert!(s.crash.is_none());
         // A different build (update or rollback) starts the count over.
         assert!(count_start(d, "0.9:12:2", false).is_none());

@@ -14,6 +14,7 @@
 //! downgrades), downloads its own architecture's archive, checks size and sha256, extracts the binary and
 //! stages it like an upload; the helper then installs it and rolls back a build that does not start.
 
+use crate::i18n::Msg;
 use anyhow::{anyhow, bail, ensure, Context as _, Result};
 use base64::Engine as _;
 use ed25519_dalek::{Signature, Signer as _, SigningKey, Verifier as _, VerifyingKey};
@@ -48,16 +49,16 @@ fn own_machine() -> Option<u16> {
 /// Basic checks of an uploaded hub binary: Linux ELF executable for this CPU.
 pub fn check_binary(data: &[u8]) -> Result<()> {
     if data.len() > MAX_BYTES {
-        bail!("file is too large for a hub build ({} MB max)", MAX_BYTES / 1024 / 1024);
+        return Err(crate::i18n::error(Msg::new("update.error.too_large").p("mb", MAX_BYTES / 1024 / 1024)));
     }
     if data.len() < 64 || &data[..4] != b"\x7fELF" {
-        bail!("not a Linux executable: upload the `alfred` binary built for this device (scripts/build-pi.sh)");
+        return Err(crate::i18n::error(Msg::new("update.error.not_executable")));
     }
     let little = data[5] == 1;
     let machine = if little { u16::from_le_bytes([data[18], data[19]]) } else { u16::from_be_bytes([data[18], data[19]]) };
     if let Some(own) = own_machine() {
         if machine != own {
-            bail!("this build is for another processor (ELF machine {machine}, this hub needs {own})");
+            return Err(crate::i18n::error(Msg::new("update.error.wrong_cpu").p("machine", machine).p("own", own)));
         }
     }
     Ok(())
@@ -69,6 +70,7 @@ pub fn status(config_dir: &Path) -> Value {
     let last = std::fs::read_to_string(STATUS_FILE).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok());
     let st = settings();
     let check = CHECK.get().and_then(|c| c.lock().clone());
+    let last = last.map(with_helper_i18n);
     json!({
         "helper_installed": Path::new(HELPER_UNIT).exists(),
         "staged": dir(config_dir).join("alfred").exists(),
@@ -81,6 +83,27 @@ pub fn status(config_dir: &Path) -> Value {
             "check": check,
         },
     })
+}
+
+/// The update helper writes fixed English messages (scripts/apply-update.sh); add their key.
+fn helper_msg(message: &str) -> Option<Msg> {
+    let key = match message {
+        "could not read the staged binary" => "update.helper.unreadable",
+        "not a Linux executable" => "update.helper.not_executable",
+        "binary does not run on this device (wrong architecture?)" => "update.helper.wrong_arch",
+        "this build is already installed" => "update.helper.unchanged",
+        "new build did not start; previous build restored" => "update.helper.rolled_back",
+        "new build did not start and the previous build is not answering either" => "update.helper.failed_both",
+        _ => return None,
+    };
+    Some(Msg::new(key))
+}
+
+fn with_helper_i18n(mut last: Value) -> Value {
+    if let Some(m) = last.get("message").and_then(Value::as_str).and_then(helper_msg) {
+        last["i18n"] = crate::i18n::fields(&[("message", &m)]);
+    }
+    last
 }
 
 // ---------------------------------------------------------------- signed releases
@@ -159,6 +182,9 @@ pub struct Check {
     /// A newer signed release for this device.
     pub available: Option<Available>,
     pub error: Option<String>,
+    /// `{ "error": <key>, "params": … }` when the error is a hub message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub i18n: Option<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -253,7 +279,7 @@ fn client() -> Result<reqwest::Client> {
 
 /// GET with a size cap.
 async fn fetch(c: &reqwest::Client, url: &str, max: usize) -> Result<Vec<u8>> {
-    let mut r = c.get(url).send().await.with_context(|| format!("cannot reach {url}"))?;
+    let mut r = c.get(url).send().await.with_context(|| crate::i18n::MsgError(Msg::new("update.error.unreachable").p("url", url)))?;
     ensure!(r.status().is_success(), "{url}: HTTP {}", r.status());
     ensure!(r.content_length().is_none_or(|n| n as usize <= max), "{url} is too large");
     let mut out = Vec::new();
@@ -266,7 +292,7 @@ async fn fetch(c: &reqwest::Client, url: &str, max: usize) -> Result<Vec<u8>> {
 
 /// The signed manifest from the feed and this device's asset.
 async fn latest(st: &Settings) -> Result<(Manifest, Option<Asset>)> {
-    let (Some(feed), Some(pk)) = (st.feed.as_deref(), st.public_key.as_deref()) else { bail!("no release feed or key in this build: update by uploading a build") };
+    let (Some(feed), Some(pk)) = (st.feed.as_deref(), st.public_key.as_deref()) else { return Err(crate::i18n::error(Msg::new("update.error.no_feed"))) };
     let c = client()?;
     let data = fetch(&c, &feed_url(feed, MANIFEST)?, MAX_MANIFEST).await?;
     let sig = fetch(&c, &feed_url(feed, SIGNATURE)?, 1024).await?;
@@ -285,11 +311,11 @@ pub async fn check() -> Check {
                 Some(a) if newer(&m.version, VERSION) => Some(Available { version: m.version, published: m.published, notes: m.notes, size: a.size }),
                 _ => None,
             };
-            Check { at: now, available, error: None }
+            Check { at: now, available, error: None, i18n: None }
         }
         Err(e) => {
             tracing::info!("update: check failed: {e:#}");
-            Check { at: now, available: None, error: Some(format!("{e:#}")) }
+            Check { at: now, available: None, error: Some(format!("{e:#}")), i18n: crate::i18n::msg_of(&e).map(|m| crate::i18n::fields(&[("error", m)])) }
         }
     };
     *CHECK.get_or_init(Default::default).lock() = Some(c.clone());
@@ -325,13 +351,19 @@ pub async fn install(config_dir: &Path) -> Result<String> {
 
 async fn install_from(st: &Settings, config_dir: &Path, need_helper: bool) -> Result<String> {
     let (m, a) = latest(st).await?;
-    ensure!(newer(&m.version, VERSION), "Alfred {VERSION} is already up to date (latest release {})", m.version);
-    let a = a.ok_or_else(|| anyhow!("release {} has no build for this device ({})", m.version, arch().unwrap_or(std::env::consts::ARCH)))?;
+    if !newer(&m.version, VERSION) {
+        return Err(crate::i18n::error(Msg::new("update.error.up_to_date").p("version", VERSION).p("latest", m.version.clone())));
+    }
+    let a = a.ok_or_else(|| crate::i18n::error(Msg::new("update.error.no_build").p("version", m.version.clone()).p("arch", arch().unwrap_or(std::env::consts::ARCH))))?;
     ensure!(!a.file.contains('/') && !a.file.contains(".."), "bad asset name in the manifest");
     let data = fetch(&client()?, &feed_url(st.feed.as_deref().unwrap_or_default(), &a.file)?, MAX_ARCHIVE).await?;
-    ensure!(data.len() as u64 == a.size, "download size does not match the signed release ({} of {} bytes)", data.len(), a.size);
+    if data.len() as u64 != a.size {
+        return Err(crate::i18n::error(Msg::new("update.error.size_mismatch").p("got", data.len()).p("size", a.size)));
+    }
     let got = hex::encode(sha2::Sha256::digest(&data));
-    ensure!(got.eq_ignore_ascii_case(&a.sha256), "download checksum does not match the signed release");
+    if !got.eq_ignore_ascii_case(&a.sha256) {
+        return Err(crate::i18n::error(Msg::new("update.error.checksum")));
+    }
     let dir = config_dir.to_owned();
     let version = m.version.clone();
     tokio::task::spawn_blocking(move || -> Result<()> {
@@ -373,7 +405,7 @@ pub fn stage(config_dir: &Path, data: &[u8]) -> Result<()> {
 fn stage_in(config_dir: &Path, data: &[u8], need_helper: bool) -> Result<()> {
     check_binary(data)?;
     if need_helper && !Path::new(HELPER_UNIT).exists() {
-        bail!("updates from the app are not set up on this device yet: run `sudo ./scripts/install.sh ./alfred` once on the device (see README: Raspberry Pi)");
+        return Err(crate::i18n::error(Msg::new("update.error.no_helper")));
     }
     let d = dir(config_dir);
     std::fs::create_dir_all(&d).with_context(|| format!("create {}", d.display()))?;
@@ -402,7 +434,20 @@ mod tests {
         elf[18..20].copy_from_slice(&own.to_le_bytes());
         assert!(check_binary(&elf).is_ok());
         elf[18..20].copy_from_slice(&(own ^ 1).to_le_bytes());
-        assert!(check_binary(&elf).unwrap_err().to_string().contains("another processor"));
+        let e = check_binary(&elf).unwrap_err();
+        assert!(e.to_string().contains("another processor"));
+        let m = crate::i18n::msg_of(&e).unwrap();
+        assert_eq!((m.key, m.params["own"].as_u64()), ("update.error.wrong_cpu", Some(u64::from(own))));
+        assert_eq!(crate::i18n::msg_of(&check_binary(b"#!/bin/sh\n").unwrap_err()).unwrap().key, "update.error.not_executable");
+    }
+
+    #[test]
+    fn helper_messages_get_keys() {
+        let v = with_helper_i18n(json!({ "state": "rolled_back", "message": "new build did not start; previous build restored" }));
+        assert_eq!(v["i18n"]["message"], "update.helper.rolled_back");
+        assert_eq!(Msg::new("update.helper.rolled_back").en(), "new build did not start; previous build restored");
+        // A version (installing / installed) or an unknown text stays as it is.
+        assert!(with_helper_i18n(json!({ "state": "installed", "message": "0.2.0" })).get("i18n").is_none());
     }
 
     fn fake_elf() -> Vec<u8> {

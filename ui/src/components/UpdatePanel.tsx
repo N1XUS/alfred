@@ -13,7 +13,7 @@ import { Download, RefreshCw, ShieldCheck, Upload } from "lucide";
 import { api } from "../api/client.ts";
 import type { UpdateStatus } from "../api/types.ts";
 import { relativeTime } from "../lib/format.ts";
-import { t } from "../lib/i18n.ts";
+import { hubText, t } from "../lib/i18n.ts";
 import { Panel } from "./common.tsx";
 import { attempt } from "../api/store.ts";
 
@@ -57,7 +57,7 @@ export function UpdatePanel() {
         if (s.last && s.last.at !== before && s.last.state !== "installing") {
           status.set(s);
           if (s.last.state === "installed") toast.success(t("admin.update.updated"), { description: t("admin.update.reloading") });
-          else toast.danger(t("admin.update.not_installed_state", { state: s.last.state }), { description: s.last.message });
+          else toast.danger(t("admin.update.not_installed_state", { state: s.last.state }), { description: hubText(s.last, "message") });
           busy.set("");
           if (s.last.state === "installed") setTimeout(() => location.reload(), 1200);
           return;
@@ -76,7 +76,7 @@ export function UpdatePanel() {
       const s = await api.checkUpdate();
       status.set(s);
       const c = s.release.check;
-      if (c?.error) toast.danger(t("admin.update.check_failed"), { description: c.error });
+      if (c?.error) toast.danger(t("admin.update.check_failed"), { description: hubText(c, "error") });
       else if (!c?.available) toast(t("admin.update.up_to_date_toast"), { description: t("admin.update.version", { version: s.version }) });
     }, t("admin.update.check_failed"));
     busy.set("");
@@ -138,7 +138,7 @@ export function UpdatePanel() {
                 </Alert.Content>
               </Alert>
             );
-          return s.last ? <p class="text-xs text-muted">{t("admin.update.last", { when: relativeTime(s.last.at), message: s.last.message })}</p> : null;
+          return s.last ? <p class="text-xs text-muted">{t("admin.update.last", { when: relativeTime(s.last.at), message: hubText(s.last, "message") })}</p> : null;
         }}
         {() => {
           const s = status();
@@ -155,7 +155,7 @@ export function UpdatePanel() {
                   ) : c && !c.error ? (
                     <span>{t("admin.update.up_to_date", { when: relativeTime(c.at) })}</span>
                   ) : c?.error ? (
-                    <span class="text-danger">{t("admin.update.last_check_failed", { error: c.error })}</span>
+                    <span class="text-danger">{t("admin.update.last_check_failed", { error: hubText(c, "error") })}</span>
                   ) : (
                     <span class="text-muted">{t("admin.update.checks_daily")}</span>
                   )}

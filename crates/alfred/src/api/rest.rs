@@ -1450,12 +1450,12 @@ async fn update_status(State(s): State<AppState>, _a: Admin) -> Json<Value> {
 }
 
 /// Raw body = the new `alfred` binary. Staged for the root update helper, which restarts the hub.
-async fn update_upload(State(s): State<AppState>, _a: Admin, body: Bytes) -> ApiResult<Json<Value>> {
+async fn update_upload(State(s): State<AppState>, _a: Admin, body: Bytes) -> Result<Json<Value>, super::MsgApiError> {
     let dir = s.hub.config_dir.clone();
     tokio::task::spawn_blocking(move || crate::update::stage(&dir, &body))
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")))?;
+        .map_err(|e| super::MsgApiError(StatusCode::UNPROCESSABLE_ENTITY, e))?;
     Ok(Json(crate::update::status(&s.hub.config_dir)))
 }
 
@@ -1466,8 +1466,8 @@ async fn update_check(State(s): State<AppState>, _a: Admin) -> Json<Value> {
 }
 
 /// Download, verify and stage the newest signed release.
-async fn update_install(State(s): State<AppState>, _a: Admin) -> ApiResult<Json<Value>> {
-    let v = crate::update::install(&s.hub.config_dir).await.map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")))?;
+async fn update_install(State(s): State<AppState>, _a: Admin) -> Result<Json<Value>, super::MsgApiError> {
+    let v = crate::update::install(&s.hub.config_dir).await.map_err(|e| super::MsgApiError(StatusCode::UNPROCESSABLE_ENTITY, e))?;
     let mut st = crate::update::status(&s.hub.config_dir);
     st["installing"] = json!(v);
     Ok(Json(st))

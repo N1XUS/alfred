@@ -529,8 +529,11 @@ async fn backups_api() {
     // Wrong / missing password is rejected before anything restarts.
     let (st, v) = call(&t, "POST", &format!("/api/backups/{name}/restore"), Some(&t.admin), Some(json!({ "password": "nope-nope" })), None).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
-    let (st, _) = call(&t, "POST", &format!("/api/backups/{name}/restore"), Some(&t.admin), None, None).await;
+    assert_eq!(v["i18n"]["message"], "backups.error.wrong_password", "{v}");
+    assert!(v["message"].as_str().unwrap().contains("wrong password or corrupt backup"));
+    let (st, v) = call(&t, "POST", &format!("/api/backups/{name}/restore"), Some(&t.admin), None, None).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(v["i18n"]["message"], "backups.error.password_needed", "{v}");
     assert!(!t.state.hub.is_shutting_down());
     // Download streams the file; bad names never touch the filesystem.
     let req = Request::builder().uri(format!("/api/backups/{name}")).header("authorization", format!("Bearer {}", t.admin)).body(Body::empty()).unwrap();

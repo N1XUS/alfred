@@ -2,7 +2,8 @@
 //! wizard, closed-vocabulary grammar, and the TTS audio proxy. Streaming runs
 //! use the WebSocket (`assist_pipeline/run`).
 
-use super::{not_found, Admin, ApiError, ApiResult, AppState, CurrentUser};
+use super::{not_found, Admin, ApiError, ApiResult, AppState, CurrentUser, MsgApiError};
+use crate::i18n::Msg;
 use crate::voice::{bench, grammar, recommend, Pipeline, ProviderKind, Voice, AGENT_ASSISTANT};
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap};
@@ -189,22 +190,33 @@ async fn recommendation(State(s): State<AppState>, _a: Admin) -> Json<Value> {
     let services = recommend::Services { remote_stt: !discovered.is_empty() || !open_stt.is_empty(), remote_tts: !tts.is_empty(), local_closed_stt: !closed_stt.is_empty() };
     let rec = recommend::recommend(&hw, &services);
     let rec_name = preset_name(rec.preset);
-    let missing = |preset: &str| -> Vec<String> {
+    let missing = |preset: &str| -> Vec<Msg> {
         let mut m = vec![];
         if matches!(preset, "local" | "both") && closed_stt.is_empty() {
-            m.push("closed-vocabulary STT: wyoming-vosk (--limit-sentences) added under Integrations → Wyoming".to_owned());
+            m.push(Msg::new("voice.missing.closed_stt"));
         }
         if matches!(preset, "remote" | "both") && open_stt.is_empty() {
-            m.push("open-vocabulary STT: wyoming-faster-whisper on another machine".to_owned());
+            m.push(Msg::new("voice.missing.open_stt"));
         }
         if preset == "remote" && tts.is_empty() {
-            m.push("TTS: wyoming-piper".to_owned());
+            m.push(Msg::new("voice.missing.tts"));
         }
         m
     };
-    let preset = |id: &str, title: &str, summary: &str, req: &[&str], docs: &str| {
+    let en = |l: &[Msg]| l.iter().map(Msg::en).collect::<Vec<_>>();
+    let items = |l: &[Msg]| l.iter().map(crate::i18n::item).collect::<Vec<_>>();
+    // Texts in English (API clients) plus message keys: `i18n` for title / summary, `*_items` for the lists.
+    let preset = |id: &str, title: &'static str, summary: &'static str, req: &[&'static str], docs: &str| {
         let miss = missing(id);
-        json!({ "id": id, "title": title, "summary": summary, "requirements": req, "docs": docs, "recommended": id == rec_name, "reasons": if id == rec_name { rec.reasons.clone() } else { vec![] }, "ready": miss.is_empty(), "missing": miss })
+        let (title, summary) = (Msg::new(title), Msg::new(summary));
+        let req: Vec<Msg> = req.iter().map(|k| Msg::new(k)).collect();
+        let reasons: &[Msg] = if id == rec_name { &rec.reason_msgs } else { &[] };
+        json!({
+            "id": id, "title": title.en(), "summary": summary.en(), "requirements": en(&req), "docs": docs, "recommended": id == rec_name,
+            "reasons": en(reasons), "ready": miss.is_empty(), "missing": en(&miss),
+            "i18n": crate::i18n::fields(&[("title", &title), ("summary", &summary)]),
+            "requirement_items": items(&req), "reason_items": items(reasons), "missing_items": items(&miss),
+        })
     };
     Json(json!({
         "hardware": hw,
@@ -212,12 +224,9 @@ async fn recommendation(State(s): State<AppState>, _a: Admin) -> Json<Value> {
         "configured": { "stt": open_stt, "tts": tts, "wake": ids(&|p| p.kind == ProviderKind::WakeWord), "closed_vocabulary_stt": closed_stt },
         "recommended": rec_name,
         "presets": [
-            preset("local", "On this device, commands only", "wyoming-vosk next to the hub, limited to sentences generated from your devices and areas. Instant, private, no extra machine; free-form questions are not understood.",
-                &["~150 MB RAM, any ARM/x86 CPU (runs on a Pi 2)", "wyoming-vosk + vosk-model-small-en-us (~40 MB)", "optional: wyoming-piper for spoken replies"], "docs/voice.md#a-local-closed-vocabulary-on-the-hub"),
-            preset("remote", "Another machine, full speech", "wyoming-faster-whisper and wyoming-piper on a NAS / Mac / PC / Pi 4-5; any sentence, natural replies, AI assistant for open questions.",
-                &["a second machine with ≥2 GB free RAM (x86_64 or Pi 4/5)", "Docker or Python 3.9+", "wyoming-faster-whisper (tiny-int8/base) + wyoming-piper"], "docs/voice.md#b-another-machine-whisper--piper"),
-            preset("both", "Both: local first, whisper fallback", "Commands are recognised on the hub by vosk; anything it cannot match is re-transcribed by whisper on the other machine.",
-                &["everything from the two presets above"], "docs/voice.md#c-both"),
+            preset("local", "voice.preset.local.title", "voice.preset.local.summary", &["voice.preset.local.req_hardware", "voice.preset.local.req_vosk", "voice.preset.local.req_piper"], "docs/voice.md#a-local-closed-vocabulary-on-the-hub"),
+            preset("remote", "voice.preset.remote.title", "voice.preset.remote.summary", &["voice.preset.remote.req_machine", "voice.preset.remote.req_runtime", "voice.preset.remote.req_services"], "docs/voice.md#b-another-machine-whisper--piper"),
+            preset("both", "voice.preset.both.title", "voice.preset.both.summary", &["voice.preset.both.req"], "docs/voice.md#c-both"),
         ]
     }))
 }
@@ -229,21 +238,21 @@ struct SetupReq {
     language: Option<String>,
 }
 
-async fn setup(State(s): State<AppState>, _a: Admin, Json(r): Json<SetupReq>) -> ApiResult<Json<Pipeline>> {
+async fn setup(State(s): State<AppState>, _a: Admin, Json(r): Json<SetupReq>) -> Result<Json<Pipeline>, MsgApiError> {
     let v = voice(&s);
     let ps = v.providers();
     let lang = r.language.filter(|l| !l.is_empty()).unwrap_or_else(|| "en".into());
     let pick = |closed: bool| ps.iter().filter(|p| p.kind == ProviderKind::Stt && p.closed_vocabulary == closed && p.supports(&lang)).max_by_key(|p| p.available).map(|p| p.entity_id.clone());
-    let bad = |m: &str| ApiError(StatusCode::BAD_REQUEST, m.to_owned());
+    let bad = |key: &'static str| MsgApiError::msg(StatusCode::BAD_REQUEST, Msg::new(key));
     let (closed, open) = (pick(true), pick(false));
     let (stt, name) = match r.preset.as_str() {
-        "local" => (vec![closed.ok_or_else(|| bad("no closed-vocabulary STT service configured; add wyoming-vosk (see docs/voice.md)"))?], "Local commands"),
-        "remote" => (vec![open.ok_or_else(|| bad("no open-vocabulary STT service configured; add wyoming-faster-whisper (see docs/voice.md)"))?], "Full speech"),
+        "local" => (vec![closed.ok_or_else(|| bad("voice.setup.no_closed_stt"))?], "Local commands"),
+        "remote" => (vec![open.ok_or_else(|| bad("voice.setup.no_open_stt"))?], "Full speech"),
         "both" => (
-            vec![closed.ok_or_else(|| bad("no closed-vocabulary STT service configured; add wyoming-vosk (see docs/voice.md)"))?, open.ok_or_else(|| bad("no open-vocabulary STT service configured; add wyoming-faster-whisper (see docs/voice.md)"))?],
+            vec![closed.ok_or_else(|| bad("voice.setup.no_closed_stt"))?, open.ok_or_else(|| bad("voice.setup.no_open_stt"))?],
             "Local + whisper",
         ),
-        _ => return Err(bad("preset must be local, remote or both")),
+        _ => return Err(ApiError(StatusCode::BAD_REQUEST, "preset must be local, remote or both".into()).into()),
     };
     let tts = ps.iter().filter(|p| p.kind == ProviderKind::Tts).max_by_key(|p| (p.available, p.supports(&lang))).map(|p| p.entity_id.clone());
     let wake = ps.iter().find(|p| p.kind == ProviderKind::WakeWord).map(|p| p.entity_id.clone());

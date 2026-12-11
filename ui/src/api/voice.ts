@@ -1,7 +1,8 @@
 // Voice assistant REST API (Settings → Voice, Assistant mic): pipelines, Wyoming providers, setup wizard,
 // TTS, benchmark and the closed-vocabulary grammar. Paths are relative (`api/voice/...`) like the rest of the client.
 import { request } from "./client.ts";
-import type { Dict } from "./types.ts";
+import type { HubI18n } from "../lib/i18n.ts";
+import type { Dict, HubText } from "./types.ts";
 
 export type ConversationEngine = "assistant" | "intents";
 export type PresetId = "local" | "remote" | "both";
@@ -72,6 +73,11 @@ export interface VoicePreset {
   reasons: string[];
   ready: boolean;
   missing: string[];
+  /** Message keys of title / summary; `*_items`: the lists with keys (render with `hubText`). */
+  i18n?: HubI18n;
+  requirement_items?: HubText[];
+  reason_items?: HubText[];
+  missing_items?: HubText[];
 }
 export interface VoiceDiscovered {
   id: string;
