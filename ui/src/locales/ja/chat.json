@@ -78,5 +78,14 @@
   "page.set_up_ai": "AIを設定",
   "page.footer_offline": "オフラインアシスタント: 基本的なデバイスコマンドのみ。",
   "page.footer_online": "AlfredはAI設定で許可された範囲でのみデバイスを操作します。回答が間違っている場合があります。",
-  "page.ai_settings": "AI設定"
+  "page.ai_settings": "AI設定",
+  "cards.gone": "{name} は利用できなくなりました",
+  "cards.agenda_empty": "この期間に予定はありません",
+  "cards.up_to_date": "最新です",
+  "cards.diagnostics_hub": "ハブの診断",
+  "cards.diagnostics_device": "デバイスの診断",
+  "cards.diagnostics_entry": "統合の診断",
+  "cards.download": "ダウンロード",
+  "cards.map_label": "現在地",
+  "cards.price_window": "最安：{start}–{end}"
 }

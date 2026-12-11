@@ -78,5 +78,14 @@
   "page.set_up_ai": "Configurar IA",
   "page.footer_offline": "Asistente sin conexión: solo comandos básicos de dispositivos.",
   "page.footer_online": "Alfred controla los dispositivos solo en la medida que permiten tus ajustes de IA. Las respuestas pueden ser erróneas.",
-  "page.ai_settings": "Ajustes de IA"
+  "page.ai_settings": "Ajustes de IA",
+  "cards.gone": "{name} ya no está disponible",
+  "cards.agenda_empty": "No hay eventos en este periodo",
+  "cards.up_to_date": "Actualizado",
+  "cards.diagnostics_hub": "Diagnóstico del hub",
+  "cards.diagnostics_device": "Diagnóstico del dispositivo",
+  "cards.diagnostics_entry": "Diagnóstico de la integración",
+  "cards.download": "Descargar",
+  "cards.map_label": "Dónde están",
+  "cards.price_window": "Más barato: {start}–{end}"
 }

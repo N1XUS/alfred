@@ -78,5 +78,14 @@
   "page.set_up_ai": "Configura l'IA",
   "page.footer_offline": "Assistente offline: solo comandi di base per i dispositivi.",
   "page.footer_online": "Alfred controlla i dispositivi solo come consentito dalle impostazioni dell'IA. Le risposte possono essere sbagliate.",
-  "page.ai_settings": "Impostazioni IA"
+  "page.ai_settings": "Impostazioni IA",
+  "cards.gone": "{name} non è più disponibile",
+  "cards.agenda_empty": "Nessun evento in questo periodo",
+  "cards.up_to_date": "Aggiornato",
+  "cards.diagnostics_hub": "Diagnostica dell'hub",
+  "cards.diagnostics_device": "Diagnostica del dispositivo",
+  "cards.diagnostics_entry": "Diagnostica dell'integrazione",
+  "cards.download": "Scarica",
+  "cards.map_label": "Dove si trovano",
+  "cards.price_window": "Più economico: {start}–{end}"
 }

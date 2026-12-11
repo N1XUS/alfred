@@ -78,5 +78,14 @@
   "page.set_up_ai": "إعداد الذكاء الاصطناعي",
   "page.footer_offline": "مساعد دون اتصال: أوامر الأجهزة الأساسية فقط.",
   "page.footer_online": "يتحكّم Alfred بالأجهزة فقط بقدر ما تسمح إعدادات الذكاء الاصطناعي لديك. قد تكون الإجابات خاطئة.",
-  "page.ai_settings": "إعدادات الذكاء الاصطناعي"
+  "page.ai_settings": "إعدادات الذكاء الاصطناعي",
+  "cards.gone": "{name} لم يعد متاحًا",
+  "cards.agenda_empty": "لا توجد أحداث في هذه الفترة",
+  "cards.up_to_date": "محدَّث",
+  "cards.diagnostics_hub": "تشخيصات المحور",
+  "cards.diagnostics_device": "تشخيصات الجهاز",
+  "cards.diagnostics_entry": "تشخيصات التكامل",
+  "cards.download": "تنزيل",
+  "cards.map_label": "أين هم",
+  "cards.price_window": "الأرخص: {start}–{end}"
 }

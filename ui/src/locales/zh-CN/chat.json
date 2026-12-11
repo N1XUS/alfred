@@ -78,5 +78,14 @@
   "page.set_up_ai": "设置 AI",
   "page.footer_offline": "离线助手：仅支持基本设备命令。",
   "page.footer_online": "Alfred 仅在你的 AI 设置允许的范围内控制设备。回答可能有误。",
-  "page.ai_settings": "AI 设置"
+  "page.ai_settings": "AI 设置",
+  "cards.gone": "{name} 已不可用",
+  "cards.agenda_empty": "此期间没有事件",
+  "cards.up_to_date": "已是最新",
+  "cards.diagnostics_hub": "中枢诊断",
+  "cards.diagnostics_device": "设备诊断",
+  "cards.diagnostics_entry": "集成诊断",
+  "cards.download": "下载",
+  "cards.map_label": "所在位置",
+  "cards.price_window": "最便宜：{start}–{end}"
 }

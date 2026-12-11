@@ -78,5 +78,14 @@
   "page.set_up_ai": "Skonfiguruj AI",
   "page.footer_offline": "Asystent offline: tylko podstawowe polecenia dla urządzeń.",
   "page.footer_online": "Alfred steruje urządzeniami tylko w zakresie dozwolonym w ustawieniach AI. Odpowiedzi mogą być błędne.",
-  "page.ai_settings": "Ustawienia AI"
+  "page.ai_settings": "Ustawienia AI",
+  "cards.gone": "{name} nie jest już dostępne",
+  "cards.agenda_empty": "Brak wydarzeń w tym okresie",
+  "cards.up_to_date": "Aktualne",
+  "cards.diagnostics_hub": "Diagnostyka huba",
+  "cards.diagnostics_device": "Diagnostyka urządzenia",
+  "cards.diagnostics_entry": "Diagnostyka integracji",
+  "cards.download": "Pobierz",
+  "cards.map_label": "Gdzie są",
+  "cards.price_window": "Najtaniej: {start}–{end}"
 }

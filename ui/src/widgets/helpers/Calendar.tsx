@@ -24,12 +24,14 @@ const isDate = (s: string) => s.length === 10;
 /** `YYYY-MM-DD` the event belongs to: all-day dates as given, timed events in the house time zone. */
 const dayOf = (s: string) => (isDate(s) ? s : houseDay(s));
 
-export function Agenda(props: { entityId: string; preview?: boolean; maxHeight?: string }) {
+/** Agenda of a calendar: the next 7 days, or `start`..`end` (ISO / local date-time, e.g. from an assistant answer). */
+export function Agenda(props: { entityId: string; preview?: boolean; maxHeight?: string; start?: string | null; end?: string | null }) {
   const st = entity(props.entityId);
   const events = signal<CalendarEvent[] | null>(null);
   const load = async () => {
     try {
-      const r = await api.callService("calendar", "get_events", { entity_id: props.entityId, duration: { days: 7 } });
+      const range = props.start || props.end ? { start_date_time: props.start ?? undefined, end_date_time: props.end ?? undefined, ...(props.end ? {} : { duration: { days: 7 } }) } : { duration: { days: 7 } };
+      const r = await api.callService("calendar", "get_events", { entity_id: props.entityId, ...range });
       const resp = r?.response as Record<string, { events?: CalendarEvent[] }> | null;
       events.set(resp?.[props.entityId]?.events ?? []);
     } catch {
@@ -61,7 +63,7 @@ export function Agenda(props: { entityId: string; preview?: boolean; maxHeight?:
         events() === null ? (
           <p class="py-2 text-xs text-muted">{t("common.status.loading")}</p>
         ) : !groups().length ? (
-          <p class="py-2 text-xs text-muted">{t("dashboards.widget.calendar.empty", { days: 7 })}</p>
+          <p class="py-2 text-xs text-muted">{props.start || props.end ? t("chat.cards.agenda_empty") : t("dashboards.widget.calendar.empty", { days: 7 })}</p>
         ) : null
       }
       <For each={groups()} by={(g) => g.key}>

@@ -12,6 +12,7 @@ pub mod config;
 pub mod confirm;
 pub mod context;
 pub mod explain;
+pub mod hints;
 pub mod labels;
 pub mod notifications;
 pub mod presence;
@@ -650,6 +651,8 @@ impl Toolbox {
             n => config::run(self, grant, n, args, &ctx, opts).await,
         };
         match r {
+            // Read results get an answer card (`ui_hint`) for chat UIs.
+            Ok(v) if hints::handles(name) => Outcome::Done(hints::attach(self, grant, name, args, v)),
             Ok(v) => Outcome::Done(v),
             Err(e) => Outcome::Failed(Status::Error, format!("{e:#}")),
         }

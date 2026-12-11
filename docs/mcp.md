@@ -64,6 +64,26 @@ Tool results (MCP `structuredContent.ui_hint`, assistant `AiEvent::Tool.output.u
 | `config_changed` | `summary, undo_id?` | generic change + Undo when `undo_id` |
 | `confirmation_required` | `confirmation_id, summary, expires_at` | approve/deny |
 | `undone` | `summary` | change reverted |
+| `house_plan` | `draft_id, floors?, rooms?` | plan preview |
+
+Answer cards (read tools; `ai/tools/hints.rs`): parameters only, never data/URLs/tokens; every entity id filtered through the caller's grant (role, scope, allowlist); the UI fetches live data on render.
+
+| `kind` | From | Fields | Card |
+|---|---|---|---|
+| `entities` | `get_state` (plain domains), `get_entities` / `search` (2–6 hits), `get_device` (first 6) | `entities: [{entity_id, name}]` | live chips + one control; tap opens entity dialog |
+| `chart` | `get_history` | `source: "history", entity_ids, hours` | HistoryChart |
+| `chart` | `get_statistics` | `source: "statistics", entity_ids (≤4), period (5minute…month), start, end` | StatisticsChart |
+| `camera` | `get_state` / single hit on `camera.*`, `camera.snapshot` | `entity_id` | snapshot via the picture proxy; tap opens camera dialog |
+| `agenda` | `get_state` on `calendar.*`, `calendar.get_events` | `entity_id, start?, end?` | Agenda for the range (default 7 days) |
+| `weather` | `get_state` on `weather.*`, `weather.get_forecasts` | `entity_id, forecast_type` | forecast widget |
+| `firmware` | `list_updates`, `get_state` on `update.*` | `entity_ids (≤8)` | rows + Install (admins; normal `update.install` call) |
+| `location` | `presence_status`, `get_state` on `person.*` / `device_tracker.*` | `entity_ids` | small map (street tiles only if enabled) + zone in words |
+| `prices` | `get_state` on a price sensor, `*.get_prices`, `*.cheapest_window` | `entity_id, window?: {start, end}` | price bars, window highlighted |
+| `media` | `get_state` on `media_player.*` | `entity_id` | now playing + controls |
+| `diagnostics` | `get_diagnostics` | `scope: hub\|config_entry\|device, id` | download button (`/api/diagnostics/…`, admins) |
+
+- Rules: a single-entity list answer gets its domain card; >6 entities → no hint. Read services (`get_forecasts`, `get_events`, prices) replace the generic `entities_changed` chip. Hints on object results only (model JSON otherwise unchanged; MCP clients see the same `ui_hint` as before).
+- UI (`ui/src/api/hints.ts`): kind guards, de-dupe (same chart / entity once), ≤2 cards per kind per answer, ≤6 answered chips. Cards: `components/chat/AnswerCards.tsx`; charts, map, widgets lazy chunks. Stored with the message's tool traces (`ai/conv/*`): reopened chats re-render; a gone entity shows "no longer available".
 
 Unknown kinds: ignore.
 

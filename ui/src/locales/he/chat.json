@@ -78,5 +78,14 @@
   "page.set_up_ai": "הגדרת AI",
   "page.footer_offline": "עוזר לא מקוון: פקודות בסיסיות למכשירים בלבד.",
   "page.footer_online": "Alfred שולט במכשירים רק כפי שהגדרות ה־AI מתירות. התשובות עלולות להיות שגויות.",
-  "page.ai_settings": "הגדרות AI"
+  "page.ai_settings": "הגדרות AI",
+  "cards.gone": "{name} כבר לא זמין",
+  "cards.agenda_empty": "אין אירועים בתקופה זו",
+  "cards.up_to_date": "מעודכן",
+  "cards.diagnostics_hub": "אבחון הרכזת",
+  "cards.diagnostics_device": "אבחון המכשיר",
+  "cards.diagnostics_entry": "אבחון האינטגרציה",
+  "cards.download": "הורדה",
+  "cards.map_label": "איפה הם",
+  "cards.price_window": "הכי זול: {start}–{end}"
 }

@@ -78,5 +78,14 @@
   "page.set_up_ai": "Configurează AI",
   "page.footer_offline": "Asistent offline: doar comenzi de bază pentru dispozitive.",
   "page.footer_online": "Alfred controlează dispozitivele doar în limita setărilor AI. Răspunsurile pot fi greșite.",
-  "page.ai_settings": "Setări AI"
+  "page.ai_settings": "Setări AI",
+  "cards.gone": "{name} nu mai este disponibil",
+  "cards.agenda_empty": "Niciun eveniment în această perioadă",
+  "cards.up_to_date": "Actualizat",
+  "cards.diagnostics_hub": "Diagnosticare hub",
+  "cards.diagnostics_device": "Diagnosticare dispozitiv",
+  "cards.diagnostics_entry": "Diagnosticare integrare",
+  "cards.download": "Descarcă",
+  "cards.map_label": "Unde sunt",
+  "cards.price_window": "Cel mai ieftin: {start}–{end}"
 }

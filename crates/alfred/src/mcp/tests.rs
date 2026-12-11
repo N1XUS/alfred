@@ -771,7 +771,7 @@ fn docs_list_every_tool() {
     for (name, _, _, _) in Toolbox::catalog() {
         assert!(doc.contains(&format!("`{name}`")), "docs/mcp.md misses tool {name}; regenerate with `alfred mcp --list-tools`");
     }
-    for kind in ["entities_changed", "automation_saved", "config_changed", "confirmation_required", "undone"] {
+    for kind in ["entities_changed", "automation_saved", "config_changed", "confirmation_required", "undone", "house_plan", "entities", "chart", "camera", "agenda", "weather", "firmware", "location", "prices", "media", "diagnostics"] {
         assert!(doc.contains(kind), "ui_hint kind {kind} undocumented");
     }
 }
