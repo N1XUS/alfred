@@ -403,7 +403,8 @@ fn specs() -> Vec<Spec> {
             "Create or replace a dashboard {id, title, icon?, views:[{title, badges?, visibility?, cards:[…]}]}, or append with add_cards (+ view: index or title, default the first view). \
              Card types: tile|entities {entities}, area {area_id}, widget {entity, widget?, size?}, sensor_graph|statistics {entities, period?}, energy, markdown {content}, \
              heading {title, heading_style?: title|subtitle, icon?, badges?}, activity {entities?, area_id?, hours? (24), limit? (8), alfred? (true: include what Alfred did)}, \
-             kpi {entity, period?: hour|day|week|month (compare, default day), invert? (lower is better), icon?}. \
+             kpi {entity, period?: hour|day|week|month (compare, default day), invert? (lower is better), icon?}, \
+             custom:<element-name> {…free-form config passed to the card's setConfig} (a custom card from an admin-enabled dashboard resource; element name lowercase with a hyphen). \
              badges: [entity_id | {entity, name?, icon?, visibility?}] = chips above a view. \
              visibility (any card, badge or view; all must hold): {condition:state, entity, state|state_not (string or list)}, {condition:numeric_state, entity, above?, below?}, \
              {condition:screen, media_query | min_width/max_width px}, {condition:user, users:[user ids], roles?}, {condition:role, roles:[owner|admin|member|restricted|guest]}, {condition:and|or, conditions:[…]}. \

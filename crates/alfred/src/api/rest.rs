@@ -935,6 +935,7 @@ async fn dashboards(State(s): State<AppState>, _u: CurrentUser) -> ApiResult<Jso
 }
 
 async fn put_dashboard(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Json(mut d): Json<Value>) -> ApiResult<Json<Value>> {
+    crate::core::dashboards::validate(&d)?;
     d["id"] = json!(id);
     s.hub.storage.set(&format!("dashboards/{id}"), &d)?;
     Ok(Json(d))

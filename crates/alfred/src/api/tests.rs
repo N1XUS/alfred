@@ -1068,6 +1068,8 @@ async fn members_only_dismiss_their_own_view_of_notifications() {
 mod calendar;
 mod guests;
 mod reset;
+/// Dashboard resources (custom cards).
+mod resources;
 mod security;
 /// Languages and hub message keys.
 mod i18n;

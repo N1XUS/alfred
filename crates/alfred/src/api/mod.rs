@@ -19,6 +19,7 @@ mod notifications;
 mod oauth2;
 mod repairs;
 mod reset;
+mod resources;
 mod rest;
 mod security;
 pub use security::{audit_agent_call, needs_step_up, step_up_challenge, ReqCtx};
@@ -104,6 +105,7 @@ pub fn router(state: AppState) -> axum::Router {
         .merge(backups::routes())
         .merge(blueprints::routes())
         .merge(repairs::routes())
+        .merge(resources::routes())
         .merge(reset::routes())
         .merge(security::routes())
         .merge(bluetooth::routes())
