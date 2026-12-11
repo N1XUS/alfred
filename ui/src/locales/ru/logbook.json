@@ -1,1 +1,27 @@
-{}
+{
+  "title": "Журнал и история",
+  "subtitle": "Что менялось в доме и как менялись значения.",
+  "tabs_label": "Журнал или история",
+  "tab.logbook": "Журнал",
+  "tab.history": "История",
+  "prev_day": "Предыдущий день",
+  "next_day": "Следующий день",
+  "day": "День",
+  "entity_optional": "Сущность (необязательно)",
+  "all_entities": "Все сущности",
+  "clear_filter": "Сбросить фильтр",
+  "loading": "Загрузка журнала…",
+  "empty_title": "Записей нет",
+  "empty_hint": "Нет событий за этот день с этим фильтром.",
+  "by_user": "пользователем",
+  "history.add_entity": "Добавить сущность",
+  "history.range": "Период",
+  "history.range_h": "{n} ч",
+  "history.range_d": "{n} д",
+  "history.range_y": "{n} г",
+  "history.empty_title": "Выберите сущности для графика",
+  "history.empty_hint": "Добавьте выше одну или несколько сущностей, чтобы увидеть их историю.",
+  "history.remove": "Убрать",
+  "history.remove_entity": "Убрать {id}",
+  "history.stats_hint": "Долгосрочная статистика по {period, select, hour {часам} day {дням} other {неделям}}: пунктир — минимум и максимум, сплошная линия — среднее (для сумм — изменение за {period, select, hour {час} day {день} other {неделю}})."
+}
