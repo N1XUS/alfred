@@ -324,7 +324,10 @@ Blueprint = { "domain": "automation"|"script", "path", "name", "description", "a
 | PUT | `/api/plugin_entries/:entry_id` | `{ "title"?, "options"?, "enabled"? }` (`********` keeps secrets) | `ConfigEntry` (reloaded) |
 | DELETE | `/api/plugin_entries/:entry_id` | – | `{}`; entities + devices removed |
 | GET | `/api/plugins/:id/diagnostics` | `?entry_id=` | JSON attachment `{ generated_at, hub_version, plugin, entries, data, logs }`, redacted twice |
-| GET | `/api/integrations/entries/:entry_id/diagnostics` | – | JSON attachment; built-in: `{ generated_at, hub_version, integration, entry, devices, entities, data, oauth2? }`; plugin entry: plugin diagnostics; redacted; 404 unknown |
+| GET | `/api/integrations/entries/:entry_id/diagnostics` | – | JSON attachment; built-in: `{ generated_at, hub_version, integration, entry, devices, entities, data, oauth2? }`; plugin entry: plugin diagnostics; redacted; 404 unknown (same bundle as `/api/diagnostics/config_entry/:entry_id`) |
+| GET | `/api/diagnostics/hub` | – | admin; JSON attachment `alfred-diagnostics-hub-<date>.json`: system, health, repairs, counts, integrations, plugins, config (redacted), remote, warn/error logs (docs/diagnostics.md) |
+| GET | `/api/diagnostics/config_entry/:entry_id` | – | admin; attachment `alfred-diagnostics-config_entry-<domain>-<id>-<date>.json`: entry bundle + `logs` (plugin entry: + `entry`, `devices`, `entities`, `hub_logs`); 404 unknown |
+| GET | `/api/diagnostics/device/:device_id` | – | admin; attachment `alfred-diagnostics-device-<id>-<date>.json`: device, area, config_entry summary, entities (state, attributes, `history_24h`), used_by, logbook_24h, logs; 404 unknown |
 
 - `FlowView` = `{ "flow_id","handler","source","type", …step fields, "entry"?: ConfigEntry }`; `type`: `form { step_id, schema, errors?, description?, placeholders?, last_step? }` · `menu { step_id, options:[{id,label}] }` · `progress { step_id, progress_action }` · `external { step_id, url }` · `create_entry { title, data }` (+ `entry` with `state`/`error`, secrets redacted) · `abort { reason, description? }`.
 - Start aborts at once: `single_instance_allowed`, `use_oauth_connect` (OAuth2 integrations: use `/api/oauth2/*`), `plugin_not_ready`. Unknown handler → 404.

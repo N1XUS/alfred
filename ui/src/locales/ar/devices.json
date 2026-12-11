@@ -335,6 +335,7 @@
   "integration.homekit_pairing": "إقران HomeKit",
   "integration.manage_network": "إدارة الشبكة",
   "integration.diagnostics": "تنزيل بيانات التشخيص",
+  "device.diagnostics_downloaded": "نُزّلت بيانات التشخيص",
   "integration.add_another_of": "إضافة {name} آخر",
   "integration.add_another": "إضافة آخر",
   "integration.flow_heading": "{source, select, reauth {إعادة الاتصال · {name}} reconfigure {إعادة التهيئة · {name}} other {الخيارات · {name}}}",

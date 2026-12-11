@@ -702,11 +702,7 @@ pub fn entry_state(enabled: bool, loaded: bool, error: Option<&str>, revoked: bo
 
 /// Secret option values (to mask wherever they show up in diagnostics).
 pub fn secret_values(options: &Map<String, Value>, schema: Option<&Value>) -> Vec<String> {
-    options
-        .iter()
-        .filter(|(k, _)| crate::api::is_secret_option(k, schema) || crate::api::is_secret_key(k))
-        .filter_map(|(_, v)| v.as_str().filter(|s| s.len() >= 4).map(str::to_owned))
-        .collect()
+    crate::diagnostics::secret_values(options, schema)
 }
 
 /// The shared diagnostics shape (built-ins and plugin entries): who, the

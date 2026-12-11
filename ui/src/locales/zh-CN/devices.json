@@ -335,6 +335,7 @@
   "integration.homekit_pairing": "HomeKit 配对",
   "integration.manage_network": "管理网络",
   "integration.diagnostics": "下载诊断信息",
+  "device.diagnostics_downloaded": "诊断信息已下载",
   "integration.add_another_of": "再添加一个 {name}",
   "integration.add_another": "再添加一个",
   "integration.flow_heading": "{source, select, reauth {重新连接 · {name}} reconfigure {重新配置 · {name}} other {选项 · {name}}}",

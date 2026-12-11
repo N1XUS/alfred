@@ -23,7 +23,7 @@ Order of work: P1 history/stats + device page → P2 domains → P3 OAuth flows 
 Tier 1 — switching blockers
 - ✅ P1 Long-term statistics: hourly rollups (mean/min/max for measurements, sum/change for meters), kept forever (`core/statistics.rs`); ☐ 5-min short-term tier
 - ✅ P1 History + statistics API (`/api/history`, `/api/statistics`), AI tools `get_history` / `get_statistics`
-- ✅ P1 Device page: `GET /api/devices/{id}/related` + AI `get_device` (entities, automations/scripts/scenes using it, 24 h activity); device sheet in the entity dialog (readings w/ 24 h charts, entities, used by, activity); ☐ diagnostics download
+- ✅ P1 Device page: `GET /api/devices/{id}/related` + AI `get_device` (entities, automations/scripts/scenes using it, 24 h activity); device sheet in the entity dialog (readings w/ 24 h charts, entities, used by, activity); ✅ diagnostics download (docs/diagnostics.md)
 - ✅ P1 Helpers: statistics, trend, filter, history_stats (`integrations/helpers_ext/`, HA option names; AI creates them via the helper tools)
 - ✅ P2 Domains: ✅ calendar (`local_calendar` + `ics_calendar` feeds, RRULE, get/create/update/delete_event, `calendar` trigger w/ offset, agenda card); ✅ vacuum (MQTT/Valetudo state schema, demo, controls card); ✅ notify entities (`notify.send_message`, `notify.alfred_ui` + one per target); ✅ humidifier, water_heater, lawn_mower (MQTT discovery + demo + controls cards); ✅ event (demo doorbell, last-event card); ✅ image (MQTT image/url topics, `/api/image_proxy` w/ rotating token, picture card); ✅ CalDAV (`caldav`: principal/home discovery, two-way PUT/DELETE w/ etags, overrides kept)
 - ◐ P3 Config flows: ✅ OAuth2 framework (`integrations::oauth2`: application credentials, PKCE authorize, callback + paste-URL completion, token refresh, `reauth_required` + notification, UI Sign in / Reconnect), ✅ reconfigure keeps secrets (write-only: never returned, omitted = kept); ☐ multi-step flows
@@ -46,7 +46,7 @@ Tier 2 — daily polish
 
 Tier 3 — appliance
 - ☐ P5 Flashable Alfred Pi image with Mosquitto + Zigbee2MQTT bundled; OTA OS updates
-- ◐ Repairs / issue registry ✅ + system health ✅ (Settings → System, home glance); ☐ diagnostics download
+- ✅ Repairs / issue registry ✅ + system health ✅ (Settings → System, home glance); ✅ diagnostics download (hub / entry / device, docs/diagnostics.md)
 - ☐ Firmware update entities (ESPHome, Shelly, Tuya OTA, Z2M)
 - ✅ Selective factory reset (2026-12-10): per-category checklist, presets, backup first, owner + step-up, home network only (docs/reset.md)
 - ☑ Security: TOTP two-factor (QR enrol, recovery codes, admin reset), failed-login backoff visible + clearable (Settings → Security, Repairs warning)
@@ -152,7 +152,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 - ☐ Custom cards API (web components) + store
 - ◐ Panels: ✅ calendar; ☐ map (+ zone editor), todo (media browser: bottom sheet from the media widget)
 - ◐ Developer tools: ✅ states editor, action caller w/ response, live template preview, events listener; ☐ statistics fixer
-- ◐ Device page: ✅ entities, automations/scripts/scenes using it, 24 h activity + charts (device sheet); ☐ diagnostics download
+- ✅ Device page: ✅ entities, automations/scripts/scenes using it, 24 h activity + charts (device sheet); ✅ diagnostics download
 - ◐ ✅ Global search, notifications inbox; ☐ quick bars
 - ◐ ✅ i18n (catalogs, 14 languages, integration + hub strings); ☐ custom themes / accent / per-user theme
 
@@ -161,7 +161,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 - ◐ Areas: ✅ floors, labels (UI + AI tools); ☐ categories, area pictures
 - ◐ Updates: ✅ hub self-update (upload build, helper installs + rolls back); ☐ update entities for plugins, ESPHome/Shelly/Tuya firmware
 - ◐ Backups: ✅ scheduled, retention, encrypted, folder/WebDAV targets, upload + restore from UI; ☐ S3, partial restore
-- ◐ ✅ Repairs (failed/needs-login integrations, offline devices, batteries, backups, disk, clock, failing automations; ignore-until-changed, one-tap retry) + Settings panel + home glance row; ✅ failed integrations auto-retry with back-off; ☐ diagnostics download
+- ✅ Repairs (failed/needs-login integrations, offline devices, batteries, backups, disk, clock, failing automations; ignore-until-changed, one-tap retry) + Settings panel + home glance row; ✅ failed integrations auto-retry with back-off; ✅ diagnostics download
 - ☐ Data export: Prometheus `/metrics`, InfluxDB, MQTT statestream; recorder include/exclude UI
 
 ## Stage 7 — security + cloud

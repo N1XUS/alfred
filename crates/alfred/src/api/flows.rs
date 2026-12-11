@@ -81,14 +81,7 @@ async fn diagnostics(State(s): State<AppState>, _a: Admin, Path(id): Path<String
 /// (built-in: entry, devices, entities, integration data; plugin entry: the
 /// plugin's diagnostics for it). Redacted by the hub.
 async fn entry_diagnostics(State(s): State<AppState>, _a: Admin, Path(entry_id): Path<String>) -> ApiResult<impl IntoResponse> {
-    let v = match s.integrations.entry(&entry_id) {
-        Some(_) => s.integrations.diagnostics(&entry_id).await?,
-        None => {
-            let e = s.plugins.entry(&entry_id).ok_or_else(|| anyhow::anyhow!("entry not found"))?;
-            let pid = s.plugins.plugin_for_domain(&e.domain).ok_or_else(|| anyhow::anyhow!("plugin for {} is not installed", e.domain))?;
-            s.plugins.diagnostics(&pid, Some(&entry_id)).await?
-        }
-    };
+    let v = crate::diagnostics::config_entry(&s.integrations, &entry_id).await?;
     let domain = v.pointer("/entry/domain").or_else(|| v.pointer("/plugin/domain")).and_then(Value::as_str).unwrap_or("entry").to_owned();
     Ok(download(&format!("{domain}-{entry_id}"), &v))
 }

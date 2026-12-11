@@ -1,4 +1,4 @@
-// Setup flows (docs/api.md § Setup flows), plugin config entries and plugin diagnostics.
+// Setup flows (docs/api.md § Setup flows), plugin config entries and diagnostics downloads (docs/diagnostics.md).
 import { rawRequest, request } from "./client.ts";
 import type { ConfigEntry, Dict, JSONSchema } from "./types.ts";
 
@@ -65,10 +65,27 @@ export async function downloadDiagnostics(pluginId: string, entryId?: string): P
   save(await res.blob(), `${pluginId}${entryId ? `-${entryId}` : ""}-diagnostics.json`);
 }
 
-/** Download any config entry's redacted diagnostics (built-in or plugin entry). */
+/** Download any config entry's redacted diagnostics (built-in or plugin entry; docs/diagnostics.md). */
 export async function downloadEntryDiagnostics(entry: { entry_id: string; domain: string }): Promise<void> {
-  const res = await rawRequest(`integrations/entries/${enc(entry.entry_id)}/diagnostics`);
-  save(await res.blob(), `${entry.domain}-${entry.entry_id}-diagnostics.json`);
+  const res = await rawRequest(`diagnostics/config_entry/${enc(entry.entry_id)}`);
+  save(await res.blob(), attachmentName(res) ?? `alfred-diagnostics-config_entry-${entry.domain}-${entry.entry_id}.json`);
+}
+
+/** Download one device's redacted diagnostics (registry entry, entities, 24 h summary, its integration). */
+export async function downloadDeviceDiagnostics(deviceId: string): Promise<void> {
+  const res = await rawRequest(`diagnostics/device/${enc(deviceId)}`);
+  save(await res.blob(), attachmentName(res) ?? `alfred-diagnostics-device-${deviceId}.json`);
+}
+
+/** Download the whole hub's redacted diagnostics (Settings → System). */
+export async function downloadHubDiagnostics(): Promise<void> {
+  const res = await rawRequest("diagnostics/hub");
+  save(await res.blob(), attachmentName(res) ?? "alfred-diagnostics-hub.json");
+}
+
+/** File name from `Content-Disposition: attachment; filename="…"`. */
+function attachmentName(res: Response): string | undefined {
+  return /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1];
 }
 
 function save(blob: Blob, name: string): void {

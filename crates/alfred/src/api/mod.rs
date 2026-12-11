@@ -4,6 +4,7 @@ mod backups;
 mod blueprints;
 mod bluetooth;
 mod camera;
+mod diagnostics;
 mod discovery;
 mod flows;
 mod guests;
@@ -107,6 +108,7 @@ pub fn router(state: AppState) -> axum::Router {
         .merge(security::routes())
         .merge(bluetooth::routes())
         .merge(camera::routes())
+        .merge(diagnostics::routes())
         .merge(discovery::routes())
         .merge(flows::routes())
         .merge(guests::routes())
@@ -318,7 +320,7 @@ fn parse_structured(s: &str) -> Option<serde_json::Value> {
 /// Redact secret-named scalars ([`is_secret_key`]) inside nested objects and
 /// arrays, and inside JSON / YAML text holding them (re-emitted as JSON).
 /// Returns whether anything was redacted.
-fn redact_nested(v: &mut serde_json::Value) -> bool {
+pub(crate) fn redact_nested(v: &mut serde_json::Value) -> bool {
     use serde_json::Value;
     match v {
         Value::Object(m) => {

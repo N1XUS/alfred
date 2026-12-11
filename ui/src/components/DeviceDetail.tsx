@@ -1,6 +1,7 @@
 // Device page (in the entity dialog): what the device is, its live readings with
 // 24 h history, every entity, the automations/scripts/scenes that use it and its
-// recent activity. Data: GET /api/devices/{id}/related.
+// recent activity. Data: GET /api/devices/{id}/related. Admins: Download diagnostics
+// (GET /api/diagnostics/device/{id}).
 // i18n: strict
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
@@ -8,9 +9,10 @@ import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Modal } from "@rivetjs/ui/modal";
 import { Skeleton } from "@rivetjs/ui/skeleton";
-import { ChevronRight, Cpu, Film, Play, Workflow } from "lucide";
+import { ChevronRight, Cpu, Download, Film, Play, Workflow } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
-import { entityName, registryById } from "../api/store.ts";
+import { downloadDeviceDiagnostics } from "../api/flows.ts";
+import { attempt, entityName, isAdmin, registryById } from "../api/store.ts";
 import type { DeviceRelated } from "../api/types.ts";
 import { entity } from "../api/ws.ts";
 import { cap, formatState, isActive, isNumeric, relativeTime } from "../lib/format.ts";
@@ -23,6 +25,9 @@ import { HistoryChart } from "./HistoryChart.tsx";
 export function DeviceDetailBody(props: { deviceId: string }) {
   const data = signal<DeviceRelated | null>(null);
   const error = signal("");
+  const downloading = signal(false);
+  const diagnostics = () =>
+    void attempt(() => downloadDeviceDiagnostics(props.deviceId), t("devices.integration.diagnostics_failed"), t("devices.device.diagnostics_downloaded"), downloading);
   clientEffect(() => {
     const id = props.deviceId;
     let live = true;
@@ -148,6 +153,12 @@ export function DeviceDetailBody(props: { deviceId: string }) {
         }
       </Modal.Body>
       <Modal.Footer>
+        {isAdmin() && (
+          <Button variant="ghost" class="me-auto" isPending={downloading()} onPress={diagnostics}>
+            <Icon icon={Download} size={16} />
+            {t("devices.integration.diagnostics")}
+          </Button>
+        )}
         <Button slot="close" variant="secondary">
           {t("common.action.close")}
         </Button>

@@ -335,6 +335,7 @@
   "integration.homekit_pairing": "Emparelhamento HomeKit",
   "integration.manage_network": "Gerir rede",
   "integration.diagnostics": "Transferir diagnósticos",
+  "device.diagnostics_downloaded": "Diagnósticos transferidos",
   "integration.add_another_of": "Adicionar outra {name}",
   "integration.add_another": "Adicionar outra",
   "integration.flow_heading": "{source, select, reauth {Ligar novamente · {name}} reconfigure {Reconfigurar · {name}} other {Opções · {name}}}",

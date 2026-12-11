@@ -335,6 +335,7 @@
   "integration.homekit_pairing": "HomeKit पेयरिंग",
   "integration.manage_network": "नेटवर्क प्रबंधित करें",
   "integration.diagnostics": "डायग्नोस्टिक्स डाउनलोड करें",
+  "device.diagnostics_downloaded": "डायग्नोस्टिक्स डाउनलोड हो गए",
   "integration.add_another_of": "एक और {name} जोड़ें",
   "integration.add_another": "एक और जोड़ें",
   "integration.flow_heading": "{source, select, reauth {फिर से कनेक्ट करें · {name}} reconfigure {फिर से कॉन्फ़िगर करें · {name}} other {विकल्प · {name}}}",

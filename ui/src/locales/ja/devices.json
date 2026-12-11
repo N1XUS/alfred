@@ -335,6 +335,7 @@
   "integration.homekit_pairing": "HomeKit ペアリング",
   "integration.manage_network": "ネットワークを管理",
   "integration.diagnostics": "診断情報をダウンロード",
+  "device.diagnostics_downloaded": "診断情報をダウンロードしました",
   "integration.add_another_of": "{name} をもう1つ追加",
   "integration.add_another": "もう1つ追加",
   "integration.flow_heading": "{source, select, reauth {再接続 · {name}} reconfigure {再設定 · {name}} other {オプション · {name}}}",

@@ -147,15 +147,7 @@ fn merge_options(cur: &Map<String, Value>, patch: Map<String, Value>) -> Map<Str
 }
 
 fn redact_log(s: &str) -> String {
-    static RE: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
-        regex::Regex::new(r#"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+|((?:password|passwd|secret|token|api_key|apikey|key|psk|code)["']?\s*[=:]\s*["']?)[^\s"',}]+|\b[0-9a-f]{32,}\b"#).expect("regex")
-    });
-    RE.replace_all(s, |c: &regex::Captures| match (c.get(1), c.get(2)) {
-        (Some(p), _) => format!("{}{REDACTED}", p.as_str()),
-        (_, Some(p)) => format!("{}{REDACTED}", p.as_str()),
-        _ => REDACTED.to_owned(),
-    })
-    .into_owned()
+    crate::diagnostics::redact_text(s)
 }
 
 pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx: &Context, opts: &CallOpts) -> Result<Value> {
@@ -769,6 +761,23 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             let e = im.entries().into_iter().find(|e| e.entry_id == id).ok_or_else(|| anyhow::anyhow!("entry not found"))?;
             let loaded = im.retry_entry(&id).await;
             Ok(json!({ "loaded": loaded, "error": im.entry_status(&e).error }))
+        }
+        "get_diagnostics" => {
+            let im = t.ext()?.integrations.clone();
+            let id = s("id").unwrap_or_default();
+            match s("kind").as_deref() {
+                Some("config_entry") => crate::diagnostics::config_entry(&im, &id).await,
+                Some("device") => {
+                    let (h, e) = (hub.clone(), engine.clone());
+                    tokio::task::spawn_blocking(move || crate::diagnostics::device(&h, &e, &im, &id)).await?.ok_or_else(|| anyhow::anyhow!("device not found"))
+                }
+                _ => {
+                    let ext = t.ext()?;
+                    let extras = crate::diagnostics::HubExtras { file_config: None, remote: Some(crate::diagnostics::remote_summary(&ext.remote.info())), auth: Some(ext.auth.clone()) };
+                    let (h, e) = (hub.clone(), engine.clone());
+                    Ok(tokio::task::spawn_blocking(move || crate::diagnostics::hub(&h, &e, &im, extras)).await?)
+                }
+            }
         }
         "system_logs" => {
             let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(100).min(500) as usize;

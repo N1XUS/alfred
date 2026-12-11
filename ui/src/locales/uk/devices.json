@@ -335,6 +335,7 @@
   "integration.homekit_pairing": "Сполучення HomeKit",
   "integration.manage_network": "Керувати мережею",
   "integration.diagnostics": "Завантажити діагностику",
+  "device.diagnostics_downloaded": "Діагностику завантажено",
   "integration.add_another_of": "Додати ще {name}",
   "integration.add_another": "Додати ще",
   "integration.flow_heading": "{source, select, reauth {Перепідключення · {name}} reconfigure {Переналаштування · {name}} other {Параметри · {name}}}",

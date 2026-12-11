@@ -335,6 +335,7 @@
   "integration.homekit_pairing": "צימוד HomeKit",
   "integration.manage_network": "ניהול הרשת",
   "integration.diagnostics": "הורדת נתוני אבחון",
+  "device.diagnostics_downloaded": "נתוני האבחון הורדו",
   "integration.add_another_of": "הוספת {name} נוסף",
   "integration.add_another": "הוספת עוד אחד",
   "integration.flow_heading": "{source, select, reauth {חיבור מחדש · {name}} reconfigure {הגדרה מחדש · {name}} other {אפשרויות · {name}}}",

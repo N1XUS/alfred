@@ -8,6 +8,7 @@ pub mod automation;
 pub mod bluetooth;
 pub mod config;
 pub mod core;
+pub mod diagnostics;
 pub mod discovery;
 pub mod energy;
 pub mod flows;

@@ -335,6 +335,7 @@
   "integration.homekit_pairing": "Asociere HomeKit",
   "integration.manage_network": "Gestionează rețeaua",
   "integration.diagnostics": "Descarcă diagnosticul",
+  "device.diagnostics_downloaded": "Diagnosticul a fost descărcat",
   "integration.add_another_of": "Adaugă încă: {name}",
   "integration.add_another": "Adaugă încă una",
   "integration.flow_heading": "{source, select, reauth {Reconectare · {name}} reconfigure {Reconfigurare · {name}} other {Opțiuni · {name}}}",

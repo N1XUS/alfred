@@ -335,6 +335,7 @@
   "integration.homekit_pairing": "Parowanie HomeKit",
   "integration.manage_network": "Zarządzaj siecią",
   "integration.diagnostics": "Pobierz diagnostykę",
+  "device.diagnostics_downloaded": "Diagnostyka pobrana",
   "integration.add_another_of": "Dodaj kolejną: {name}",
   "integration.add_another": "Dodaj kolejną",
   "integration.flow_heading": "{source, select, reauth {Połącz ponownie · {name}} reconfigure {Zmień konfigurację · {name}} other {Opcje · {name}}}",

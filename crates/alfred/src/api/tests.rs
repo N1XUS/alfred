@@ -731,6 +731,49 @@ async fn entry_diagnostics_are_redacted() {
     assert_eq!(st, StatusCode::NOT_FOUND);
 }
 
+/// Raw response: status, headers, body as JSON.
+async fn call_raw(t: &T, uri: &str, token: &str) -> (StatusCode, axum::http::HeaderMap, Value) {
+    let req = Request::builder().method("GET").uri(uri).header("authorization", format!("Bearer {token}")).body(Body::empty()).unwrap();
+    let res = t.app.clone().oneshot(req).await.unwrap();
+    let (status, headers) = (res.status(), res.headers().clone());
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (status, headers, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn diagnostics_downloads_are_admin_only_attachments() {
+    let t = setup();
+    let opts = json!({"host": "127.0.0.1", "port": 1, "username": "u", "password": "hunter2"}).as_object().cloned().unwrap();
+    let _ = t.state.integrations.create_entry_with_id("m1", "mqtt", "Broker", opts).await;
+    let hub = &t.state.hub;
+    hub.registry.upsert_device(crate::core::registry::Device { id: "d1".into(), name: "Plug".into(), platform: "mqtt".into(), ..Default::default() });
+    hub.register_entity("mqtt", Some("m1:plug"), "switch", "Plug", Some("d1".into()), None, None);
+    for uri in ["/api/diagnostics/hub", "/api/diagnostics/config_entry/m1", "/api/diagnostics/device/d1"] {
+        let (st, _) = call(&t, "GET", uri, Some(&t.user), None, None).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{uri}");
+        let (st, _) = call(&t, "GET", uri, None, None, None).await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED, "{uri}");
+        let (st, h, v) = call_raw(&t, uri, &t.admin).await;
+        assert_eq!(st, StatusCode::OK, "{uri} {v}");
+        let cd = h.get("content-disposition").unwrap().to_str().unwrap();
+        assert!(cd.starts_with("attachment; filename=\"alfred-diagnostics-") && cd.ends_with(".json\""), "{cd}");
+        assert!(!v.to_string().contains("hunter2"), "{uri}");
+    }
+    let (_, h, v) = call_raw(&t, "/api/diagnostics/device/d1", &t.admin).await;
+    assert!(h["content-disposition"].to_str().unwrap().contains("-device-d1-"));
+    assert_eq!(v["config_entry"]["entry_id"], "m1");
+    assert_eq!(v["entities"].as_array().map(Vec::len), Some(1));
+    let (_, _, v) = call_raw(&t, "/api/diagnostics/config_entry/m1", &t.admin).await;
+    assert_eq!(v["entry"]["options"]["password"], crate::api::REDACTED);
+    let (_, _, v) = call_raw(&t, "/api/diagnostics/hub", &t.admin).await;
+    assert_eq!(v["kind"], "hub");
+    assert!(v["config"]["file"]["http"].is_object(), "{v}");
+    for uri in ["/api/diagnostics/config_entry/nope", "/api/diagnostics/device/nope"] {
+        let (st, _) = call(&t, "GET", uri, Some(&t.admin), None, None).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{uri}");
+    }
+}
+
 // ------------------------------------------------ OAuth2 reauth (Reconnect)
 
 type Forms = Arc<parking_lot::Mutex<Vec<std::collections::HashMap<String, String>>>>;

@@ -8,8 +8,9 @@ import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { CodeBlock } from "@rivetjs/ui/code-block";
 import { DescriptionList } from "@rivetjs/ui/description-list";
-import { Download, Power, RefreshCw } from "lucide";
+import { Download, FileJson, Power, RefreshCw } from "lucide";
 import { api, downloadBackup } from "../../api/client.ts";
+import { downloadHubDiagnostics } from "../../api/flows.ts";
 import { attempt, isAdmin, isOwner } from "../../api/store.ts";
 import { ResetPanel } from "../../components/ResetPanel.tsx";
 import type { SafeMode } from "../../api/types.ts";
@@ -121,6 +122,10 @@ export function SystemSection() {
       downloading,
     );
   };
+
+  const diagnosing = signal(false);
+  const diagnostics = () =>
+    void attempt(() => downloadHubDiagnostics(), t("admin.system.diagnostics_failed"), t("admin.system.diagnostics_downloaded"), diagnosing);
 
   const restart = async () => {
     const yes = await confirm({
@@ -259,6 +264,12 @@ export function SystemSection() {
               {t("admin.system.maintenance.download")}
             </Button>
             {isAdmin() && (
+              <Button variant="secondary" isPending={diagnosing()} onPress={diagnostics}>
+                <Icon icon={FileJson} size={16} />
+                {t("admin.system.maintenance.diagnostics")}
+              </Button>
+            )}
+            {isAdmin() && (
               <Button
                 variant="danger-soft"
                 isPending={restarting()}
@@ -269,6 +280,7 @@ export function SystemSection() {
               </Button>
             )}
           </div>
+          {isAdmin() && <p class="mt-3 text-xs text-muted">{t("admin.system.maintenance.diagnostics_hint")}</p>}
         </Panel>
         {isAdmin() && <BackupsPanel />}
         <HttpsPanel />

@@ -436,6 +436,8 @@ fn specs() -> Vec<Spec> {
             "Things about the hub that need attention, most severe first: integrations that can't connect or need a new login, offline devices, low batteries, failed/overdue backups, full storage, unset clock, failing automations. Each has a plain description and a fix (retry | link | device | entity). retry_integration retries one now.",
             obj(json!({}), &[])),
         spec!("retry_integration", "Retry integration", Admin, false, false, "Try to set up a failed integration entry again now (also retried automatically with back-off). Returns whether it loaded.", obj(json!({"entry_id": str_()}), &["entry_id"])),
+        spec!("get_diagnostics", "Get diagnostics", Admin, true, false, "Redacted diagnostics bundle (same as Download diagnostics): kind hub (system, health, repairs, integrations, counts, warnings/errors) | config_entry {id} | device {id}.",
+            obj(json!({"kind": {"type": "string", "enum": ["hub", "config_entry", "device"]}, "id": str_()}), &["kind"])),
         spec!("system_logs", "System logs", Admin, true, false, "Recent hub log lines (secrets redacted). level filters (error|warn|info).",
             obj(json!({"limit": {"type": "integer", "maximum": 500}, "level": str_(), "query": str_()}), &[])),
         spec!("restart_hub", "Restart hub", Admin, false, true, "Restart the hub process (sensitive: needs confirmation).", obj(json!({}), &[])),

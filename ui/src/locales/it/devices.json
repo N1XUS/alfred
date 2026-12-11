@@ -335,6 +335,7 @@
   "integration.homekit_pairing": "Associazione HomeKit",
   "integration.manage_network": "Gestisci rete",
   "integration.diagnostics": "Scarica diagnostica",
+  "device.diagnostics_downloaded": "Diagnostica scaricata",
   "integration.add_another_of": "Aggiungi un altro {name}",
   "integration.add_another": "Aggiungi un altro",
   "integration.flow_heading": "{source, select, reauth {Riconnetti · {name}} reconfigure {Riconfigura · {name}} other {Opzioni · {name}}}",

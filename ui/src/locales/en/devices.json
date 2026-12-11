@@ -335,6 +335,7 @@
   "integration.homekit_pairing": "HomeKit pairing",
   "integration.manage_network": "Manage network",
   "integration.diagnostics": "Download diagnostics",
+  "device.diagnostics_downloaded": "Diagnostics downloaded",
   "integration.add_another_of": "Add another {name}",
   "integration.add_another": "Add another",
   "integration.flow_heading": "{source, select, reauth {Reconnect · {name}} reconfigure {Reconfigure · {name}} other {Options · {name}}}",

@@ -682,24 +682,8 @@ fn check_entity_attrs(a: &Attributes) -> Result<()> {
 }
 
 /// Hub-side redaction of a diagnostics document: secret-named keys, schema
-/// `format: password` keys, and any known secret value wherever it appears.
+/// `format: password` keys, and any known secret value wherever it appears
+/// (see [`crate::diagnostics::redact`]).
 pub fn redact_diagnostics(v: &mut Value, schema: Option<&Value>, secrets: &[String]) {
-    match v {
-        Value::Object(m) => {
-            crate::api::redact_options(m, schema);
-            crate::api::redact_options(m, None);
-            for c in m.values_mut() {
-                redact_diagnostics(c, schema, secrets);
-            }
-        }
-        Value::Array(a) => a.iter_mut().for_each(|c| redact_diagnostics(c, schema, secrets)),
-        Value::String(s) => {
-            for sec in secrets {
-                if s.contains(sec.as_str()) {
-                    *s = s.replace(sec.as_str(), crate::api::REDACTED);
-                }
-            }
-        }
-        _ => {}
-    }
+    crate::diagnostics::redact(v, schema, secrets);
 }

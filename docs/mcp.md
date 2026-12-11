@@ -155,6 +155,7 @@ Generated from the registry (`alfred mcp --list-tools`); a test keeps this list 
 | `system_health` | admin | Version, uptime, memory, database and disk space, failed integrations, unavailable entities and the number of open repairs. |
 | `list_repairs` | admin | Things that need attention (failed/needs-login integrations, offline devices, low batteries, backups, storage, clock, failing automations), each with a description and fix. |
 | `retry_integration` | admin | Try to set up a failed integration entry again now (also retried automatically with back-off). |
+| `get_diagnostics` | admin | Redacted diagnostics bundle (same as Download diagnostics): kind hub (system, health, repairs, integrations, counts, warnings/errors) \| config_entry {id} \| device {id}. |
 | `system_logs` | admin | Recent hub log lines (secrets redacted). level filters (error\|warn\|info). |
 | `restart_hub` | admin | Restart the hub process (sensitive: needs confirmation). |
 | `list_changes` | admin | The last configuration changes made by agents, newest first, with undo ids. |
