@@ -120,5 +120,6 @@
   "nav.calendar": "カレンダー",
   "nav.developer": "開発者ツール",
   "search.template_editor": "テンプレートエディター",
-  "step_up.body_reset": "リセットするとデータが消去されます。ハブをリセットするには、{method, select, totp {認証アプリの認証コード} other {パスワード}}を入力してください。このデバイスでは{minutes, plural, other {#分間}}再確認されません。"
+  "step_up.body_reset": "リセットするとデータが消去されます。ハブをリセットするには、{method, select, totp {認証アプリの認証コード} other {パスワード}}を入力してください。このデバイスでは{minutes, plural, other {#分間}}再確認されません。",
+  "nav.map": "地図"
 }

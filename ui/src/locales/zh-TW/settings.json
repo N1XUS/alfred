@@ -95,5 +95,7 @@
   "locate.https_only": "瀏覽器只會透過 HTTPS 分享位置。請改為在「緯度」中貼上座標或地圖連結（在 OpenStreetMap 上：在你的房子上按右鍵，然後選擇「顯示地址」）。精確到鄉鎮層級即可。",
   "locate.open_map": "開啟 OpenStreetMap",
   "general.time_zone": "時區",
-  "general.time_zone_search": "搜尋城市或 UTC 時差"
+  "general.time_zone_search": "搜尋城市或 UTC 時差",
+  "section.zones": "區域",
+  "section.zones_hint": "地圖上的地點、街道地圖"
 }

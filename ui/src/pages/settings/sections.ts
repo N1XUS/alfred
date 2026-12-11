@@ -1,12 +1,13 @@
 // i18n: strict
 // Settings sections (Settings page tabs and the search palette read the same list).
-import { FileInput, Globe, House, KeyRound, MapPinned, Mic, Server, ShieldCheck, Sparkles, Users } from "lucide";
+import { FileInput, Globe, House, KeyRound, MapPin, MapPinned, Mic, Server, ShieldCheck, Sparkles, Users } from "lucide";
 import type { IconData } from "../../lib/icons.ts";
 import { t } from "../../lib/i18n.ts";
 
 export type SectionId =
   | "general"
   | "areas"
+  | "zones"
   | "users"
   | "tokens"
   | "security"
@@ -45,6 +46,17 @@ export const GROUPS: {
           return t("settings.section.areas_hint");
         },
         icon: MapPinned,
+        admin: true,
+      },
+      {
+        id: "zones",
+        get label() {
+          return t("settings.section.zones");
+        },
+        get hint() {
+          return t("settings.section.zones_hint");
+        },
+        icon: MapPin,
         admin: true,
       },
     ],

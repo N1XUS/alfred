@@ -28,7 +28,7 @@ import { Pick } from "../Pick.tsx";
 import { SuggestInput } from "../SuggestInput.tsx";
 
 /** Card types in picker order; label `dashboards.card_modal.type.<type>`, hint `dashboards.card_modal.type_hint.<type>`. */
-const CARD_TYPES: DashboardCardType[] = ["tile", "widget", "heading", "kpi", "activity", "entities", "area", "sensor_graph", "statistics", "energy", "markdown"];
+const CARD_TYPES: DashboardCardType[] = ["tile", "widget", "heading", "kpi", "activity", "entities", "area", "sensor_graph", "statistics", "energy", "map", "markdown"];
 
 /** Picker items (translated: call while rendering). */
 const periods = (): { value: StatPeriod; label: string }[] =>
@@ -79,6 +79,8 @@ export function cardSummary(c: DashboardCard): string {
       return c.entity
         ? t("dashboards.card_modal.summary_pair", { a: entityName(c.entity), b: compareLabel(c.period ?? "day") })
         : t("dashboards.kpi.no_entity");
+    case "map":
+      return c.entities?.length ? names(c.entities) : t("dashboards.card_modal.everyone");
     case "activity": {
       const area = c.area_id ? (areas().find((a) => a.id === c.area_id)?.name ?? c.area_id) : "";
       const what = [area, names(c.entities ?? [])].filter(Boolean).join(" · ") || t("dashboards.card_modal.everything");
@@ -127,6 +129,7 @@ export function CardModal(props: {
   const hours = signal("24");
   const alfred = signal(true);
   const invert = signal(false);
+  const showZones = signal(true);
   const tab = signal<string>("visual");
   /** Bumped when JSON is applied, so the visual form rebuilds from the new values. */
   const version = signal(0);
@@ -144,6 +147,7 @@ export function CardModal(props: {
     hours.set(String(c.hours ?? 24));
     alfred.set(c.alfred !== false);
     invert.set(c.invert === true);
+    showZones.set(c.zones !== false);
   };
   load(untrack(card));
 
@@ -198,6 +202,8 @@ export function CardModal(props: {
     }
     if (kind === "kpi" && invert()) c.invert = true;
     else delete c.invert;
+    if (kind === "map" && !showZones()) c.zones = false;
+    else delete c.zones;
     if (kind !== "markdown") delete c.content;
     if (Array.isArray(c.entities) && !c.entities.length && !NEEDS_ENTITIES.has(kind)) delete c.entities;
     return c;
@@ -312,6 +318,18 @@ export function CardModal(props: {
           <EntityPicker label={t("dashboards.card_modal.entities_optional")} value={() => card().entities ?? []} onChange={(ids) => patch({ entities: ids })} />
           <Pick variant={FIELD} label={t("dashboards.card_modal.how_far_back")} items={hourItems()} value={hours} />
           <Switch isSelected={alfred} label={t("dashboards.card_modal.include_alfred")} />
+        </div>
+      );
+    if (kind === "map")
+      return (
+        <div class="flex flex-col gap-4">
+          <EntityPicker
+            label={t("dashboards.card_modal.people_optional")}
+            value={() => card().entities ?? []}
+            onChange={(ids) => patch({ entities: ids })}
+          />
+          <Switch isSelected={showZones} label={t("dashboards.card_modal.show_zones")} />
+          <p class="text-xs text-muted">{t("dashboards.card_modal.map_hint")}</p>
         </div>
       );
     if (kind === "widget")

@@ -120,5 +120,6 @@
   "nav.calendar": "日历",
   "nav.developer": "开发者工具",
   "search.template_editor": "模板编辑器",
-  "step_up.body_reset": "重置会清除数据。要重置中枢，请输入{method, select, totp {身份验证器应用中的验证码} other {你的密码}}。此后 {minutes, plural, other {# 分钟}}内，Alfred 不会在此设备上再次询问。"
+  "step_up.body_reset": "重置会清除数据。要重置中枢，请输入{method, select, totp {身份验证器应用中的验证码} other {你的密码}}。此后 {minutes, plural, other {# 分钟}}内，Alfred 不会在此设备上再次询问。",
+  "nav.map": "地图"
 }

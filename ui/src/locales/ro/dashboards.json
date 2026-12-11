@@ -746,5 +746,11 @@
   "visibility.group_empty": "un „{kind}” gol (ascuns)",
   "visibility.always": "Afișat întotdeauna",
   "visibility.not_list": "Ascuns: setarea de vizibilitate nu este o listă",
-  "visibility.shown_when": "Afișat când {conditions}"
+  "visibility.shown_when": "Afișat când {conditions}",
+  "card_modal.type.map": "Hartă",
+  "card_modal.type_hint.map": "Casa, zonele și persoanele cu GPS pe o hartă privată.",
+  "card_modal.people_optional": "Persoane și trackere (opțional: implicit toți)",
+  "card_modal.show_zones": "Arată zonele",
+  "card_modal.map_hint": "Desenată fără servicii de hărți, dacă harta stradală nu e pornită (Setări › Zone).",
+  "card_modal.everyone": "Toți"
 }

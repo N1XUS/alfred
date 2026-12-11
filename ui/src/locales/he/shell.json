@@ -120,5 +120,6 @@
   "nav.calendar": "לוח שנה",
   "nav.developer": "כלי מפתחים",
   "search.template_editor": "עורך תבניות",
-  "step_up.body_reset": "האיפוס מוחק נתונים. כדי לאפס את הרכזת, יש להזין {method, select, totp {את הקוד מאפליקציית האימות} other {את הסיסמה שלך}}. Alfred לא יבקש שוב {minutes, plural, one {במשך דקה} two {במשך # דקות} other {במשך # דקות}} במכשיר הזה."
+  "step_up.body_reset": "האיפוס מוחק נתונים. כדי לאפס את הרכזת, יש להזין {method, select, totp {את הקוד מאפליקציית האימות} other {את הסיסמה שלך}}. Alfred לא יבקש שוב {minutes, plural, one {במשך דקה} two {במשך # דקות} other {במשך # דקות}} במכשיר הזה.",
+  "nav.map": "מפה"
 }

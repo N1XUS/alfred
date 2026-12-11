@@ -746,5 +746,11 @@
   "visibility.group_empty": "an empty \"{kind}\" (hidden)",
   "visibility.always": "Always shown",
   "visibility.not_list": "Hidden: the visibility setting is not a list",
-  "visibility.shown_when": "Shown when {conditions}"
+  "visibility.shown_when": "Shown when {conditions}",
+  "card_modal.type.map": "Map",
+  "card_modal.type_hint.map": "Home, zones and people with GPS on a private map.",
+  "card_modal.people_optional": "People and trackers (optional: everyone by default)",
+  "card_modal.show_zones": "Show zones",
+  "card_modal.map_hint": "Drawn without any map service unless the street map is on (Settings › Zones).",
+  "card_modal.everyone": "Everyone"
 }

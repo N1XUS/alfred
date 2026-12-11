@@ -424,8 +424,31 @@ export interface Config {
   language?: string | null;
   /** UI languages people may pick besides `en` and `language` (Settings › General). */
   languages?: string[];
+  /** `zone.home` radius in metres (Settings › Zones). */
+  home_radius?: number;
+  /** Street-map tiles for the Map panel (off by default; docs/map.md). */
+  map_tiles?: MapTiles;
   version: string;
   components: string[];
+}
+
+export interface MapTiles {
+  enabled: boolean;
+  /** https `{z}/{x}/{y}` template; the browser fetches tiles straight from it. */
+  url: string;
+  attribution: string;
+}
+
+/** A zone added in Settings › Zones (`/api/zones`). */
+export interface ZoneCfg {
+  id: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  radius: number;
+  icon?: string | null;
+  passive: boolean;
+  entity_id?: string | null;
 }
 
 export type HistoryPoint = {
@@ -455,7 +478,8 @@ export type DashboardCardType =
   | "widget"
   | "heading"
   | "activity"
-  | "kpi";
+  | "kpi"
+  | "map";
 export type StatPeriod = "hour" | "day" | "week" | "month";
 
 /**
@@ -500,6 +524,8 @@ export interface DashboardCard {
   alfred?: boolean;
   /** `kpi` cards: lower is better (a drop reads as good). */
   invert?: boolean;
+  /** `map` cards: show zone circles (default true). */
+  zones?: boolean;
   [extra: string]: unknown;
 }
 

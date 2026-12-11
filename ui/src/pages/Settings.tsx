@@ -27,6 +27,12 @@ const VoiceSection = lazyComponent(
   lazyOptions(() => <Loading />, "voice settings"), // i18n-ignore
 );
 
+const ZonesSection = lazyComponent(
+  () => import("./settings/Zones.tsx"),
+  (m) => chunkLoaded(m).ZonesSection,
+  lazyOptions(() => <Loading />, "zone settings"), // i18n-ignore
+);
+
 const ImportSection = lazyComponent(
   () => import("./ImportHa.tsx"),
   (m) => chunkLoaded(m).ImportSection,
@@ -155,6 +161,8 @@ export function Settings(props: { tab?: string }) {
               switch (t) {
                 case "areas":
                   return <AreasSection />;
+                case "zones":
+                  return <ZonesSection />;
                 case "users":
                   return <UsersSection />;
                 case "tokens":

@@ -95,5 +95,7 @@
   "locate.https_only": "Браузер передає розташування лише через HTTPS. Вставте координати або посилання на карту в поле «Широта» (на OpenStreetMap: клацніть правою кнопкою на свій дім, потім «Показати адресу»). Точності до міста достатньо.",
   "locate.open_map": "Відкрити OpenStreetMap",
   "general.time_zone": "Часовий пояс",
-  "general.time_zone_search": "Пошук міста або зсуву UTC"
+  "general.time_zone_search": "Пошук міста або зсуву UTC",
+  "section.zones": "Зони",
+  "section.zones_hint": "Місця на мапі, мапа вулиць"
 }

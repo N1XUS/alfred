@@ -120,5 +120,6 @@
   "nav.calendar": "Calendário",
   "nav.developer": "Ferramentas de programador",
   "search.template_editor": "Editor de modelos",
-  "step_up.body_reset": "A reposição apaga dados. Para repor o hub, introduza {method, select, totp {o código da aplicação de autenticação} other {a sua palavra-passe}}. O Alfred não voltará a pedir durante {minutes, plural, one {# minuto} other {# minutos}} neste dispositivo."
+  "step_up.body_reset": "A reposição apaga dados. Para repor o hub, introduza {method, select, totp {o código da aplicação de autenticação} other {a sua palavra-passe}}. O Alfred não voltará a pedir durante {minutes, plural, one {# minuto} other {# minutos}} neste dispositivo.",
+  "nav.map": "Mapa"
 }

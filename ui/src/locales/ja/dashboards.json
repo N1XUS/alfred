@@ -746,5 +746,11 @@
   "visibility.group_empty": "空の \"{kind}\"（非表示）",
   "visibility.always": "常に表示",
   "visibility.not_list": "非表示：表示条件の設定がリストではありません",
-  "visibility.shown_when": "{conditions}の場合に表示"
+  "visibility.shown_when": "{conditions}の場合に表示",
+  "card_modal.type.map": "地図",
+  "card_modal.type_hint.map": "自宅、ゾーン、GPS のある人をプライベートな地図に表示。",
+  "card_modal.people_optional": "人とトラッカー（任意：既定は全員）",
+  "card_modal.show_zones": "ゾーンを表示",
+  "card_modal.map_hint": "道路地図がオンでない限り（設定 › ゾーン）、地図サービスを使わずに描画します。",
+  "card_modal.everyone": "全員"
 }

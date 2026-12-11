@@ -746,5 +746,11 @@
   "visibility.group_empty": "קבוצת \"{kind}\" ריקה (מוסתר)",
   "visibility.always": "מוצג תמיד",
   "visibility.not_list": "מוסתר: הגדרת הנראות אינה רשימה",
-  "visibility.shown_when": "מוצג כאשר {conditions}"
+  "visibility.shown_when": "מוצג כאשר {conditions}",
+  "card_modal.type.map": "מפה",
+  "card_modal.type_hint.map": "הבית, האזורים ואנשים עם GPS על מפה פרטית.",
+  "card_modal.people_optional": "אנשים ומכשירי מעקב (רשות: כולם כברירת מחדל)",
+  "card_modal.show_zones": "הצגת אזורים",
+  "card_modal.map_hint": "מצוירת בלי שירותי מפות, אלא אם מפת הרחובות פועלת (הגדרות › אזורים).",
+  "card_modal.everyone": "כולם"
 }

@@ -95,5 +95,7 @@
   "locate.https_only": "O navegador só partilha a localização através de HTTPS. Em alternativa, cole coordenadas ou uma ligação de mapa em Latitude (no OpenStreetMap: clique com o botão direito na sua casa e depois em “Mostrar endereço”). A precisão ao nível da localidade é suficiente.",
   "locate.open_map": "Abrir OpenStreetMap",
   "general.time_zone": "Fuso horário",
-  "general.time_zone_search": "Pesquisar cidade ou desvio UTC"
+  "general.time_zone_search": "Pesquisar cidade ou desvio UTC",
+  "section.zones": "Zonas",
+  "section.zones_hint": "Lugares no mapa, mapa de ruas"
 }

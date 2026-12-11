@@ -120,5 +120,6 @@
   "nav.calendar": "التقويم",
   "nav.developer": "أدوات المطوّرين",
   "search.template_editor": "محرّر القوالب",
-  "step_up.body_reset": "إعادة الضبط تمسح البيانات. لإعادة ضبط المحور، أدخل {method, select, totp {الرمز من تطبيق المصادقة} other {كلمة المرور}}. لن يطلب Alfred ذلك مجددًا لمدة {minutes, plural, zero {# دقيقة} one {دقيقة واحدة} two {دقيقتين} few {# دقائق} many {# دقيقةً} other {# دقيقة}} على هذا الجهاز."
+  "step_up.body_reset": "إعادة الضبط تمسح البيانات. لإعادة ضبط المحور، أدخل {method, select, totp {الرمز من تطبيق المصادقة} other {كلمة المرور}}. لن يطلب Alfred ذلك مجددًا لمدة {minutes, plural, zero {# دقيقة} one {دقيقة واحدة} two {دقيقتين} few {# دقائق} many {# دقيقةً} other {# دقيقة}} على هذا الجهاز.",
+  "nav.map": "خريطة"
 }

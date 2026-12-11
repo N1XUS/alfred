@@ -746,5 +746,11 @@
   "visibility.group_empty": "空的“{kind}”条件（隐藏）",
   "visibility.always": "始终显示",
   "visibility.not_list": "已隐藏：可见性设置不是列表",
-  "visibility.shown_when": "在以下情况显示：{conditions}"
+  "visibility.shown_when": "在以下情况显示：{conditions}",
+  "card_modal.type.map": "地图",
+  "card_modal.type_hint.map": "在私有地图上显示家、区域和带 GPS 的人员。",
+  "card_modal.people_optional": "人员和追踪器（可选：默认全部）",
+  "card_modal.show_zones": "显示区域",
+  "card_modal.map_hint": "除非开启街道地图（设置 › 区域），否则不使用任何地图服务绘制。",
+  "card_modal.everyone": "所有人"
 }

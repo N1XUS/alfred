@@ -746,5 +746,11 @@
   "visibility.group_empty": "खाली \"{kind}\" (छिपा हुआ)",
   "visibility.always": "हमेशा दिखाया जाता है",
   "visibility.not_list": "छिपा हुआ: visibility सेटिंग सूची नहीं है",
-  "visibility.shown_when": "तब दिखाया जाता है जब {conditions}"
+  "visibility.shown_when": "तब दिखाया जाता है जब {conditions}",
+  "card_modal.type.map": "नक्शा",
+  "card_modal.type_hint.map": "निजी नक्शे पर घर, ज़ोन और GPS वाले लोग।",
+  "card_modal.people_optional": "लोग और ट्रैकर (वैकल्पिक: डिफ़ॉल्ट रूप से सभी)",
+  "card_modal.show_zones": "ज़ोन दिखाएँ",
+  "card_modal.map_hint": "जब तक सड़क नक्शा चालू न हो (सेटिंग्स › ज़ोन), किसी मैप सेवा के बिना बनाया जाता है।",
+  "card_modal.everyone": "सभी"
 }

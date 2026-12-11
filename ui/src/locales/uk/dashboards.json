@@ -746,5 +746,11 @@
   "visibility.group_empty": "порожня група \"{kind}\" (приховано)",
   "visibility.always": "Показується завжди",
   "visibility.not_list": "Приховано: параметр видимості не є списком",
-  "visibility.shown_when": "Показується, коли {conditions}"
+  "visibility.shown_when": "Показується, коли {conditions}",
+  "card_modal.type.map": "Мапа",
+  "card_modal.type_hint.map": "Дім, зони та люди з GPS на приватній мапі.",
+  "card_modal.people_optional": "Люди та трекери (необов'язково: типово всі)",
+  "card_modal.show_zones": "Показувати зони",
+  "card_modal.map_hint": "Малюється без жодного картографічного сервісу, якщо мапу вулиць не ввімкнено (Налаштування › Зони).",
+  "card_modal.everyone": "Усі"
 }

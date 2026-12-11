@@ -746,5 +746,11 @@
   "visibility.group_empty": "um \"{kind}\" vazio (oculto)",
   "visibility.always": "Sempre visível",
   "visibility.not_list": "Oculto: a definição de visibilidade não é uma lista",
-  "visibility.shown_when": "Visível quando {conditions}"
+  "visibility.shown_when": "Visível quando {conditions}",
+  "card_modal.type.map": "Mapa",
+  "card_modal.type_hint.map": "Casa, zonas e pessoas com GPS num mapa privado.",
+  "card_modal.people_optional": "Pessoas e rastreadores (opcional: todos por padrão)",
+  "card_modal.show_zones": "Mostrar zonas",
+  "card_modal.map_hint": "Desenhado sem serviços de mapas, a menos que o mapa de ruas esteja ligado (Configurações › Zonas).",
+  "card_modal.everyone": "Todos"
 }

@@ -45,6 +45,11 @@ const ActivityCard = lazyComponent(
   (m) => chunkLoaded(m).ActivityCard,
   lazyOptions(() => <Skeleton class="col-span-full h-48 rounded-2xl" />, "this card"),
 );
+const MapCard = lazyComponent(
+  () => import("../components/DashboardCards.tsx"),
+  (m) => chunkLoaded(m).MapCard,
+  lazyOptions(() => <Skeleton class="col-span-full h-80 rounded-2xl" />, "this card"),
+);
 const KpiCard = lazyComponent(
   () => import("../components/DashboardCards.tsx"),
   (m) => chunkLoaded(m).KpiCard,
@@ -377,6 +382,7 @@ function CardBody(props: { card: DashboardCard }) {
   if (c.type === "heading") return <HeadingCard card={c} />;
   if (c.type === "activity") return <ActivityCard card={c} />;
   if (c.type === "energy") return <EnergyCard card={c} />;
+  if (c.type === "map") return <MapCard card={c} />;
   if (c.type === "statistics" || c.type === "sensor_graph") {
     // Same card, entity list narrowed to what the user may see; hidden when nothing is left.
     const ids = computed(() => shownIds(c.entities ?? []));

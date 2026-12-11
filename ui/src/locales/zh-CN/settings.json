@@ -95,5 +95,7 @@
   "locate.https_only": "浏览器仅在 HTTPS 下共享位置。请改为在“纬度”中粘贴坐标或地图链接（在 OpenStreetMap 上：右键点击你的房子，然后选择“显示地址”）。精确到城镇级别即可。",
   "locate.open_map": "打开 OpenStreetMap",
   "general.time_zone": "时区",
-  "general.time_zone_search": "搜索城市或 UTC 偏移"
+  "general.time_zone_search": "搜索城市或 UTC 偏移",
+  "section.zones": "区域",
+  "section.zones_hint": "地图上的地点、街道地图"
 }

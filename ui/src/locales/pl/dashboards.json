@@ -746,5 +746,11 @@
   "visibility.group_empty": "puste \"{kind}\" (ukryte)",
   "visibility.always": "Zawsze widoczna",
   "visibility.not_list": "Ukryta: ustawienie widoczności nie jest listą",
-  "visibility.shown_when": "Widoczna, gdy {conditions}"
+  "visibility.shown_when": "Widoczna, gdy {conditions}",
+  "card_modal.type.map": "Mapa",
+  "card_modal.type_hint.map": "Dom, strefy i osoby z GPS na prywatnej mapie.",
+  "card_modal.people_optional": "Osoby i lokalizatory (opcjonalnie: domyślnie wszyscy)",
+  "card_modal.show_zones": "Pokaż strefy",
+  "card_modal.map_hint": "Rysowana bez serwisów mapowych, chyba że włączono mapę ulic (Ustawienia › Strefy).",
+  "card_modal.everyone": "Wszyscy"
 }

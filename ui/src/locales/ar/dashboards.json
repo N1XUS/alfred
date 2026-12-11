@@ -746,5 +746,11 @@
   "visibility.group_empty": "«{kind}» فارغ (مخفي)",
   "visibility.always": "يظهر دائمًا",
   "visibility.not_list": "مخفي: إعداد الظهور ليس قائمة",
-  "visibility.shown_when": "يظهر عندما {conditions}"
+  "visibility.shown_when": "يظهر عندما {conditions}",
+  "card_modal.type.map": "خريطة",
+  "card_modal.type_hint.map": "المنزل والمناطق والأشخاص الذين لديهم GPS على خريطة خاصة.",
+  "card_modal.people_optional": "الأشخاص وأجهزة التتبع (اختياري: الجميع افتراضيًا)",
+  "card_modal.show_zones": "عرض المناطق",
+  "card_modal.map_hint": "تُرسم دون أي خدمة خرائط ما لم تكن خريطة الشوارع مفعّلة (الإعدادات › المناطق).",
+  "card_modal.everyone": "الجميع"
 }

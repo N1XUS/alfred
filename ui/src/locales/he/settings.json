@@ -95,5 +95,7 @@
   "locate.https_only": "הדפדפן משתף מיקום רק דרך HTTPS. הדביקו קואורדינטות או קישור למפה בשדה „קו רוחב” (ב־OpenStreetMap: לחיצה ימנית על הבית ואז „הצגת כתובת”). דיוק ברמת העיר מספיק.",
   "locate.open_map": "פתיחת OpenStreetMap",
   "general.time_zone": "אזור זמן",
-  "general.time_zone_search": "חיפוש עיר או הפרש UTC"
+  "general.time_zone_search": "חיפוש עיר או הפרש UTC",
+  "section.zones": "אזורים",
+  "section.zones_hint": "מקומות על המפה, מפת רחובות"
 }

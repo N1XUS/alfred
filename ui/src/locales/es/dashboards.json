@@ -746,5 +746,11 @@
   "visibility.group_empty": "un «{kind}» vacío (oculto)",
   "visibility.always": "Siempre visible",
   "visibility.not_list": "Oculta: el ajuste de visibilidad no es una lista",
-  "visibility.shown_when": "Se muestra cuando {conditions}"
+  "visibility.shown_when": "Se muestra cuando {conditions}",
+  "card_modal.type.map": "Mapa",
+  "card_modal.type_hint.map": "Casa, zonas y personas con GPS en un mapa privado.",
+  "card_modal.people_optional": "Personas y rastreadores (opcional: todos por defecto)",
+  "card_modal.show_zones": "Mostrar zonas",
+  "card_modal.map_hint": "Se dibuja sin ningún servicio de mapas salvo que el mapa callejero esté activado (Ajustes › Zonas).",
+  "card_modal.everyone": "Todos"
 }
