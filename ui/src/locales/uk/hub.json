@@ -874,5 +874,17 @@
   "flows.jellyfin.pick_user": "Користувач бібліотеки",
   "flows.jellyfin.pick_user_hint": "Під'єднано до {server}. Виберіть користувача, чиї бібліотеки Alfred переглядає та відтворює.",
   "flows.jellyfin.pick_user_missing": "Виберіть одного з користувачів сервера",
-  "flows.field.user": "Користувач"
+  "flows.field.user": "Користувач",
+  "flows.wiz.user": "Введіть IP-адресу лампи, розетки чи вентилятора WiZ або залиште поле порожнім, щоб шукати в мережі. Призначте пристрою фіксовану IP-адресу в роутері.",
+  "flows.wiz.host_invalid": "Введіть IP-адресу пристрою",
+  "flows.wiz.unreachable": "Жоден пристрій WiZ не відповідає за адресою {host}: {error}",
+  "flows.wiz.already_configured": "Пристрій WiZ за адресою {host} вже налаштовано.",
+  "flows.wiz.none_found": "Нових пристроїв WiZ не знайдено. Перевірте, що вони увімкнені й налаштовані в застосунку WiZ, або введіть IP-адресу.",
+  "flows.wiz.pick_device": "Пристрій",
+  "flows.wiz.pick_device_hint": "Знайдено пристроїв WiZ: {n}. Виберіть, який додати.",
+  "flows.wiz.pick_missing": "Виберіть один зі знайдених пристроїв",
+  "integrations.wiz.field.host_hint": "Залиште порожнім, щоб шукати в мережі.",
+  "integrations.wiz.field.mac": "MAC-адреса",
+  "integrations.wiz.field.mac_hint": "Заповнюється під час налаштування.",
+  "integrations.wiz.field.device": "Пристрій"
 }

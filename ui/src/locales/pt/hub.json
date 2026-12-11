@@ -874,5 +874,17 @@
   "flows.jellyfin.pick_user": "Usuário da biblioteca",
   "flows.jellyfin.pick_user_hint": "Conectado a {server}. Escolha o usuário cujas bibliotecas o Alfred navega e reproduz.",
   "flows.jellyfin.pick_user_missing": "Escolha um dos usuários do servidor",
-  "flows.field.user": "Usuário"
+  "flows.field.user": "Usuário",
+  "flows.wiz.user": "Digite o endereço IP da lâmpada, tomada ou ventilador WiZ, ou deixe em branco para procurar na rede. Dê ao dispositivo um IP fixo no seu roteador.",
+  "flows.wiz.host_invalid": "Digite o endereço IP do dispositivo",
+  "flows.wiz.unreachable": "Nenhum dispositivo WiZ responde em {host}: {error}",
+  "flows.wiz.already_configured": "O dispositivo WiZ em {host} já está configurado.",
+  "flows.wiz.none_found": "Nenhum dispositivo WiZ novo encontrado. Verifique se estão ligados e configurados no app WiZ, ou digite o endereço IP.",
+  "flows.wiz.pick_device": "Dispositivo",
+  "flows.wiz.pick_device_hint": "Dispositivos WiZ encontrados: {n}. Escolha o que quer adicionar.",
+  "flows.wiz.pick_missing": "Escolha um dos dispositivos encontrados",
+  "integrations.wiz.field.host_hint": "Deixe em branco para procurar na rede.",
+  "integrations.wiz.field.mac": "Endereço MAC",
+  "integrations.wiz.field.mac_hint": "Preenchido na configuração.",
+  "integrations.wiz.field.device": "Dispositivo"
 }

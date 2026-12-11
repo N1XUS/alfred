@@ -1,6 +1,6 @@
 # Wi-Fi lights and plugs
 
-Native local integrations (no cloud at runtime) for popular Wi-Fi brands. Each is added as a config entry (config flow / assistant) with the device host; mDNS-capable brands also show up in the **Discovered** inbox. Broadcast-only protocols (Kasa/Tapo, Yeelight, LIFX, Govee, Miio) offer an explicit **Scan network** action: service `<domain>.scan_network` (callable by the assistant / automations; response `{devices: [{name, host, model, mac, options}]}`) and `POST /api/integrations/{domain}/scan` (admin). One scan per call, never periodic; `options` pre-fill the config flow.
+Native local integrations (no cloud at runtime) for popular Wi-Fi brands. Each is added as a config entry (config flow / assistant) with the device host; mDNS-capable brands also show up in the **Discovered** inbox. Broadcast-only protocols (Kasa/Tapo, Yeelight, LIFX, Govee, WiZ, Miio) offer an explicit **Scan network** action: service `<domain>.scan_network` (callable by the assistant / automations; response `{devices: [{name, host, model, mac, options}]}`) and `POST /api/integrations/{domain}/scan` (admin). One scan per call, never periodic; `options` pre-fill the config flow.
 
 Common behaviour:
 
@@ -178,6 +178,13 @@ Domain `govee_light_local` (HA `govee_light_local` equivalent). Local JSON-over-
 **Not supported**: scenes / DIY / music modes (`ptReal`), segments, effects, transitions.
 
 <!-- /section:govee_light_local -->
+
+<!-- section:wiz -->
+## WiZ
+
+Domain `wiz` (HA `wiz`). Bulbs, strips, plugs (power meter) and fans over UDP 38899 + `syncPilot` pushes to hub UDP 38900; config flow by IP or broadcast search. Details: [wiz.md](wiz.md).
+
+<!-- /section:wiz -->
 
 <!-- section:xiaomi_miio -->
 ## Xiaomi Miio
