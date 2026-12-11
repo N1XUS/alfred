@@ -67,6 +67,7 @@ config_flow = true         # plugin answers flow_start / flow_step (needs multi_
 iot_class = "local_push"   # local_push|local_polling|cloud_push|cloud_polling|calculated|assumed_state
 entry_flows = ["reconfigure"]  # entry flows the plugin answers itself: reauth|reconfigure|options (needs config_flow)
 option_keys = ["interval"]     # config_schema keys the hub's default Options flow edits (needs multi_entry)
+cards = ["cards/my-card.js"]   # dashboard card modules under cards/ (off until an admin enables them; docs/custom-cards.md)
 
 [oauth2]                   # sign-in run by the hub (needs multi_entry); https, or http to 127.0.0.1/localhost only
 authorize_url = "https://example.com/oauth/authorize"

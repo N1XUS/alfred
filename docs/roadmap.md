@@ -39,7 +39,7 @@ Tier 2 — daily polish
 - ◐ Automations: ✅ zone, tag, calendar, conversation triggers (sentence templates with optional / alternatives / slots; a matched sentence runs the automation instead of the AI, reply via `set_conversation_response`, never sent to the cloud); ✅ device triggers/conditions/actions (2026-12-09: pick a device → plain-language steps; `automation/device.rs`, `device_automations` tool)
 - ✅ Script `fields:` + run dialog; `response_variable`, `continue_on_error`, `stop` (+ `response_variable` return)
 - ◐ ✅ Trace timeline (step offsets, waits, inputs, changed variables; script recent runs); ☐ scene live capture
-- ◐ Dashboards (2026-12-10): ✅ visibility conditions, badges, heading / activity / KPI cards; ☐ custom cards API
+- ◐ Dashboards (2026-12-10): ✅ visibility conditions, badges, heading / activity / KPI cards, custom cards API (2026-12-11, docs/custom-cards.md)
 - ◐ Panels (2026-12-10): ✅ calendar (month/week/day/list), developer tools (states, actions, template, events), global search, notifications inbox; ☐ map + zone editor
 - ✅ i18n (2026-12-11): 14 UI languages, RTL he/ar, per-user + hub language, hub messages as keys (docs/i18n.md); ☐ native review, remaining API error texts
 - ✅ Backups: scheduled (daily/weekly, catch-up after outage), encrypted, retention, folder (NAS/USB mount) + WebDAV copy, upload + one-tap restore; ☐ S3, partial restore
@@ -149,7 +149,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 
 ## Stage 5 — frontend
 - ◐ Dashboards: ✅ visibility conditions, badges, heading / activity / KPI cards; ☐ sections/grid/stack layouts, map/history/logbook/glance/picture-elements/media/iframe cards, YAML mode
-- ☐ Custom cards API (web components) + store
+- ◐ Custom cards API (web components): ✅ hub-served resources (upload / plugin), `custom:` card host + HA-compatible `hass`, picker, safe mode (docs/custom-cards.md); ☐ store
 - ◐ Panels: ✅ calendar; ☐ map (+ zone editor), todo (media browser: bottom sheet from the media widget)
 - ◐ Developer tools: ✅ states editor, action caller w/ response, live template preview, events listener; ☐ statistics fixer
 - ✅ Device page: ✅ entities, automations/scripts/scenes using it, 24 h activity + charts (device sheet); ✅ diagnostics download

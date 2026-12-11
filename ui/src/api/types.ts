@@ -455,7 +455,9 @@ export type DashboardCardType =
   | "widget"
   | "heading"
   | "activity"
-  | "kpi";
+  | "kpi"
+  /** A custom card from a dashboard resource (docs/custom-cards.md); the rest of the card is its config. */
+  | `custom:${string}`;
 export type StatPeriod = "hour" | "day" | "week" | "month";
 
 /**
@@ -1252,4 +1254,31 @@ export interface ResetStarted {
   backup?: string | null;
   onboarding: boolean;
   signed_in: boolean;
+}
+
+/** A dashboard resource: a JS module defining custom cards (docs/custom-cards.md). */
+export interface DashboardResource {
+  id: string;
+  name: string;
+  /** Hub-served module URL (versioned). */
+  url: string;
+  enabled: boolean;
+  source: "upload" | "plugin";
+  /** Admins only. */
+  plugin?: string;
+  size?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+/** `GET /api/dashboard_resources`: members get only the enabled resources. */
+export interface DashboardResources {
+  /** The hub runs in safe mode: no resource loads. */
+  safe_mode: boolean;
+  /** Admin switch "don't load custom cards". */
+  disabled: boolean;
+  max_bytes: number;
+  resources: DashboardResource[];
+  /** Id of the module just uploaded. */
+  added?: string;
 }

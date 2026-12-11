@@ -11,13 +11,16 @@ import { Tabs } from "@rivetjs/ui/tabs";
 import { TextArea } from "@rivetjs/ui/textarea";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
-import { Eye, Sparkles } from "lucide";
+import { clientEffect } from "@rivetjs/runtime/dom";
+import { Eye, Puzzle, ShieldAlert, Sparkles } from "lucide";
 import { areas, entityName } from "../../api/store.ts";
 import type { DashboardCard, DashboardCardType, StatPeriod, State } from "../../api/types.ts";
 import { entity, entityIds } from "../../api/ws.ts";
 import { formatState } from "../../lib/format.ts";
 import { t, tOr } from "../../lib/i18n.ts";
 import { badgeIds, badgesFromIds, describeVisibility, hasVisibility } from "../../lib/visibility.ts";
+import { customTag } from "../../lib/hass.ts";
+import { ensureResources, registeredCards, resourceLoad, stubConfig } from "../../lib/customCards.ts";
 import { getWidget } from "../../widgets/registry.ts";
 import type { WidgetChoice } from "../../widgets/types.ts";
 import { WidgetPicker } from "../../widgets/WidgetPicker.tsx";
@@ -27,8 +30,11 @@ import { createJsonMode, JsonPane } from "../JsonPane.tsx";
 import { Pick } from "../Pick.tsx";
 import { SuggestInput } from "../SuggestInput.tsx";
 
-/** Card types in picker order; label `dashboards.card_modal.type.<type>`, hint `dashboards.card_modal.type_hint.<type>`. */
-const CARD_TYPES: DashboardCardType[] = ["tile", "widget", "heading", "kpi", "activity", "entities", "area", "sensor_graph", "statistics", "energy", "markdown"];
+/**
+ * Card types in picker order; label `dashboards.card_modal.type.<type>`, hint `dashboards.card_modal.type_hint.<type>`.
+ * `custom` stands for every `custom:<tag>` card (docs/custom-cards.md).
+ */
+const CARD_TYPES: string[] = ["tile", "widget", "heading", "kpi", "activity", "entities", "area", "sensor_graph", "statistics", "energy", "markdown", "custom"];
 
 /** Picker items (translated: call while rendering). */
 const periods = (): { value: StatPeriod; label: string }[] =>
@@ -45,7 +51,9 @@ const NEEDS_ENTITIES = new Set(["tile", "entities", "sensor_graph", "statistics"
 const ONE_ENTITY = new Set(["widget", "kpi"]);
 
 export function cardTypeLabel(kind: string): string {
-  return (CARD_TYPES as string[]).includes(kind) ? t(`dashboards.card_modal.type.${kind}`) : kind;
+  const tag = customTag(kind);
+  if (tag) return registeredCards().find((c) => c.type === tag)?.name ?? t("dashboards.card_modal.custom_named", { tag });
+  return CARD_TYPES.includes(kind) ? t(`dashboards.card_modal.type.${kind}`) : kind;
 }
 
 export function cardSummary(c: DashboardCard): string {
@@ -53,6 +61,10 @@ export function cardSummary(c: DashboardCard): string {
     const shown = ids.slice(0, 3).map((id) => entityName(id)).join(", ");
     return ids.length > 3 ? t("dashboards.card_modal.names_more", { names: shown, n: ids.length - 3 }) : shown;
   };
+  if (String(c.type).startsWith("custom:")) {
+    const tag = customTag(c.type) ?? String(c.type);
+    return registeredCards().find((r) => r.type === tag)?.description ?? t("dashboards.card_modal.summary_custom", { tag });
+  }
   switch (c.type) {
     case "markdown":
       return (c.content ?? "").split("\n")[0].slice(0, 80) || t("dashboards.card_modal.empty_text");
@@ -127,6 +139,8 @@ export function CardModal(props: {
   const hours = signal("24");
   const alfred = signal(true);
   const invert = signal(false);
+  /** `custom` cards: the element tag (`custom:<tag>`). */
+  const tag = signal("");
   const tab = signal<string>("visual");
   /** Bumped when JSON is applied, so the visual form rebuilds from the new values. */
   const version = signal(0);
@@ -134,7 +148,9 @@ export function CardModal(props: {
 
   const load = (c: DashboardCard) => {
     card.set(c);
-    type.set(String(c.type ?? "tile"));
+    const custom = String(c.type ?? "").startsWith("custom:");
+    type.set(custom ? "custom" : String(c.type ?? "tile"));
+    tag.set(custom ? String(c.type).slice(7) : "");
     title.set(String(c.title ?? ""));
     areaId.set(String(c.area_id ?? (c.type === "area" ? (c.entities?.[0] ?? "") : "")));
     period.set(String(c.period ?? "day"));
@@ -149,6 +165,12 @@ export function CardModal(props: {
 
   /** The card from the form (no checks). */
   const assemble = (): DashboardCard => {
+    if (type() === "custom") {
+      // A custom card's config is free-form: everything else rides along untouched.
+      const c: DashboardCard = { ...card(), type: `custom:${tag().trim()}`, title: title().trim() || undefined };
+      if (!c.title) delete c.title;
+      return c;
+    }
     const kind = type() as DashboardCardType;
     const c: DashboardCard = { ...card(), type: kind, title: title().trim() || undefined };
     if (!c.title) delete c.title;
@@ -229,6 +251,7 @@ export function CardModal(props: {
   const commit = () => {
     if (tab() === "json" && !json.leave()) return;
     const c = assemble();
+    if (type() === "custom" && !customTag(c.type)) return void toast.warning(t("dashboards.card_modal.need_custom_tag"));
     if (c.type === "widget" && (!c.entity || !entityIds().includes(c.entity))) return void toast.warning(t("dashboards.card_modal.need_entity"));
     if (c.type === "kpi" && !c.entity) return void toast.warning(t("dashboards.card_modal.need_entity"));
     if (NEEDS_ENTITIES.has(c.type) && !(c.entities ?? []).length) return void toast.warning(t("dashboards.card_modal.need_entities"));
@@ -245,6 +268,7 @@ export function CardModal(props: {
   const areaItems = (any: string) => [{ value: "", label: any }, ...areas().map((a) => ({ value: a.id, label: a.name }))];
 
   const form = (kind: string) => {
+    if (kind === "custom") return <CustomCardForm tag={tag} card={card} />;
     if (kind === "markdown")
       return (
         <div class="flex flex-col gap-1">
@@ -402,6 +426,80 @@ export function CardModal(props: {
         </Button>
       </Modal.Footer>
     </Modal.Content>
+  );
+}
+
+/**
+ * `custom:` cards: pick one the loaded dashboard resources registered (`window.customCards`) or type an element name;
+ * options go in the JSON tab. Loads the resources (once) when shown.
+ */
+function CustomCardForm(props: { tag: Signal<string>; card: Signal<DashboardCard> }) {
+  clientEffect(() => {
+    void ensureResources();
+  });
+  const choose = async (type: string) => {
+    props.tag.set(type);
+    const stub = await stubConfig(type);
+    if (!stub) return;
+    // Fill what the card suggests without overwriting what is already set.
+    const c = { ...props.card() } as Record<string, unknown>;
+    for (const [k, v] of Object.entries(stub)) if (k !== "type" && c[k] === undefined) c[k] = v;
+    props.card.set(c as DashboardCard);
+  };
+  return (
+    <div class="flex flex-col gap-4">
+      {() => {
+        const load = resourceLoad();
+        if (load.status === "loading" || load.status === "idle") return <p class="text-sm text-muted">{t("dashboards.card_modal.custom_loading")}</p>;
+        if (load.status === "skipped")
+          return (
+            <p class="text-sm text-muted">
+              {load.reason === "safe_url"
+                ? t("dashboards.custom.skipped_safe_url")
+                : load.reason === "safe_mode"
+                  ? t("dashboards.custom.skipped_safe_mode")
+                  : load.reason === "disabled"
+                    ? t("dashboards.custom.skipped_disabled")
+                    : t("dashboards.custom.skipped_error")}
+            </p>
+          );
+        const cards = registeredCards();
+        if (!cards.length) return <p class="text-sm text-muted">{t("dashboards.card_modal.custom_none")}</p>;
+        return (
+          <div class="flex flex-col gap-1">
+            <span class="text-sm font-medium">{t("dashboards.card_modal.custom_registered")}</span>
+            <ul class="flex flex-col gap-1" role="list">
+              {cards.map((c) => (
+                <li>
+                  <button
+                    type="button"
+                    aria-pressed={props.tag() === c.type}
+                    class={[
+                      "flex w-full items-start gap-3 rounded-xl border px-3 py-2 text-start outline-none hover:bg-surface-secondary focus-visible:ring-2 focus-visible:ring-focus",
+                      props.tag() === c.type ? "border-accent bg-accent-soft" : "border-separator",
+                    ]}
+                    onClick={() => void choose(c.type)}
+                  >
+                    <Icon icon={Puzzle} size={16} class="mt-0.5 shrink-0 text-muted" />
+                    <span class="min-w-0">
+                      <span class="block text-sm font-medium">{c.name ?? c.type}</span>
+                      {c.description && <span class="block text-xs text-muted">{c.description}</span>}
+                      <span class="block font-mono text-xs text-muted">{`custom:${c.type}`}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      }}
+      <TextField variant={FIELD} label={t("dashboards.card_modal.custom_tag")} value={props.tag} />
+      <p class="-mt-2 text-xs text-muted">{t("dashboards.card_modal.custom_options_hint")}</p>
+      <div class="flex items-start gap-2 rounded-xl bg-surface-secondary px-3 py-2.5 text-xs text-muted">
+        <Icon icon={ShieldAlert} size={14} class="mt-0.5 shrink-0" />
+        <p>{t("dashboards.card_modal.custom_trust")}</p>
+      </div>
+    </div>
   );
 }
 

@@ -19,6 +19,7 @@ import { confirm } from "../../components/confirm.tsx";
 import { HttpsPanel } from "../../components/HttpsPanel.tsx";
 import { UpdatePanel } from "../../components/UpdatePanel.tsx";
 import { BackupsPanel } from "../../components/BackupsPanel.tsx";
+import { DashboardResourcesPanel } from "../../components/DashboardResourcesPanel.tsx";
 import { RepairsPanel } from "../../components/RepairsPanel.tsx";
 import { bytes, count, duration, timeOnly } from "../../lib/format.ts";
 import { hubText, t } from "../../lib/i18n.ts";
@@ -284,6 +285,7 @@ export function SystemSection() {
         </Panel>
         {isAdmin() && <div id="settings-backups" class="scroll-mt-4"><BackupsPanel /></div>}
         <HttpsPanel />
+        {isAdmin() && <div id="settings-resources" class="scroll-mt-4"><DashboardResourcesPanel /></div>}
         {isAdmin() && <div id="settings-update" class="scroll-mt-4"><UpdatePanel /></div>}
         {isOwner() && <div id="settings-reset" class="scroll-mt-4"><ResetPanel /></div>}
       </div>
