@@ -898,5 +898,15 @@
   "dashboards.invalid.grid_columns": "{path}: trebuie să fie un număr întreg de la 1 la 12 sau full",
   "dashboards.invalid.grid_rows": "{path}: trebuie să fie un număr întreg de la 1 la {max} sau auto",
   "dashboards.invalid.boolean": "{path}: trebuie să fie true sau false",
-  "dashboards.invalid.too_deep": "{path}: cardurile sunt imbricate prea adânc (cel mult {max} niveluri)"
+  "dashboards.invalid.too_deep": "{path}: cardurile sunt imbricate prea adânc (cel mult {max} niveluri)",
+  "geocode.error.disabled": "Căutarea de adrese este oprită. Un administrator o poate porni din Setări › Geozone › Căutare adrese.",
+  "geocode.error.query_short": "Scrie cel puțin {min} caractere pentru a căuta.",
+  "geocode.error.query_long": "Textul căutării este prea lung (cel mult {max} caractere).",
+  "geocode.error.rate_limited": "Prea multe căutări deodată. Încearcă din nou peste {seconds} s.",
+  "geocode.error.timeout": "Serverul de căutare a adreselor nu a răspuns la timp.",
+  "geocode.error.unreachable": "Serverul de căutare a adreselor nu poate fi contactat.",
+  "geocode.error.server": "Serverul de căutare a adreselor a răspuns cu eroarea {status}.",
+  "geocode.error.bad_response": "Serverul de căutare a adreselor a trimis un răspuns care nu poate fi citit.",
+  "geocode.error.bad_url": "Adresa serverului de căutare nu este validă (doar http:// sau https://).",
+  "geocode.error.no_results": "Niciun loc găsit pentru „{query}”."
 }

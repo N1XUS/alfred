@@ -898,5 +898,15 @@
   "dashboards.invalid.grid_columns": "{path}：必须是 1 到 12 之间的整数，或 full",
   "dashboards.invalid.grid_rows": "{path}：必须是 1 到 {max} 之间的整数，或 auto",
   "dashboards.invalid.boolean": "{path}：必须是 true 或 false",
-  "dashboards.invalid.too_deep": "{path}：卡片嵌套过深（最多 {max} 层）"
+  "dashboards.invalid.too_deep": "{path}：卡片嵌套过深（最多 {max} 层）",
+  "geocode.error.disabled": "地址搜索已关闭。管理员可在 设置 › 地理围栏 › 地址搜索 中开启。",
+  "geocode.error.query_short": "请至少输入 {min} 个字符进行搜索。",
+  "geocode.error.query_long": "搜索内容过长（最多 {max} 个字符）。",
+  "geocode.error.rate_limited": "搜索过于频繁。请在 {seconds} 秒后重试。",
+  "geocode.error.timeout": "地址搜索服务器未及时响应。",
+  "geocode.error.unreachable": "无法连接地址搜索服务器。",
+  "geocode.error.server": "地址搜索服务器返回错误 {status}。",
+  "geocode.error.bad_response": "地址搜索服务器返回的内容无法读取。",
+  "geocode.error.bad_url": "地址搜索网址无效（仅支持 http:// 或 https://）。",
+  "geocode.error.no_results": "未找到“{query}”对应的地点。"
 }

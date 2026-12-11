@@ -898,5 +898,15 @@
   "dashboards.invalid.grid_columns": "{path}: 1 से 12 तक की पूर्ण संख्या या full होना चाहिए",
   "dashboards.invalid.grid_rows": "{path}: 1 से {max} तक की पूर्ण संख्या या auto होना चाहिए",
   "dashboards.invalid.boolean": "{path}: true या false होना चाहिए",
-  "dashboards.invalid.too_deep": "{path}: कार्ड बहुत गहराई तक नेस्ट हैं (अधिकतम {max} स्तर)"
+  "dashboards.invalid.too_deep": "{path}: कार्ड बहुत गहराई तक नेस्ट हैं (अधिकतम {max} स्तर)",
+  "geocode.error.disabled": "पता खोज बंद है। एडमिन इसे सेटिंग्स › ज़ोन › पता खोज में चालू कर सकते हैं।",
+  "geocode.error.query_short": "खोजने के लिए कम से कम {min} अक्षर लिखें।",
+  "geocode.error.query_long": "खोज का टेक्स्ट बहुत लंबा है (अधिकतम {max} अक्षर)।",
+  "geocode.error.rate_limited": "एक साथ बहुत ज़्यादा खोजें। {seconds} सेकंड बाद फिर कोशिश करें।",
+  "geocode.error.timeout": "पता खोज सर्वर ने समय पर जवाब नहीं दिया।",
+  "geocode.error.unreachable": "पता खोज सर्वर से संपर्क नहीं हो पा रहा।",
+  "geocode.error.server": "पता खोज सर्वर ने त्रुटि {status} लौटाई।",
+  "geocode.error.bad_response": "पता खोज सर्वर का जवाब पढ़ा नहीं जा सका।",
+  "geocode.error.bad_url": "पता खोज URL मान्य नहीं है (केवल http:// या https://)।",
+  "geocode.error.no_results": "“{query}” के लिए कोई जगह नहीं मिली।"
 }

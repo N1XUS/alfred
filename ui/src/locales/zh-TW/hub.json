@@ -898,5 +898,15 @@
   "dashboards.invalid.grid_columns": "{path}：必須是 1 到 12 之間的整數，或 full",
   "dashboards.invalid.grid_rows": "{path}：必須是 1 到 {max} 之間的整數，或 auto",
   "dashboards.invalid.boolean": "{path}：必須是 true 或 false",
-  "dashboards.invalid.too_deep": "{path}：卡片巢狀過深（最多 {max} 層）"
+  "dashboards.invalid.too_deep": "{path}：卡片巢狀過深（最多 {max} 層）",
+  "geocode.error.disabled": "地址搜尋已關閉。管理員可在 設定 › 地理圍欄 › 地址搜尋 中開啟。",
+  "geocode.error.query_short": "請至少輸入 {min} 個字元進行搜尋。",
+  "geocode.error.query_long": "搜尋內容過長（最多 {max} 個字元）。",
+  "geocode.error.rate_limited": "搜尋過於頻繁。請在 {seconds} 秒後再試。",
+  "geocode.error.timeout": "地址搜尋伺服器未及時回應。",
+  "geocode.error.unreachable": "無法連線至地址搜尋伺服器。",
+  "geocode.error.server": "地址搜尋伺服器回傳錯誤 {status}。",
+  "geocode.error.bad_response": "地址搜尋伺服器回傳的內容無法讀取。",
+  "geocode.error.bad_url": "地址搜尋網址無效（僅支援 http:// 或 https://）。",
+  "geocode.error.no_results": "找不到「{query}」對應的地點。"
 }

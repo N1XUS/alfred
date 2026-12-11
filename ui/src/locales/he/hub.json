@@ -898,5 +898,15 @@
   "dashboards.invalid.grid_columns": "{path}: חייב להיות מספר שלם בין 1 ל-12, או full",
   "dashboards.invalid.grid_rows": "{path}: חייב להיות מספר שלם בין 1 ל-{max}, או auto",
   "dashboards.invalid.boolean": "{path}: חייב להיות true או false",
-  "dashboards.invalid.too_deep": "{path}: הכרטיסים מקוננים עמוק מדי (לכל היותר {max} רמות)"
+  "dashboards.invalid.too_deep": "{path}: הכרטיסים מקוננים עמוק מדי (לכל היותר {max} רמות)",
+  "geocode.error.disabled": "חיפוש כתובות כבוי. מנהל יכול להפעיל אותו בהגדרות › גדרות גאוגרפיות › חיפוש כתובות.",
+  "geocode.error.query_short": "יש להקליד לפחות {min} תווים לחיפוש.",
+  "geocode.error.query_long": "טקסט החיפוש ארוך מדי (עד {max} תווים).",
+  "geocode.error.rate_limited": "יותר מדי חיפושים בבת אחת. אפשר לנסות שוב בעוד {seconds} שנ׳.",
+  "geocode.error.timeout": "שרת חיפוש הכתובות לא ענה בזמן.",
+  "geocode.error.unreachable": "אין חיבור לשרת חיפוש הכתובות.",
+  "geocode.error.server": "שרת חיפוש הכתובות החזיר שגיאה {status}.",
+  "geocode.error.bad_response": "שרת חיפוש הכתובות שלח תשובה שלא ניתן לקרוא.",
+  "geocode.error.bad_url": "כתובת שרת החיפוש אינה תקינה (http:// או https:// בלבד).",
+  "geocode.error.no_results": "לא נמצא מקום עבור „{query}”."
 }

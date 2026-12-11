@@ -898,5 +898,15 @@
   "dashboards.invalid.grid_columns": "{path}: debe ser un número entero de 1 a 12, o full",
   "dashboards.invalid.grid_rows": "{path}: debe ser un número entero de 1 a {max}, o auto",
   "dashboards.invalid.boolean": "{path}: debe ser true o false",
-  "dashboards.invalid.too_deep": "{path}: las tarjetas están anidadas demasiado (como máximo {max} niveles)"
+  "dashboards.invalid.too_deep": "{path}: las tarjetas están anidadas demasiado (como máximo {max} niveles)",
+  "geocode.error.disabled": "La búsqueda de direcciones está desactivada. Un administrador puede activarla en Ajustes › Zonas › Búsqueda de direcciones.",
+  "geocode.error.query_short": "Escribe al menos {min} caracteres para buscar.",
+  "geocode.error.query_long": "El texto de búsqueda es demasiado largo (máximo {max} caracteres).",
+  "geocode.error.rate_limited": "Demasiadas búsquedas a la vez. Inténtalo de nuevo en {seconds} s.",
+  "geocode.error.timeout": "El servidor de búsqueda de direcciones no respondió a tiempo.",
+  "geocode.error.unreachable": "No se puede contactar con el servidor de búsqueda de direcciones.",
+  "geocode.error.server": "El servidor de búsqueda de direcciones respondió con el error {status}.",
+  "geocode.error.bad_response": "El servidor de búsqueda de direcciones envió una respuesta ilegible.",
+  "geocode.error.bad_url": "La URL de búsqueda de direcciones no es válida (solo http:// o https://).",
+  "geocode.error.no_results": "No se encontró ningún lugar para «{query}»."
 }

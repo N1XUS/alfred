@@ -898,5 +898,15 @@
   "dashboards.invalid.grid_columns": "{path}: musi być liczbą całkowitą od 1 do 12 lub full",
   "dashboards.invalid.grid_rows": "{path}: musi być liczbą całkowitą od 1 do {max} lub auto",
   "dashboards.invalid.boolean": "{path}: musi być true lub false",
-  "dashboards.invalid.too_deep": "{path}: karty są zagnieżdżone zbyt głęboko (najwyżej {max} poziomów)"
+  "dashboards.invalid.too_deep": "{path}: karty są zagnieżdżone zbyt głęboko (najwyżej {max} poziomów)",
+  "geocode.error.disabled": "Wyszukiwanie adresów jest wyłączone. Administrator może je włączyć w Ustawienia › Strefy › Wyszukiwanie adresów.",
+  "geocode.error.query_short": "Wpisz co najmniej {min} znaki, aby wyszukać.",
+  "geocode.error.query_long": "Tekst wyszukiwania jest za długi (maksymalnie {max} znaków).",
+  "geocode.error.rate_limited": "Za dużo wyszukiwań naraz. Spróbuj ponownie za {seconds} s.",
+  "geocode.error.timeout": "Serwer wyszukiwania adresów nie odpowiedział na czas.",
+  "geocode.error.unreachable": "Nie można połączyć się z serwerem wyszukiwania adresów.",
+  "geocode.error.server": "Serwer wyszukiwania adresów zwrócił błąd {status}.",
+  "geocode.error.bad_response": "Serwer wyszukiwania adresów przysłał nieczytelną odpowiedź.",
+  "geocode.error.bad_url": "Adres serwera wyszukiwania jest nieprawidłowy (tylko http:// lub https://).",
+  "geocode.error.no_results": "Nie znaleziono miejsca dla „{query}”."
 }

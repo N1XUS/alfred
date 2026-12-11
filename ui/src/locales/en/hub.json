@@ -898,5 +898,15 @@
   "dashboards.invalid.grid_columns": "{path}: must be a whole number from 1 to 12, or full",
   "dashboards.invalid.grid_rows": "{path}: must be a whole number from 1 to {max}, or auto",
   "dashboards.invalid.boolean": "{path}: must be true or false",
-  "dashboards.invalid.too_deep": "{path}: cards are nested too deep (at most {max} levels)"
+  "dashboards.invalid.too_deep": "{path}: cards are nested too deep (at most {max} levels)",
+  "geocode.error.disabled": "Address search is off. An admin can turn it on in Settings › Zones › Address search.",
+  "geocode.error.query_short": "Type at least {min} characters to search.",
+  "geocode.error.query_long": "The search text is too long (at most {max} characters).",
+  "geocode.error.rate_limited": "Too many searches at once. Try again in {seconds} s.",
+  "geocode.error.timeout": "The address search server did not answer in time.",
+  "geocode.error.unreachable": "Cannot reach the address search server.",
+  "geocode.error.server": "The address search server answered with error {status}.",
+  "geocode.error.bad_response": "The address search server sent an answer that could not be read.",
+  "geocode.error.bad_url": "The address search URL is not valid (http:// or https:// only).",
+  "geocode.error.no_results": "No place found for “{query}”."
 }
