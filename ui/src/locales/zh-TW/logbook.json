@@ -1,1 +1,27 @@
-{}
+{
+  "title": "日誌與歷史",
+  "subtitle": "家中有哪些變化，以及數值如何變動。",
+  "tabs_label": "日誌或歷史",
+  "tab.logbook": "日誌",
+  "tab.history": "歷史",
+  "prev_day": "前一天",
+  "next_day": "後一天",
+  "day": "日期",
+  "entity_optional": "實體（選填）",
+  "all_entities": "所有實體",
+  "clear_filter": "清除篩選",
+  "loading": "正在載入日誌…",
+  "empty_title": "沒有記錄",
+  "empty_hint": "這一天在此篩選條件下沒有事件。",
+  "by_user": "由使用者",
+  "history.add_entity": "新增實體",
+  "history.range": "範圍",
+  "history.range_h": "{n} 小時",
+  "history.range_d": "{n} 天",
+  "history.range_y": "{n} 年",
+  "history.empty_title": "選擇要繪製圖表的實體",
+  "history.empty_hint": "在上方新增一或多個實體以檢視其歷史。",
+  "history.remove": "移除",
+  "history.remove_entity": "移除 {id}",
+  "history.stats_hint": "以{period, select, hour {小時} day {天} other {週}}為單位的長期統計：虛線表示最小值和最大值，實線表示平均值（累計值顯示每{period, select, hour {小時} day {天} other {週}}的變化量）。"
+}

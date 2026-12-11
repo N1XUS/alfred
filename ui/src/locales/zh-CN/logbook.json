@@ -1,1 +1,27 @@
-{}
+{
+  "title": "日志与历史",
+  "subtitle": "家中发生了哪些变化，以及数值如何变化。",
+  "tabs_label": "日志或历史",
+  "tab.logbook": "日志",
+  "tab.history": "历史",
+  "prev_day": "前一天",
+  "next_day": "后一天",
+  "day": "日期",
+  "entity_optional": "实体（可选）",
+  "all_entities": "所有实体",
+  "clear_filter": "清除筛选",
+  "loading": "正在加载日志…",
+  "empty_title": "没有记录",
+  "empty_hint": "这一天在此筛选条件下没有事件。",
+  "by_user": "由用户",
+  "history.add_entity": "添加实体",
+  "history.range": "范围",
+  "history.range_h": "{n} 小时",
+  "history.range_d": "{n} 天",
+  "history.range_y": "{n} 年",
+  "history.empty_title": "选择要绘制图表的实体",
+  "history.empty_hint": "在上方添加一个或多个实体以查看其历史。",
+  "history.remove": "移除",
+  "history.remove_entity": "移除 {id}",
+  "history.stats_hint": "按{period, select, hour {小时} day {天} other {周}}统计的长期数据：虚线表示最小值和最大值，实线表示平均值（累计值显示每{period, select, hour {小时} day {天} other {周}}的变化量）。"
+}

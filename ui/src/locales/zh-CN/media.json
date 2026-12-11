@@ -1,1 +1,26 @@
-{}
+{
+  "title": "媒体",
+  "subtitle": "浏览本地文件夹、服务器和播放器，并在任意音箱或屏幕上播放。",
+  "choose_player_first": "请先选择播放器",
+  "choose_player_hint": "在“播放到”中选择目标。",
+  "playing": "正在播放 {title}",
+  "playing_on": "在 {player} 上",
+  "sources": "媒体来源",
+  "player_library": "{player} 媒体库",
+  "play_on": "播放到",
+  "choose_player": "选择播放器…",
+  "no_player": "没有可播放媒体的播放器",
+  "browse": "浏览",
+  "grid_view": "网格视图",
+  "list_view": "列表视图",
+  "reload": "重新加载",
+  "path": "媒体路径",
+  "play_all": "全部播放",
+  "loading": "正在加载媒体…",
+  "empty_title": "这里什么都没有",
+  "empty_hint": "此文件夹中没有可播放或可浏览的媒体。",
+  "play": "播放",
+  "play_item": "播放 {title}",
+  "not_shown": "{n, plural, other {还有 # 项未显示}}",
+  "choose_player_to_play": "在“播放到”中选择播放器以播放媒体。"
+}
