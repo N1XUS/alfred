@@ -874,5 +874,17 @@
   "flows.jellyfin.pick_user": "Utilizatorul bibliotecii",
   "flows.jellyfin.pick_user_hint": "Conectat la {server}. Alege utilizatorul ale cărui biblioteci le răsfoiește și redă Alfred.",
   "flows.jellyfin.pick_user_missing": "Alege unul dintre utilizatorii serverului",
-  "flows.field.user": "Utilizator"
+  "flows.field.user": "Utilizator",
+  "flows.wiz.user": "Introdu adresa IP a becului, prizei sau ventilatorului WiZ sau las-o goală pentru a căuta în rețea. Atribuie dispozitivului o adresă IP fixă în router.",
+  "flows.wiz.host_invalid": "Introdu adresa IP a dispozitivului",
+  "flows.wiz.unreachable": "Niciun dispozitiv WiZ nu răspunde la {host}: {error}",
+  "flows.wiz.already_configured": "Dispozitivul WiZ de la {host} este deja configurat.",
+  "flows.wiz.none_found": "Nu s-au găsit dispozitive WiZ noi. Verifică dacă sunt pornite și configurate în aplicația WiZ sau introdu adresa IP.",
+  "flows.wiz.pick_device": "Dispozitiv",
+  "flows.wiz.pick_device_hint": "Dispozitive WiZ găsite: {n}. Alege-l pe cel de adăugat.",
+  "flows.wiz.pick_missing": "Alege unul dintre dispozitivele găsite",
+  "integrations.wiz.field.host_hint": "Las-o goală pentru a căuta în rețea.",
+  "integrations.wiz.field.mac": "Adresă MAC",
+  "integrations.wiz.field.mac_hint": "Completată la configurare.",
+  "integrations.wiz.field.device": "Dispozitiv"
 }

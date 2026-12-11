@@ -87,7 +87,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 - ✅ Zigbee2MQTT polish (bridge health, permit join, device page actions, OTA info, docs) — `integrations/zigbee2mqtt/`, Zigbee panel `#/zigbee`, docs/zigbee.md
 
 ## Stage 2 — popular devices + media + cameras
-- ☑ Wi-Fi lights/plugs: WLED, TP-Link Kasa/Tapo, Yeelight, LIFX, Nanoleaf, Govee LAN, Xiaomi Miio (local protocols, mDNS / passive SSDP discovery, explicit `scan_network`; docs/wifi-devices.md)
+- ☑ Wi-Fi lights/plugs: WLED, TP-Link Kasa/Tapo, Yeelight, LIFX, Nanoleaf, Govee LAN, WiZ (UDP + push, docs/wiz.md), Xiaomi Miio (local protocols, mDNS / passive SSDP discovery, explicit `scan_network`; docs/wifi-devices.md)
 - ☑ Media: Chromecast (cast v2), Sonos (UPnP/SOAP + GENA), DLNA renderer/server, Kodi, Jellyfin/Plex, Spotify (Web API); media sources + browse API (docs/media.md). Apple TV: discovery only (control needs Companion pairing + MRP)
 - ✅ Cameras: ONVIF, RTSP, snapshots, go2rtc/WebRTC live view, Frigate events (docs/cameras.md)
 - ✅ Bluetooth LE: BTHome, Xiaomi (+ATC/pvvx), Govee, SwitchBot, iBeacon, Inkbird, ThermoBeacon passive sensors; Linux adapter (kernel mgmt API) + ESPHome BT proxies; diagnostic panel under Advanced (docs/bluetooth.md). GATT control (SwitchBot Bot/Curtain) not done

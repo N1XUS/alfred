@@ -874,5 +874,17 @@
   "flows.jellyfin.pick_user": "مستخدم المكتبة",
   "flows.jellyfin.pick_user_hint": "تم الاتصال بـ {server}. اختر المستخدم الذي يتصفح Alfred مكتباته ويشغّلها.",
   "flows.jellyfin.pick_user_missing": "اختر أحد مستخدمي الخادم",
-  "flows.field.user": "المستخدم"
+  "flows.field.user": "المستخدم",
+  "flows.wiz.user": "أدخل عنوان IP لمصباح أو مقبس أو مروحة WiZ، أو اتركه فارغًا للبحث في الشبكة. امنح الجهاز عنوان IP ثابتًا في الموجّه.",
+  "flows.wiz.host_invalid": "أدخل عنوان IP للجهاز",
+  "flows.wiz.unreachable": "لا يستجيب أي جهاز WiZ على {host}: {error}",
+  "flows.wiz.already_configured": "جهاز WiZ على {host} مُعدّ بالفعل.",
+  "flows.wiz.none_found": "لم يتم العثور على أجهزة WiZ جديدة. تحقق من أنها قيد التشغيل ومُعدّة في تطبيق WiZ، أو أدخل عنوان IP.",
+  "flows.wiz.pick_device": "الجهاز",
+  "flows.wiz.pick_device_hint": "أجهزة WiZ التي تم العثور عليها: {n}. اختر الجهاز المراد إضافته.",
+  "flows.wiz.pick_missing": "اختر أحد الأجهزة التي تم العثور عليها",
+  "integrations.wiz.field.host_hint": "اتركه فارغًا للبحث في الشبكة.",
+  "integrations.wiz.field.mac": "عنوان MAC",
+  "integrations.wiz.field.mac_hint": "يُملأ أثناء الإعداد.",
+  "integrations.wiz.field.device": "الجهاز"
 }

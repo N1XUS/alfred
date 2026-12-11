@@ -874,5 +874,17 @@
   "flows.jellyfin.pick_user": "משתמש הספרייה",
   "flows.jellyfin.pick_user_hint": "מחובר ל-{server}. בחר את המשתמש שאת הספריות שלו Alfred מציג ומנגן.",
   "flows.jellyfin.pick_user_missing": "בחר אחד ממשתמשי השרת",
-  "flows.field.user": "משתמש"
+  "flows.field.user": "משתמש",
+  "flows.wiz.user": "הזן את כתובת ה-IP של נורת, שקע או מאוורר WiZ, או השאר ריק כדי לחפש ברשת. הקצה למכשיר כתובת IP קבועה בנתב.",
+  "flows.wiz.host_invalid": "הזן את כתובת ה-IP של המכשיר",
+  "flows.wiz.unreachable": "אין מכשיר WiZ שעונה בכתובת {host}: {error}",
+  "flows.wiz.already_configured": "מכשיר ה-WiZ בכתובת {host} כבר מוגדר.",
+  "flows.wiz.none_found": "לא נמצאו מכשירי WiZ חדשים. ודא שהם מופעלים ומוגדרים באפליקציית WiZ, או הזן את כתובת ה-IP.",
+  "flows.wiz.pick_device": "מכשיר",
+  "flows.wiz.pick_device_hint": "נמצאו מכשירי WiZ: {n}. בחר את המכשיר להוספה.",
+  "flows.wiz.pick_missing": "בחר אחד מהמכשירים שנמצאו",
+  "integrations.wiz.field.host_hint": "השאר ריק כדי לחפש ברשת.",
+  "integrations.wiz.field.mac": "כתובת MAC",
+  "integrations.wiz.field.mac_hint": "ממולא בזמן ההגדרה.",
+  "integrations.wiz.field.device": "מכשיר"
 }

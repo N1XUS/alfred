@@ -81,6 +81,7 @@ pub mod light; // shared light.turn_on parsing + colour maths
 pub mod nanoleaf;
 pub mod tplink;
 pub mod wifi_common;
+pub mod wiz;
 pub mod wled;
 pub mod xiaomi_miio;
 pub mod router_presence; // shared by the router presence integrations below
@@ -850,6 +851,7 @@ fn wifi_builtin() -> Vec<Arc<dyn Integration>> {
         Arc::new(lifx::Lifx),
         Arc::new(nanoleaf::Nanoleaf),
         Arc::new(govee_light_local::GoveeLightLocal),
+        Arc::new(wiz::Wiz),
         Arc::new(xiaomi_miio::XiaomiMiio),
     ]
 }

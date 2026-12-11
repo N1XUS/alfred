@@ -874,5 +874,17 @@
   "flows.jellyfin.pick_user": "Library user",
   "flows.jellyfin.pick_user_hint": "Connected to {server}. Pick the user whose libraries Alfred browses and plays from.",
   "flows.jellyfin.pick_user_missing": "Pick one of the server's users",
-  "flows.field.user": "User"
+  "flows.field.user": "User",
+  "flows.wiz.user": "Enter the IP address of the WiZ bulb, plug or fan, or leave it empty to search the network. Give the device a fixed IP address in your router.",
+  "flows.wiz.host_invalid": "Enter the device's IP address",
+  "flows.wiz.unreachable": "No WiZ device answers at {host}: {error}",
+  "flows.wiz.already_configured": "The WiZ device at {host} is already set up.",
+  "flows.wiz.none_found": "No new WiZ devices found. Check that they are powered on and set up in the WiZ app, or enter the IP address.",
+  "flows.wiz.pick_device": "Device",
+  "flows.wiz.pick_device_hint": "WiZ devices found: {n}. Pick the one to add.",
+  "flows.wiz.pick_missing": "Pick one of the devices found",
+  "integrations.wiz.field.host_hint": "Leave empty to search the network.",
+  "integrations.wiz.field.mac": "MAC address",
+  "integrations.wiz.field.mac_hint": "Filled in at setup.",
+  "integrations.wiz.field.device": "Device"
 }
