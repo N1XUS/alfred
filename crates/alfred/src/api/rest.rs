@@ -353,19 +353,34 @@ async fn me(State(s): State<AppState>, u: CurrentUser, headers: axum::http::Head
 
 #[derive(Deserialize)]
 struct MePatch {
-    /// `null` / "" = follow the hub default.
-    #[serde(default)]
-    language: Option<String>,
+    /// Absent = unchanged; `null` / "" = follow the hub default.
+    #[serde(default, deserialize_with = "double_option")]
+    language: Option<Option<String>>,
+    /// Theme / accent / mode (docs/themes.md). Absent = unchanged; `null` = follow the hub default.
+    #[serde(default, deserialize_with = "double_option")]
+    appearance: Option<Option<crate::themes::Appearance>>,
 }
 
-/// Self-service preferences (today: the UI / assistant language). Guests and restricted users too.
+/// Self-service preferences (UI / assistant language, appearance). Guests and restricted users too
+/// (a guest's appearance is ignored by the UI: guests see the hub default).
 async fn patch_me(State(s): State<AppState>, u: CurrentUser, Json(r): Json<MePatch>) -> ApiResult<Json<Value>> {
     let cfg = s.hub.core_config();
-    let code = crate::i18n::normalize_opt(r.language.as_deref()).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
-    if code.as_deref().is_some_and(|c| !cfg.enabled_languages().contains(&c)) {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "this language is not enabled on the hub (Settings › General › Languages)".into()));
+    let bad = |e: anyhow::Error| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}"));
+    let mut user = u.0.clone();
+    if let Some(lang) = r.language {
+        let code = crate::i18n::normalize_opt(lang.as_deref()).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+        if code.as_deref().is_some_and(|c| !cfg.enabled_languages().contains(&c)) {
+            return Err(ApiError(StatusCode::BAD_REQUEST, "this language is not enabled on the hub (Settings › General › Languages)".into()));
+        }
+        user = s.auth.set_language(&u.0.id, code.as_deref()).map_err(bad)?;
     }
-    let user = s.auth.set_language(&u.0.id, code.as_deref()).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+    if let Some(a) = r.appearance {
+        let a = match a {
+            Some(a) => Some(crate::themes::validate_appearance(&crate::themes::load(&s.hub.storage), &a).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?),
+            None => None,
+        };
+        user = s.auth.set_appearance(&u.0.id, a).map_err(bad)?;
+    }
     let mut v = json!(user);
     v["locale"] = json!(cfg.resolve_language(user.language.as_deref(), None));
     Ok(Json(v))

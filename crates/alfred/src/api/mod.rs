@@ -21,6 +21,7 @@ mod repairs;
 mod reset;
 mod rest;
 mod security;
+mod themes;
 pub use security::{audit_agent_call, needs_step_up, step_up_challenge, ReqCtx};
 #[cfg(test)]
 mod tests;
@@ -125,6 +126,7 @@ pub fn router(state: AppState) -> axum::Router {
         .merge(zwave_matter::routes())
         .merge(zigbee2mqtt::routes())
         .merge(wifi::routes())
+        .merge(themes::routes())
         .route("/api/websocket", axum::routing::get(ws::handler))
         .with_state(state)
         .fallback_service(ui)

@@ -1,7 +1,9 @@
 // Typed REST client. Every path is relative (`api/...`), so the UI works at `/` and behind the relay at `/h/<hub_id>/`.
 import { signal } from "@rivetjs/reactivity";
 import { hubText, type HubI18n } from "../lib/i18n.ts";
+import type { Appearance } from "../lib/appearance.ts";
 import type {
+  ThemesInfo,
   BackupConfigPatch,
   I18nInfo,
   BackupsOverview,
@@ -275,8 +277,14 @@ export const api = {
   unblockLogin: (key: string) => request<{ cleared: number }>(`auth/blocked/${enc(key)}`, { method: "DELETE" }),
   logout: () => request<Dict>("auth/logout", { method: "POST" }),
   me: () => request<User>("auth/me"),
-  /** Own preferences (today: `language`; null = follow the hub). */
-  patchMe: (body: { language: string | null }) => request<User>("auth/me", { method: "PATCH", body }),
+  /** Own preferences: `language`, `appearance` (absent = unchanged, null = follow the hub). */
+  patchMe: (body: { language?: string | null; appearance?: Appearance | null }) => request<User>("auth/me", { method: "PATCH", body }),
+  /** Themes (built-in + custom) and the hub default. */
+  themes: () => request<ThemesInfo>("themes"),
+  /** Admin: the hub default theme / accent / mode. */
+  setThemeDefault: (body: Appearance) => request<ThemesInfo>("themes/default", { method: "PUT", body }),
+  /** Admin: replace the custom themes (`name → {light, dark}`); a 400 lists every problem, one per line. */
+  setCustomThemes: (body: ThemesInfo["custom"]) => request<ThemesInfo>("themes/custom", { method: "PUT", body }),
   /** Public: start language + built-in languages (which are enabled). */
   i18n: () => request<I18nInfo>("i18n", { auth: false }),
   tokens: () => request<TokenInfo[]>("auth/tokens"),

@@ -1546,7 +1546,22 @@ function authUser(req) {
   tok.last_used_at = now();
   return users.find((u) => u.id === tok.user_id) ?? null;
 }
-const pub = (u) => ({ id: u.id, username: u.username, name: u.name, is_admin: u.is_admin });
+const pub = (u) => ({ id: u.id, username: u.username, name: u.name, is_admin: u.is_admin, ...(u.appearance ? { appearance: u.appearance } : {}) });
+// Themes (docs/themes.md): built-ins abbreviated; the real hub validates custom themes (allow-list, colours / lengths only).
+const themesState = {
+  default: {},
+  custom: {},
+  builtin: [
+    { id: "default", builtin: true, light: {}, dark: {} },
+    { id: "high_contrast", builtin: true, light: { background: "#ffffff", surface: "#ffffff", foreground: "#000000", muted: "#3d3d3d", border: "#5c5c5c", accent: "#0047ab", "accent-foreground": "#ffffff" }, dark: { background: "#000000", surface: "#000000", foreground: "#ffffff", muted: "#d4d4d4", border: "#a3a3a3", accent: "#ffd60a", "accent-foreground": "#000000" } },
+    { id: "nord", builtin: true, light: { background: "#eceff4", surface: "#f8f9fb", "surface-secondary": "#e5e9f0", foreground: "#2e3440", muted: "#4c566a", accent: "#45648c", "accent-foreground": "#ffffff" }, dark: { background: "#2e3440", surface: "#3b4252", "surface-secondary": "#434c5e", foreground: "#eceff4", muted: "#b4bccc", accent: "#96cbd9", "accent-foreground": "#2e3440" } },
+  ],
+};
+const themesBody = () => ({
+  themes: [...themesState.builtin, ...Object.entries(themesState.custom).map(([id, v]) => ({ id, builtin: false, light: v.light ?? {}, dark: v.dark ?? {} }))],
+  default: themesState.default,
+  custom: themesState.custom,
+});
 function issueToken(user, name = "Browser session", kind = "session") {
   const token = randomUUID().replace(/-/g, "") + randomUUID().replace(/-/g, "");
   const id = randomUUID();
@@ -1636,6 +1651,16 @@ const server = createServer(async (req, res) => {
 
   try {
     switch (seg[0]) {
+      case "themes":
+        if (m === "GET") return send(res, 200, themesBody());
+        if (!user.is_admin) return fail(res, 403, "admin only");
+        if (seg[1] === "default" && m === "PUT") return ((themesState.default = body), send(res, 200, themesBody()));
+        if (seg[1] === "custom" && m === "PUT") {
+          const bad = JSON.stringify(body).match(/url\(|expression|;|\}/) && Object.values(body).some((v) => JSON.stringify(v).match(/url\(|expression|;/));
+          if (bad) return fail(res, 400, "theme value not allowed (mock)");
+          return ((themesState.custom = body), send(res, 200, themesBody()));
+        }
+        return fail(res, 404, "not found");
       case "auth":
         if (seg[1] === "logout") return send(res, 200, {});
         if (seg[1] === "revoke_all" && m === "POST") {
@@ -1643,6 +1668,10 @@ const server = createServer(async (req, res) => {
           let revoked = 0;
           for (const [k, v] of tokens) if (v.user_id === user.id && k !== current && k !== "dev-token") (tokens.delete(k), revoked++);
           return send(res, 200, { revoked });
+        }
+        if (seg[1] === "me" && m === "PATCH") {
+          if ("appearance" in body) user.appearance = body.appearance && Object.keys(body.appearance).length ? body.appearance : undefined;
+          return send(res, 200, pub(user));
         }
         if (seg[1] === "me") return send(res, 200, pub(user));
         if (seg[1] === "tokens") {

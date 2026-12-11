@@ -25,6 +25,7 @@ import { ADVANCED, advancedGroups } from "../lib/nav.ts";
 import { refreshRepairs } from "../lib/repairs.ts";
 import { searchInstant, searchOpen } from "../lib/search.ts";
 import { setTheme, theme, type ThemeChoice } from "../lib/theme.ts";
+import { toast } from "@rivetjs/ui/toast";
 import { href, navigate, route, section } from "../router.ts";
 import { Pages, pageMeta } from "../pages/index.tsx";
 import { lazyOptions } from "./common.tsx";
@@ -255,7 +256,7 @@ function AccountMenu() {
           aria-label={t("shell.account.account")}
           onAction={(key: string | number) => {
             const k = String(key);
-            if (k.startsWith("theme:")) setTheme(k.slice(6) as ThemeChoice);
+            if (k.startsWith("theme:")) void setTheme(k.slice(6) as ThemeChoice).catch(() => toast.danger(t("settings.appearance.save_failed")));
             else if (k === "settings") {
               sb.setOpenMobile(false);
               navigate("/settings");
