@@ -223,7 +223,10 @@ class Flow:
     # ---- results
     @staticmethod
     def form(step_id: str, schema: Optional[dict] = None, *, errors: Optional[dict] = None,
-             description: Optional[str] = None, last_step: Optional[bool] = None) -> dict:
+             description: Optional[str] = None, last_step: Optional[bool] = None,
+             title: Optional[str] = None, total_steps: Optional[int] = None) -> dict:
+        """A form. Multi-step: ``last_step`` (submit finishes), ``title`` (step header),
+        ``total_steps`` ("Step 2 of 3"). The hub keeps earlier steps for Back."""
         r: Dict[str, Any] = {"type": "form", "step_id": step_id,
                              "schema": schema or {"type": "object", "properties": {}}}
         if errors:
@@ -232,13 +235,24 @@ class Flow:
             r["description"] = description
         if last_step is not None:
             r["last_step"] = last_step
-        return r
+        return Flow._step(r, title, total_steps)
 
     @staticmethod
-    def menu(step_id: str, options: Any, *, description: Optional[str] = None) -> dict:
+    def menu(step_id: str, options: Any, *, description: Optional[str] = None,
+             title: Optional[str] = None, total_steps: Optional[int] = None) -> dict:
+        """A menu: ``["a", "b"]``, ``[{"id", "label"}]`` or ``{"a": "Label"}`` (shown sorted by id);
+        the pick is the next step id (its handler runs with ``data`` None)."""
         r = {"type": "menu", "step_id": step_id, "options": options}
         if description:
             r["description"] = description
+        return Flow._step(r, title, total_steps)
+
+    @staticmethod
+    def _step(r: Dict[str, Any], title: Optional[str], total_steps: Optional[int]) -> Dict[str, Any]:
+        if title:
+            r["title"] = title
+        if total_steps:
+            r["total_steps"] = total_steps
         return r
 
     @staticmethod

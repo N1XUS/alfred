@@ -7,6 +7,16 @@ interface FlowBase {
   /** Integration or plugin domain. */
   handler: string;
   source: string;
+  /** 1-based number of the step shown (flows in progress). */
+  step?: number;
+  /** A previous step can be shown again (`flowsApi.back`). */
+  can_go_back?: boolean;
+}
+
+/** Multi-step forms and menus: step header and how many steps there are in all, when known. */
+interface StepInfo {
+  title?: string;
+  total_steps?: number;
 }
 
 export type FlowStep =
@@ -19,8 +29,8 @@ export type FlowStep =
       description?: string;
       placeholders?: Record<string, unknown>;
       last_step?: boolean;
-    })
-  | (FlowBase & { type: "menu"; step_id: string; options: { id: string; label: string }[]; description?: string })
+    } & StepInfo)
+  | (FlowBase & StepInfo & { type: "menu"; step_id: string; options: { id: string; label: string }[]; description?: string })
   | (FlowBase & { type: "progress"; step_id: string; progress_action: string; description?: string })
   | (FlowBase & { type: "external"; step_id: string; url: string; description?: string })
   | (FlowBase & { type: "create_entry"; title: string; data: Dict; entry?: ConfigEntry | null })
@@ -53,6 +63,8 @@ export const flowsApi = {
   get: (id: string) => request<FlowStep>(`flows/${enc(id)}`),
   step: (id: string, input: Dict | null, nextStepId?: string) =>
     request<FlowStep>(`flows/${enc(id)}`, { method: "POST", body: { input, next_step_id: nextStepId } }),
+  /** Show the previous step again (values entered there kept). */
+  back: (id: string) => request<FlowStep>(`flows/${enc(id)}`, { method: "POST", body: { back: true } }),
   abort: (id: string) => request<Dict>(`flows/${enc(id)}`, { method: "DELETE" }),
   updatePluginEntry: (entryId: string, body: { title?: string; options?: Dict; enabled?: boolean }) =>
     request<ConfigEntry>(`plugin_entries/${enc(entryId)}`, { method: "PUT", body }),

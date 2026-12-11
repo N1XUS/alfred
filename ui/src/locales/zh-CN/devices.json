@@ -639,5 +639,6 @@
   "zwave.param_set": "已设置 {name}",
   "zwave.param_default": "默认 {value}",
   "zwave.set": "设置",
-  "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 或 3497-011-2332"
+  "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 或 3497-011-2332",
+  "flow.step_of": "第 {step} 步，共 {total} 步"
 }

@@ -10,7 +10,7 @@ import { Button } from "@rivetjs/ui/button";
 import { Input } from "@rivetjs/ui/input";
 import { Modal } from "@rivetjs/ui/modal";
 import { Spinner } from "@rivetjs/ui/spinner";
-import { ChevronRight, CircleCheck, ExternalLink } from "lucide";
+import { ChevronLeft, ChevronRight, CircleCheck, ExternalLink } from "lucide";
 import { errorMessage } from "../api/client.ts";
 import { flowsApi, type EntryFlowSource, type FlowStep } from "../api/flows.ts";
 import type { ConfigEntry, Dict } from "../api/types.ts";
@@ -36,6 +36,27 @@ const formError = (s: FlowStep, field: string, english: string): string => {
   const i18n = (s as { i18n?: HubI18n | null }).i18n;
   const key = (i18n?.errors as Record<string, string> | undefined)?.[field];
   return key ? tOr(`hub.${key}`, english, i18n?.params) : english;
+};
+
+/** A multi-step form's / menu's title in the reader's language (hub key `i18n.title`), if it has one. */
+const stepTitle = (s: FlowStep): string | undefined => {
+  if (s.type !== "form" && s.type !== "menu") return undefined;
+  const step = s as FlowStep & { title?: string; i18n?: HubI18n | null };
+  return step.title ? hubText(step, "title") : undefined;
+};
+
+/** A menu option's label: `hub.<i18n.options[id]>` when the hub sent a key (built-ins), else the label sent. */
+const optionLabel = (s: FlowStep, o: { id: string; label: string }): string => {
+  const i18n = (s as { i18n?: HubI18n | null }).i18n;
+  const key = (i18n?.options as Record<string, string> | undefined)?.[o.id];
+  return key ? tOr(`hub.${key}`, o.label, i18n?.params) : o.label;
+};
+
+/** "Step 2 of 3" when the handler said how many steps there are. */
+const stepOf = (s: FlowStep): string | undefined => {
+  if (s.type !== "form" && s.type !== "menu") return undefined;
+  const total = s.total_steps;
+  return total && total > 1 && s.step && s.step <= total ? t("devices.flow.step_of", { step: s.step, total }) : undefined;
 };
 
 /** Abort reasons without a `hub.flows.abort.*` key that the UI words itself. */
@@ -149,6 +170,12 @@ export function SetupFlow(props: {
     }
   };
 
+  // Back: the hub shows the previous step again with the values entered there.
+  const goBack = () => {
+    const s = step();
+    if (s?.can_go_back && !busy()) void run(() => flowsApi.back(s.flow_id));
+  };
+
   const pick = (option: string) => {
     const s = step();
     if (s?.type === "menu") void run(() => flowsApi.step(s.flow_id, null, option));
@@ -202,6 +229,17 @@ export function SetupFlow(props: {
         )}
         {() => {
           const s = step();
+          const title = s ? stepTitle(s) : undefined;
+          const of = s ? stepOf(s) : undefined;
+          return title || of ? (
+            <div class="flex items-baseline justify-between gap-3">
+              <h3 class="min-w-0 truncate text-sm font-semibold text-foreground">{title}</h3>
+              {of && <span class="shrink-0 text-xs text-muted">{of}</span>}
+            </div>
+          ) : null;
+        }}
+        {() => {
+          const s = step();
           if (!s)
             return error() ? null : (
               <div class="flex items-center justify-center gap-2 py-8 text-sm text-muted">
@@ -245,7 +283,7 @@ export function SetupFlow(props: {
                           disabled={busy()}
                           onClick={() => pick(o().id)}
                         >
-                          <span class="min-w-0 flex-1 truncate">{o().label}</span>
+                          <span class="min-w-0 flex-1 truncate">{optionLabel(s, o())}</span>
                           <Icon icon={ChevronRight} size={16} class="shrink-0 text-muted rtl:-scale-x-100" />
                         </button>
                       </li>
@@ -331,6 +369,12 @@ export function SetupFlow(props: {
             <Button variant="secondary" onPress={cancel}>
               {t("common.action.cancel")}
             </Button>
+            {step()?.can_go_back && (
+              <Button variant="secondary" isDisabled={busy()} onPress={goBack}>
+                <Icon icon={ChevronLeft} size={16} class="rtl:-scale-x-100" />
+                {t("common.action.back")}
+              </Button>
+            )}
             {(step()?.type === "form" || step()?.type === "external") && (
               <Button variant="primary" isPending={busy()} onPress={submit}>
                 {step()?.type === "external"

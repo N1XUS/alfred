@@ -133,6 +133,12 @@ export class Entry {
  * named like the source and carry `entry` ({entry_id, title, options}); their
  * `createEntry` result is merged into that entry's options (same id).
  */
+function withStep(r, title, totalSteps) {
+  if (title) r.title = title;
+  if (totalSteps) r.total_steps = totalSteps;
+  return r;
+}
+
 export class Flow {
   constructor(flowId, source, discovery, entries, entry = null) {
     this.flow_id = flowId;
@@ -152,17 +158,25 @@ export class Flow {
   /** Entry flows: finish by merging `data` into the entry's options. */
   updateEntry(data) { return Flow.createEntry(this.entry?.title || 'Entry', data); }
 
-  static form(stepId, schema, { errors, description, lastStep } = {}) {
+  /**
+   * A form. Multi-step: `lastStep` (submit finishes: "Add" instead of "Next"), `title` (step header),
+   * `totalSteps` ("Step 2 of 3"). The hub keeps earlier steps for Back and the values typed on errors.
+   */
+  static form(stepId, schema, { errors, description, lastStep, title, totalSteps } = {}) {
     const r = { type: 'form', step_id: stepId, schema: schema ?? { type: 'object', properties: {} } };
     if (errors && Object.keys(errors).length) r.errors = errors;
     if (description) r.description = description;
     if (lastStep !== undefined) r.last_step = lastStep;
-    return r;
+    return withStep(r, title, totalSteps);
   }
-  static menu(stepId, options, { description } = {}) {
+  /**
+   * A menu: `options` = `['a', 'b']`, `[{id, label}]` or `{a: 'Label'}` (shown sorted by id); the pick is the next step id
+   * (its `flowStep` runs with `input` null).
+   */
+  static menu(stepId, options, { description, title, totalSteps } = {}) {
     const r = { type: 'menu', step_id: stepId, options };
     if (description) r.description = description;
-    return r;
+    return withStep(r, title, totalSteps);
   }
   static progress(stepId, action = '', { description } = {}) {
     const r = { type: 'progress', step_id: stepId, progress_action: action };

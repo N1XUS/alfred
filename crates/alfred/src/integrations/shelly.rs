@@ -4,6 +4,8 @@
 
 use super::digest::{cnonce, DigestChallenge};
 use super::{Integration, Meta, SetupCtx};
+use crate::flows::{schema_with_defaults, FlowCtx, FlowResult};
+use crate::i18n::Msg;
 use crate::core::registry::Device;
 use crate::core::{features, Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNAVAILABLE};
 use anyhow::{anyhow, bail, Result};
@@ -406,6 +408,64 @@ impl EntityOwner for ShellyOwner {
 
 pub struct Shelly;
 
+/// `host` as typed (`http://`, trailing `/` dropped), or `None` when it is not a host[:port].
+fn clean_host(host: &str) -> Option<String> {
+    let h = host.trim().trim_start_matches("http://").trim_end_matches('/').to_owned();
+    (!h.is_empty() && !h.contains('/') && !h.contains(char::is_whitespace)).then_some(h)
+}
+
+/// Gen1 report `auth`, Gen2+ `auth_en` in `/shelly`.
+fn needs_auth(info: &Value) -> bool {
+    info["auth"].as_bool() == Some(true) || info["auth_en"].as_bool() == Some(true)
+}
+
+fn device_name(info: &Value, mac: &str) -> String {
+    info["name"].as_str().filter(|s| !s.is_empty()).map(str::to_owned).unwrap_or_else(|| format!("Shelly {}", info["app"].as_str().or(info["model"].as_str()).or(info["type"].as_str()).unwrap_or(mac)))
+}
+
+/// Setup flow: `user` (address) → `credentials` (only for a password-protected device) → entry.
+fn address_form(ctx: &FlowCtx, values: &Map<String, Value>) -> FlowResult {
+    let schema = json!({
+        "type": "object",
+        "required": ["host"],
+        "properties": {
+            "host": { "type": "string", "title": "Host / IP", "examples": ["192.168.1.40"] },
+            "name": { "type": "string", "title": "Device name (default: from the device)" }
+        }
+    });
+    let mut prefill = ctx.discovery.clone();
+    prefill.retain(|k, _| k == "host" || k == "name");
+    prefill.extend(values.iter().filter(|(k, _)| *k == "host" || *k == "name").map(|(k, v)| (k.clone(), v.clone())));
+    FlowResult::form("user", schema_with_defaults(&schema, &prefill)).with_title_msg(Msg::new("flows.step.address")).with_msg(Msg::new("flows.shelly.user"))
+}
+
+fn credentials_form(ctx: &FlowCtx) -> FlowResult {
+    let gen1 = ctx.context.get("gen").and_then(Value::as_u64).unwrap_or(1) < 2;
+    let mut props = Map::new();
+    if gen1 {
+        props.insert("username".into(), json!({ "type": "string", "title": "Username", "default": "admin" }));
+    }
+    props.insert("password".into(), json!({ "type": "string", "title": "Password", "format": "password" }));
+    let name = ctx.ctx_str("device").unwrap_or_default();
+    FlowResult::form("credentials", json!({ "type": "object", "required": ["password"], "properties": props }))
+        .last_step()
+        .steps(2)
+        .with_title_msg(Msg::new("flows.step.credentials"))
+        .with_msg(Msg::new("flows.shelly.credentials").p("name", name))
+}
+
+/// The entry: address, optional name, credentials.
+fn shelly_entry(ctx: &FlowCtx, creds: Map<String, Value>) -> FlowResult {
+    let mut data = Map::new();
+    data.insert("host".into(), json!(ctx.ctx_str("host").unwrap_or_default()));
+    if let Some(n) = ctx.ctx_str("name") {
+        data.insert("name".into(), json!(n));
+    }
+    data.extend(creds);
+    let title = ctx.ctx_str("name").or_else(|| ctx.ctx_str("device")).unwrap_or_else(|| "Shelly".into());
+    FlowResult::create(title, data)
+}
+
 const META: Meta = Meta::new("shelly", "Shelly", "Shelly relays, dimmers, covers and power meters over the local network (Gen1 and Gen2+, no cloud)");
 
 #[async_trait]
@@ -431,18 +491,73 @@ impl Integration for Shelly {
         })
     }
 
+    fn config_flow(&self) -> bool {
+        true
+    }
+
+    async fn flow_step(&self, ctx: &mut FlowCtx, step_id: &str, input: Option<Map<String, Value>>) -> Result<FlowResult> {
+        match (step_id, input) {
+            ("user", None) => Ok(address_form(ctx, &Map::new())),
+            ("user", Some(input)) => {
+                let typed = input.get("host").and_then(Value::as_str).unwrap_or_default();
+                let Some(host) = clean_host(typed) else {
+                    return Ok(address_form(ctx, &input).with_error_msg("host", Msg::new("flows.shelly.host_invalid")));
+                };
+                let info = match get_json(&host, "/shelly", 1, None, None).await {
+                    Ok(i) => i,
+                    Err(e) => return Ok(address_form(ctx, &input).with_error_msg("host", Msg::new("flows.shelly.unreachable").p("host", host).p("error", format!("{e:#}")))),
+                };
+                let mac = info["mac"].as_str().map(str::to_lowercase).unwrap_or_else(|| host.clone());
+                let device = device_name(&info, &mac);
+                if ctx.configured("host", &host) {
+                    return Ok(FlowResult::abort("already_configured").with_msg(Msg::new("flows.shelly.already_configured").p("name", device).p("host", host)));
+                }
+                ctx.context.insert("host".into(), json!(host));
+                ctx.context.insert("device".into(), json!(device));
+                ctx.context.insert("gen".into(), json!(info["gen"].as_u64().unwrap_or(1)));
+                match input.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()) {
+                    Some(n) => ctx.context.insert("name".into(), json!(n)),
+                    None => ctx.context.remove("name"),
+                };
+                if needs_auth(&info) {
+                    Ok(credentials_form(ctx))
+                } else {
+                    Ok(shelly_entry(ctx, Map::new()))
+                }
+            }
+            ("credentials", None) => Ok(credentials_form(ctx)),
+            ("credentials", Some(input)) => {
+                let host = ctx.ctx_str("host").ok_or_else(|| anyhow!("no address yet"))?;
+                let gen = ctx.context.get("gen").and_then(Value::as_u64).unwrap_or(1).min(9) as u8;
+                let password = input.get("password").and_then(Value::as_str).unwrap_or_default().to_owned();
+                let user = if gen < 2 { input.get("username").and_then(Value::as_str).map(str::trim).filter(|u| !u.is_empty()).unwrap_or("admin").to_owned() } else { "admin".to_owned() };
+                let path = if gen >= 2 { "/rpc/Shelly.GetStatus" } else { "/status" };
+                match get_json(&host, path, gen, Some(&user), Some(&password)).await {
+                    Ok(_) => {
+                        let mut creds = Map::new();
+                        if gen < 2 {
+                            creds.insert("username".into(), json!(user));
+                        }
+                        creds.insert("password".into(), json!(password));
+                        Ok(shelly_entry(ctx, creds))
+                    }
+                    Err(e) if e.to_string().contains("authentication failed") => Ok(credentials_form(ctx).with_error_msg("password", Msg::new("flows.shelly.auth_failed"))),
+                    Err(e) => Ok(credentials_form(ctx).with_error_msg("base", Msg::new("flows.shelly.unreachable").p("host", host).p("error", format!("{e:#}")))),
+                }
+            }
+            (s, _) => bail!("unknown step '{s}'"),
+        }
+    }
+
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
         let host = ctx.opt_str("host").ok_or_else(|| anyhow!("host is required"))?;
-        let host = host.trim().trim_start_matches("http://").trim_end_matches('/').to_owned();
-        if host.contains('/') || host.is_empty() {
-            bail!("host must be a hostname or IP (optionally :port)");
-        }
+        let host = clean_host(&host).ok_or_else(|| anyhow!("host must be a hostname or IP (optionally :port)"))?;
         let info = get_json(&host, "/shelly", 1, None, None).await.map_err(|e| anyhow!("cannot reach Shelly at {host}: {e:#}"))?;
         let gen = info["gen"].as_u64().unwrap_or(1).min(9) as u8;
         let mac = info["mac"].as_str().map(str::to_lowercase).unwrap_or_else(|| host.clone());
         let model = info["model"].as_str().or_else(|| info["type"].as_str()).map(str::to_owned);
         let fw = info["fw"].as_str().or_else(|| info["ver"].as_str()).map(str::to_owned);
-        let dev_name = ctx.opt_str("name").or_else(|| info["name"].as_str().filter(|s| !s.is_empty()).map(str::to_owned)).unwrap_or_else(|| format!("Shelly {}", info["app"].as_str().or(model.as_deref()).unwrap_or(&mac)));
+        let dev_name = ctx.opt_str("name").unwrap_or_else(|| device_name(&info, &mac));
         let roller_mode = info["mode"].as_str() == Some("roller");
         let username = ctx.opt_str("username").or_else(|| ctx.opt_str("password").map(|_| "admin".into()));
         let dev = Arc::new(ShellyDev { host: host.clone(), gen, roller_mode, username, password: ctx.opt_str("password"), entities: Mutex::new(HashMap::new()), keys: Mutex::new(HashMap::new()) });
@@ -596,6 +711,50 @@ mod tests {
         assert_eq!(calls.lock().clone(), vec!["Switch.Set id=0 on=false", "Cover.GoToPosition pos=0"]);
         assert_eq!(h.states.get(&sw.entity_id).unwrap().state, "off");
         assert_eq!(h.states.get(&cover.entity_id).unwrap().state, "closed");
+    }
+
+    /// Setup flow: a device without a password is added right after its address
+    /// (name from the device); a Gen2 device with a password asks for it, and only the password.
+    #[tokio::test]
+    async fn setup_flow_asks_for_a_password_only_when_needed() {
+        use crate::flows::{FlowManager, StepInput};
+        let open_dev = Router::new()
+            .route("/shelly", get(|| async { Json(json!({"id": "shellyplus1-x", "mac": "A8032ABE0001", "gen": 2, "app": "Plus1", "name": "Garage", "auth_en": false})) }))
+            .route("/rpc/Shelly.GetStatus", get(|| async { Json(json!({"switch:0": {"id": 0, "output": false}})) }));
+        let locked = Router::new()
+            .route("/shelly", get(|| async { Json(json!({"id": "shellypro1-x", "mac": "A8032ABE0002", "gen": 2, "app": "Pro1", "auth_en": true})) }))
+            .route("/rpc/Shelly.GetStatus", get(|| async { (axum::http::StatusCode::UNAUTHORIZED, [("www-authenticate", "Digest qop=\"auth\", realm=\"shellypro1\", nonce=\"1\", algorithm=SHA-256")], "") }));
+        let (open_host, locked_host) = (serve(open_dev).await, serve(locked).await);
+        let (s, d) = crate::core::storage::Storage::temp();
+        let hub = Hub::new(s, d.path().to_owned()).unwrap();
+        let im = crate::integrations::IntegrationManager::new(hub.clone());
+        let fm = FlowManager::new(im.clone(), crate::plugins::PluginManager::new(hub.clone()));
+        let input = |v: Value| StepInput { input: Some(v.as_object().cloned().unwrap()), next_step_id: None, back: false };
+
+        // Discovery pre-fills the address; a bad / silent address is a field error on the same step.
+        let v = fm.start("shelly", "discovery", json!({"host": open_host}).as_object().cloned().unwrap()).await.unwrap();
+        let FlowResult::Form { step_id, schema, .. } = &v.result else { panic!("{v:?}") };
+        assert_eq!((step_id.as_str(), &schema["properties"]["host"]["default"]), ("user", &json!(open_host)));
+        let bad = fm.step(&v.flow_id, input(json!({"host": "a/b"}))).await.unwrap();
+        assert!(matches!(&bad.result, FlowResult::Form { errors, .. } if errors.contains_key("host")), "{bad:?}");
+        let gone = fm.step(&v.flow_id, input(json!({"host": "127.0.0.1:1"}))).await.unwrap();
+        let FlowResult::Form { errors, schema, .. } = &gone.result else { panic!("{gone:?}") };
+        assert!(errors["host"].as_str().unwrap().contains("No Shelly device answers"), "{errors:?}");
+        assert_eq!(schema["properties"]["host"]["default"], "127.0.0.1:1", "the address typed stays");
+        let done = fm.step(&v.flow_id, input(json!({"host": open_host}))).await.unwrap();
+        let e = done.entry.expect("created without a password step").entry;
+        assert_eq!((e.title.as_str(), e.options.get("password")), ("Garage", None));
+
+        // Gen2 with a password: only the password is asked; a rejected one is a field error.
+        let v = fm.start("shelly", "user", Map::new()).await.unwrap();
+        let c = fm.step(&v.flow_id, input(json!({"host": locked_host}))).await.unwrap();
+        let FlowResult::Form { step_id, schema, last_step, description, .. } = &c.result else { panic!("{c:?}") };
+        assert_eq!((step_id.as_str(), *last_step), ("credentials", Some(true)));
+        assert!(schema["properties"].get("username").is_none() && schema["properties"]["password"].is_object());
+        assert!(description.as_deref().is_some_and(|d| d.starts_with("Shelly Pro1 is password protected")), "{description:?}");
+        let rejected = fm.step(&v.flow_id, input(json!({"password": "nope"}))).await.unwrap();
+        assert!(matches!(&rejected.result, FlowResult::Form { step_id, errors, .. } if step_id == "credentials" && errors.contains_key("password")), "{rejected:?}");
+        assert!(fm.abort(&v.flow_id).await);
     }
 
     #[tokio::test]

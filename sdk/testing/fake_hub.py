@@ -28,7 +28,11 @@ Without ``-e`` it starts a REPL (type ``help``). Commands:
     entry-remove <entry_id>                  unload_entry
     entries                                  list entries
     flow [json-discovery]                    flow_start (source user / discovery)
-    flow-step <step_id> [json-input]         flow_step for the current flow
+    flow-step <step_id> [json-input]         flow_step for the current flow (menu pick:
+                                             flow-step <option>)
+    flow-back                                show the previous form / menu again, with the
+                                             values entered (like the hub's Back; the
+                                             plugin is not called)
     diag [entry_id]                          diagnostics
 
   OAuth2 (manifest ``[oauth2]``; the fake hub plays the provider) and reauth:
@@ -98,6 +102,17 @@ def as_list(v: Any) -> List[str]:
     if isinstance(v, str):
         return [x.strip() for x in v.split(",") if x.strip()]
     return [str(x) for x in v]
+
+
+def back_to(prev: dict, data: Optional[dict]) -> dict:
+    """A remembered step shown again: the values entered as ``default``s (not secrets), no errors."""
+    r = json.loads(json.dumps(prev))
+    r.pop("errors", None)
+    props = (r.get("schema") or {}).get("properties") or {}
+    for k, v in (data or {}).items():
+        if k in props and props[k].get("format") != "password" and v is not None:
+            props[k]["default"] = v
+    return r
 
 
 class FakeHub:
@@ -548,8 +563,23 @@ class FakeHub:
         await self.setup_entry(eid)
         return eid
 
+    def remember_step(self, prev: Optional[dict], data: Optional[dict], r: dict) -> None:
+        """Like the hub: a new form / menu step remembers the one left (Back); progress and
+        external steps have side effects, so there is no way back past them."""
+        if not self.flow:
+            return
+        hist = self.flow.setdefault("history", [])
+        kind = r.get("type")
+        if kind in ("progress", "external"):
+            hist.clear()
+        elif kind in ("form", "menu") and prev and prev.get("type") in ("form", "menu") \
+                and not (prev["type"] == "form" and kind == "form" and prev.get("step_id") == r.get("step_id")):
+            hist.append((prev, data))
+
     def show_flow(self, r: dict) -> None:
         self.say("blue", "[flow]", json.dumps(r, ensure_ascii=False))
+        if self.flow is not None:
+            self.flow["shown"] = r
         if r.get("type") == "create_entry":
             self.flow = None
         elif r.get("type") == "abort":
@@ -668,10 +698,17 @@ class FakeHub:
                 if not self.flow:
                     raise ValueError("no flow in progress (run 'flow')")
                 fid = self.flow["flow_id"]
-                r = await self.request("flow_step", {"flow_id": fid, "step_id": args[0],
-                                                     "input": json.loads(args[1]) if len(args) > 1 else None,
+                prev = self.flow.get("shown")
+                data = json.loads(args[1]) if len(args) > 1 else None
+                r = await self.request("flow_step", {"flow_id": fid, "step_id": args[0], "input": data,
                                                      "entries": [self.public_entry(e) for e in self.entries.values()]})
+                self.remember_step(prev, data, r)
                 await self.flow_result(r)
+            elif cmd == "flow-back":
+                if not self.flow or not self.flow.get("history"):
+                    raise ValueError("no previous step to go back to")
+                prev, data = self.flow["history"].pop()
+                self.show_flow(back_to(prev, data))
             elif cmd == "oauth-token":
                 if args[0] not in self.entries:
                     raise ValueError(f"unknown entry_id {args[0]}")

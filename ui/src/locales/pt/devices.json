@@ -639,5 +639,6 @@
   "zwave.param_set": "{name} definido",
   "zwave.param_default": "predefinido {value}",
   "zwave.set": "Definir",
-  "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 ou 3497-011-2332"
+  "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 ou 3497-011-2332",
+  "flow.step_of": "Etapa {step} de {total}"
 }

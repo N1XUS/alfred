@@ -639,5 +639,6 @@
   "zwave.param_set": "{name} を設定しました",
   "zwave.param_default": "デフォルト {value}",
   "zwave.set": "設定",
-  "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 または 3497-011-2332"
+  "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 または 3497-011-2332",
+  "flow.step_of": "ステップ {step}/{total}"
 }

@@ -67,16 +67,29 @@ pub enum FlowResult {
         /// The submit button finishes the flow ("Create" instead of "Next").
         #[serde(default, skip_serializing_if = "Option::is_none")]
         last_step: Option<bool>,
+        /// Step title (UI header; i18n key in `i18n.title`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// How many steps the flow has in all, when the handler knows ("Step 2 of 3").
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        total_steps: Option<u32>,
     },
     /// Pick one of `options`; the pick becomes the next `step_id`.
     Menu {
         step_id: String,
+        #[serde(deserialize_with = "menu_options")]
         options: Vec<MenuOption>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         description: Option<String>,
-        /// Message keys (`{"description": key, "params": {…}}`, namespace `hub`) of `description`.
+        /// Message keys (`{"description": key, "title": key, "options": {id: key}, "params": {…}}`, namespace `hub`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         i18n: Option<Value>,
+        /// Step title (UI header; i18n key in `i18n.title`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// How many steps the flow has in all, when the handler knows.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        total_steps: Option<u32>,
     },
     /// Working (pairing, waiting for a button press…). The hub re-runs the
     /// step with no input every [`PROGRESS_POLL`] until it returns something else.
@@ -140,6 +153,15 @@ impl<'de> Deserialize<'de> for MenuOption {
             }
             _ => Err(serde::de::Error::custom("menu option must be a string or {id, label}")),
         }
+    }
+}
+
+/// Menu options as a list or as an `{"id": "Label"}` object (shown sorted by id: send a list
+/// to choose the order).
+fn menu_options<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<MenuOption>, D::Error> {
+    match Value::deserialize(d)? {
+        Value::Object(o) => Ok(o.into_iter().map(|(id, l)| MenuOption { label: l.as_str().map_or_else(|| id.clone(), str::to_owned), id }).collect()),
+        v => serde_json::from_value(v).map_err(serde::de::Error::custom),
     }
 }
 
@@ -220,7 +242,43 @@ fn valid_id(s: &str) -> bool {
 
 impl FlowResult {
     pub fn form(step_id: &str, schema: Value) -> Self {
-        Self::Form { step_id: step_id.into(), schema, errors: Map::new(), description: None, placeholders: Map::new(), last_step: None, i18n: None }
+        Self::Form { step_id: step_id.into(), schema, errors: Map::new(), description: None, placeholders: Map::new(), last_step: None, i18n: None, title: None, total_steps: None }
+    }
+    /// A menu of built-in (translated) options: label = the English text, key in `i18n.options.<id>`.
+    pub fn menu(step_id: &str, options: Vec<(&str, Msg)>) -> Self {
+        let keys: Map<String, Value> = options.iter().map(|(id, m)| ((*id).to_owned(), json!(m.key))).collect();
+        let mut params = Map::new();
+        for (_, m) in &options {
+            params.extend(m.params.clone());
+        }
+        let mut i18n = json!({ "options": keys });
+        if !params.is_empty() {
+            i18n["params"] = Value::Object(params);
+        }
+        let options = options.into_iter().map(|(id, m)| MenuOption { id: id.to_owned(), label: m.en() }).collect();
+        Self::Menu { step_id: step_id.into(), options, description: None, i18n: Some(i18n), title: None, total_steps: None }
+    }
+    /// Step title (forms and menus).
+    pub fn with_title(mut self, text: impl Into<String>) -> Self {
+        if let Self::Form { title, .. } | Self::Menu { title, .. } = &mut self {
+            *title = Some(text.into());
+        }
+        self
+    }
+    /// [`Self::with_title`] from the hub catalog (key in `i18n.title`).
+    pub fn with_title_msg(mut self, msg: Msg) -> Self {
+        self = self.with_title(msg.en());
+        if let Self::Form { i18n, .. } | Self::Menu { i18n, .. } = &mut self {
+            merge_i18n(i18n, crate::i18n::fields(&[("title", &msg)]));
+        }
+        self
+    }
+    /// The flow has `n` steps in all (forms and menus; "Step 2 of 3").
+    pub fn steps(mut self, n: u32) -> Self {
+        if let Self::Form { total_steps, .. } | Self::Menu { total_steps, .. } = &mut self {
+            *total_steps = Some(n);
+        }
+        self
     }
     pub fn abort(reason: &str) -> Self {
         Self::Abort { reason: reason.into(), description: None, i18n: None }
@@ -299,6 +357,8 @@ impl FlowResult {
             Self::External { url, .. } if !(url.starts_with("https://") || url.starts_with("http://")) => bail!("external step url must be http(s)"),
             Self::CreateEntry { title, .. } if title.trim().is_empty() || title.len() > 200 => bail!("entry title must be 1-200 chars"),
             Self::Abort { reason, .. } if reason.is_empty() || reason.len() > 200 => bail!("abort reason must be 1-200 chars"),
+            Self::Form { title: Some(t), .. } | Self::Menu { title: Some(t), .. } if t.len() > 200 => bail!("step title must be at most 200 chars"),
+            Self::Form { total_steps: Some(n), .. } | Self::Menu { total_steps: Some(n), .. } if !(1..=50).contains(n) => bail!("total_steps must be 1-50"),
             _ => Ok(()),
         }
     }
@@ -390,6 +450,54 @@ pub fn default_step(schema: &Value, title: &str, ctx: &FlowCtx, step_id: &str, i
     }
 }
 
+/// A form with the values entered as its `default`s (secrets left empty).
+fn with_values(mut r: FlowResult, input: &Map<String, Value>) -> FlowResult {
+    if let FlowResult::Form { schema, .. } = &mut r {
+        let secrets = secret_props(schema);
+        let keep: Map<String, Value> = input.iter().filter(|(k, v)| !secrets.contains(k) && !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect();
+        *schema = schema_with_defaults(schema, &keep);
+    }
+    r
+}
+
+/// A step shown again on Back: the values entered there, no errors.
+fn refill(r: FlowResult, input: Option<&Map<String, Value>>) -> FlowResult {
+    let mut r = match input {
+        Some(i) => with_values(r, i),
+        None => r,
+    };
+    if let FlowResult::Form { errors, i18n, .. } = &mut r {
+        errors.clear();
+        if let Some(o) = i18n.as_mut().and_then(Value::as_object_mut) {
+            o.remove("errors");
+        }
+    }
+    r
+}
+
+/// Bookkeeping after a submitted step: a new step remembers the one left (Back), the same form
+/// shown again (errors) keeps the values entered.
+fn advance(flow: &mut Flow, before: (FlowResult, Map<String, Value>), input: Option<Map<String, Value>>, r: FlowResult) -> FlowResult {
+    let (prev, context) = before;
+    if matches!((&prev, &r), (FlowResult::Form { step_id: a, .. }, FlowResult::Form { step_id: b, .. }) if a == b) {
+        return match (&r, &input) {
+            (FlowResult::Form { errors, .. }, Some(i)) if !errors.is_empty() => with_values(r, i),
+            _ => r,
+        };
+    }
+    if r.is_done() || matches!(r, FlowResult::Progress { .. }) {
+        return r;
+    }
+    if matches!(prev, FlowResult::Form { .. } | FlowResult::Menu { .. }) {
+        flow.history.push(Visited { result: prev, context, input });
+        if flow.history.len() > MAX_HISTORY {
+            flow.history.remove(0);
+        }
+    }
+    flow.step_no += 1;
+    r
+}
+
 /// Who answers a flow's steps.
 #[derive(Clone)]
 enum Handler {
@@ -412,9 +520,37 @@ struct Flow {
     entry: Option<ConfigEntry>,
     /// OAuth: where the provider sends the browser back (this hub's callback).
     redirect_uri: Option<String>,
+    /// Steps the user can go back to (newest last).
+    history: Vec<Visited>,
+    /// 1-based number of the step shown (goes down on Back).
+    step_no: u32,
+}
+
+/// Max remembered steps for Back.
+pub const MAX_HISTORY: usize = 20;
+
+/// A step the user left forward: shown again (with the values entered) on Back.
+#[derive(Clone)]
+struct Visited {
+    result: FlowResult,
+    context: Map<String, Value>,
+    input: Option<Map<String, Value>>,
 }
 
 impl Flow {
+    fn view(&self, result: FlowResult) -> FlowView {
+        let live = !result.is_done();
+        FlowView {
+            flow_id: self.id.clone(),
+            handler: self.domain.clone(),
+            source: self.source.clone(),
+            step: live.then_some(self.step_no),
+            can_go_back: live && !self.history.is_empty() && matches!(result, FlowResult::Form { .. } | FlowResult::Menu { .. }),
+            result,
+            entry: None,
+        }
+    }
+
     /// Move the state out (the emptied flow is dropped by the caller).
     fn take(&mut self) -> Flow {
         Flow {
@@ -430,6 +566,8 @@ impl Flow {
             how: self.how,
             entry: self.entry.clone(),
             redirect_uri: self.redirect_uri.clone(),
+            history: std::mem::take(&mut self.history),
+            step_no: self.step_no,
         }
     }
 }
@@ -440,6 +578,12 @@ pub struct FlowView {
     pub flow_id: String,
     pub handler: String,
     pub source: String,
+    /// 1-based number of the step shown (flows in progress).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<u32>,
+    /// A previous step can be shown again (`{"back": true}`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub can_go_back: bool,
     #[serde(flatten)]
     pub result: FlowResult,
     /// The entry made by a `create_entry` result.
@@ -475,6 +619,9 @@ pub struct StepInput {
     /// Menu pick.
     #[serde(default)]
     pub next_step_id: Option<String>,
+    /// Show the previous step again (values entered there kept).
+    #[serde(default)]
+    pub back: bool,
 }
 
 pub struct FlowManager {
@@ -668,6 +815,8 @@ impl FlowManager {
             how,
             entry,
             redirect_uri,
+            history: Vec::new(),
+            step_no: 1,
         };
         let pre = match &handler {
             _ if is_entry_flow => match &handler {
@@ -701,7 +850,7 @@ impl FlowManager {
         let f = self.flows.lock().get(flow_id).cloned().ok_or_else(|| anyhow!("flow not found (finished or expired)"))?;
         let mut f = f.lock().await;
         f.touched = Instant::now();
-        Ok(FlowView { flow_id: f.id.clone(), handler: f.domain.clone(), source: f.source.clone(), result: f.result.clone(), entry: None })
+        Ok(f.view(f.result.clone()))
     }
 
     /// Submit the current step (form values / external done) or pick a menu option.
@@ -711,6 +860,18 @@ impl FlowManager {
             return self.finished.lock().remove(flow_id).map(|(v, _)| v).ok_or_else(|| anyhow!("flow not found (finished or expired)"));
         };
         let mut guard = f.lock().await;
+        if body.back {
+            if !matches!(guard.result, FlowResult::Form { .. } | FlowResult::Menu { .. }) {
+                bail!("this step cannot go back");
+            }
+            let prev = guard.history.pop().ok_or_else(|| anyhow!("no previous step to go back to"))?;
+            guard.context = prev.context;
+            guard.result = refill(prev.result, prev.input.as_ref());
+            guard.step_no = guard.step_no.saturating_sub(1).max(1);
+            guard.touched = Instant::now();
+            return Ok(guard.view(guard.result.clone()));
+        }
+        let before = (guard.result.clone(), guard.context.clone());
         let (step_id, input) = match &guard.result {
             FlowResult::Menu { options, .. } => {
                 let pick = body.next_step_id.ok_or_else(|| anyhow!("next_step_id required (menu)"))?;
@@ -721,11 +882,12 @@ impl FlowManager {
             }
             FlowResult::Form { step_id, .. } | FlowResult::External { step_id, .. } => (step_id.clone(), Some(body.input.unwrap_or_default())),
             FlowResult::Progress { .. } => {
-                return Ok(FlowView { flow_id: guard.id.clone(), handler: guard.domain.clone(), source: guard.source.clone(), result: guard.result.clone(), entry: None });
+                return Ok(guard.view(guard.result.clone()));
             }
             FlowResult::CreateEntry { .. } | FlowResult::Abort { .. } => bail!("flow already finished"),
         };
-        let r = self.run_step(&mut guard, &step_id, input, false).await;
+        let mut r = self.run_step(&mut guard, &step_id, input.clone(), false).await;
+        r = advance(&mut guard, before, input, r);
         let flow = guard.take();
         drop(guard);
         self.flows.lock().remove(flow_id);
@@ -754,9 +916,12 @@ impl FlowManager {
         self.tokens.lock().insert(flow_id.to_owned(), (domain.to_owned(), token));
         let waiting = matches!(&g.result, FlowResult::External { step_id, .. } | FlowResult::Form { step_id, .. } if step_id == OAUTH_STEP || step_id == OAUTH_APP_STEP);
         if !waiting {
-            return Ok(FlowView { flow_id: g.id.clone(), handler: g.domain.clone(), source: g.source.clone(), result: g.result.clone(), entry: None });
+            return Ok(g.view(g.result.clone()));
         }
         let r = self.run_step(&mut g, OAUTH_STEP, None, false).await;
+        // A sign-in has side effects: no way back past it.
+        g.history.clear();
+        g.step_no += 1;
         let flow = g.take();
         drop(g);
         self.flows.lock().remove(flow_id);
@@ -904,7 +1069,7 @@ impl FlowManager {
     /// Store the new result; create the entry on `create_entry`, start the
     /// progress driver on `progress`.
     async fn finish(self: &Arc<Self>, mut flow: Flow, result: FlowResult) -> Result<FlowView> {
-        let mut view = FlowView { flow_id: flow.id.clone(), handler: flow.domain.clone(), source: flow.source.clone(), result: result.clone(), entry: None };
+        let mut view = flow.view(result.clone());
         match &result {
             FlowResult::CreateEntry { title, data, options } => {
                 let mut opts = data.clone();
@@ -930,6 +1095,10 @@ impl FlowManager {
             }
             _ => {
                 let progress = matches!(result, FlowResult::Progress { .. });
+                if !matches!(result, FlowResult::Form { .. } | FlowResult::Menu { .. }) {
+                    // Progress / external steps have side effects (pairing, sign-in): no way back past them.
+                    flow.history.clear();
+                }
                 flow.result = result;
                 if progress && flow.started_progress.is_none() {
                     flow.started_progress = Some(Instant::now());
@@ -1012,6 +1181,9 @@ impl FlowManager {
                 if matches!(r, FlowResult::Progress { .. }) {
                     guard.result = r;
                     continue;
+                }
+                if !r.is_done() {
+                    guard.step_no += 1;
                 }
                 let flow = guard.take();
                 drop(guard);

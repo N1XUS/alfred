@@ -131,10 +131,10 @@ test('flows: user flow with context, entry flows start at their source, abort fo
       if (!input) return Flow.form('user', { type: 'object', properties: { host: { type: 'string' } } });
       if (flow.configured('host', input.host)) return Flow.abort('already_configured');
       flow.context.host = input.host;
-      return Flow.menu('user', ['go']);
+      return Flow.menu('user', { go: 'Go on' }, { title: 'How next', totalSteps: 2 });
     });
     p.flowStep('go', async (flow) => Flow.createEntry('Box', { host: flow.context.host }));
-    p.flowStep('reconfigure', async (flow, input) => (input ? flow.updateEntry({ host: input.host }) : Flow.form('reconfigure', {}, { lastStep: true, description: `Now ${flow.entry.options.host}` })));
+    p.flowStep('reconfigure', async (flow, input) => (input ? flow.updateEntry({ host: input.host }) : Flow.form('reconfigure', {}, { lastStep: true, description: `Now ${flow.entry.options.host}`, title: 'Address', totalSteps: 1 })));
   });
   await hub.call('initialize', { api: 2 });
   const f = await hub.call('flow_start', { flow_id: 'f1', source: 'user', entries: [{ entry_id: 'x', options: { host: 'taken' } }] });
@@ -146,13 +146,13 @@ test('flows: user flow with context, entry flows start at their source, abort fo
 
   await hub.call('flow_start', { flow_id: 'f2', source: 'user' });
   const menu = await hub.call('flow_step', { flow_id: 'f2', step_id: 'user', input: { host: '10.0.0.9' } });
-  assert.deepEqual(menu.result, { type: 'menu', step_id: 'user', options: ['go'] });
+  assert.deepEqual(menu.result, { type: 'menu', step_id: 'user', options: { go: 'Go on' }, title: 'How next', total_steps: 2 });
   const made = await hub.call('flow_step', { flow_id: 'f2', step_id: 'go', input: null });
   assert.deepEqual(made.result, { type: 'create_entry', title: 'Box', data: { host: '10.0.0.9' } });
 
   const entry = { entry_id: 'e1', title: 'Box', options: { host: 'old' } };
   const rc = await hub.call('flow_start', { flow_id: 'f3', source: 'reconfigure', step_id: 'reconfigure', entry });
-  assert.deepEqual(rc.result, { type: 'form', step_id: 'reconfigure', schema: {}, description: 'Now old', last_step: true });
+  assert.deepEqual(rc.result, { type: 'form', step_id: 'reconfigure', schema: {}, description: 'Now old', last_step: true, title: 'Address', total_steps: 1 });
   const saved = await hub.call('flow_step', { flow_id: 'f3', step_id: 'reconfigure', input: { host: 'new' } });
   assert.deepEqual(saved.result, { type: 'create_entry', title: 'Box', data: { host: 'new' } });
 

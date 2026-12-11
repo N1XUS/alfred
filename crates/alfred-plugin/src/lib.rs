@@ -488,13 +488,31 @@ pub enum FlowResult {
         /// Text above the form.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         description: Option<String>,
+        /// Submitting finishes the flow (button "Add" instead of "Next").
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        last_step: Option<bool>,
+        /// Step title (UI header).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// Steps in all, when known ("Step 2 of 3").
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        total_steps: Option<u32>,
     },
-    /// Pick one option; it becomes the next `step_id`.
+    /// Pick one option; its id becomes the next `step_id` (the hub calls that step with no input).
     Menu {
         /// Step id.
         step_id: String,
-        /// Option ids.
-        options: Vec<String>,
+        /// Options (`"id"` or `{id, label}`).
+        options: Vec<MenuOption>,
+        /// Text above the options.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+        /// Step title (UI header).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// Steps in all, when known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        total_steps: Option<u32>,
     },
     /// Working; the hub re-runs the step (no input) about every second.
     Progress {
@@ -524,10 +542,79 @@ pub enum FlowResult {
     },
 }
 
+/// One menu choice (wire: `{"id", "label"}`; a plain `"id"` is accepted too).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(from = "MenuOptionWire")]
+pub struct MenuOption {
+    /// Next step id (a-z, 0-9, `_`, `-`).
+    pub id: String,
+    /// Shown text.
+    pub label: String,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum MenuOptionWire {
+    Id(String),
+    Full { id: String, label: Option<String> },
+}
+
+impl From<MenuOptionWire> for MenuOption {
+    fn from(w: MenuOptionWire) -> Self {
+        match w {
+            MenuOptionWire::Id(id) => Self { label: id.clone(), id },
+            MenuOptionWire::Full { id, label } => Self { label: label.unwrap_or_else(|| id.clone()), id },
+        }
+    }
+}
+
+impl From<&str> for MenuOption {
+    fn from(id: &str) -> Self {
+        Self { id: id.into(), label: id.into() }
+    }
+}
+
+impl From<String> for MenuOption {
+    fn from(id: String) -> Self {
+        Self { label: id.clone(), id }
+    }
+}
+
+impl From<(&str, &str)> for MenuOption {
+    fn from((id, label): (&str, &str)) -> Self {
+        Self { id: id.into(), label: label.into() }
+    }
+}
+
 impl FlowResult {
     /// A form step.
     pub fn form(step_id: impl Into<String>, schema: Value) -> Self {
-        Self::Form { step_id: step_id.into(), schema, errors: Map::new(), description: None }
+        Self::Form { step_id: step_id.into(), schema, errors: Map::new(), description: None, last_step: None, title: None, total_steps: None }
+    }
+    /// A menu step: `[("id", "Label")]`, `["id"]`…; the pick becomes the next step id.
+    pub fn menu<O: Into<MenuOption>>(step_id: impl Into<String>, options: impl IntoIterator<Item = O>) -> Self {
+        Self::Menu { step_id: step_id.into(), options: options.into_iter().map(Into::into).collect(), description: None, title: None, total_steps: None }
+    }
+    /// Mark a form as the final step.
+    pub fn last_step(mut self) -> Self {
+        if let Self::Form { last_step, .. } = &mut self {
+            *last_step = Some(true);
+        }
+        self
+    }
+    /// Step title (forms and menus).
+    pub fn title(mut self, text: impl Into<String>) -> Self {
+        if let Self::Form { title, .. } | Self::Menu { title, .. } = &mut self {
+            *title = Some(text.into());
+        }
+        self
+    }
+    /// Steps in all (forms and menus; "Step 2 of 3").
+    pub fn total_steps(mut self, n: u32) -> Self {
+        if let Self::Form { total_steps, .. } | Self::Menu { total_steps, .. } = &mut self {
+            *total_steps = Some(n);
+        }
+        self
     }
     /// Add a field error (`base` for the whole form).
     pub fn error(mut self, field: &str, message: impl Into<String>) -> Self {
@@ -536,9 +623,9 @@ impl FlowResult {
         }
         self
     }
-    /// Text above a form.
+    /// Text above a form or menu.
     pub fn describe(mut self, text: impl Into<String>) -> Self {
-        if let Self::Form { description, .. } = &mut self {
+        if let Self::Form { description, .. } | Self::Menu { description, .. } = &mut self {
             *description = Some(text.into());
         }
         self
@@ -1559,7 +1646,7 @@ mod tests {
                 ("user", None) => FlowResult::form("user", json!({"type": "object"})),
                 ("user", Some(i)) => {
                     f.context.lock().unwrap().insert("host".into(), i["host"].clone());
-                    FlowResult::Menu { step_id: "user".into(), options: vec!["go".into()] }
+                    FlowResult::menu("user", [("go", "Go on"), ("stop", "Stop")]).title("How next").total_steps(2)
                 }
                 ("go", _) => {
                     let host = f.context.lock().unwrap()["host"].clone();
@@ -1585,7 +1672,10 @@ mod tests {
         send(json!({"jsonrpc": "2.0", "id": 4, "method": "flow_start", "params": {"flow_id": "f1", "source": "user"}}));
         assert_eq!(next_json(&mut rx).await["result"]["type"], "form");
         send(json!({"jsonrpc": "2.0", "id": 5, "method": "flow_step", "params": {"flow_id": "f1", "step_id": "user", "input": {"host": "10.0.0.9"}}}));
-        assert_eq!(next_json(&mut rx).await["result"]["type"], "menu");
+        assert_eq!(
+            next_json(&mut rx).await["result"],
+            json!({"type": "menu", "step_id": "user", "options": [{"id": "go", "label": "Go on"}, {"id": "stop", "label": "Stop"}], "title": "How next", "total_steps": 2})
+        );
         send(json!({"jsonrpc": "2.0", "id": 6, "method": "flow_step", "params": {"flow_id": "f1", "step_id": "go", "input": null}}));
         let r = next_json(&mut rx).await;
         assert_eq!(r["result"], json!({"type": "create_entry", "title": "Box", "data": {"host": "10.0.0.9"}}));
@@ -1650,6 +1740,14 @@ mod tests {
             json!({"type": "form", "step_id": "user", "schema": {}, "errors": {"base": "nope"}, "description": "hi"})
         );
         assert_eq!(serde_json::to_value(FlowResult::abort("x")).unwrap(), json!({"type": "abort", "reason": "x"}));
+        // Multi-step: last step, title, total steps; menus from ids or (id, label).
+        assert_eq!(
+            serde_json::to_value(FlowResult::form("creds", json!({})).last_step().title("Sign in").total_steps(3)).unwrap(),
+            json!({"type": "form", "step_id": "creds", "schema": {}, "last_step": true, "title": "Sign in", "total_steps": 3})
+        );
+        assert_eq!(serde_json::to_value(FlowResult::menu("m", ["a"]).describe("Pick")).unwrap(), json!({"type": "menu", "step_id": "m", "options": [{"id": "a", "label": "a"}], "description": "Pick"}));
+        let r: FlowResult = serde_json::from_value(json!({"type": "menu", "step_id": "m", "options": ["a", {"id": "b", "label": "Bee"}, {"id": "c"}]})).unwrap();
+        assert_eq!(r, FlowResult::menu("m", [("a", "a"), ("b", "Bee"), ("c", "c")]));
     }
 
     #[test]
