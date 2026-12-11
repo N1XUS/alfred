@@ -2,6 +2,7 @@
 // by the hub at once (the house plan is rebuilt, so Home's 3D house builds itself through `house_updated`).
 import { signal } from "@rivetjs/reactivity";
 import { request } from "./client.ts";
+import type { HubI18n } from "../lib/i18n.ts";
 
 type InterviewKind = "choice" | "multi" | "devices" | "ideas" | "done";
 
@@ -9,6 +10,8 @@ interface InterviewChoice {
   id: string;
   label: string;
   selected: boolean;
+  /** `label` as a hub message key (render with `hubText`) */
+  i18n?: HubI18n | null;
 }
 interface InterviewItem {
   id: string;
@@ -23,6 +26,8 @@ interface InterviewSummary {
   floors: number;
   rooms: number;
   heating: string;
+  /** boiler | heat_pump | electric | district (null: none / not sure) */
+  heating_kind?: string | null;
   devices: number;
   automations: number;
   minutes_to_first_automation: number | null;
@@ -43,6 +48,8 @@ export interface InterviewView {
   choices?: InterviewChoice[];
   allow_text?: boolean;
   placeholder?: string;
+  /** `question`, `hint`, `placeholder` as hub message keys (render with `hubText`) */
+  i18n?: HubI18n | null;
   items?: InterviewItem[];
   unmatched?: number;
   /** devices step: devices with no proposed room (pick one by hand) */

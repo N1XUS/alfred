@@ -60,6 +60,7 @@ async fn a_run_is_listed_with_why_and_can_be_undone() {
     let v = brief.view(Some("u1")).await;
     assert_eq!(v["total"], 0);
     assert!(v["headline"].as_str().unwrap().starts_with("Nothing to report"));
+    assert_eq!(v["i18n"]["headline"], "brief.headline.empty");
 
     run(&engine, "state of binary_sensor.hall_motion").await;
     assert_eq!(hub.states.get("light.hall").unwrap().state, "on");
@@ -72,6 +73,10 @@ async fn a_run_is_listed_with_why_and_can_be_undone() {
     assert_eq!(item["why"], "Someone walked into the hall");
     assert_eq!(item["can_undo"], true);
     assert_eq!(v["headline"], "Alfred did 1 thing for you since yesterday.");
+    assert_eq!(v["i18n"], json!({ "headline": "brief.headline.did", "params": { "n": 1, "asked": 0 } }));
+    assert_eq!(item["i18n"]["text"], "brief.change.turned_on");
+    assert_eq!(item["i18n"]["params"]["name"], "Hall light");
+    assert!(item["i18n"].get("why").is_none(), "the automation's own description stays as written: {item}");
 
     // seen: still listed, no longer new
     brief.seen("u1").unwrap();
@@ -148,7 +153,7 @@ fn plain_language() {
     assert_eq!(change_text(&c("cover", "open", "closed", "")), "Closed Living room");
     assert_eq!(change_text(&c("light", "on", "on", "")), "Adjusted Living room");
     assert_eq!(change_text(&c("switch", "off", "on", "")), "Turned on Living room");
-    let e = |changes: Vec<Change>| Entry { id: "x".into(), at: Utc::now(), automation: "automation.a".into(), name: "A".into(), why: String::new(), learned: false, changes, undone: None, reverted: None, by: String::new(), user_id: None, request: None };
+    let e = |changes: Vec<Change>| Entry { id: "x".into(), at: Utc::now(), automation: "automation.a".into(), name: "A".into(), why: String::new(), why_i18n: None, learned: false, changes, undone: None, reverted: None, by: String::new(), user_id: None, request: None };
     let mut lamp = c("light", "off", "on", "");
     lamp.name = "Floor lamp".into();
     let mut spots = c("light", "off", "on", "");
@@ -163,6 +168,17 @@ fn plain_language() {
     assert_eq!(why(&hub, "", "time 07:00:00"), "Scheduled for 07:00");
     assert_eq!(why(&hub, "", "state of binary_sensor.door"), "binary_sensor.door changed");
     assert_eq!(why(&hub, "Lights off when everyone left", "sunset"), "Lights off when everyone left");
+    assert_eq!(why_msg(&hub, "", "sunset").json(), json!({ "key": "brief.why.sunset" }));
+    assert_eq!(why_msg(&hub, "Mine", "sunset").json(), json!("Mine"), "a description is the user's words");
+    // the grouped text as the UI gets it: "{first}, {rest}" with the second part lower-cased
+    let mut lamp = c("light", "off", "on", "");
+    lamp.name = "Floor lamp".into();
+    let mut blind = c("cover", "open", "closed", "");
+    blind.name = "Blinds".into();
+    let j = entry_msg(&e(vec![lamp, blind])).json();
+    assert_eq!(j["key"], "brief.entry.join");
+    assert_eq!(j["params"]["first"], json!({ "key": "brief.change.turned_on", "params": { "name": "Floor lamp" } }));
+    assert_eq!(j["params"]["rest"], json!({ "key": "brief.change.closed", "params": { "name": "Blinds" }, "lower": true }));
 }
 
 /// An assistant grant for user `u1` acting for one chat message.
@@ -213,12 +229,17 @@ async fn what_the_assistant_did_is_one_entry_per_message_with_undo() {
     assert_eq!(item["by"], "assistant");
     assert_eq!(item["text"], "Turned on Hall light and Porch light");
     assert_eq!(item["why"], "You asked: \u{201c}turn on the hall and porch lights\u{201d}");
+    assert_eq!(item["i18n"]["why"], "brief.why.you_asked_said");
+    assert_eq!(item["i18n"]["params"]["request"], "turn on the hall and porch lights");
+    assert_eq!(item["i18n"]["params"]["name"], json!({ "key": "brief.list.two", "params": { "a": "Hall light", "b": "Porch light" } }));
     assert_eq!(item["mine"], true);
     assert_eq!(v["headline"], "Alfred did 1 thing you asked for since yesterday.");
 
     // someone else sees who asked, not the words
     let other = brief.view(Some("u2")).await;
     assert_eq!(other["items"][0]["why"], "Dana asked Alfred");
+    assert_eq!(other["items"][0]["i18n"]["why"], "brief.why.user_asked");
+    assert_eq!(other["items"][0]["i18n"]["params"]["user"], "Dana");
     assert_eq!(other["items"][0]["mine"], false);
 
     // undo puts both back, and is not itself listed
@@ -258,6 +279,8 @@ async fn asking_the_assistant_to_undo_an_automation_counts_as_overriding_it() {
     let runs: Vec<&Value> = v["items"].as_array().unwrap().iter().filter(|i| i["by"] == "automation").collect();
     assert!(runs.iter().all(|i| i["reverted"].is_string()), "{v}");
     assert_eq!(v["attention"][0]["automation"], "automation.hall_motion");
+    assert_eq!(v["attention"][0]["i18n"]["text"], "brief.attention");
+    assert_eq!(v["attention"][0]["i18n"]["params"]["n"], v["attention"][0]["overrides"]);
 }
 
 #[test]
@@ -324,7 +347,7 @@ async fn smart_moves_from_any_feature_show_with_the_best_one_in_words() {
     use crate::moves::{Amount, Move};
     let (hub, _engine, brief, _d) = setup().await;
     let now = Utc::now();
-    let mv = |domain: &str, subject: &str, saved: Vec<Amount>| Move { domain: domain.into(), subject: subject.into(), from: now - Duration::minutes(1), to: now + Duration::hours(2), text: "why".into(), saved };
+    let mv = |domain: &str, subject: &str, saved: Vec<Amount>| Move { domain: domain.into(), subject: subject.into(), from: now - Duration::minutes(1), to: now + Duration::hours(2), text: "why".into(), saved, i18n: None };
     crate::moves::record_all(
         &hub,
         &[mv("heating", "Floor 1 underfloor", vec![Amount::money(0.4, "€")]), mv("ev", "Garage", vec![Amount::money(1.8, "€")]), mv("irrigation", "Lawn", vec![Amount::new(120.0, "L")])],

@@ -108,25 +108,16 @@ pub fn plan(slots: &[Slot], now: DateTime<Utc>, ready_by: DateTime<Utc>, hours: 
 
 /// The move a resumed session logs.
 pub fn session_move(c: &Charger, s: &Session, tz: Tz) -> Move {
-    let hm = |t: DateTime<Utc>| t.with_timezone(&tz).format("%H:%M").to_string();
     let saved = (s.now_avg - s.window_avg) * c.power_kw * c.hours;
-    Move {
-        domain: "ev".into(),
-        subject: c.name.clone(),
-        from: s.start,
-        to: s.end,
-        text: format!(
-            "Held charging from {} and charged {}–{} at {:.2} {m}/kWh instead of {:.2} {m}/kWh right away, done before {}",
-            hm(s.held_at),
-            hm(s.start),
-            hm(s.end),
-            s.window_avg,
-            s.now_avg,
-            c.ready_by,
-            m = s.money
-        ),
-        saved: vec![Amount::money(saved.max(0.0), s.money.clone())],
-    }
+    let text = crate::brief::text::Text::new("moves.ev.held")
+        .time("held", s.held_at, tz)
+        .time("from", s.start, tz)
+        .time("to", s.end, tz)
+        .fixed("price", s.window_avg, 2)
+        .fixed("now_price", s.now_avg, 2)
+        .p("money", s.money.clone())
+        .p("ready_by", c.ready_by.clone());
+    Move { domain: "ev".into(), subject: c.name.clone(), from: s.start, to: s.end, text: text.en(), saved: vec![Amount::money(saved.max(0.0), s.money.clone())], i18n: Some(text.json()) }
 }
 
 /// Price slots from a sensor's `raw_today` / `raw_tomorrow` (or similar) attributes.

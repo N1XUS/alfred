@@ -24,6 +24,11 @@ async fn interview_builds_the_house_live_and_places_devices() {
     assert_eq!(v["active"], true);
     assert_eq!(v["step"], "floors");
     assert_eq!(v["kind"], "choice");
+    assert_eq!(v["question"], "Let's sketch your home. How many floors does it have?");
+    assert_eq!(v["i18n"]["question"], "interview.floors.question");
+    assert_eq!(v["i18n"]["hint"], "interview.floors.hint");
+    assert_eq!(v["choices"][0]["label"], "One (a flat or bungalow)");
+    assert_eq!(v["choices"][0]["i18n"]["label"], "interview.floors.one");
 
     // A device that names its room, and one that doesn't.
     h.registry.upsert_device(Device { id: "dev_k".into(), name: "Kitchen ceiling".into(), ..Default::default() });
@@ -36,6 +41,10 @@ async fn interview_builds_the_house_live_and_places_devices() {
     let v = answer(&h, pick("2"), ctx.clone()).await.unwrap();
     assert_eq!(v["step"], "rooms:0");
     assert_eq!(v["question"], "Which rooms are on the ground floor?");
+    assert_eq!(v["i18n"]["question"], "interview.rooms.question_floor");
+    assert_eq!(v["i18n"]["params"]["floor"], "0");
+    assert_eq!(v["i18n"]["placeholder"], "interview.rooms.placeholder");
+    assert_eq!(v["placeholder"], "Other rooms…");
     assert!(v["choices"].as_array().unwrap().iter().any(|c| c["id"] == "Kitchen" && c["selected"] == true));
     assert!(house::load(&h).is_none(), "no rooms yet = no plan");
 

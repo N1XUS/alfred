@@ -15,7 +15,7 @@ fn heat_day(d: &str, cost: f64, baseline: f64) -> Day {
 
 fn mv(domain: &str, saved: Vec<Amount>) -> Move {
     let t = Utc.with_ymd_and_hms(2026, 1, 5, 2, 0, 0).unwrap();
-    Move { domain: domain.into(), subject: "x".into(), from: t, to: t + Duration::hours(1), text: String::new(), saved }
+    Move { domain: domain.into(), subject: "x".into(), from: t, to: t + Duration::hours(1), text: String::new(), saved, i18n: None }
 }
 
 #[test]

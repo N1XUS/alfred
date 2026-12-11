@@ -3,6 +3,7 @@
 
 use super::geom::{self, Pt};
 use super::model::*;
+use crate::brief::text::{self, Text};
 use crate::core::slugify;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
@@ -49,14 +50,20 @@ pub struct Issue {
     pub floor_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub room_id: Option<String>,
+    /// `message` as a hub message key + params (`house.issue.*`), for the UI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub i18n: Option<serde_json::Value>,
 }
 
 impl Issue {
-    fn error(msg: impl Into<String>, floor: Option<&str>, room: Option<&str>) -> Self {
-        Self { level: "error".into(), message: msg.into(), floor_id: floor.map(str::to_owned), room_id: room.map(str::to_owned) }
+    fn new(level: &str, msg: Text, floor: Option<&str>, room: Option<&str>) -> Self {
+        Self { level: level.into(), message: msg.en(), floor_id: floor.map(str::to_owned), room_id: room.map(str::to_owned), i18n: text::fields(&[("message", &msg)]) }
     }
-    fn warn(msg: impl Into<String>, floor: Option<&str>, room: Option<&str>) -> Self {
-        Self { level: "warning".into(), message: msg.into(), floor_id: floor.map(str::to_owned), room_id: room.map(str::to_owned) }
+    fn error(msg: Text, floor: Option<&str>, room: Option<&str>) -> Self {
+        Self::new("error", msg, floor, room)
+    }
+    fn warn(msg: Text, floor: Option<&str>, room: Option<&str>) -> Self {
+        Self::new("warning", msg, floor, room)
     }
     pub fn is_error(&self) -> bool {
         self.level == "error"
@@ -264,7 +271,7 @@ pub fn normalize(plan: &mut HousePlan) -> Vec<Issue> {
     plan.version = VERSION;
     plan.north_deg = ((plan.north_deg % 360.0) + 360.0) % 360.0;
     if plan.floors.is_empty() {
-        issues.push(Issue::error("the plan has no floors", None, None));
+        issues.push(Issue::error(Text::new("house.issue.no_floors"), None, None));
     }
     // floor ids / levels
     let mut fids = HashSet::new();
@@ -276,10 +283,10 @@ pub fn normalize(plan: &mut HousePlan) -> Vec<Issue> {
         let base = if f.id.trim().is_empty() { slugify(&f.name) } else { slugify(&f.id) };
         f.id = unique_id(&base, &mut fids);
         if !levels.insert(f.level) {
-            issues.push(Issue::error(format!("two floors share level {} (floor #{})", f.level, i + 1), Some(&f.id), None));
+            issues.push(Issue::error(Text::new("house.issue.shared_level").p("level", f.level).p("n", i + 1), Some(&f.id), None));
         }
         if !(1.8..=8.0).contains(&f.height_m) {
-            issues.push(Issue::warn(format!("floor height {} m looks wrong", f.height_m), Some(&f.id), None));
+            issues.push(Issue::warn(Text::new("house.issue.floor_height").p("h", f.height_m), Some(&f.id), None));
         }
     }
     plan.floors.sort_by_key(|f| f.level);
@@ -290,7 +297,7 @@ pub fn normalize(plan: &mut HousePlan) -> Vec<Issue> {
         let fid = f.id.clone();
         f.rooms.retain(|r| {
             if r.polygon.len() < 3 {
-                issues.push(Issue::error(format!("room '{}' needs at least 3 corners", r.name), Some(&fid), None));
+                issues.push(Issue::error(Text::new("house.issue.room_corners").p("name", r.name.clone()), Some(&fid), None));
                 return false;
             }
             true
@@ -306,31 +313,31 @@ pub fn normalize(plan: &mut HousePlan) -> Vec<Issue> {
             geom::orient(&mut r.polygon);
             if let Some(c) = r.ceiling_m {
                 if !(1.5..=12.0).contains(&c) {
-                    issues.push(Issue::warn(format!("ceiling {c} m looks wrong"), Some(&fid), Some(&r.id)));
+                    issues.push(Issue::warn(Text::new("house.issue.ceiling").p("h", c), Some(&fid), Some(&r.id)));
                 }
             }
         }
         snap_floor(&mut f.rooms);
         for r in &f.rooms {
             if r.polygon.len() < 3 {
-                issues.push(Issue::error(format!("room '{}' collapsed while cleaning its outline", r.name), Some(&fid), Some(&r.id)));
+                issues.push(Issue::error(Text::new("house.issue.collapsed").p("name", r.name.clone()), Some(&fid), Some(&r.id)));
                 continue;
             }
             if geom::self_intersects(&r.polygon) {
-                issues.push(Issue::error(format!("the outline of '{}' crosses itself", r.name), Some(&fid), Some(&r.id)));
+                issues.push(Issue::error(Text::new("house.issue.crosses").p("name", r.name.clone()), Some(&fid), Some(&r.id)));
             }
             let a = geom::area(&r.polygon);
             if a < 0.5 {
-                issues.push(Issue::warn(format!("'{}' is only {a:.2} m²", r.name), Some(&fid), Some(&r.id)));
+                issues.push(Issue::warn(Text::new("house.issue.tiny").p("name", r.name.clone()).fixed("area", a, 2), Some(&fid), Some(&r.id)));
             } else if a > 400.0 {
-                issues.push(Issue::warn(format!("'{}' is {a:.0} m²: are the units metres?", r.name), Some(&fid), Some(&r.id)));
+                issues.push(Issue::warn(Text::new("house.issue.huge").p("name", r.name.clone()).fixed("area", a, 0), Some(&fid), Some(&r.id)));
             }
         }
         for i in 0..f.rooms.len() {
             for j in i + 1..f.rooms.len() {
                 let o = geom::intersection_area(&f.rooms[i].polygon, &f.rooms[j].polygon);
                 if o > OVERLAP_TOL {
-                    issues.push(Issue::error(format!("'{}' and '{}' overlap by {o:.2} m²", f.rooms[i].name, f.rooms[j].name), Some(&fid), Some(&f.rooms[i].id)));
+                    issues.push(Issue::error(Text::new("house.issue.overlap").p("a", f.rooms[i].name.clone()).p("b", f.rooms[j].name.clone()).fixed("area", o, 2), Some(&fid), Some(&f.rooms[i].id)));
                 }
             }
         }
@@ -340,7 +347,7 @@ pub fn normalize(plan: &mut HousePlan) -> Vec<Issue> {
         for w in f.windows.iter_mut() {
             w.id = unique_id(if w.id.is_empty() { "window" } else { &w.id }, &mut oids);
             if w.width_m <= 0.0 || w.height_m <= 0.0 {
-                issues.push(Issue::error(format!("window {} has no size", w.id), Some(&fid), None));
+                issues.push(Issue::error(Text::new("house.issue.window_size").p("id", w.id.clone()), Some(&fid), None));
             }
         }
         for s in f.stairs.iter_mut() {
@@ -362,7 +369,7 @@ pub fn normalize(plan: &mut HousePlan) -> Vec<Issue> {
                 geom::orient(p);
             }
             if e.kind == EmitterKind::WallHeating && (e.length_m.is_some_and(|l| l <= 0.0) || e.height_m.is_some_and(|h| h <= 0.0)) {
-                issues.push(Issue::error(format!("wall heating {} needs a positive length / height", e.id), Some(&fid), None));
+                issues.push(Issue::error(Text::new("house.issue.wall_heating").p("id", e.id.clone()), Some(&fid), None));
             }
         }
         for q in f.equipment.iter_mut() {
@@ -371,11 +378,11 @@ pub fn normalize(plan: &mut HousePlan) -> Vec<Issue> {
                 *p = geom::clean(p);
                 geom::orient(p);
                 if p.len() < 3 {
-                    issues.push(Issue::error(format!("{} needs a polygon with at least 3 corners", q.id), Some(&fid), None));
+                    issues.push(Issue::error(Text::new("house.issue.polygon").p("id", q.id.clone()), Some(&fid), None));
                 }
             }
             if q.size.is_some_and(|s| s[0] <= 0.0 || s[1] <= 0.0) {
-                issues.push(Issue::error(format!("{} size must be positive", q.id), Some(&fid), None));
+                issues.push(Issue::error(Text::new("house.issue.size").p("id", q.id.clone()), Some(&fid), None));
             }
         }
     }
@@ -383,11 +390,11 @@ pub fn normalize(plan: &mut HousePlan) -> Vec<Issue> {
         for e in &f.emitters {
             if let Some(r) = &e.room_id {
                 if !f.rooms.iter().any(|x| &x.id == r) {
-                    issues.push(Issue::warn(format!("emitter {} names unknown room '{r}'", e.id), Some(&f.id), None));
+                    issues.push(Issue::warn(Text::new("house.issue.emitter_room").p("id", e.id.clone()).p("room", r.clone()), Some(&f.id), None));
                 }
             }
             if e.kind.on_wall() && e.at.is_none() && e.room_id.is_none() {
-                issues.push(Issue::error(format!("emitter {} needs a position or a room", e.id), Some(&f.id), None));
+                issues.push(Issue::error(Text::new("house.issue.emitter_position").p("id", e.id.clone()), Some(&f.id), None));
             }
         }
     }
@@ -399,10 +406,10 @@ pub fn normalize(plan: &mut HousePlan) -> Vec<Issue> {
             p.floor_id = first_floor.clone();
         }
         if !plan.floors.iter().any(|f| f.id == p.floor_id) {
-            issues.push(Issue::warn(format!("{} is placed on unknown floor '{}'", p.entity_id, p.floor_id), None, None));
+            issues.push(Issue::warn(Text::new("house.issue.unknown_floor").p("entity", p.entity_id.clone()).p("floor", p.floor_id.clone()), None, None));
         }
         if !(0.0..=12.0).contains(&p.height_m) {
-            issues.push(Issue::warn(format!("{} hangs at {} m", p.entity_id, p.height_m), Some(&p.floor_id), None));
+            issues.push(Issue::warn(Text::new("house.issue.height").p("entity", p.entity_id.clone()).p("h", p.height_m), Some(&p.floor_id), None));
         }
     }
     if let Some(h) = &mut plan.heat_source {

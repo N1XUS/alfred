@@ -12,6 +12,7 @@ import { getSmartMowing, removeSmartMowing, setSmartMowing, type SmartMower, typ
 import { attempt, isAdmin } from "../api/store.ts";
 import { timeOnly, weekday } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
+import { hubDeep } from "../lib/hubDeep.ts";
 import { TimeInput } from "./DateTimeInputs.tsx";
 import { Pick } from "./Pick.tsx";
 import { poll } from "./live.tsx";
@@ -27,7 +28,7 @@ function planText(v: SmartMowerView): string {
   const m = v.mower;
   const day = v.today;
   if (!m.enabled) return t("automations.mow.plan_off");
-  const why = day.reason ?? "";
+  const why = hubDeep(day, "reason");
   if (day.overridden) return t("automations.mow.plan_overridden");
   if (!m.schedule) {
     return day.docked_at ? t("automations.mow.plan_docked_own", { time: hm(day.docked_at) }) : t("automations.mow.plan_rain_only");

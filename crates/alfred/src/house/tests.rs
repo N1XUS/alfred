@@ -59,7 +59,12 @@ fn validation_snaps_and_reports() {
     // Real overlap is an error; open outline and self-crossing too.
     let mut bad = two_rooms();
     bad.floors[0].rooms[1].polygon = rect(4.0, 0.0, 3.0, 4.0);
-    assert!(normalize(&mut bad).iter().any(|i| i.is_error() && i.message.contains("overlap")));
+    let issues = normalize(&mut bad);
+    let o = issues.iter().find(|i| i.is_error() && i.message.contains("overlap")).expect("overlap");
+    let i18n = o.i18n.as_ref().unwrap();
+    assert_eq!(i18n["message"], "house.issue.overlap");
+    assert!(i18n["params"]["area"].as_f64().unwrap() > 0.0);
+    assert!(o.message.ends_with(" m²") && o.message.starts_with('\''), "{}", o.message);
     let mut bad = two_rooms();
     bad.floors[0].rooms.push(room("bow", vec![[10.0, 0.0], [12.0, 2.0], [12.0, 0.0], [10.0, 2.0]]));
     assert!(normalize(&mut bad).iter().any(|i| i.is_error() && i.message.contains("crosses")));
@@ -249,6 +254,9 @@ fn roomplan_fixture_import() {
     assert!(d.adjacency.iter().any(|e| e.kind == "wall" && (e.shared - 3.5).abs() < 0.05), "{:?}", d.adjacency);
     assert_eq!(d.doors.iter().filter(|x| !x.exterior).count(), 1);
     assert!(imp.notes.contains("2 furniture objects"));
+    let n = imp.notes_i18n.as_ref().unwrap();
+    assert_eq!(n["parts"][0]["key"], "house.import.roomplan");
+    assert!(n["parts"][1]["parts"].as_array().unwrap().iter().any(|p| p["key"] == "house.import.furniture" && p["params"]["n"] == 2), "{n}");
 }
 
 const SVG_PLAN: &str = r##"<?xml version="1.0"?>

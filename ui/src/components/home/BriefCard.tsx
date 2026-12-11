@@ -28,6 +28,7 @@ import { dayLabel, houseDay, timeOnly } from "../../lib/format.ts";
 import { GlassCard } from "./Cards.tsx";
 import { startDraft } from "./Composer.tsx";
 import { t } from "../../lib/i18n.ts";
+import { hubDeep } from "../../lib/hubDeep.ts";
 
 /** "14:05" today, "Yesterday 14:05" otherwise (house time zone). */
 const time = (iso: string) => {
@@ -59,15 +60,15 @@ function ItemRow(props: { item: BriefItem }) {
         aria-label={i.by === "automation" ? (i.learned ? t("home.brief.by_learned") : t("home.brief.by_automation")) : t("home.brief.by_asked")}
       />
       <div class="min-w-0 flex-1">
-        <p class={["text-sm leading-snug", state ? "text-muted line-through decoration-muted/50" : "text-foreground"]}>{i.text}</p>
+        <p class={["text-sm leading-snug", state ? "text-muted line-through decoration-muted/50" : "text-foreground"]}>{hubDeep(i, "text")}</p>
         <p class="text-xs leading-snug text-muted">
-          <span class="tabular-nums">{time(i.at)}</span> · {i.why}
+          <span class="tabular-nums">{time(i.at)}</span> · {hubDeep(i, "why")}
           {i.learned ? <> · {t("home.brief.learned_note")}</> : null}
         </p>
         {state ? <p class="text-xs text-muted">{state}</p> : null}
       </div>
       <Show when={isAdmin() && i.can_undo && !i.reverted}>
-        <Button size="sm" variant="ghost" class="shrink-0 rounded-full" isPending={busy()} aria-label={t("home.brief.undo_aria", { text: i.text })} onPress={() => void undo()}>
+        <Button size="sm" variant="ghost" class="shrink-0 rounded-full" isPending={busy()} aria-label={t("home.brief.undo_aria", { text: hubDeep(i, "text") })} onPress={() => void undo()}>
           <Icon icon={Undo2} size={14} />
           {t("common.action.undo")}
         </Button>
@@ -94,7 +95,7 @@ function AttentionRow(props: { a: BriefAttention; onClose: () => void }) {
     <li class="home-brief__attention flex flex-col gap-2 rounded-2xl p-3">
       <div class="flex gap-2.5">
         <Icon icon={Hand} size={16} class="home-brief__icon mt-0.5 shrink-0" data-tone="warn" />
-        <p class="text-sm leading-snug text-foreground">{a.text}</p>
+        <p class="text-sm leading-snug text-foreground">{hubDeep(a, "text")}</p>
       </div>
       <Show when={isAdmin()}>
         <div class="flex flex-wrap gap-2 ps-[26px]">
@@ -151,13 +152,13 @@ function EveningRow(props: { e: BriefEvening }) {
           <Show when={props.e.targets.length > 1}>
             <Pick
               aria-label={t("home.evening.send_to")}
-              items={props.e.targets.map((t) => ({ value: t.service, label: t.name }))}
+              items={props.e.targets.map((x) => ({ value: x.service, label: hubDeep(x, "name") }))}
               value={props.e.settings.service}
               onChange={(service) => void save({ service })}
             />
           </Show>
           <p class="text-xs leading-snug text-muted">
-            {props.e.preview ? t("home.evening.tonight", { message: props.e.preview.message }) : t("home.evening.nothing_yet")}
+            {props.e.preview ? t("home.evening.tonight", { message: hubDeep(props.e.preview, "message") }) : t("home.evening.nothing_yet")}
           </p>
           <div>
             <Button size="sm" variant="ghost" class="rounded-full" isPending={sending()} isDisabled={!props.e.preview} onPress={() => void sendNow()}>
@@ -175,7 +176,10 @@ export function BriefCard(props: { onClose: () => void }) {
     void markBriefSeen();
   });
   return (
-    <GlassCard label={t("home.brief.title")} title={t("home.brief.title")} subtitle={() => brief()?.headline ?? ""} onClose={props.onClose}>
+    <GlassCard label={t("home.brief.title")} title={t("home.brief.title")} subtitle={() => {
+        const b = brief();
+        return b ? hubDeep(b, "headline") : "";
+      }} onClose={props.onClose}>
       {() => {
         const b = brief();
         if (!b) return <p class="py-3 text-sm text-muted">{t("common.status.loading")}</p>;
@@ -192,7 +196,7 @@ export function BriefCard(props: { onClose: () => void }) {
               <p class="flex gap-2.5 pt-1 text-sm leading-snug text-foreground">
                 <Icon icon={Flame} size={16} class="home-brief__icon mt-0.5 shrink-0" data-tone="heat" />
                 <span>
-                  {b.heating!.text}
+                  {hubDeep(b.heating!, "text")}
                   {b.heating!.adjustments > 0 ? <span class="text-muted"> {t("home.brief.adjustments", { n: b.heating!.adjustments })}</span> : null}
                 </span>
               </p>
@@ -204,8 +208,8 @@ export function BriefCard(props: { onClose: () => void }) {
                     <li class="flex gap-2.5 text-sm leading-snug">
                       <Icon icon={moveIcon(m().domain)} size={16} class="home-brief__icon mt-0.5 shrink-0" data-tone={m().domain === "heating" ? "heat" : undefined} />
                       <span class="min-w-0">
-                        <span class="text-foreground">{m().summary}</span>
-                        <span class="block text-xs text-muted">{m().text}</span>
+                        <span class="text-foreground">{hubDeep(m(), "summary")}</span>
+                        <span class="block text-xs text-muted">{hubDeep(m(), "text")}</span>
                       </span>
                     </li>
                   )}

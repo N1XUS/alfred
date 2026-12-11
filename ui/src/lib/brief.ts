@@ -3,6 +3,10 @@
 import { signal } from "@rivetjs/reactivity";
 import { request } from "../api/client.ts";
 import type { SavedAmount } from "../api/savings.ts";
+import type { HubI18n } from "./i18n.ts";
+
+/** Message keys of hub texts (render with `hubDeep`, lib/hubDeep.ts). */
+type I18n = HubI18n | Record<string, unknown>;
 
 interface BriefChange {
   entity_id: string;
@@ -31,6 +35,8 @@ export interface BriefItem {
   can_undo: boolean;
   /** after the user's last look */
   new: boolean;
+  /** `text`, `why` */
+  i18n?: I18n;
 }
 export interface BriefAttention {
   automation: string;
@@ -38,13 +44,14 @@ export interface BriefAttention {
   overrides: number;
   runs: number;
   text: string;
+  i18n?: I18n;
 }
 export interface BriefEvening {
   settings: { enabled: boolean; at: string; service: string; last_sent: string | null };
   /** notify.notify first, then each notification target */
-  targets: { service: string; name: string }[];
+  targets: { service: string; name: string; i18n?: I18n }[];
   /** what would go out now; null = nothing to say (nothing is sent) */
-  preview: { title: string; message: string } | null;
+  preview: { title: string; message: string; i18n?: I18n } | null;
 }
 interface SmartMove {
   domain: string;
@@ -58,15 +65,18 @@ interface SmartMove {
   saved_text: string;
   /** "Garage 01:00–04:00, ≈1.80 € saved" */
   summary: string;
+  /** `summary`, `text` (when the feature gave keys) */
+  i18n?: I18n;
 }
 interface Brief {
   headline: string;
+  i18n?: I18n;
   total: number;
   /** of total, done on someone's request (chat or MCP) */
   asked: number;
   new: number;
   items: BriefItem[];
-  heating: { text: string; saved: number; cost: number; unit: string; adjustments: number; plan: string | null } | null;
+  heating: { text: string; i18n?: I18n; saved: number; cost: number; unit: string; adjustments: number; plan: string | null } | null;
   /** Smart moves: things Alfred timed for a better price (heating, EV charging, …), last 24 h. */
   moves: { moves: SmartMove[]; saved: SavedAmount[]; best: string | null };
   attention: BriefAttention[];

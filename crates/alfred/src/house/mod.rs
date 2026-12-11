@@ -67,7 +67,7 @@ fn load_draft(hub: &Hub, id: &str) -> Result<Option<HousePlan>> {
 /// A stored draft with derived data, like the import preview: {plan, derived, issues, areas, saved:false}.
 pub fn draft_preview(hub: &Hub, id: &str) -> Result<Option<Value>> {
     let Some(plan) = load_draft(hub, id)? else { return Ok(None) };
-    preview_or_apply(hub, import::Imported { plan, notes: String::new(), needs_scale: None }, false, Context::new()).map(Some)
+    preview_or_apply(hub, import::Imported::plain(plan), false, Context::new()).map(Some)
 }
 
 /// `ui_hint` for chat: a preview card of a draft (`draft_id`) or of the stored plan (`draft_id` null).
@@ -632,7 +632,7 @@ pub fn register_services(hub: &Arc<Hub>) {
         |h, v, ctx| {
             let id = v.get("draft_id").and_then(Value::as_str).unwrap_or_default();
             let plan = load_draft(h, id)?.ok_or_else(|| anyhow::anyhow!("draft {id} not found (only the last 10 drafts are kept)"))?;
-            preview_or_apply(h, import::Imported { plan, notes: String::new(), needs_scale: None }, true, ctx)
+            preview_or_apply(h, import::Imported::plain(plan), true, ctx)
         },
     );
 }
@@ -653,10 +653,10 @@ pub fn preview_or_apply(hub: &Hub, imp: import::Imported, apply: bool, ctx: Cont
     if apply {
         let (p, issues) = save(hub, plan, true, ctx)?;
         let d = derive::derive(&p);
-        return Ok(json!({ "plan": p, "derived": d, "issues": issues, "saved": true, "notes": imp.notes }));
+        return Ok(json!({ "plan": p, "derived": d, "issues": issues, "saved": true, "notes": imp.notes, "i18n": imp.notes_i18n.as_ref().map(|n| json!({ "notes": n })) }));
     }
     let issues = derive::normalize(&mut plan);
     let areas = resolve_areas(hub, &mut plan, false);
     let d = derive::derive(&plan);
-    Ok(json!({ "plan": plan, "derived": d, "issues": issues, "areas": areas, "needs_scale": imp.needs_scale, "notes": imp.notes, "saved": false }))
+    Ok(json!({ "plan": plan, "derived": d, "issues": issues, "areas": areas, "needs_scale": imp.needs_scale, "notes": imp.notes, "i18n": imp.notes_i18n.as_ref().map(|n| json!({ "notes": n })), "saved": false }))
 }

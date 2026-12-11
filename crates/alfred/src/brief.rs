@@ -31,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Weak};
+use text::{list, Text};
 
 const K_LOG: &str = "brief/log";
 const K_SEEN: &str = "brief/seen";
@@ -71,6 +72,9 @@ pub struct Entry {
     pub automation: String,
     pub name: String,
     pub why: String,
+    /// `why` for the UI ([`Text::json`]) when the hub worded it (not the automation's own description).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why_i18n: Option<Value>,
     /// A rule Alfred learned (automation `learned_*`).
     #[serde(default)]
     pub learned: bool,
@@ -185,64 +189,62 @@ fn to_label(s: &State) -> String {
     }
 }
 
+/// The message of one change: a verb key taking the name (grouped with other names in [`entry_text`]), or
+/// "Set {name} to {value}".
+fn change_verb(c: &Change) -> Result<&'static str, Text> {
+    let domain = c.entity_id.split('.').next().unwrap_or("");
+    let set = |v: &str| Text::new("brief.change.set_to").p("name", c.name.clone()).p("value", v.to_owned());
+    Ok(match (domain, c.to.as_str()) {
+        ("cover" | "valve", _) if !c.to_label.is_empty() => return Err(set(&c.to_label)),
+        ("cover" | "valve", "open") => "brief.change.opened",
+        ("cover" | "valve", "closed") => "brief.change.closed",
+        ("lock", "locked") => "brief.change.locked",
+        ("lock", "unlocked") => "brief.change.unlocked",
+        ("climate", "off") => "brief.change.turned_off",
+        ("climate", _) if !c.to_label.is_empty() => return Err(set(&c.to_label)),
+        (_, "on") if c.from == "on" => "brief.change.adjusted",
+        (_, "on") => "brief.change.turned_on",
+        (_, "off") => "brief.change.turned_off",
+        (_, "playing") => "brief.change.started",
+        (_, "paused") => "brief.change.paused",
+        (_, to) => return Err(set(to)),
+    })
+}
+
+fn change_msg(c: &Change) -> Text {
+    change_verb(c).map(|k| Text::new(k).p("name", c.name.clone())).unwrap_or_else(|t| t)
+}
+
 /// "Turned off Hall light", "Set Living room to 21°".
 pub fn change_text(c: &Change) -> String {
-    let domain = c.entity_id.split('.').next().unwrap_or("");
-    let n = &c.name;
-    match (domain, c.to.as_str()) {
-        ("cover" | "valve", _) if !c.to_label.is_empty() => format!("Set {n} to {}", c.to_label),
-        ("cover" | "valve", "open") => format!("Opened {n}"),
-        ("cover" | "valve", "closed") => format!("Closed {n}"),
-        ("lock", "locked") => format!("Locked {n}"),
-        ("lock", "unlocked") => format!("Unlocked {n}"),
-        ("climate", "off") => format!("Turned off {n}"),
-        ("climate", _) if !c.to_label.is_empty() => format!("Set {n} to {}", c.to_label),
-        (_, "on") if c.from == "on" => format!("Adjusted {n}"),
-        (_, "on") => format!("Turned on {n}"),
-        (_, "off") => format!("Turned off {n}"),
-        (_, "playing") => format!("Started {n}"),
-        (_, "paused") => format!("Paused {n}"),
-        (_, to) => format!("Set {n} to {to}"),
-    }
+    change_msg(c).en()
 }
 
 /// "Turned on Floor lamp and Kitchen spots, closed Blinds": changes with the same verb share it.
-fn entry_text(e: &Entry) -> String {
-    // (verb, names) in order of first appearance
-    let mut groups: Vec<(String, Vec<String>)> = vec![];
+fn entry_msg(e: &Entry) -> Text {
+    // (verb key, names) in order of first appearance; a change without a shared verb stands alone
+    let mut groups: Vec<Result<(&'static str, Vec<String>), Text>> = vec![];
     for c in &e.changes {
-        let text = change_text(c);
-        let (verb, rest) = match text.strip_suffix(c.name.as_str()) {
-            Some(v) if text.starts_with(v) && !v.is_empty() => (v.trim_end().to_owned(), c.name.clone()),
-            _ => (text.clone(), String::new()),
-        };
-        match groups.iter_mut().find(|(v, _)| *v == verb && !rest.is_empty()) {
-            Some((_, names)) => names.push(rest),
-            None => groups.push((verb, if rest.is_empty() { vec![] } else { vec![rest] })),
+        match change_verb(c) {
+            Ok(k) => match groups.iter_mut().find_map(|g| g.as_mut().ok().filter(|(v, _)| *v == k)) {
+                Some((_, names)) => names.push(c.name.clone()),
+                None => groups.push(Ok((k, vec![c.name.clone()]))),
+            },
+            Err(t) => groups.push(Err(t)),
         }
     }
-    let list = |names: &[String]| match names.len() {
-        0 => String::new(),
-        1 => names[0].clone(),
-        2 => format!("{} and {}", names[0], names[1]),
-        3 => format!("{}, {} and {}", names[0], names[1], names[2]),
-        n => format!("{}, {} and {} more", names[0], names[1], n - 2),
-    };
-    let parts: Vec<String> = groups.iter().map(|(v, names)| if names.is_empty() { v.clone() } else { format!("{v} {}", list(names)) }).collect();
-    if parts.is_empty() {
-        return e.name.clone();
-    }
-    let mut out = parts.join(", ");
+    let mut parts: Vec<Text> = groups.into_iter().map(|g| g.map(|(k, names)| Text::new(k).t("name", list(&names))).unwrap_or_else(|t| t)).collect();
+    let Some(mut out) = parts.pop() else { return Text::raw(e.name.clone()) };
     // later verbs lower-case: "Turned on X, closed Y"
-    if parts.len() > 1 {
-        out = parts.iter().enumerate().map(|(i, p)| if i == 0 { p.clone() } else { lower_first(p) }).collect::<Vec<_>>().join(", ");
+    while let Some(p) = parts.pop() {
+        out = Text::new("brief.entry.join").t("first", p).t("rest", out.lower());
     }
     out
 }
 
-fn lower_first(s: &str) -> String {
-    let mut c = s.chars();
-    c.next().map(|f| f.to_lowercase().chain(c).collect()).unwrap_or_default()
+#[cfg(test)]
+fn entry_text(e: &Entry) -> String {
+    entry_msg(e).en()
 }
 
 /// An agent is about to act in `ctx` (`source`: `assistant` | `mcp`; `who`: display name, e.g. the MCP client;
@@ -276,39 +278,45 @@ fn user_name(hub: &Hub, id: &str) -> Option<String> {
     s("name").or_else(|| s("username"))
 }
 
-/// Plain-language reason from the automation's description or its trigger.
-fn why(hub: &Hub, description: &str, source: &str) -> String {
+/// Plain-language reason from the automation's description (as written) or its trigger.
+fn why_msg(hub: &Hub, description: &str, source: &str) -> Text {
     if !description.trim().is_empty() {
-        return description.trim().to_owned();
+        return Text::raw(description.trim());
     }
     let name = |id: &str| hub.states.get(id).map(|s| s.name()).unwrap_or_else(|| id.to_owned());
     if let Some(t) = source.strip_prefix("time ") {
-        return format!("Scheduled for {}", t.get(..5).unwrap_or(t));
+        return Text::new("brief.why.scheduled").p("time", t.get(..5).unwrap_or(t));
     }
     if let Some(id) = source.strip_prefix("numeric state of ") {
-        return format!("{} crossed its limit", name(id));
+        return Text::new("brief.why.crossed").p("entity", name(id));
     }
     if let Some(id) = source.strip_prefix("state of ") {
-        return format!("{} changed", name(id));
+        return Text::new("brief.why.changed").p("entity", name(id));
     }
     match source {
-        "sunset" => "At sunset".into(),
-        "sunrise" => "At sunrise".into(),
-        "time pattern" => "On its repeating schedule".into(),
-        "template" => "Its condition became true".into(),
-        "" => "It was triggered".into(),
-        s => format!("Triggered by {s}"),
+        "sunset" => Text::new("brief.why.sunset"),
+        "sunrise" => Text::new("brief.why.sunrise"),
+        "time pattern" => Text::new("brief.why.time_pattern"),
+        "template" => Text::new("brief.why.template"),
+        "" => Text::new("brief.why.triggered"),
+        s => Text::new("brief.why.triggered_by").p("source", s),
     }
 }
 
+#[cfg(test)]
+fn why(hub: &Hub, description: &str, source: &str) -> String {
+    why_msg(hub, description, source).en()
+}
+
 /// "Floor 1 underfloor ran 23:00–07:00 at a better price, ≈8.71 € saved".
-fn best_text(m: &crate::moves::Move, tz: chrono_tz::Tz) -> String {
-    let hm = |t: DateTime<Utc>| t.with_timezone(&tz).format("%H:%M").to_string();
-    let what = match m.domain.as_str() {
-        "ev" => format!("{} charged the car {}–{} in the cheapest hours", m.subject, hm(m.from), hm(m.to)),
-        _ => format!("{} ran {}–{} while energy was cheaper", m.subject, hm(m.from), hm(m.to)),
-    };
-    format!("{what}, {} saved", crate::moves::saved_text(&m.saved))
+fn best_msg(m: &crate::moves::Move, tz: chrono_tz::Tz) -> Text {
+    let key = if m.domain == "ev" { "brief.best.ev" } else { "brief.best.other" };
+    Text::new(key).p("subject", m.subject.clone()).time("from", m.from, tz).time("to", m.to, tz).p("saved", crate::moves::saved_text(&m.saved))
+}
+
+/// "You undid “Hall motion” twice this week. …" for an attention item (`name`, `overrides`).
+fn attention_msg(a: &Value) -> Text {
+    Text::new("brief.attention").p("name", a["name"].clone()).p("n", a["overrides"].clone())
 }
 
 impl Brief {
@@ -371,7 +379,14 @@ impl Brief {
             .describe(&[])
             .into_iter()
             .filter(|d| d.domain == "notify" && !matches!(d.service.as_str(), "persistent_notification" | "send_message"))
-            .map(|d| json!({ "service": format!("notify.{}", d.service), "name": if d.service == "notify" { "The app and every notification target".to_owned() } else { d.name.clone() } }))
+            .map(|d| {
+                if d.service == "notify" {
+                    let m = crate::i18n::Msg::new("brief.evening.everywhere");
+                    json!({ "service": "notify.notify", "name": m.en(), "i18n": crate::i18n::fields(&[("name", &m)]) })
+                } else {
+                    json!({ "service": format!("notify.{}", d.service), "name": d.name })
+                }
+            })
             .collect();
         v.sort_by_key(|x| (x["service"] != "notify.notify", x["service"].as_str().unwrap_or_default().to_owned()));
         v
@@ -379,6 +394,11 @@ impl Brief {
 
     /// Today's summary as (title, message), or `None` when there is nothing worth a message.
     pub fn digest(&self) -> Option<(String, String)> {
+        self.digest_msg().map(|(t, parts)| (t.en(), parts.iter().map(Text::en).collect::<Vec<_>>().join(" ")))
+    }
+
+    /// [`Self::digest`] as texts: the title and the message's sentences (joined with spaces).
+    fn digest_msg(&self) -> Option<(Text, Vec<Text>)> {
         let midnight = self.hub.now_local().date_naive().and_hms_opt(0, 0, 0)?.and_local_timezone(self.hub.core_config().tz()).single()?.with_timezone(&Utc);
         let moves_today = crate::moves::between(&self.hub, midnight, Utc::now() + Duration::minutes(1), None);
         let (n, asked, attention) = {
@@ -392,25 +412,25 @@ impl Brief {
         }
         let mut parts = vec![];
         if n > 0 {
-            let things = if n == 1 { "1 thing".to_owned() } else { format!("{n} things") };
-            parts.push(match asked {
-                0 => format!("Alfred did {things} for you today."),
-                a if a == n => format!("Alfred did {things} you asked for today."),
-                a => format!("Alfred did {things} today, {a} on request."),
-            });
+            let key = match asked {
+                0 => "brief.digest.did",
+                a if a == n => "brief.digest.did_asked",
+                _ => "brief.digest.did_some_asked",
+            };
+            parts.push(Text::new(key).p("n", n).p("asked", asked));
         }
-        if let Some(h) = self.heating_line(0).filter(|h| h["cost"].as_f64().unwrap_or(0.0) >= 0.005) {
-            parts.push(h["text"].as_str().unwrap_or_default().to_owned());
+        if let Some((_, h)) = self.heating_msg(0).filter(|(h, _)| h["cost"].as_f64().unwrap_or(0.0) >= 0.005) {
+            parts.push(h);
         }
         if let Some(m) = crate::moves::best(&moves_today) {
-            parts.push(format!("Best move: {}.", best_text(m, self.hub.core_config().tz())));
+            parts.push(Text::new("brief.digest.best").t("move", best_msg(m, self.hub.core_config().tz())));
         }
-        parts.extend(week);
+        parts.extend(week.map(Text::raw));
         if let Some(a) = attention.first() {
-            parts.push(a["text"].as_str().unwrap_or_default().to_owned());
+            parts.push(attention_msg(a));
         }
-        let title = if attention.is_empty() { "Today at home" } else { "Today at home \u{00b7} Alfred has a question" };
-        Some((title.to_owned(), parts.join(" ")))
+        let title = Text::new(if attention.is_empty() { "brief.digest.title" } else { "brief.digest.title_question" });
+        Some((title, parts))
     }
 
     /// Send the summary now (when there is one). Returns what was sent.
@@ -465,11 +485,13 @@ impl Brief {
                 let automation = ev.data.get("entity_id").and_then(Value::as_str).unwrap_or_default().to_owned();
                 let def = self.engine.list().into_iter().find(|a| format!("automation.{}", slugify(&a.id)) == automation);
                 let name = ev.data.get("name").and_then(Value::as_str).map(str::to_owned).or_else(|| def.as_ref().map(|d| d.alias.clone())).unwrap_or_else(|| automation.clone());
+                let why = why_msg(&self.hub, def.as_ref().map(|d| d.description.as_str()).unwrap_or(""), source);
                 let e = Entry {
                     id: ev.context.id.clone(),
                     at: ev.time_fired,
                     learned: def.as_ref().is_some_and(|d| d.id.starts_with("learned_")),
-                    why: why(&self.hub, def.as_ref().map(|d| d.description.as_str()).unwrap_or(""), source),
+                    why: why.en(),
+                    why_i18n: why.key().map(|_| why.json()),
                     automation,
                     name,
                     changes: vec![],
@@ -498,6 +520,7 @@ impl Brief {
                     automation: String::new(),
                     name: if by == "assistant" { "Alfred".into() } else { who },
                     why: String::new(),
+                    why_i18n: None,
                     learned: false,
                     changes: vec![],
                     undone: None,
@@ -667,8 +690,13 @@ impl Brief {
                     "name": name,
                     "overrides": o,
                     "runs": runs,
-                    "text": format!("You undid \u{201c}{name}\u{201d} {} this week. Pause it, or tell Alfred what to change?", if o == 2 { "twice".to_owned() } else { format!("{o} times") }),
                 })
+            })
+            .map(|mut v| {
+                let t = attention_msg(&v);
+                v["text"] = json!(t.en());
+                v["i18n"] = text::fields(&[("text", &t)]).unwrap_or(Value::Null);
+                v
             })
             .collect()
     }
@@ -687,13 +715,16 @@ impl Brief {
                 .iter()
                 .take(20)
                 .map(|e| {
+                    let text = entry_msg(e);
+                    let why = self.why_for(e, user);
                     json!({
                         "id": e.id,
                         "at": e.at,
                         "automation": e.automation,
                         "name": e.name,
-                        "text": entry_text(e),
-                        "why": self.why_for(e, user),
+                        "text": text.en(),
+                        "why": why.en(),
+                        "i18n": text::fields(&[("text", &text), ("why", &why)]),
                         "by": if e.by.is_empty() { "automation" } else { e.by.as_str() },
                         "mine": e.user_id.is_some() && e.user_id.as_deref() == user,
                         "learned": e.learned,
@@ -709,24 +740,28 @@ impl Brief {
         };
         let (total, asked) = total;
         let adjustments = self.live.lock().heating.iter().filter(|t| **t >= day).count();
-        let heating = self.heating_line(adjustments);
+        let heating = self.heating_msg(adjustments).map(|(v, _)| v);
         let moves = self.moves_since(day);
         let n_moves = moves["moves"].as_array().map_or(0, Vec::len);
         let headline = match (total, &heating) {
-            (0, _) if n_moves > 0 => format!("Alfred timed {} for a better price.", if n_moves == 1 { "1 thing".to_owned() } else { format!("{n_moves} things") }),
-            (0, None) => "Nothing to report yet. Alfred lists here what it does on its own.".to_owned(),
-            (0, Some(_)) => "Alfred looked after the heating.".to_owned(),
-            (n, _) => {
-                let things = if n == 1 { "1 thing".to_owned() } else { format!("{n} things") };
-                match asked {
-                    0 => format!("Alfred did {things} for you since yesterday."),
-                    a if a == n => format!("Alfred did {things} you asked for since yesterday."),
-                    a => format!("Alfred did {things} since yesterday, {a} on request."),
-                }
-            }
+            (0, _) if n_moves > 0 => Text::new("brief.headline.moves").p("n", n_moves),
+            (0, None) => Text::new("brief.headline.empty"),
+            (0, Some(_)) => Text::new("brief.headline.heating"),
+            (n, _) => Text::new(match asked {
+                0 => "brief.headline.did",
+                a if a == n => "brief.headline.did_asked",
+                _ => "brief.headline.did_some_asked",
+            })
+            .p("n", n)
+            .p("asked", asked),
         };
+        let preview = self.digest_msg().map(|(t, parts)| {
+            let message: Vec<String> = parts.iter().map(Text::en).collect();
+            json!({ "title": t.en(), "message": message.join(" "), "i18n": { "title": t.json(), "message": { "parts": parts.iter().map(Text::json).collect::<Vec<_>>(), "sep": " " } } })
+        });
         json!({
-            "headline": headline,
+            "headline": headline.en(),
+            "i18n": text::fields(&[("headline", &headline)]),
             "since": day,
             "seen": seen,
             "total": total,
@@ -739,26 +774,31 @@ impl Brief {
             "evening": {
                 "settings": self.evening(),
                 "targets": self.evening_targets(),
-                "preview": self.digest().map(|(t, m)| json!({ "title": t, "message": m })),
+                "preview": preview,
             },
         })
     }
 
     /// Why an entry happened, for `viewer`: an automation's reason, or who asked an agent. A chat message is
     /// shown only to the person who wrote it.
-    fn why_for(&self, e: &Entry, viewer: Option<&str>) -> String {
+    fn why_for(&self, e: &Entry, viewer: Option<&str>) -> Text {
         if e.by.is_empty() {
-            return e.why.clone();
+            return Text::stored(e.why.clone(), e.why_i18n.clone());
         }
         let mine = e.user_id.is_some() && e.user_id.as_deref() == viewer;
-        let through = if e.by == "assistant" { String::new() } else { format!(" through {}", e.name) };
-        match (&e.request, mine) {
-            (Some(r), true) => format!("You asked{through}: \u{201c}{r}\u{201d}"),
-            (None, true) => format!("You asked{through}"),
+        let via = e.by != "assistant";
+        let t = match (&e.request, mine) {
+            (Some(r), true) => Text::new(if via { "brief.why.you_asked_via_said" } else { "brief.why.you_asked_said" }).p("request", r.clone()),
+            (None, true) => Text::new(if via { "brief.why.you_asked_via" } else { "brief.why.you_asked" }),
             _ => match e.user_id.as_deref().and_then(|u| user_name(&self.hub, u)) {
-                Some(n) => format!("{n} asked{}", if through.is_empty() { " Alfred".to_owned() } else { through }),
-                None => format!("Asked{}", if through.is_empty() { " in chat".to_owned() } else { through }),
+                Some(n) => Text::new(if via { "brief.why.user_asked_via" } else { "brief.why.user_asked" }).p("user", n),
+                None => Text::new(if via { "brief.why.asked_via" } else { "brief.why.asked_chat" }),
             },
+        };
+        if via {
+            t.p("agent", e.name.clone())
+        } else {
+            t
         }
     }
 
@@ -766,7 +806,11 @@ impl Brief {
     fn moves_since(&self, from: DateTime<Utc>) -> Value {
         let list = crate::moves::between(&self.hub, from, Utc::now() + Duration::minutes(1), None);
         let mut v = crate::moves::view(&self.hub, &list);
-        v["best"] = crate::moves::best(&list).map(|m| json!(best_text(m, self.hub.core_config().tz()))).unwrap_or(Value::Null);
+        let best = crate::moves::best(&list).map(|m| best_msg(m, self.hub.core_config().tz()));
+        v["best"] = best.as_ref().map(|b| json!(b.en())).unwrap_or(Value::Null);
+        if let Some(i18n) = best.as_ref().and_then(|b| text::fields(&[("best", b)])) {
+            v["i18n"] = i18n;
+        }
         v
     }
 
@@ -793,8 +837,8 @@ impl Brief {
         (!out.is_empty()).then(|| out.join(" "))
     }
 
-    /// Today's heating in one line (only when heating is set up).
-    fn heating_line(&self, adjustments: usize) -> Option<Value> {
+    /// Today's heating in one line (only when heating is set up): the JSON for the brief and its text.
+    fn heating_msg(&self, adjustments: usize) -> Option<(Value, Text)> {
         let st = crate::integrations::heating::runtime()?.status();
         if st.get("configured").and_then(Value::as_bool) != Some(true) {
             return None;
@@ -804,13 +848,14 @@ impl Brief {
         let cost = today.get("cost").and_then(Value::as_f64).unwrap_or(0.0);
         let saved = today.get("saved").and_then(Value::as_f64).unwrap_or(0.0);
         let text = if cost < 0.005 && saved < 0.005 {
-            "Heating followed its plan; nothing used yet today.".to_owned()
+            Text::new("brief.heating.idle")
         } else if saved >= 0.01 {
-            format!("Heating cost {cost:.2} {unit} today, {saved:.2} {unit} less than keeping every room at its target all day.")
+            Text::new("brief.heating.saved").fixed("cost", cost, 2).fixed("saved", saved, 2).p("unit", unit.clone())
         } else {
-            format!("Heating cost {cost:.2} {unit} today.")
+            Text::new("brief.heating.cost").fixed("cost", cost, 2).p("unit", unit.clone())
         };
-        Some(json!({ "text": text, "cost": cost, "saved": saved, "unit": unit, "adjustments": adjustments, "plan": st.pointer("/plan/headline").cloned().unwrap_or(Value::Null) }))
+        let v = json!({ "text": text.en(), "i18n": text::fields(&[("text", &text)]), "cost": cost, "saved": saved, "unit": unit, "adjustments": adjustments, "plan": st.pointer("/plan/headline").cloned().unwrap_or(Value::Null) });
+        Some((v, text))
     }
 
     fn register_services(self: &Arc<Self>) {
@@ -917,6 +962,8 @@ impl Brief {
         }
     }
 }
+
+pub mod text;
 
 #[cfg(test)]
 mod tests;

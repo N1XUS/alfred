@@ -46,6 +46,10 @@ fn holds_only_for_a_real_saving_that_still_finishes_in_time() {
     let m = session_move(&Charger { name: "Garage".into(), hours: 3.0, power_kw: 10.0, ..Default::default() }, &s, chrono_tz::UTC);
     assert_eq!((m.domain.as_str(), m.saved_in("€")), ("ev", 6.0), "30 kWh × 0.20 €/kWh");
     assert!(m.text.contains("01:00–04:00 at 0.10 €/kWh instead of 0.30 €/kWh"), "{}", m.text);
+    let i18n = m.i18n.as_ref().unwrap();
+    assert_eq!(i18n["key"], "moves.ev.held");
+    assert_eq!((i18n["params"]["price"].as_f64(), i18n["params"]["now_price"].as_f64()), (Some(0.1), Some(0.3)));
+    assert!(i18n["params"]["from"].as_str().unwrap().contains("T01:00"), "{i18n}");
 }
 
 #[tokio::test]

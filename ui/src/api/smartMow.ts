@@ -28,6 +28,8 @@ export interface SmartMowerView {
     /** Local ISO time of the planned (or actual) start. */
     planned: string | null;
     reason: string;
+    /** `reason` as a hub text (render with `hubDeep`) */
+    i18n?: { reason?: unknown } | null;
     docked_at: string | null;
     overridden: boolean;
   };

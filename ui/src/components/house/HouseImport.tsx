@@ -21,6 +21,7 @@ import { FIELD_CLASS } from "../common.tsx";
 import { HouseScene } from "./HouseScene.tsx";
 import { roomLiveMap } from "./live.ts";
 import { t } from "../../lib/i18n.ts";
+import { hubDeep } from "../../lib/hubDeep.ts";
 
 type Req = { format: ImportFormat; data: string; media_type?: string };
 
@@ -262,14 +263,14 @@ export function HousePrompt(props: { variant?: "card" | "welcome" }) {
                 </Button>
               </div>
             )}
-            {p.notes && <p class="text-sm text-muted">{p.notes}</p>}
+            {p.notes && <p class="text-sm text-muted">{hubDeep(p, "notes")}</p>}
             {p.issues.length > 0 && (
               <ul class="flex flex-col gap-1 text-sm">
                 <For each={p.issues} by={(i) => i.message}>
                   {(i) => (
                     <li class={["flex items-start gap-2", i().level === "error" ? "text-danger" : "text-warning"]}>
                       <Icon icon={TriangleAlert} size={15} class="mt-0.5 shrink-0" />
-                      {i().message}
+                      {hubDeep(i(), "message")}
                     </li>
                   )}
                 </For>

@@ -31,7 +31,7 @@ import {
 } from "../../api/interview.ts";
 import { FIELD } from "../common.tsx";
 import { attempt } from "../../api/store.ts";
-import { t } from "../../lib/i18n.ts";
+import { hubText, t } from "../../lib/i18n.ts";
 
 const busy = signal<"" | "answer" | "back" | "skip" | "describe">("");
 
@@ -93,9 +93,9 @@ function Question(props: { v: InterviewView }) {
       </span>
       <div class="min-w-0 flex-1">
         <p class="text-[15px] font-medium leading-snug text-foreground" aria-live="polite">
-          {props.v.question}
+          {hubText(props.v, "question")}
         </p>
-        {props.v.hint ? <p class="mt-0.5 text-[13px] leading-snug text-muted">{props.v.hint}</p> : null}
+        {props.v.hint ? <p class="mt-0.5 text-[13px] leading-snug text-muted">{hubText(props.v, "hint")}</p> : null}
       </div>
     </div>
   );
@@ -222,7 +222,7 @@ function ChoiceStep(props: { v: InterviewView }) {
               void send({ choice: c.id });
             }}
           >
-            {c.label}
+            {hubText(c, "label")}
           </Button>
         ))}
       </div>
@@ -268,7 +268,7 @@ function RoomsStep(props: { v: InterviewView }) {
         </For>
       </div>
       <div class="flex items-end gap-2">
-        <TextField class="flex-1" variant={FIELD} aria-label={t("home.interview.other_rooms")} value={text} placeholder={props.v.placeholder ?? t("home.interview.other_rooms_placeholder")} autoComplete="off" />
+        <TextField class="flex-1" variant={FIELD} aria-label={t("home.interview.other_rooms")} value={text} placeholder={props.v.placeholder ? hubText(props.v, "placeholder") : t("home.interview.other_rooms_placeholder")} autoComplete="off" />
         <Button type="submit" variant="primary" class="rounded-full" isDisabled={empty() || busy() !== ""} isPending={busy() === "answer"}>
           {t("common.action.continue")}
         </Button>
@@ -463,7 +463,7 @@ function Done(props: { v: InterviewView }) {
     ? [
         s.floors ? t("home.interview.floors", { n: s.floors }) : "",
         s.rooms ? t("home.interview.rooms", { n: s.rooms }) : "",
-        s.heating ? t("home.interview.heated_by", { source: s.heating }) : "",
+        s.heating ? t("home.interview.heated_by", { source: s.heating_kind && HEATING[s.heating_kind] ? t(HEATING[s.heating_kind]!) : s.heating }) : "",
         s.devices ? t("home.interview.devices_placed", { n: s.devices }) : "",
         s.automations ? t("home.interview.automations_running", { n: s.automations }) : "",
       ].filter(Boolean)

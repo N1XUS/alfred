@@ -34,6 +34,7 @@ import { attempt, isAdmin } from "../api/store.ts";
 import type { RepairIssue } from "../api/types.ts";
 import { approvals, decideConfirmation, isSettling } from "../lib/approvals.ts";
 import { brief, refreshBrief, undoBrief, type BriefItem } from "../lib/brief.ts";
+import { hubDeep } from "../lib/hubDeep.ts";
 import { relativeTime, timeOnly } from "../lib/format.ts";
 import type { IconData } from "../lib/icons.ts";
 import { acceptIdea, ideas, refreshIdeas, type Idea } from "../lib/ideas.ts";
@@ -173,7 +174,7 @@ function DidRow(props: { item: BriefItem }) {
     attempt(
       async () => {
         await undoBrief(i.id);
-        toast.success(t("shell.inbox.put_back"), { description: i.text });
+        toast.success(t("shell.inbox.put_back"), { description: hubDeep(i, "text") });
       },
       t("shell.inbox.undo_failed"),
       undefined,
@@ -183,8 +184,8 @@ function DidRow(props: { item: BriefItem }) {
     <Row
       icon={i.by === "assistant" ? MessageCircle : i.by === "mcp" ? Plug : i.learned ? Sparkles : Workflow}
       tone={i.learned ? "text-accent" : undefined}
-      title={i.text}
-      detail={i.why}
+      title={hubDeep(i, "text")}
+      detail={hubDeep(i, "why")}
       meta={timeOnly(i.at)}
       unread={props.item.new}
       action={

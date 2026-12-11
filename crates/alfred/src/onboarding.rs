@@ -10,6 +10,7 @@
 
 use crate::core::{Context, Hub, Target};
 use crate::house::{self, layout, layout::Emitters, layout::FloorSpec, layout::RoomSpec};
+use crate::i18n::Msg;
 use anyhow::{anyhow, bail, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -118,8 +119,11 @@ fn current(hub: &Hub) -> Option<Interview> {
 
 const FLOOR_NAMES: [&str; 4] = ["Ground floor", "First floor", "Second floor", "Third floor"];
 
-fn floor_label(iv: &Interview, i: usize) -> String {
-    iv.floors.get(i).map(|f| format!("the {}", f.name.to_lowercase())).unwrap_or_default()
+/// "Which rooms are on the first floor?": a default floor name by its number, else the name.
+fn floor_question(iv: &Interview, i: usize) -> Msg {
+    let name = iv.floors.get(i).map(|f| f.name.clone()).unwrap_or_default();
+    let floor = if FLOOR_NAMES.get(i).is_some_and(|d| *d == name) { i.to_string() } else { "other".into() };
+    Msg::new("interview.rooms.question_floor").p("floor", floor).p("name", name.to_lowercase())
 }
 
 /// Default room chips for a floor (pre-selected = typical).
@@ -411,6 +415,25 @@ fn choice(id: &str, label: &str, selected: bool) -> Value {
     json!({ "id": id, "label": label, "selected": selected })
 }
 
+/// A choice whose label comes from the hub catalog (`label` English + `i18n`).
+fn choice_msg(id: &str, label: &'static str, selected: bool) -> Value {
+    let m = Msg::new(label);
+    json!({ "id": id, "label": m.en(), "selected": selected, "i18n": crate::i18n::fields(&[("label", &m)]) })
+}
+
+/// `question`, `hint` (and `placeholder`) of a step: English fields + `i18n` (keys `interview.*`).
+fn texts(question: Msg, hint: Msg, placeholder: Option<Msg>) -> Value {
+    let mut pairs = vec![("question", &question), ("hint", &hint)];
+    if let Some(p) = &placeholder {
+        pairs.push(("placeholder", p));
+    }
+    let mut v = json!({ "question": question.en(), "hint": hint.en(), "i18n": crate::i18n::fields(&pairs) });
+    if let Some(p) = &placeholder {
+        v["placeholder"] = json!(p.en());
+    }
+    v
+}
+
 /// What the UI / assistant shows for the current step.
 async fn view(hub: &Arc<Hub>, iv: &Interview, ctx: Context) -> Value {
     let steps = plan_steps(iv);
@@ -441,13 +464,17 @@ async fn view(hub: &Arc<Hub>, iv: &Interview, ctx: Context) -> Value {
     match step {
         "floors" => {
             let n = iv.floors.len();
+            set(&mut v, texts(Msg::new("interview.floors.question"), Msg::new("interview.floors.hint"), None));
             set(
                 &mut v,
                 json!({
                     "kind": "choice",
-                    "question": "Let's sketch your home. How many floors does it have?",
-                    "hint": "Count the floors you live on. A flat is one.",
-                    "choices": [choice("1", "One (a flat or bungalow)", n == 1), choice("2", "Two", n == 2), choice("3", "Three", n == 3), choice("4", "Four", n == 4)],
+                    "choices": [
+                        choice_msg("1", "interview.floors.one", n == 1),
+                        choice_msg("2", "interview.floors.two", n == 2),
+                        choice_msg("3", "interview.floors.three", n == 3),
+                        choice_msg("4", "interview.floors.four", n == 4),
+                    ],
                     "allow_text": false,
                 }),
             );
@@ -465,32 +492,23 @@ async fn view(hub: &Arc<Hub>, iv: &Interview, ctx: Context) -> Value {
                     choices.push(choice(h, h, true));
                 }
             }
-            set(
-                &mut v,
-                json!({
-                    "kind": "multi",
-                    "question": if iv.floors.len() <= 1 { "Which rooms does your home have?".to_owned() } else { format!("Which rooms are on {}?", floor_label(iv, i)) },
-                    "hint": "Tap to add or remove. Missing one? Type it, e.g. \"2 bedrooms, pantry\". Sizes are a first guess; fix them any time.",
-                    "choices": choices,
-                    "allow_text": true,
-                    "placeholder": "Other rooms…",
-                }),
-            );
+            let question = if iv.floors.len() <= 1 { Msg::new("interview.rooms.question") } else { floor_question(iv, i) };
+            set(&mut v, texts(question, Msg::new("interview.rooms.hint"), Some(Msg::new("interview.rooms.placeholder"))));
+            set(&mut v, json!({ "kind": "multi", "choices": choices, "allow_text": true }));
         }
         "heating" => {
             let h = iv.heating.as_deref();
+            set(&mut v, texts(Msg::new("interview.heating.question"), Msg::new("interview.heating.hint"), None));
             set(
                 &mut v,
                 json!({
                     "kind": "choice",
-                    "question": "How is your home heated?",
-                    "hint": "Alfred plans heating around it: when to warm up, what it costs.",
                     "choices": [
-                        choice("boiler", "Gas or oil boiler", h == Some("boiler")),
-                        choice("heat_pump", "Heat pump", h == Some("heat_pump")),
-                        choice("electric", "Electric heaters", h == Some("electric")),
-                        choice("district", "District heating", h == Some("district")),
-                        choice("unknown", "Not sure", h == Some("unknown")),
+                        choice_msg("boiler", "interview.heating.boiler", h == Some("boiler")),
+                        choice_msg("heat_pump", "interview.heating.heat_pump", h == Some("heat_pump")),
+                        choice_msg("electric", "interview.heating.electric", h == Some("electric")),
+                        choice_msg("district", "interview.heating.district", h == Some("district")),
+                        choice_msg("unknown", "interview.not_sure", h == Some("unknown")),
                     ],
                     "allow_text": false,
                 }),
@@ -498,33 +516,36 @@ async fn view(hub: &Arc<Hub>, iv: &Interview, ctx: Context) -> Value {
         }
         "emitters" => {
             let e = iv.emitters;
-            let mut choices = vec![choice("radiators", "Radiators", e == Some(Emitters::Radiators)), choice("underfloor", "Underfloor heating", e == Some(Emitters::Underfloor))];
+            let mut choices = vec![
+                choice_msg("radiators", "interview.emitters.radiators", e == Some(Emitters::Radiators)),
+                choice_msg("underfloor", "interview.emitters.underfloor", e == Some(Emitters::Underfloor)),
+            ];
             if iv.floors.len() > 1 {
-                choices.push(choice("mixed", "Underfloor downstairs, radiators upstairs", e == Some(Emitters::Mixed)));
+                choices.push(choice_msg("mixed", "interview.emitters.mixed", e == Some(Emitters::Mixed)));
             }
-            choices.push(choice("unknown", "Not sure", false));
-            set(&mut v, json!({ "kind": "choice", "question": "What warms the rooms?", "hint": "Underfloor heats slowly, so Alfred starts it earlier.", "choices": choices, "allow_text": false }));
+            choices.push(choice_msg("unknown", "interview.not_sure", false));
+            set(&mut v, texts(Msg::new("interview.emitters.question"), Msg::new("interview.emitters.hint"), None));
+            set(&mut v, json!({ "kind": "choice", "choices": choices, "allow_text": false }));
         }
         "devices" => {
             let (items, unplaced) = device_proposals(hub);
             let unmatched = unplaced.len();
+            let question = match (items.len(), unmatched) {
+                (0, 0) => Msg::new("interview.devices.question_none"),
+                (0, n) => Msg::new("interview.devices.question_unplaced").p("n", n),
+                (n, _) => Msg::new("interview.devices.question_found").p("n", n),
+            };
+            let hint = Msg::new(match (items.len(), unmatched) {
+                (0, 0) => "interview.devices.hint_none",
+                (0, _) => "interview.devices.hint_pick",
+                (_, 0) => "interview.devices.hint_untick",
+                _ => "interview.devices.hint_untick_pick",
+            });
+            set(&mut v, texts(question, hint, None));
             set(
                 &mut v,
                 json!({
                     "kind": "devices",
-                    "question": match (items.len(), unmatched) {
-                        (0, 0) => "Now your devices. None are set up yet.".to_owned(),
-                        (0, 1) => "One device is set up. Which room is it in?".to_owned(),
-                        (0, n) => format!("{n} devices are set up. Which rooms are they in?"),
-                        (1, _) => "I found a device that fits your rooms. Put it there?".to_owned(),
-                        (n, _) => format!("I found {n} devices that fit your rooms. Put them there?"),
-                    },
-                    "hint": match (items.len(), unmatched) {
-                        (0, 0) => "Add lights, sensors, plugs or thermostats below, or later. Alfred then puts them in their rooms.".to_owned(),
-                        (0, _) => "Pick a room for each one, or leave it for later.".to_owned(),
-                        (_, 0) => "Untick anything in the wrong place.".to_owned(),
-                        _ => "Untick anything in the wrong place, and pick rooms for the rest below.".to_owned(),
-                    },
                     "items": items,
                     "unmatched": unmatched,
                     // the rest, to give a room by hand (first 30)
@@ -535,15 +556,9 @@ async fn view(hub: &Arc<Hub>, iv: &Interview, ctx: Context) -> Value {
         }
         "ideas" => {
             let items = ideas(hub, ctx).await;
-            set(
-                &mut v,
-                json!({
-                    "kind": "ideas",
-                    "question": if items.is_empty() { "That's the house. Automations come next.".to_owned() } else { "Here is what I can take care of right away.".to_owned() },
-                    "hint": if items.is_empty() { "Once devices are in their rooms, Alfred proposes automations for them (and learns from what you do by hand).".to_owned() } else { "Each one runs locally and can be undone. Untick what you don't want.".to_owned() },
-                    "items": items,
-                }),
-            );
+            let (q, h) = if items.is_empty() { ("interview.ideas.question_none", "interview.ideas.hint_none") } else { ("interview.ideas.question", "interview.ideas.hint") };
+            set(&mut v, texts(Msg::new(q), Msg::new(h), None));
+            set(&mut v, json!({ "kind": "ideas", "items": items }));
         }
         _ => {}
     }
@@ -565,6 +580,8 @@ fn summary(hub: &Hub, iv: &Interview) -> Value {
         "floors": floors,
         "rooms": rooms,
         "heating": heating,
+        // boiler | heat_pump | electric | district (for the UI's own wording)
+        "heating_kind": iv.heating.as_deref().filter(|h| !heating.is_empty() && *h != "unknown"),
         "devices": iv.placed.len(),
         "automations": iv.automations.len(),
         "minutes_to_first_automation": iv.first_automation.map(|t| ((t - iv.started).num_seconds() as f64 / 60.0 * 10.0).round() / 10.0),

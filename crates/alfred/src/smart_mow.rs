@@ -15,6 +15,7 @@
 //!
 //! Services: `smart_mow.get`, admin-only `smart_mow.set {entity_id, …}` / `smart_mow.remove {entity_id}`.
 
+use crate::brief::text::Text;
 use crate::core::{Context, Hub, Target};
 use crate::moves::{Amount, Move};
 use anyhow::{anyhow, bail, Result};
@@ -116,32 +117,36 @@ pub enum Plan {
     /// Mow now.
     Now,
     /// Mow from `start`; `reason` = what is in the way now.
-    Later { start: DateTime<Utc>, reason: String },
+    Later { start: DateTime<Utc>, reason: Text },
     /// No dry block before `until` today.
-    Skip { reason: String },
+    Skip { reason: Text },
 }
 
 /// What keeps the grass wet, as a phrase ("rain until 12:00").
-fn reason(hours: &[Hour], m: &Mower, from: DateTime<Utc>, to: DateTime<Utc>, wet_until: DateTime<Utc>, tz: Tz) -> String {
-    let hm = |t: DateTime<Utc>| t.with_timezone(&tz).format("%H:%M").to_string();
+fn reason(hours: &[Hour], m: &Mower, from: DateTime<Utc>, to: DateTime<Utc>, wet_until: DateTime<Utc>, tz: Tz) -> Text {
     let in_range: Vec<&Hour> = hours.iter().filter(|h| h.start + Duration::hours(1) > from && h.start < to).collect();
     let rain: Vec<&&Hour> = in_range.iter().filter(|h| h.wet(m) == Some(Wet::Rain)).collect();
     if !rain.is_empty() {
         let mm: f64 = rain.iter().map(|h| h.mm).sum();
         let last = rain.last().map(|h| h.start + Duration::hours(1)).unwrap_or(to);
         return match mm {
-            x if x >= 1.0 => format!("{x:.0} mm of rain expected until {}", hm(last)),
-            x if x >= 0.1 => format!("{x:.1} mm of rain expected until {}", hm(last)),
-            _ => format!("rain expected until {}", hm(last)),
-        };
+            x if x >= 1.0 => Text::new("mow.reason.rain_mm").fixed("mm", x, 0),
+            x if x >= 0.1 => Text::new("mow.reason.rain_mm").fixed("mm", x, 1),
+            _ => Text::new("mow.reason.rain"),
+        }
+        .time("until", last, tz);
     }
     if in_range.iter().any(|h| h.wet(m) == Some(Wet::Cold)) {
-        return format!("too cold (below {:.0} °C)", m.frost_c);
+        return Text::new("mow.reason.cold").fixed("c", m.frost_c, 0);
     }
     if wet_until > from {
-        return format!("grass wet until {}", hm(wet_until));
+        return wet_text(wet_until, tz);
     }
-    "no dry block".into()
+    Text::new("mow.reason.no_dry_block")
+}
+
+fn wet_text(until: DateTime<Utc>, tz: Tz) -> Text {
+    Text::new("mow.reason.wet").time("until", until, tz)
 }
 
 /// The first `hours`-long block from `now` (not before `wet_until`) that ends by `until` with no wet hour.
@@ -209,6 +214,9 @@ pub struct Day {
     pub status: Status,
     pub planned: Option<DateTime<Utc>>,
     pub reason: String,
+    /// `reason` for the UI (`Text::json`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason_i18n: Option<Value>,
     pub started_at: Option<DateTime<Utc>>,
     /// Last time Alfred sent it back to its dock.
     pub docked_at: Option<DateTime<Utc>>,
@@ -328,8 +336,8 @@ impl SmartMow {
         }
     }
 
-    fn log(&self, m: &Mower, from: DateTime<Utc>, to: DateTime<Utc>, text: String, saved: Vec<Amount>, now: DateTime<Utc>) {
-        let mv = Move { domain: "mower".into(), subject: m.name.clone(), from, to, text, saved };
+    fn log(&self, m: &Mower, from: DateTime<Utc>, to: DateTime<Utc>, text: Text, saved: Vec<Amount>, now: DateTime<Utc>) {
+        let mv = Move { domain: "mower".into(), subject: m.name.clone(), from, to, text: text.en(), saved, i18n: Some(text.json()) };
         if let Err(e) = crate::moves::record_all(&self.hub, &[mv], now) {
             tracing::warn!("smart_mow: logging move: {e:#}");
         }
@@ -363,9 +371,9 @@ impl SmartMow {
             let current = hours.iter().find(|h| h.start <= now && now < h.start + Duration::hours(1));
             let raining = current.is_some_and(|h| h.wet(&m) == Some(Wet::Rain));
             if state == "mowing" && !day.overridden && (raining || wet_until > now) && self.mower(&m.entity_id, "dock").await {
-                let why = if raining { reason(&hours, &m, now, now + Duration::hours(1), wet_until, tz) } else { format!("grass wet until {}", hm(wet_until)) };
-                tracing::info!("smart_mow: {} sent home: {why}", m.name);
-                self.log(&m, now, now + Duration::hours(1), format!("Sent {} back to its dock: {why}", m.name), vec![], now);
+                let why = if raining { reason(&hours, &m, now, now + Duration::hours(1), wet_until, tz) } else { wet_text(wet_until, tz) };
+                tracing::info!("smart_mow: {} sent home: {}", m.name, why.en());
+                self.log(&m, now, now + Duration::hours(1), Text::new("mow.move.docked").p("name", m.name.clone()).t("why", why), vec![], now);
                 day.docked_at = Some(now);
                 if m.schedule && day.status == Status::Started {
                     day.status = Status::Waiting;
@@ -382,9 +390,10 @@ impl SmartMow {
                         if state == "mowing" || self.mower(&m.entity_id, "start_mowing").await {
                             let moved = now - start >= Duration::minutes(15);
                             if moved {
-                                let why = if day.reason.is_empty() { "wet earlier".to_owned() } else { day.reason.clone() };
+                                let why = if day.reason.is_empty() { Text::new("mow.reason.wet_earlier") } else { Text::stored(day.reason.clone(), day.reason_i18n.clone()) };
                                 let end = now + Duration::minutes((m.hours * 60.0).round() as i64);
-                                self.log(&m, now, end, format!("Mowed {} from {} instead of {}: {why}", m.name, hm(now), m.start), vec![], now);
+                                let text = Text::new("mow.move.moved").p("name", m.name.clone()).time("time", now, tz).p("start", m.start.clone()).t("why", why);
+                                self.log(&m, now, end, text, vec![], now);
                             }
                             day.status = Status::Started;
                             day.started_at = Some(now);
@@ -393,19 +402,21 @@ impl SmartMow {
                     }
                     Plan::Later { start: s, reason: why } => {
                         if day.status != Status::Held || day.planned != Some(s) {
-                            tracing::info!("smart_mow: {} held until {}: {why}", m.name, hm(s));
+                            tracing::info!("smart_mow: {} held until {}: {}", m.name, hm(s), why.en());
                         }
                         day.status = Status::Held;
                         day.planned = Some(s);
-                        day.reason = why;
+                        day.reason = why.en();
+                        day.reason_i18n = Some(why.json());
                     }
                     Plan::Skip { reason: why } => {
-                        tracing::info!("smart_mow: {} skipped today: {why}", m.name);
+                        tracing::info!("smart_mow: {} skipped today: {}", m.name, why.en());
                         let saved = vec![Amount::new(m.hours, "h")];
-                        self.log(&m, now, until, format!("Skipped mowing {} today: {why}", m.name), saved, now);
+                        day.reason = why.en();
+                        day.reason_i18n = Some(why.json());
+                        self.log(&m, now, until, Text::new("mow.move.skipped").p("name", m.name.clone()).t("why", why), saved, now);
                         day.status = Status::Skipped;
                         day.planned = None;
-                        day.reason = why;
                     }
                 }
             }
@@ -429,7 +440,7 @@ impl SmartMow {
                 json!({
                     "mower": m,
                     "state": self.hub.states.get(&m.entity_id).map(|s| s.state),
-                    "today": {"date": d.date, "status": d.status, "planned": local(d.planned), "reason": d.reason, "docked_at": local(d.docked_at), "overridden": d.overridden},
+                    "today": {"date": d.date, "status": d.status, "planned": local(d.planned), "reason": d.reason, "i18n": d.reason_i18n.as_ref().map(|r| json!({ "reason": r })), "docked_at": local(d.docked_at), "overridden": d.overridden},
                 })
             })
             .collect();

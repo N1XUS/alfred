@@ -426,7 +426,8 @@ impl Controller {
                 saved.push(Amount::money(self.opts.litres_per_day / 1000.0 * self.opts.water_price, money));
             }
         }
-        let m = Move { domain: "irrigation".into(), subject: self.name.clone(), from: now, to: now + CDuration::hours(24), text: format!("Watering skipped for a day: {mm:.0} mm of rain expected in the next 24 h"), saved };
+        let text = crate::brief::text::Text::new("moves.irrigation.skipped").fixed("mm", mm, 0);
+        let m = Move { domain: "irrigation".into(), subject: self.name.clone(), from: now, to: now + CDuration::hours(24), text: text.en(), saved, i18n: Some(text.json()) };
         if let Err(e) = crate::moves::record_all(&self.hub, &[m], now) {
             tracing::warn!("rainbird: logging move: {e:#}");
         }

@@ -17,6 +17,7 @@ import { entity } from "../api/ws.ts";
 import { brief, refreshBrief } from "../lib/brief.ts";
 import { formatNumber, formatState, isNumeric, money, now, relativeTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
+import { hubDeep } from "../lib/hubDeep.ts";
 import { entityIcon, namedIcon, type IconData } from "../lib/icons.ts";
 import { href } from "../router.ts";
 import { kpiFigures, kpiGranularity, kpiWindows, trendOf, type KpiFigures } from "./dashboard/kpi.ts";
@@ -176,7 +177,7 @@ export function ActivityCard(props: { card: DashboardCard }) {
         if (Date.parse(item.at) < since) continue;
         const touched = item.changes.map((c) => c.entity_id);
         if (filtered() && !touched.some(matches)) continue;
-        out.push({ key: `b:${item.id}`, when: item.at, entityId: touched[0] ?? null, title: item.text, text: item.why, alfred: true });
+        out.push({ key: `b:${item.id}`, when: item.at, entityId: touched[0] ?? null, title: hubDeep(item, "text"), text: hubDeep(item, "why"), alfred: true });
       }
     }
     return out.sort((a, b) => Date.parse(b.when) - Date.parse(a.when)).slice(0, limit());

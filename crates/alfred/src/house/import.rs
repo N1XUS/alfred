@@ -7,6 +7,7 @@ use super::model::*;
 use super::xml::{self, Node};
 use anyhow::{anyhow, bail, Context as _, Result};
 use serde::Serialize;
+use crate::brief::text::Text;
 use serde_json::Value;
 
 #[derive(Debug, Clone, Default)]
@@ -29,12 +30,23 @@ pub struct Imported {
     pub plan: HousePlan,
     pub notes: String,
     pub needs_scale: Option<NeedsScale>,
+    /// `notes` for the UI: a text object (`brief::text`), `{parts, sep}` of them, or `None` (English only).
+    pub notes_i18n: Option<Value>,
 }
 
 impl Imported {
-    fn new(plan: HousePlan, notes: impl Into<String>) -> Self {
-        Self { plan, notes: notes.into(), needs_scale: None }
+    fn new(plan: HousePlan, key: &'static str) -> Self {
+        let t = Text::new(key);
+        Self { plan, notes: t.en(), needs_scale: None, notes_i18n: Some(t.json()) }
     }
+    /// A plan with no notes.
+    pub fn plain(plan: HousePlan) -> Self {
+        Self { plan, notes: String::new(), needs_scale: None, notes_i18n: None }
+    }
+}
+
+fn parts(parts: Vec<Value>, sep: &str) -> Value {
+    serde_json::json!({ "parts": parts, "sep": sep })
 }
 
 pub fn import_text(format: &str, data: &str, opts: &Options) -> Result<Imported> {
@@ -42,7 +54,7 @@ pub fn import_text(format: &str, data: &str, opts: &Options) -> Result<Imported>
         "json" | "plan" => {
             let v: Value = serde_json::from_str(data).context("not JSON")?;
             let v = v.get("plan").cloned().unwrap_or(v);
-            Ok(Imported::new(serde_json::from_value(v).context("not a house plan")?, "plan JSON"))
+            Ok(Imported::new(serde_json::from_value(v).context("not a house plan")?, "house.import.json"))
         }
         "sketch" => sketch(&serde_json::from_str(data).context("not JSON")?),
         "extracted" | "vision" => from_extracted(&serde_json::from_str(data).context("not JSON")?, opts),
@@ -182,7 +194,7 @@ pub fn sketch(v: &Value) -> Result<Imported> {
         }
         plan.floors.push(fl);
     }
-    Ok(Imported::new(plan, "Sketch rectangles; doors and windows are not in this format: add them by chat."))
+    Ok(Imported::new(plan, "house.import.sketch"))
 }
 
 fn poly_of(v: Option<&Value>) -> Option<Vec<Pt>> {
@@ -243,6 +255,7 @@ pub fn from_extracted(v: &Value, opts: &Options) -> Result<Imported> {
         plan.floors.push(fl);
     }
     let mut notes = v.get("notes").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let mut notes_i18n = None;
     let px = v.get("units").and_then(Value::as_str).is_some_and(|u| u.starts_with("px") || u.starts_with("pix"));
     let mut needs = None;
     if px {
@@ -264,13 +277,14 @@ pub fn from_extracted(v: &Value, opts: &Options) -> Result<Imported> {
                     }
                 };
                 needs = Some(NeedsScale { px, description });
+                notes_i18n = Some(parts(vec![Value::String(notes.trim().to_owned()), Text::new("house.import.no_dimensions").json()], " "));
                 notes.push_str(" The picture has no readable dimensions: tell me one real length to scale it.");
             }
         }
     }
     to_origin(&mut plan);
     round_plan(&mut plan);
-    Ok(Imported { plan, notes: notes.trim().to_owned(), needs_scale: needs })
+    Ok(Imported { plan, notes: notes.trim().to_owned(), needs_scale: needs, notes_i18n })
 }
 
 // ------------------------------------------------------------------ Apple RoomPlan
@@ -388,6 +402,7 @@ pub fn roomplan(v: &Value) -> Result<Imported> {
         .collect();
     let mut plan = HousePlan { version: VERSION, ..Default::default() };
     let mut notes = vec![];
+    let mut notes_i18n = vec![];
     let mut objects = 0;
     let mut floor_y: std::collections::BTreeMap<i32, f64> = Default::default();
     for (ri, r) in rooms.iter().enumerate() {
@@ -403,6 +418,7 @@ pub fn roomplan(v: &Value) -> Result<Imported> {
             Some(p) => p,
             None => {
                 notes.push(format!("room {} walls don't close; used their outline hull", ri + 1));
+                notes_i18n.push(Text::new("house.import.open_walls").p("n", ri + 1).json());
                 hull(walls.iter().flat_map(|w| {
                     let (a, b) = ends(w);
                     [a, b]
@@ -442,8 +458,10 @@ pub fn roomplan(v: &Value) -> Result<Imported> {
     round_plan(&mut plan);
     if objects > 0 {
         notes.push(format!("{objects} furniture objects ignored"));
+        notes_i18n.push(Text::new("house.import.furniture").p("n", objects).json());
     }
-    Ok(Imported::new(plan, format!("RoomPlan scan. {}", notes.join("; "))))
+    let i18n = parts(vec![Text::new("house.import.roomplan").json(), parts(notes_i18n, "; ")], " ");
+    Ok(Imported { plan, notes: format!("RoomPlan scan. {}", notes.join("; ")), needs_scale: None, notes_i18n: Some(i18n) })
 }
 
 // ------------------------------------------------------------------ SVG
@@ -786,7 +804,8 @@ pub fn svg(src: &str, opts: &Options, ha: bool) -> Result<Imported> {
     to_origin(&mut plan);
     round_plan(&mut plan);
     let notes = format!("SVG: {} rooms on {} floor(s){}", shapes.len(), floor_count, if devices.is_empty() { String::new() } else { format!(", {} devices", devices.len()) });
-    Ok(Imported { plan, notes, needs_scale: needs })
+    let notes_i18n = Some(Text::new("house.import.svg").p("rooms", shapes.len()).p("floors", floor_count).p("devices", devices.len()).json());
+    Ok(Imported { plan, notes, needs_scale: needs, notes_i18n })
 }
 
 // ------------------------------------------------------------------ Magicplan
@@ -839,5 +858,5 @@ pub fn magicplan(src: &str) -> Result<Imported> {
     }
     to_origin(&mut plan);
     round_plan(&mut plan);
-    Ok(Imported::new(plan, "Magicplan XML: rooms only; add doors/windows by chat"))
+    Ok(Imported::new(plan, "house.import.magicplan"))
 }

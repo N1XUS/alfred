@@ -13,6 +13,7 @@
 //! Read by the daily brief (best move, money saved today) and through the `moves.list` service
 //! (assistant, MCP) and `GET /api/moves`.
 
+use crate::brief::text::Text;
 use crate::core::Hub;
 use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
@@ -58,6 +59,9 @@ pub struct Move {
     /// What it saved, one entry per unit (empty: nothing measurable).
     #[serde(default)]
     pub saved: Vec<Amount>,
+    /// `text` as a translatable text (`crate::brief::text::Text::json`); `None`: English only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub i18n: Option<Value>,
 }
 
 impl Move {
@@ -167,13 +171,28 @@ pub fn best(moves: &[Move]) -> Option<&Move> {
     moves.iter().filter(|m| v(m) >= 0.01).max_by(|a, b| v(a).total_cmp(&v(b)))
 }
 
+/// "Floor 1 underfloor 23:00–07:00, ≈8.71 € saved".
+pub fn summary(m: &Move, tz: chrono_tz::Tz) -> Text {
+    let saved = saved_text(&m.saved);
+    let t = if saved.is_empty() { Text::new("moves.summary") } else { Text::new("moves.summary_saved").p("saved", saved) };
+    t.p("subject", m.subject.clone()).time("from", m.from, tz).time("to", m.to, tz)
+}
+
+/// A move for the UI / API: English `text` and `summary`, plus `i18n` (`text` as a nested text when the
+/// feature gave one, `summary` always; render with `hubDeep`).
 pub fn to_json(m: &Move, tz: chrono_tz::Tz) -> Value {
-    let hm = |t: DateTime<Utc>| t.with_timezone(&tz).format("%H:%M").to_string();
-    json!({
+    let summary = summary(m, tz);
+    let mut v = json!({
         "domain": m.domain, "subject": m.subject, "from": m.from.with_timezone(&tz).to_rfc3339(), "to": m.to.with_timezone(&tz).to_rfc3339(),
         "text": m.text, "saved": m.saved, "saved_text": saved_text(&m.saved),
-        "summary": format!("{} {}–{}{}", m.subject, hm(m.from), hm(m.to), match saved_text(&m.saved) { s if s.is_empty() => String::new(), s => format!(", {s} saved") }),
-    })
+        "summary": summary.en(),
+    });
+    let mut i18n = crate::brief::text::fields(&[("summary", &summary)]).unwrap_or_else(|| json!({}));
+    if let Some(t) = &m.i18n {
+        i18n["text"] = t.clone();
+    }
+    v["i18n"] = i18n;
+    v
 }
 
 /// `moves.list {hours?, domain?}`: what Alfred timed smartly and what it saved.
@@ -208,7 +227,7 @@ mod tests {
 
     fn mv(from: i64, to: i64, subject: &str, eur: f64) -> Move {
         let t0 = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
-        Move { domain: "heating".into(), subject: subject.into(), from: t0 + Duration::minutes(from), to: t0 + Duration::minutes(to), text: format!("{subject} on"), saved: vec![Amount::money(eur, "€")] }
+        Move { domain: "heating".into(), subject: subject.into(), from: t0 + Duration::minutes(from), to: t0 + Duration::minutes(to), text: format!("{subject} on"), saved: vec![Amount::money(eur, "€")], i18n: None }
     }
 
     #[test]

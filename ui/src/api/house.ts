@@ -238,6 +238,8 @@ interface Issue {
   message: string;
   floor_id?: string | null;
   room_id?: string | null;
+  /** `message` as a hub message key (render with `hubDeep`) */
+  i18n?: Record<string, unknown> | null;
 }
 export interface HouseResponse {
   plan: HousePlan | null;
@@ -251,6 +253,8 @@ export interface HousePreview extends HouseResponse {
   /** Plan came out in pixels with no readable dimensions: ask the user for one real length. */
   needs_scale: { px: number; description: string } | null;
   notes: string;
+  /** `notes` as a hub text (render with `hubDeep`) */
+  i18n?: Record<string, unknown> | null;
 }
 export type ImportFormat = "image" | "pdf" | "roomplan" | "svg" | "ha_svg" | "magicplan" | "json";
 

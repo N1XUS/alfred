@@ -359,6 +359,8 @@ pub fn started_moves(decisions: &[planner::Decision], sources: &[String], money:
                 to,
                 text: d.text.clone(),
                 saved: if d.saved > 0.0 { vec![crate::moves::Amount::money(d.saved, money)] } else { vec![] },
+                // the decision's `{text: key, params}` as a move text `{key, params}`
+                i18n: d.i18n.get("text").and_then(Value::as_str).map(|k| json!({ "key": k, "params": d.i18n.get("params").cloned().unwrap_or_else(|| json!({})) })),
             })
         })
         .collect()

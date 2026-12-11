@@ -6,6 +6,7 @@ use super::conditions;
 use super::model::*;
 use crate::core::bus::recv;
 use crate::core::{slugify, Context, EntityOwner, Event, Hub, ServiceCall, State, Target, EVENT_AUTOMATION_TRIGGERED, EVENT_MQTT_MESSAGE, EVENT_STATE_CHANGED, EVENT_WEBHOOK};
+use crate::i18n::Msg;
 use crate::template;
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
@@ -110,7 +111,7 @@ impl Engine {
                 Ok(r) => self.install_script(r),
                 Err(e) => {
                     tracing::error!("script {}: {e:#}", s.id);
-                    self.hub.notify("Script error", &format!("{}: {e:#}", s.id));
+                    self.hub.notify_msg(Msg::new("smart.notify.script_error.title"), Msg::new("smart.notify.error.message").p("id", s.id.clone()).p("error", format!("{e:#}")));
                     self.install_script(s);
                 }
             }
@@ -120,7 +121,7 @@ impl Engine {
             let id = a.id.clone();
             if let Err(e) = self.resolve(&a).and_then(|r| self.install(r)) {
                 tracing::error!("automation {id}: {e:#}");
-                self.hub.notify("Automation error", &format!("{id}: {e:#}"));
+                self.hub.notify_msg(Msg::new("smart.notify.automation_error.title"), Msg::new("smart.notify.error.message").p("id", id.clone()).p("error", format!("{e:#}")));
                 if a.use_blueprint.is_some() {
                     // Keep it listed (and editable) even though it cannot run.
                     self.install_inert(a);
@@ -154,20 +155,14 @@ impl Engine {
             tracing::info!("interrupted runs: resumed {resumed:?}, dropped {dropped:?}");
         }
         if !dropped.is_empty() {
-            hub.notify(
-                "Interrupted automations",
-                &format!("These automations were waiting in a delay when the hub stopped and were not continued (too late for their Recovery window, changed meanwhile, or disabled): {}.", dropped.join(", ")),
-            );
+            hub.notify_msg(Msg::new("smart.notify.interrupted.title"), Msg::new("smart.notify.interrupted.message").p("names", dropped.join(", ")));
         }
         let (from, now) = match super::recovery::outage(hub.previous_alive, now) {
             Ok(Some(w)) => w,
             Ok(None) => return,
             Err(gap) => {
                 tracing::warn!("clock is {} min behind the last heartbeat: not catching up missed triggers", gap.num_minutes());
-                hub.notify(
-                    "Clock not set",
-                    &format!("The hub's clock is {} minutes behind the time it was last running, so it has probably not synced yet after a power cut. Missed automations were not caught up; time triggers may fire at the wrong time until the clock syncs.", gap.num_minutes()),
-                );
+                hub.notify_msg(Msg::new("smart.notify.clock.title"), Msg::new("smart.notify.clock.message").p("min", gap.num_minutes()));
                 return;
             }
         };
@@ -200,7 +195,18 @@ impl Engine {
         if !skipped.is_empty() {
             msg.push_str(&format!(" Missed and not run (catch-up off or too late): {}. Turn on \"Run missed triggers\" in an automation's Recovery settings to change that.", skipped.join(", ")));
         }
-        hub.notify("Missed automations after an outage", &msg);
+        // English as before ("Mon 07:00"); the UI formats the times itself.
+        let title = Msg::new("smart.notify.outage.title");
+        let yes = |b: bool| if b { "yes" } else { "no" };
+        let body = Msg::new("smart.notify.outage.message")
+            .p("from", from.with_timezone(&tz).to_rfc3339())
+            .p("to", now.with_timezone(&tz).to_rfc3339())
+            .p("has_ran", yes(!ran.is_empty()))
+            .p("ran", ran.join(", "))
+            .p("has_skipped", yes(!skipped.is_empty()))
+            .p("skipped", skipped.join(", "));
+        let i18n = Some(crate::i18n::fields(&[("title", &title), ("message", &body)]));
+        hub.notify_with(crate::core::notifications::NewNotification { title: title.en(), message: msg, source: "hub".into(), i18n, ..Default::default() });
     }
 
     // ------------------------------------------------------------------ CRUD

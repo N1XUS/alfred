@@ -67,7 +67,7 @@ async fn preview(State(s): State<AppState>, _a: Admin, Json(b): Json<PreviewBody
     if let Some(k) = b.scale.filter(|k| *k > 0.0 && (*k - 1.0).abs() > 1e-9) {
         import::transform_plan(&mut plan, k, 0.0, 0.0);
     }
-    let imp = import::Imported { plan, notes: String::new(), needs_scale: None };
+    let imp = import::Imported::plain(plan);
     Ok(Json(house::preview_or_apply(&s.hub, imp, false, Context::new())?))
 }
 

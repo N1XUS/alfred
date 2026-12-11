@@ -212,6 +212,13 @@ mod engine_tests {
         }
         let msg = note.expect("outage notification")["message"].as_str().unwrap().to_owned();
         assert!(msg.contains("Ran missed automations: on_time") && msg.contains("not run") && msg.contains("strict"), "{msg}");
+        let n = h.notifications.list().into_iter().find(|n| n.message == msg).expect("stored");
+        let i18n = n.i18n.expect("message keys");
+        assert_eq!(i18n["title"], "smart.notify.outage.title");
+        assert_eq!(i18n["message"], "smart.notify.outage.message");
+        assert_eq!(i18n["params"]["has_ran"], "yes");
+        assert_eq!(i18n["params"]["ran"], "on_time");
+        assert!(chrono::DateTime::parse_from_rfc3339(i18n["params"]["from"].as_str().unwrap()).is_ok());
         // The heartbeat never moves backwards past a later previous run.
         h.snapshot_states();
         assert!(h.storage.get::<chrono::DateTime<Utc>>("core/alive").unwrap().unwrap() >= now);

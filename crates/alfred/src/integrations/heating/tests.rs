@@ -700,6 +700,11 @@ fn started_decisions_become_heating_moves() {
     assert_eq!(moves.iter().map(|m| (m.subject.as_str(), m.saved_in("€"))).collect::<Vec<_>>(), vec![("Floor", 0.2), ("Mat", 0.0)]);
     assert!(moves.iter().all(|m| m.domain == "heating"));
     assert!(moves[1].saved.is_empty());
+    assert!(moves[0].i18n.is_none(), "no decision keys: English only");
+    let mut keyed = d(-10, 120, "Floor", 0.2);
+    keyed.i18n = serde_json::json!({ "text": "heating.k", "params": { "a": 1 } });
+    let m = runtime::started_moves(&[keyed], &[], "€", t0);
+    assert_eq!(m[0].i18n, Some(serde_json::json!({ "key": "heating.k", "params": { "a": 1 } })));
 }
 
 #[test]
