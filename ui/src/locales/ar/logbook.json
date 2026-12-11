@@ -1,1 +1,27 @@
-{}
+{
+  "title": "سجل الأحداث والسجل التاريخي",
+  "subtitle": "ما تغيّر في منزلك، وكيف تطوّرت القيم.",
+  "tabs_label": "سجل الأحداث أو السجل التاريخي",
+  "tab.logbook": "سجل الأحداث",
+  "tab.history": "السجل التاريخي",
+  "prev_day": "اليوم السابق",
+  "next_day": "اليوم التالي",
+  "day": "اليوم",
+  "entity_optional": "الكيان (اختياري)",
+  "all_entities": "كل الكيانات",
+  "clear_filter": "مسح عامل التصفية",
+  "loading": "جارٍ تحميل سجل الأحداث…",
+  "empty_title": "لا شيء مسجّل",
+  "empty_hint": "لا أحداث لهذا اليوم وعامل التصفية.",
+  "by_user": "بواسطة المستخدم",
+  "history.add_entity": "إضافة كيان",
+  "history.range": "النطاق",
+  "history.range_h": "{n} س",
+  "history.range_d": "{n} ي",
+  "history.range_y": "{n} سنة",
+  "history.empty_title": "اختر كيانات لعرضها في الرسم البياني",
+  "history.empty_hint": "أضف كيانًا أو أكثر أعلاه لرؤية سجلها التاريخي.",
+  "history.remove": "إزالة",
+  "history.remove_entity": "إزالة {id}",
+  "history.stats_hint": "إحصاءات طويلة المدى لكل {period, select, hour {ساعة} day {يوم} other {أسبوع}}: الخطوط المتقطعة تُظهر الحد الأدنى والأقصى، والخط المتصل المتوسط (المجاميع تُظهر التغيّر لكل {period, select, hour {ساعة} day {يوم} other {أسبوع}})."
+}
