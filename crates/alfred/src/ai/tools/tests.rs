@@ -382,3 +382,22 @@ async fn listings_follow_the_allowlist() {
     let v = done(t.call(&grant(Level::Read), "list_scripts", json!({}), CallOpts::default()).await);
     assert_eq!(v.as_array().unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn list_updates_shows_offered_firmware() {
+    use crate::core::firmware::{feat, Firmware};
+    let (t, _d) = toolbox();
+    let fw = |i: &str, l: &str| Firmware { installed: Some(i.into()), latest: Some(l.into()), features: feat::INSTALL, ..Default::default() };
+    fw("1.0", "1.1").publish(&t.hub, "update.plug_firmware", "Plug firmware", Context::new());
+    fw("2.0", "2.0").publish(&t.hub, "update.lamp_firmware", "Lamp firmware", Context::new());
+    let v = done(t.call(&grant(Level::Read), "list_updates", json!({}), CallOpts::default()).await);
+    assert_eq!(v["count"], 1);
+    assert_eq!(v["updates"][0]["entity_id"], "update.plug_firmware");
+    assert_eq!(v["updates"][0]["can_install"], true);
+    let v = done(t.call(&grant(Level::Read), "list_updates", json!({"all": true}), CallOpts::default()).await);
+    assert_eq!(v["count"], 2);
+    let mut g = grant(Level::Read);
+    g.entities = vec!["light.*".into()];
+    let v = done(t.call(&g, "list_updates", json!({"all": true}), CallOpts::default()).await);
+    assert_eq!(v["count"], 0, "allowlisted grants see only their entities");
+}

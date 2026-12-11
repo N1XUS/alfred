@@ -538,3 +538,48 @@ async fn register_maps_project_disabled_and_button_state() {
     sh.register(&dev, list().into_iter().take(1).collect());
     assert_eq!(h.states.get("sensor.porch_uptime").unwrap().state, STATE_UNAVAILABLE);
 }
+
+#[tokio::test]
+async fn update_entity_state_install_and_skip() {
+    use crate::core::firmware::feat;
+    let (h, _d) = hub();
+    let cfg = Config { host: "10.0.0.9".into(), port: 6053, password: None, psk: None, name: Some("Porch".into()) };
+    let sh = Arc::new_cyclic(|me| Shared { hub: h.clone(), cfg, inner: Mutex::new(Inner::default()), writer: tokio::sync::Mutex::new(None), connected: AtomicBool::new(false), me: me.clone(), satellite: Mutex::new(None), ble_scanner: Mutex::new(None) });
+    let dev = DeviceInfoResponse { name: "porch".into(), mac_address: "01:02:03:04:05:07".into(), esphome_version: "2024.6.0".into(), ..Default::default() };
+    let info = Info::Update(ListEntitiesUpdateResponse { key: 9, object_id: "firmware".into(), name: "Firmware".into(), entity_category: 1, ..Default::default() });
+    let b = enc(&ListEntitiesUpdateResponse { key: 9, object_id: "firmware".into(), name: "Firmware".into(), ..Default::default() });
+    assert!(matches!(decode_list(id::LIST_UPDATE, &b), Some(Ok(Info::Update(_)))));
+    sh.register(&dev, vec![info.clone()]);
+    let id = "update.porch_firmware";
+    let st = |v: UpdateStateResponse| enc(&UpdateStateResponse { key: 9, ..v });
+    sh.handle_state(id::UPDATE_STATE, &st(UpdateStateResponse { current_version: "1.0.0".into(), latest_version: "1.1.0".into(), title: "Porch firmware".into(), release_summary: "Fixes".into(), release_url: "https://example.invalid/r".into(), ..Default::default() }));
+    let u = h.states.get(id).unwrap();
+    assert_eq!(u.state, "on");
+    assert_eq!(u.attributes["installed_version"], "1.0.0");
+    assert_eq!(u.attributes["latest_version"], "1.1.0");
+    assert_eq!(u.attributes["title"], "Porch firmware");
+    assert_eq!(u.attributes["release_summary"], "Fixes");
+    assert_eq!(u.attributes["device_class"], "firmware");
+    assert_eq!(u.attributes["entity_category"], "config");
+    assert_eq!(u.attributes["supported_features"], feat::INSTALL | feat::PROGRESS | feat::RELEASE_NOTES);
+    // Install → UpdateCommandRequest(command = 1).
+    let (ty, bytes) = build_command(&info, "install", &Map::new(), None).unwrap();
+    assert_eq!(ty, id::UPDATE_COMMAND);
+    assert_eq!(decode::<UpdateCommandRequest>(&bytes).unwrap(), UpdateCommandRequest { key: 9, command: 1 });
+    let err = h.call_service("update", "install", Target::entities([id]), Default::default(), Context::new()).await.unwrap_err();
+    assert!(err.to_string().contains("not connected"), "{err}");
+    // Progress.
+    sh.handle_state(id::UPDATE_STATE, &st(UpdateStateResponse { current_version: "1.0.0".into(), latest_version: "1.1.0".into(), in_progress: true, has_progress: true, progress: 37.5, ..Default::default() }));
+    let u = h.states.get(id).unwrap();
+    assert_eq!((u.attributes["in_progress"].clone(), u.attributes["update_percentage"].clone()), (json!(true), json!(37.5)));
+    // Skip is persisted and survives the next state message.
+    sh.handle_state(id::UPDATE_STATE, &st(UpdateStateResponse { current_version: "1.0.0".into(), latest_version: "1.1.0".into(), ..Default::default() }));
+    h.call_service("update", "skip", Target::entities([id]), Default::default(), Context::new()).await.unwrap();
+    sh.handle_state(id::UPDATE_STATE, &st(UpdateStateResponse { current_version: "1.0.0".into(), latest_version: "1.1.0".into(), ..Default::default() }));
+    let u = h.states.get(id).unwrap();
+    assert_eq!((u.state.as_str(), u.attributes["skipped_version"].clone()), ("off", json!("1.1.0")));
+    h.call_service("update", "clear_skipped", Target::entities([id]), Default::default(), Context::new()).await.unwrap();
+    assert_eq!(h.states.get(id).unwrap().state, "on");
+    sh.handle_state(id::UPDATE_STATE, &st(UpdateStateResponse { missing_state: true, ..Default::default() }));
+    assert_eq!(h.states.get(id).unwrap().state, STATE_UNKNOWN);
+}

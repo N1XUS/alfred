@@ -746,5 +746,9 @@
   "visibility.group_empty": "an empty \"{kind}\" (hidden)",
   "visibility.always": "Always shown",
   "visibility.not_list": "Hidden: the visibility setting is not a list",
-  "visibility.shown_when": "Shown when {conditions}"
+  "visibility.shown_when": "Shown when {conditions}",
+  "widget.update.install": "Install",
+  "widget.update.install_q": "Install {version} on {name}?",
+  "widget.update.install_body": "Keep the device powered and connected until it finishes. It may restart and be unavailable for a few minutes.",
+  "widget.update.installing": "Installing…"
 }

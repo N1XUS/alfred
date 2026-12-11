@@ -746,5 +746,9 @@
   "visibility.group_empty": "空的「{kind}」條件（隱藏）",
   "visibility.always": "一律顯示",
   "visibility.not_list": "已隱藏：可見性設定不是清單",
-  "visibility.shown_when": "在以下情況顯示：{conditions}"
+  "visibility.shown_when": "在以下情況顯示：{conditions}",
+  "widget.update.install": "安裝",
+  "widget.update.install_q": "要在 {name} 上安裝 {version} 嗎？",
+  "widget.update.install_body": "完成前請保持裝置通電並連線。裝置可能會重新啟動，並在幾分鐘內無法使用。",
+  "widget.update.installing": "正在安裝…"
 }

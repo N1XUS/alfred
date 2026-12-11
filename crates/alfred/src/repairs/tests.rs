@@ -74,3 +74,26 @@ fn disk_space_reads_the_config_volume() {
     let (free, total) = disk_space(&h.config_dir).unwrap();
     assert!(total > 0 && free <= total);
 }
+
+#[test]
+fn firmware_updates_are_one_grouped_issue() {
+    use crate::core::firmware::{self, Firmware};
+    let (h, _d) = hub();
+    let r = collect(&h, None, None, None);
+    assert!(!ids(&r).contains(&"firmware:updates".to_owned()));
+    let fw = |i: &str, l: &str| Firmware { installed: Some(i.into()), latest: Some(l.into()), features: firmware::feat::INSTALL, ..Default::default() };
+    fw("1.0", "1.1").publish(&h, "update.plug_firmware", "Plug firmware", Context::new());
+    fw("2.0", "2.1").publish(&h, "update.lamp_firmware", "Lamp firmware", Context::new());
+    fw("3.0", "3.0").publish(&h, "update.hall_firmware", "Hall firmware", Context::new());
+    let r = collect(&h, None, None, None);
+    let i = r.issues.iter().find(|i| i.id == "firmware:updates").expect("firmware issue");
+    assert_eq!(i.title, "2 firmware updates are available");
+    assert_eq!(i.entities.len(), 2);
+    assert_eq!(i.fix.as_ref().unwrap()["href"], "#/settings/system/firmware");
+    assert_eq!(i.severity, Severity::Info);
+    // Skipping both makes it go away.
+    for id in ["update.plug_firmware", "update.lamp_firmware"] {
+        firmware::skip(&h, id, "skip", &Context::new()).unwrap();
+    }
+    assert!(!ids(&collect(&h, None, None, None)).contains(&"firmware:updates".to_owned()));
+}

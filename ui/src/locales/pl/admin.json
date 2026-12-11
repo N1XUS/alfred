@@ -802,5 +802,13 @@
   "scope.temp.device_placeholder": "Urządzenie",
   "scope.temp.note": "Notatka (opcjonalnie)",
   "scope.temp.note_placeholder": "Hydraulik, wtorek",
-  "scope.temp.give_access": "Przyznaj dostęp"
+  "scope.temp.give_access": "Przyznaj dostęp",
+  "firmware.title": "Oprogramowanie urządzeń",
+  "firmware.intro": "Aktualizacje oprogramowania oferowane przez twoje urządzenia. Nic nie instaluje się samo: otwórz aktualizację, aby przeczytać informacje o wydaniu i ją zainstalować.",
+  "firmware.none": "Żadne urządzenie nie zgłasza tu jeszcze wersji oprogramowania.",
+  "firmware.all_current": "Oprogramowanie wszystkich urządzeń jest aktualne.",
+  "firmware.available": "{count, plural, one {# aktualizacja} few {# aktualizacje} many {# aktualizacji} other {# aktualizacji}}",
+  "firmware.versions": "{installed} → {latest}",
+  "firmware.update": "Dostępna aktualizacja",
+  "firmware.skipped": "Pominięta"
 }

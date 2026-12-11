@@ -802,5 +802,13 @@
   "scope.temp.device_placeholder": "Пристрій",
   "scope.temp.note": "Примітка (необов'язково)",
   "scope.temp.note_placeholder": "Сантехнік, вівторок",
-  "scope.temp.give_access": "Надати доступ"
+  "scope.temp.give_access": "Надати доступ",
+  "firmware.title": "Прошивка пристроїв",
+  "firmware.intro": "Оновлення прошивки, які пропонують ваші пристрої. Нічого не встановлюється самостійно: відкрийте оновлення, щоб прочитати примітки до випуску та встановити його.",
+  "firmware.none": "Поки жоден пристрій не повідомляє тут версію прошивки.",
+  "firmware.all_current": "Прошивка всіх пристроїв актуальна.",
+  "firmware.available": "{count, plural, one {# оновлення} few {# оновлення} many {# оновлень} other {# оновлення}}",
+  "firmware.versions": "{installed} → {latest}",
+  "firmware.update": "Є оновлення",
+  "firmware.skipped": "Пропущено"
 }
