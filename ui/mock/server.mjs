@@ -2192,6 +2192,26 @@ async function streamConversation(body, res) {
     ev("done", { conversation_id: c.id, reply, local: true });
     return res.end();
   }
+  // "show cards": read tools with answer-card hints (docs/mcp.md "UI hints"), one per kind the mock has data for.
+  if (/\bcards\b/.test(body.text.toLowerCase())) {
+    const tools = [
+      { name: "get_history", input: { entity_id: "sensor.outdoor_temperature", hours: 24 }, output: { entity_id: "sensor.outdoor_temperature", points: [], ui_hint: { kind: "chart", source: "history", entity_ids: ["sensor.outdoor_temperature"], hours: 24 } } },
+      { name: "get_entities", input: { area: "living_room" }, output: { entities: [], ui_hint: { kind: "entities", entities: [{ entity_id: "light.living_ceiling", name: "Living ceiling" }, { entity_id: "lock.front_door", name: "Front door" }, { entity_id: "light.removed_lamp", name: "Old lamp" }] } } },
+      { name: "get_state", input: { entity_id: "weather.home" }, output: { entity_id: "weather.home", ui_hint: { kind: "weather", entity_id: "weather.home", forecast_type: "daily" } } },
+      { name: "get_state", input: { entity_id: "media_player.living_tv" }, output: { entity_id: "media_player.living_tv", ui_hint: { kind: "media", entity_id: "media_player.living_tv" } } },
+      { name: "presence_status", input: {}, output: { persons: [], ui_hint: { kind: "location", entity_ids: ["person.alex"] } } },
+      { name: "list_updates", input: {}, output: { updates: [], ui_hint: { kind: "firmware", entity_ids: ["update.porch_plug_firmware", "update.hall_sensor_firmware"] } } },
+      { name: "get_state", input: { entity_id: "camera.gone" }, output: { entity_id: "camera.gone", ui_hint: { kind: "camera", entity_id: "camera.gone" } } },
+      { name: "get_diagnostics", input: { kind: "hub" }, output: { ui_hint: { kind: "diagnostics", scope: "hub", id: null } } },
+    ];
+    for (const t of tools) ev("tool", t);
+    const reply = "Here is what I found.";
+    ev("delta", { text: reply });
+    c.messages.push({ role: "assistant", text: reply, tool_calls: tools });
+    c.updated_at = now();
+    ev("done", { conversation_id: c.id, reply });
+    return res.end();
+  }
   const tool = {
     name: "get_states",
     input: { area: "living_room" },

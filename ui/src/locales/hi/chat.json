@@ -78,5 +78,14 @@
   "page.set_up_ai": "AI सेट अप करें",
   "page.footer_offline": "ऑफ़लाइन असिस्टेंट: केवल बुनियादी डिवाइस कमांड।",
   "page.footer_online": "Alfred डिवाइस को केवल आपकी AI सेटिंग्स की अनुमति के अनुसार कंट्रोल करता है। जवाब गलत हो सकते हैं।",
-  "page.ai_settings": "AI सेटिंग्स"
+  "page.ai_settings": "AI सेटिंग्स",
+  "cards.gone": "{name} अब उपलब्ध नहीं है",
+  "cards.agenda_empty": "इस अवधि में कोई इवेंट नहीं",
+  "cards.up_to_date": "अप-टू-डेट",
+  "cards.diagnostics_hub": "हब डायग्नोस्टिक्स",
+  "cards.diagnostics_device": "डिवाइस डायग्नोस्टिक्स",
+  "cards.diagnostics_entry": "इंटीग्रेशन डायग्नोस्टिक्स",
+  "cards.download": "डाउनलोड करें",
+  "cards.map_label": "वे कहाँ हैं",
+  "cards.price_window": "सबसे सस्ता: {start}–{end}"
 }

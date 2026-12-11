@@ -37,7 +37,8 @@ function hourly(list: Slot[]): Slot[] {
   return [...by.entries()].map(([k, e]) => ({ start: list.find((s) => s.start.startsWith(k))!.start, value: e.sum / e.n }));
 }
 
-function PriceBars(props: { entityId: string; tomorrow?: boolean }) {
+/** Price bars; `window` (ISO start/end, e.g. a cheapest window) marks its hours. */
+export function PriceBars(props: { entityId: string; tomorrow?: boolean; window?: { start: string; end: string } | null }) {
   const st = entity(props.entityId);
   const unit = () => String(st()?.attributes.unit_of_measurement ?? "");
   const today = computed(() => hourly(slots(st()?.attributes.raw_today)));
@@ -47,6 +48,13 @@ function PriceBars(props: { entityId: string; tomorrow?: boolean }) {
   const hi = () => Math.max(...all().map((s) => s.value));
   const nowKey = () => new Date(now()).toISOString().slice(0, 13);
   const isNow = (s: Slot) => new Date(s.start).toISOString().slice(0, 13) === nowKey();
+  const inWindow = (s: Slot) => {
+    const w = props.window;
+    if (!w) return false;
+    const at = Date.parse(s.start);
+    // An hour bar is in the window when the hour overlaps it.
+    return at < Date.parse(w.end) && at + 3600_000 > Date.parse(w.start);
+  };
   const height = (v: number) => {
     const span = hi() - Math.min(0, lo());
     return span > 0 ? Math.max(4, ((v - Math.min(0, lo())) / span) * 100) : 50;
@@ -68,7 +76,7 @@ function PriceBars(props: { entityId: string; tomorrow?: boolean }) {
       <div dir="ltr" class="flex min-h-16 flex-1 items-end gap-px" role="img" aria-label={t("dashboards.widget.prices.chart_label", { unit: unit() })}>
         {all().map((s) => (
           <div
-            class={["flex-1 rounded-t-sm", tone(s.value), isNow(s) && "outline outline-2 outline-foreground"]}
+            class={["flex-1 rounded-t-sm", props.window ? (inWindow(s) ? "bg-success" : "bg-default") : tone(s.value), isNow(s) && "outline outline-2 outline-foreground"]}
             style={{ height: `${height(s.value)}%` }}
             title={t("dashboards.widget.prices.bar_title", { time: timeOnly(s.start), price: formatNumber(s.value, 3), unit: unit() })}
           />

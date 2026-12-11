@@ -875,5 +875,17 @@
   "flows.jellyfin.pick_user_hint": "Conectado a {server}. Elige el usuario cuyas bibliotecas explora y reproduce Alfred.",
   "flows.jellyfin.pick_user_missing": "Elige uno de los usuarios del servidor",
   "flows.field.user": "Usuario",
+  "flows.wiz.user": "Introduce la dirección IP de la bombilla, enchufe o ventilador WiZ, o déjala vacía para buscar en la red. Asigna al dispositivo una IP fija en tu router.",
+  "flows.wiz.host_invalid": "Introduce la dirección IP del dispositivo",
+  "flows.wiz.unreachable": "Ningún dispositivo WiZ responde en {host}: {error}",
+  "flows.wiz.already_configured": "El dispositivo WiZ en {host} ya está configurado.",
+  "flows.wiz.none_found": "No se encontraron dispositivos WiZ nuevos. Comprueba que estén encendidos y configurados en la app WiZ, o introduce la dirección IP.",
+  "flows.wiz.pick_device": "Dispositivo",
+  "flows.wiz.pick_device_hint": "Dispositivos WiZ encontrados: {n}. Elige el que quieres añadir.",
+  "flows.wiz.pick_missing": "Elige uno de los dispositivos encontrados",
+  "integrations.wiz.field.host_hint": "Déjalo vacío para buscar en la red.",
+  "integrations.wiz.field.mac": "Dirección MAC",
+  "integrations.wiz.field.mac_hint": "Se rellena durante la configuración.",
+  "integrations.wiz.field.device": "Dispositivo",
   "notify.oauth_scope.message": "Una función nueva necesita un permiso que esta conexión aún no tiene. Abre Ajustes → Integraciones y pulsa Reconectar."
 }

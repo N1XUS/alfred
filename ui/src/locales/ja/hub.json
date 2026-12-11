@@ -875,5 +875,17 @@
   "flows.jellyfin.pick_user_hint": "{server} に接続しました。Alfred がライブラリを閲覧・再生するユーザーを選んでください。",
   "flows.jellyfin.pick_user_missing": "サーバーのユーザーを 1 人選んでください",
   "flows.field.user": "ユーザー",
+  "flows.wiz.user": "WiZ の電球、プラグ、ファンの IP アドレスを入力するか、空欄のままにしてネットワークを検索します。ルーターでデバイスに固定 IP アドレスを割り当ててください。",
+  "flows.wiz.host_invalid": "デバイスの IP アドレスを入力してください",
+  "flows.wiz.unreachable": "{host} で応答する WiZ デバイスがありません: {error}",
+  "flows.wiz.already_configured": "{host} の WiZ デバイスはすでに設定されています。",
+  "flows.wiz.none_found": "新しい WiZ デバイスが見つかりません。電源が入っていて WiZ アプリで設定済みか確認するか、IP アドレスを入力してください。",
+  "flows.wiz.pick_device": "デバイス",
+  "flows.wiz.pick_device_hint": "見つかった WiZ デバイス: {n} 台。追加するデバイスを選んでください。",
+  "flows.wiz.pick_missing": "見つかったデバイスから 1 つ選んでください",
+  "integrations.wiz.field.host_hint": "空欄のままにするとネットワークを検索します。",
+  "integrations.wiz.field.mac": "MAC アドレス",
+  "integrations.wiz.field.mac_hint": "セットアップ時に自動入力されます。",
+  "integrations.wiz.field.device": "デバイス",
   "notify.oauth_scope.message": "新しい機能に、この接続にまだ許可されていない権限が必要です。設定 → 連携 を開き、「再接続」を押してください。"
 }

@@ -875,5 +875,17 @@
   "flows.jellyfin.pick_user_hint": "已连接到 {server}。请选择 Alfred 浏览和播放其媒体库的用户。",
   "flows.jellyfin.pick_user_missing": "请选择服务器上的一个用户",
   "flows.field.user": "用户",
+  "flows.wiz.user": "输入 WiZ 灯泡、插座或风扇的 IP 地址，或留空以在网络中搜索。请在路由器中为设备分配固定 IP 地址。",
+  "flows.wiz.host_invalid": "请输入设备的 IP 地址",
+  "flows.wiz.unreachable": "{host} 上没有 WiZ 设备响应：{error}",
+  "flows.wiz.already_configured": "{host} 上的 WiZ 设备已经设置好了。",
+  "flows.wiz.none_found": "未找到新的 WiZ 设备。请确认设备已通电并已在 WiZ 应用中设置，或输入 IP 地址。",
+  "flows.wiz.pick_device": "设备",
+  "flows.wiz.pick_device_hint": "找到 WiZ 设备：{n} 个。请选择要添加的设备。",
+  "flows.wiz.pick_missing": "请从找到的设备中选择一个",
+  "integrations.wiz.field.host_hint": "留空以在网络中搜索。",
+  "integrations.wiz.field.mac": "MAC 地址",
+  "integrations.wiz.field.mac_hint": "设置时自动填写。",
+  "integrations.wiz.field.device": "设备",
   "notify.oauth_scope.message": "新功能需要此连接尚未获得的权限。请打开“设置 → 集成”并点击“重新连接”。"
 }

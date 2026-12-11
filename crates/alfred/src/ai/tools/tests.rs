@@ -401,3 +401,114 @@ async fn list_updates_shows_offered_firmware() {
     let v = done(t.call(&g, "list_updates", json!({"all": true}), CallOpts::default()).await);
     assert_eq!(v["count"], 0, "allowlisted grants see only their entities");
 }
+
+// ------------------------------------------------------------- answer cards (read ui_hints)
+
+fn set_state(t: &Toolbox, id: &str, state: &str, attrs: Value) {
+    let a = attrs.as_object().cloned().unwrap_or_default();
+    t.hub.states.set(id, state, a, false, Context::new());
+}
+
+async fn done_call(t: &Arc<Toolbox>, g: &Grant, name: &str, args: Value) -> Value {
+    match t.call(g, name, args, CallOpts::default()).await {
+        Outcome::Done(v) => v,
+        o => panic!("{name}: {o:?}"),
+    }
+}
+
+#[tokio::test]
+async fn read_tools_emit_answer_cards() {
+    let (t, _d) = toolbox();
+    set_state(&t, "light.desk", "on", json!({ "friendly_name": "Desk" }));
+    set_state(&t, "camera.door", "idle", json!({}));
+    set_state(&t, "weather.home", "sunny", json!({}));
+    set_state(&t, "media_player.tv", "playing", json!({}));
+    set_state(&t, "calendar.family", "off", json!({}));
+    set_state(&t, "person.anna", "home", json!({}));
+    set_state(&t, "sensor.price", "0.21", json!({ "raw_today": [{ "start": "2026-12-11T00:00:00Z", "value": 0.2 }] }));
+    set_state(&t, "sensor.temp", "21", json!({}));
+    let g = grant(Level::Read);
+    let kind = |v: &Value| v["ui_hint"]["kind"].as_str().unwrap_or_default().to_owned();
+    for (id, k) in [("light.desk", "entities"), ("camera.door", "camera"), ("weather.home", "weather"), ("media_player.tv", "media"), ("calendar.family", "agenda"), ("person.anna", "location"), ("sensor.price", "prices"), ("sensor.temp", "entities")] {
+        let v = done_call(&t, &g, "get_state", json!({ "entity_id": id })).await;
+        assert_eq!(kind(&v), k, "{id}: {v}");
+        assert_eq!(v["state"], t.hub.states.get(id).unwrap().state, "model-facing data unchanged");
+    }
+    let v = done_call(&t, &g, "get_state", json!({ "entity_id": "light.desk" })).await;
+    assert_eq!(v["ui_hint"]["entities"][0], json!({ "entity_id": "light.desk", "name": "Desk" }));
+    // History: parameters only, no data.
+    let v = done_call(&t, &g, "get_history", json!({ "entity_id": "sensor.temp", "hours": 6 })).await;
+    assert_eq!(v["ui_hint"], json!({ "kind": "chart", "source": "history", "entity_ids": ["sensor.temp"], "hours": 6.0 }));
+    let v = done_call(&t, &g, "get_statistics", json!({ "entity_id": ["sensor.temp"], "period": "5minute", "days": 1 })).await;
+    let h = &v["ui_hint"];
+    assert_eq!((h["kind"].as_str(), h["source"].as_str(), h["period"].as_str()), (Some("chart"), Some("statistics"), Some("5minute")), "{v}");
+    assert_eq!(h["entity_ids"], json!(["sensor.temp"]));
+    assert!(h["start"].is_string() && h["end"].is_string());
+    // Search with a single hit: its domain card; get_entities with a few: live chips; with many: nothing.
+    let v = done_call(&t, &g, "search", json!({ "query": "camera.door", "kinds": ["entity"] })).await;
+    assert_eq!(kind(&v), "camera", "{v}");
+    let v = done_call(&t, &g, "get_entities", json!({ "domain": "sensor" })).await;
+    assert_eq!(kind(&v), "entities");
+    assert_eq!(v["ui_hint"]["entities"].as_array().unwrap().len(), 2);
+    for i in 0..8 {
+        set_state(&t, &format!("switch.s{i}"), "off", json!({}));
+    }
+    let v = done_call(&t, &g, "get_entities", json!({ "domain": "switch" })).await;
+    assert!(v.get("ui_hint").is_none(), "too many entities for chips: {v}");
+}
+
+#[tokio::test]
+async fn answer_cards_never_name_hidden_entities() {
+    let (t, _d) = toolbox();
+    for id in ["light.a", "light.b", "lock.front"] {
+        set_state(&t, id, "on", json!({}));
+    }
+    set_state(&t, "person.anna", "home", json!({}));
+    set_state(&t, "person.bob", "not_home", json!({}));
+    set_state(&t, "update.fw_a", "on", json!({ "device_class": "firmware", "installed_version": "1", "latest_version": "2" }));
+    set_state(&t, "update.fw_b", "on", json!({ "device_class": "firmware", "installed_version": "1", "latest_version": "2" }));
+    let mut g = grant(Level::Read);
+    g.entities = vec!["light.*".into(), "person.anna".into(), "update.fw_a".into()];
+    let v = done_call(&t, &g, "get_entities", json!({})).await;
+    let s = v["ui_hint"].to_string();
+    assert!(s.contains("light.a") && s.contains("light.b") && !s.contains("lock.front"), "{v}");
+    let v = done_call(&t, &g, "presence_status", json!({})).await;
+    assert_eq!(v["ui_hint"], json!({ "kind": "location", "entity_ids": ["person.anna"] }));
+    let v = done_call(&t, &g, "list_updates", json!({})).await;
+    assert_eq!(v["ui_hint"], json!({ "kind": "firmware", "entity_ids": ["update.fw_a"] }), "{v}");
+    // The hint builder itself drops ids outside the grant, whatever the tool returned.
+    let out = json!({ "entities": [{ "entity_id": "light.a" }, { "entity_id": "lock.front" }], "total": 2 });
+    let h = hints::read_hint(&t.hub, &g, "get_entities", &json!({}), &out).unwrap();
+    assert_eq!(h["entities"], json!([{ "entity_id": "light.a", "name": "a" }]));
+    let out = json!({ "entity_id": "lock.front", "points": [] });
+    assert!(hints::read_hint(&t.hub, &g, "get_history", &json!({}), &out).is_none());
+    let out = json!({ "response": { "entity_id": "sensor.price", "start": "a", "end": "b" } });
+    assert!(hints::read_hint(&t.hub, &g, "call_service", &json!({ "domain": "energy", "service": "cheapest_window" }), &out).is_none());
+}
+
+#[tokio::test]
+async fn read_services_show_their_card_instead_of_changed_chips() {
+    let (t, _d) = toolbox();
+    set_state(&t, "weather.home", "sunny", json!({}));
+    set_state(&t, "sensor.price", "0.2", json!({}));
+    t.hub.register_service("weather", "get_forecasts", "Get forecasts", "test", json!({}), crate::service_fn!(|_hub, call| Ok(json!({ call.entity_ids[0].clone(): { "forecast": [] } }))));
+    t.hub.register_service(
+        "energy",
+        "cheapest_window",
+        "Cheapest window",
+        "test",
+        json!({}),
+        crate::service_fn!(|_hub, _call| Ok(json!({ "entity_id": "sensor.price", "start": "2026-12-11T02:00:00Z", "end": "2026-12-11T04:00:00Z", "average": 0.1 }))),
+    );
+    let g = grant(Level::Control);
+    let v = done_call(&t, &g, "call_service", json!({ "domain": "weather", "service": "get_forecasts", "entity_id": "weather.home", "data": { "type": "hourly" } })).await;
+    assert_eq!(v["ui_hint"], json!({ "kind": "weather", "entity_id": "weather.home", "forecast_type": "hourly" }), "{v}");
+    assert!(v["response"]["weather.home"].is_object(), "response untouched");
+    let v = done_call(&t, &g, "call_service", json!({ "domain": "energy", "service": "cheapest_window", "data": { "duration": 120 } })).await;
+    assert_eq!(v["ui_hint"], json!({ "kind": "prices", "entity_id": "sensor.price", "window": { "start": "2026-12-11T02:00:00Z", "end": "2026-12-11T04:00:00Z" } }), "{v}");
+    // Diagnostics: a download card naming the bundle, nothing else.
+    let h = hints::read_hint(&t.hub, &grant(Level::Admin), "get_diagnostics", &json!({ "kind": "device", "id": "dev1" }), &json!({})).unwrap();
+    assert_eq!(h, json!({ "kind": "diagnostics", "scope": "device", "id": "dev1" }));
+    let h = hints::read_hint(&t.hub, &grant(Level::Admin), "get_diagnostics", &json!({ "kind": "hub" }), &json!({})).unwrap();
+    assert_eq!(h, json!({ "kind": "diagnostics", "scope": "hub", "id": null }));
+}

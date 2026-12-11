@@ -117,35 +117,9 @@ export function scopeLabel(s: McpScope): string {
 
 // ---------- AI result hints (rendered as chat chips) ----------
 
-/** Rich hint attached to a tool result (`tool` stream events' `output.ui_hint`, `Reply.hints`, MCP `structuredContent.ui_hint`). */
-export type UiHint =
-  | { kind: "entities_changed"; entities: { entity_id: string; name: string; state: string }[] }
-  | { kind: "automation_saved"; id: string; alias: string; created: boolean; undo_id: string | null }
-  | { kind: "config_changed"; summary: string; undo_id: string | null }
-  | { kind: "confirmation_required"; confirmation_id: string; summary: string; expires_at: string }
-  | { kind: "undone"; summary: string }
-  /** Assistant drafted (draft_id) or changed (draft_id null = stored plan) the house plan: show a preview card. */
-  | { kind: "house_plan"; draft_id: string | null; floors?: number; rooms?: number };
+export { answerHints, chipEntities, hintsFromTools, isHint, HINT_KINDS, MAX_CARDS_PER_KIND, MAX_ENTITY_CHIPS } from "./hints.ts";
+export type { AnswerHint, UiHint } from "./hints.ts";
 
 export const aiApi = {
   undo: (undo_id: string) => request<{ ok: boolean; summary: string }>("ai/undo", { method: "POST", body: { undo_id } }),
 };
-
-const HINT_KINDS = new Set(["entities_changed", "automation_saved", "config_changed", "confirmation_required", "undone", "house_plan"]);
-
-function isHint(v: unknown): v is UiHint {
-  return !!v && typeof v === "object" && HINT_KINDS.has((v as { kind?: unknown }).kind as string);
-}
-
-/** Hints from tool calls (`output.ui_hint`, or `output.structuredContent.ui_hint`); unknown shapes are skipped. */
-export function hintsFromTools(tools: readonly { output: unknown }[]): UiHint[] {
-  const out: UiHint[] = [];
-  for (const t of tools) {
-    const o = t.output as { ui_hint?: unknown; structuredContent?: { ui_hint?: unknown } } | null | undefined;
-    const h = o?.ui_hint ?? o?.structuredContent?.ui_hint;
-    if (isHint(h)) out.push(h);
-  }
-  // Several plan edits in one answer: one preview of the latest state is enough.
-  const lastPlan = out.findLastIndex((h) => h.kind === "house_plan");
-  return out.filter((h, i) => h.kind !== "house_plan" || i === lastPlan);
-}

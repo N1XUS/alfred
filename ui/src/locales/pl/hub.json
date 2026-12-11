@@ -875,5 +875,17 @@
   "flows.jellyfin.pick_user_hint": "Połączono z {server}. Wybierz użytkownika, którego biblioteki Alfred przegląda i odtwarza.",
   "flows.jellyfin.pick_user_missing": "Wybierz jednego z użytkowników serwera",
   "flows.field.user": "Użytkownik",
+  "flows.wiz.user": "Podaj adres IP żarówki, gniazdka lub wentylatora WiZ albo zostaw puste, aby wyszukać w sieci. Przypisz urządzeniu stały adres IP w routerze.",
+  "flows.wiz.host_invalid": "Podaj adres IP urządzenia",
+  "flows.wiz.unreachable": "Żadne urządzenie WiZ nie odpowiada pod adresem {host}: {error}",
+  "flows.wiz.already_configured": "Urządzenie WiZ pod adresem {host} jest już skonfigurowane.",
+  "flows.wiz.none_found": "Nie znaleziono nowych urządzeń WiZ. Sprawdź, czy są włączone i skonfigurowane w aplikacji WiZ, albo podaj adres IP.",
+  "flows.wiz.pick_device": "Urządzenie",
+  "flows.wiz.pick_device_hint": "Znalezione urządzenia WiZ: {n}. Wybierz to, które chcesz dodać.",
+  "flows.wiz.pick_missing": "Wybierz jedno ze znalezionych urządzeń",
+  "integrations.wiz.field.host_hint": "Zostaw puste, aby wyszukać w sieci.",
+  "integrations.wiz.field.mac": "Adres MAC",
+  "integrations.wiz.field.mac_hint": "Uzupełniane podczas konfiguracji.",
+  "integrations.wiz.field.device": "Urządzenie",
   "notify.oauth_scope.message": "Nowa funkcja potrzebuje uprawnienia, którego to połączenie jeszcze nie ma. Otwórz Ustawienia → Integracje i naciśnij Połącz ponownie."
 }

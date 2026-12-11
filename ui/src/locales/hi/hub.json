@@ -875,5 +875,17 @@
   "flows.jellyfin.pick_user_hint": "{server} से कनेक्ट हो गया। वह उपयोगकर्ता चुनें जिसकी लाइब्रेरी Alfred ब्राउज़ और प्ले करे।",
   "flows.jellyfin.pick_user_missing": "सर्वर के उपयोगकर्ताओं में से एक चुनें",
   "flows.field.user": "उपयोगकर्ता",
+  "flows.wiz.user": "WiZ बल्ब, प्लग या पंखे का IP पता डालें, या नेटवर्क में खोजने के लिए इसे खाली छोड़ें। अपने राउटर में डिवाइस को स्थायी IP पता दें।",
+  "flows.wiz.host_invalid": "डिवाइस का IP पता डालें",
+  "flows.wiz.unreachable": "{host} पर कोई WiZ डिवाइस जवाब नहीं दे रहा: {error}",
+  "flows.wiz.already_configured": "{host} पर WiZ डिवाइस पहले से सेट है।",
+  "flows.wiz.none_found": "कोई नया WiZ डिवाइस नहीं मिला। जाँचें कि वे चालू हैं और WiZ ऐप में सेट हैं, या IP पता डालें।",
+  "flows.wiz.pick_device": "डिवाइस",
+  "flows.wiz.pick_device_hint": "मिले WiZ डिवाइस: {n}। जोड़ने के लिए एक चुनें।",
+  "flows.wiz.pick_missing": "मिले डिवाइसों में से एक चुनें",
+  "integrations.wiz.field.host_hint": "नेटवर्क में खोजने के लिए खाली छोड़ें।",
+  "integrations.wiz.field.mac": "MAC पता",
+  "integrations.wiz.field.mac_hint": "सेटअप के दौरान भरा जाता है।",
+  "integrations.wiz.field.device": "डिवाइस",
   "notify.oauth_scope.message": "एक नई सुविधा को ऐसी अनुमति चाहिए जो इस कनेक्शन को अभी नहीं मिली है। सेटिंग्स → इंटीग्रेशन खोलें और फिर से कनेक्ट करें दबाएँ।"
 }

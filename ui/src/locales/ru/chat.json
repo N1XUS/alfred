@@ -78,5 +78,14 @@
   "page.set_up_ai": "Настроить ИИ",
   "page.footer_offline": "Офлайн-ассистент: только базовые команды для устройств.",
   "page.footer_online": "Alfred управляет устройствами только в рамках ваших настроек ИИ. Ответы могут быть ошибочными.",
-  "page.ai_settings": "Настройки ИИ"
+  "page.ai_settings": "Настройки ИИ",
+  "cards.gone": "{name} больше недоступен",
+  "cards.agenda_empty": "Нет событий в этот период",
+  "cards.up_to_date": "Актуально",
+  "cards.diagnostics_hub": "Диагностика хаба",
+  "cards.diagnostics_device": "Диагностика устройства",
+  "cards.diagnostics_entry": "Диагностика интеграции",
+  "cards.download": "Скачать",
+  "cards.map_label": "Где они сейчас",
+  "cards.price_window": "Дешевле всего: {start}–{end}"
 }

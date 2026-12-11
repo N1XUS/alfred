@@ -78,5 +78,14 @@
   "page.set_up_ai": "Set up AI",
   "page.footer_offline": "Offline assistant: basic device commands only.",
   "page.footer_online": "Alfred controls devices only as your AI settings allow. Answers can be wrong.",
-  "page.ai_settings": "AI settings"
+  "page.ai_settings": "AI settings",
+  "cards.gone": "{name} is no longer available",
+  "cards.agenda_empty": "No events in this period",
+  "cards.up_to_date": "Up to date",
+  "cards.diagnostics_hub": "Hub diagnostics",
+  "cards.diagnostics_device": "Device diagnostics",
+  "cards.diagnostics_entry": "Integration diagnostics",
+  "cards.download": "Download",
+  "cards.map_label": "Where they are",
+  "cards.price_window": "Cheapest: {start}–{end}"
 }

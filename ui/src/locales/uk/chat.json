@@ -78,5 +78,14 @@
   "page.set_up_ai": "Налаштувати ШІ",
   "page.footer_offline": "Офлайн-асистент: лише базові команди для пристроїв.",
   "page.footer_online": "Alfred керує пристроями лише в межах налаштувань ШІ. Відповіді можуть бути хибними.",
-  "page.ai_settings": "Налаштування ШІ"
+  "page.ai_settings": "Налаштування ШІ",
+  "cards.gone": "{name} більше недоступний",
+  "cards.agenda_empty": "Немає подій у цьому періоді",
+  "cards.up_to_date": "Актуально",
+  "cards.diagnostics_hub": "Діагностика хаба",
+  "cards.diagnostics_device": "Діагностика пристрою",
+  "cards.diagnostics_entry": "Діагностика інтеграції",
+  "cards.download": "Завантажити",
+  "cards.map_label": "Де вони зараз",
+  "cards.price_window": "Найдешевше: {start}–{end}"
 }

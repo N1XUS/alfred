@@ -70,7 +70,7 @@ export function ValveWidget(props: WidgetProps) {
 }
 
 /** HA UpdateEntityFeature.INSTALL. */
-const UPDATE_INSTALL = 1;
+export const UPDATE_INSTALL = 1;
 
 /** `in_progress` is a bool (or a percentage on older HA payloads); `update_percentage` the current percent. */
 export function updateProgress(a: Record<string, unknown>): { busy: boolean; pct: number | undefined } {

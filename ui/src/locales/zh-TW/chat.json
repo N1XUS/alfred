@@ -78,5 +78,14 @@
   "page.set_up_ai": "設定 AI",
   "page.footer_offline": "離線助理：僅支援基本裝置指令。",
   "page.footer_online": "Alfred 只會在你的 AI 設定允許的範圍內控制裝置。回答可能有誤。",
-  "page.ai_settings": "AI 設定"
+  "page.ai_settings": "AI 設定",
+  "cards.gone": "{name} 已無法使用",
+  "cards.agenda_empty": "此期間沒有事件",
+  "cards.up_to_date": "已是最新",
+  "cards.diagnostics_hub": "中樞診斷",
+  "cards.diagnostics_device": "裝置診斷",
+  "cards.diagnostics_entry": "整合診斷",
+  "cards.download": "下載",
+  "cards.map_label": "所在位置",
+  "cards.price_window": "最便宜：{start}–{end}"
 }

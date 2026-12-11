@@ -87,7 +87,8 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 - ✅ Zigbee2MQTT polish (bridge health, permit join, device page actions, OTA info, docs) — `integrations/zigbee2mqtt/`, Zigbee panel `#/zigbee`, docs/zigbee.md
 
 ## Stage 2 — popular devices + media + cameras
-- ☑ Wi-Fi lights/plugs: WLED, TP-Link Kasa/Tapo, Yeelight, LIFX, Nanoleaf, Govee LAN, Xiaomi Miio (local protocols, mDNS / passive SSDP discovery, explicit `scan_network`; docs/wifi-devices.md)
+- ☑ Wi-Fi lights/plugs: WLED, TP-Link Kasa/Tapo, Yeelight, LIFX, Nanoleaf, Govee LAN, WiZ (UDP + push, docs/wiz.md), Xiaomi Miio (local protocols, mDNS / passive SSDP discovery, explicit `scan_network`; docs/wifi-devices.md)
+- ☑ TP-Link Tapo hubs (H100/H200/H500): T100/T110/T300/T310/T315 sensors, S200 button events, KE100 TRV climate, siren, hub firmware updates (docs/wifi-devices.md)
 - ☑ Media: Chromecast (cast v2), Sonos (UPnP/SOAP + GENA), DLNA renderer/server, Kodi, Jellyfin/Plex, Spotify (Web API; search_media, play_on a named speaker/room, queue, like/save; mood guidance for the assistant); media sources + browse API (docs/media.md). Apple TV: discovery only (control needs Companion pairing + MRP)
 - ✅ Cameras: ONVIF, RTSP, snapshots, go2rtc/WebRTC live view, Frigate events (docs/cameras.md)
 - ✅ Bluetooth LE: BTHome, Xiaomi (+ATC/pvvx), Govee, SwitchBot, iBeacon, Inkbird, ThermoBeacon passive sensors; Linux adapter (kernel mgmt API) + ESPHome BT proxies; diagnostic panel under Advanced (docs/bluetooth.md). GATT control (SwitchBot Bot/Curtain) not done
@@ -96,6 +97,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 ## Stage 2.5 — AI-first pivot (supersedes Newbie/Expert)
 - ✅ MCP server (docs/mcp.md, `mcp/`): Streamable HTTP `/api/mcp` (2026-07-28 stateless + 2025-11-25/06-18/03-26 sessions), stdio bridge `alfred mcp`, scoped tokens (read/control/admin + entity/area allowlist), OAuth 2.1 (PKCE, DCR, client metadata docs) via relay, resources + subscriptions, prompts, progress/cancel/logging; sensitive actions → elicitation / echo token / in-app approval card; audit log + rate limit; undo
 - ✅ Built-in agent on the shared registry (`ai/tools/`, ~66 tools + typed per-service tools): integrations/discovery/pairing, helpers, automations/scripts/scenes/blueprints, areas/floors/labels, entity registry, dashboards, users/tokens, backups, logs/health/restart, explain/why/suggest; heating via `heating.*` services; `ui_hint` chips (docs/mcp.md)
+- ✅ Rich answer cards in chat for read answers (`ai/tools/hints.rs`, `ui/src/components/chat/`): chart, live entity chips, camera, agenda, weather, firmware + Install, location map, price bars + cheapest window, media, diagnostics download; params only, grant-filtered, lazy chunks (docs/mcp.md "UI hints")
 - ✅ Minimal glance UI: home = 3D house + calm status line + glass cards (heating, lights, openings, alerts, hub health, ideas from Alfred with one-tap Automate / Not now / No) + chat composer; agent approvals as an app-wide card; old pages under Advanced
   - ✅ Premium pass (2026-12-07): one summary line → "At home now" card; room card (felt temp, plain-language status, target ±, boost, lights, devices grouped); mobile bottom sheet; 3D LOD (active/alert devices only until zoom/focus), unified label pills; first-run welcome (describe / upload plan / add devices); sidebar rooms + hub name; light default, cool-neon dark
 - (superseded) Newbie/Expert modes

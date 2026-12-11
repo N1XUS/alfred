@@ -1,18 +1,20 @@
 // i18n: strict
 // The active conversation's messages (lib/chat.ts), shared by every chat surface: the home answer sheet and the Chats
-// page. Tool calls as collapsible chips, then the reply, then its hints: changed devices as live chips with their one
-// control, everything else (automation saved + Undo, approval needed, config changed…) through AiChips.
+// page. Tool calls as collapsible chips, then the reply, then its hints: changed / answered devices as live chips with
+// their one control, answer cards (charts, camera, map, …) through AnswerCards, the rest through AiChips.
 import { For } from "@rivetjs/runtime/dom";
 import { ChatMessage } from "@rivetjs/ui/chat-message";
 import { ChatTool } from "@rivetjs/ui/chat-tool";
 import { Markdown } from "@rivetjs/ui/markdown";
 import { Spinner } from "@rivetjs/ui/spinner";
 import { TextShimmer } from "@rivetjs/ui/text-shimmer";
-import { hintsFromTools, type UiHint } from "../api/mcp.ts";
+import { answerHints, chipEntities, type AnswerHint } from "../api/hints.ts";
 import { entity } from "../api/ws.ts";
 import { formatState } from "../lib/format.ts";
 import { loadingConversation, messages, type ChatMsg } from "../lib/chat.ts";
 import { AiChips } from "./AiChips.tsx";
+import { AnswerCards, CARD_KINDS, gone } from "./chat/AnswerCards.tsx";
+import { openEntity } from "./entityDialog.ts";
 import { SentAttachments } from "./ChatAttachments.tsx";
 import { DeviceAction } from "./home/Cards.tsx";
 import { t } from "../lib/i18n.ts";
@@ -60,46 +62,52 @@ export function ChatThread(props: { class?: string; avatar?: boolean }) {
   );
 }
 
-/** Tool `ui_hint`s + reply `hints`, de-duplicated, in order. */
-function hintsOf(m: ChatMsg): UiHint[] {
-  const seen = new Set<string>();
-  return [...hintsFromTools(m.tools), ...(m.hints ?? [])].filter((h) => {
-    const k = JSON.stringify(h);
-    return seen.has(k) ? false : (seen.add(k), true);
-  });
-}
-
-/** Changed devices become live chips with their one control (toggle / open-close / lock); every other hint
- *  (automation saved + Undo, config changed, approval needed, undone) renders through AiChips. */
+/** Changed and answered entities become live chips with their one control (toggle / open-close / lock); answer
+ *  cards (chart, camera, map …) render through AnswerCards; every other hint (automation saved + Undo, config changed,
+ *  approval needed, undone) through AiChips. Hints are de-duplicated and capped per kind (api/hints.ts). */
 function Hints(props: { m: ChatMsg }) {
-  const all = hintsOf(props.m);
-  const changed = all.flatMap((h) => (h.kind === "entities_changed" ? h.entities : []));
-  const rest = all.filter((h) => h.kind !== "entities_changed");
-  const ids = [...new Set(changed.map((e) => e.entity_id))];
+  const all = answerHints(props.m.tools, props.m.hints ?? []);
+  const chips = chipEntities(all);
+  const cards = all.filter((h): h is AnswerHint => CARD_KINDS.has(h.kind));
+  const rest = all.filter((h) => h.kind !== "entities_changed" && h.kind !== "entities" && !CARD_KINDS.has(h.kind));
   return (
     <>
-      {ids.length > 0 && (
+      {chips.length > 0 && (
         <div class="mt-2 flex flex-wrap gap-1.5">
-          {ids.map((id) => (
-            <DeviceChip entityId={id} name={changed.find((e) => e.entity_id === id)?.name ?? id} />
+          {chips.map((e) => (
+            <DeviceChip entityId={e.entity_id} name={e.name} />
           ))}
         </div>
       )}
+      {cards.length > 0 && <AnswerCards hints={cards} class="mt-2" />}
       {rest.length > 0 && <AiChips hints={rest} class="mt-2" />}
     </>
   );
 }
 
+/** Live chip: name (opens the entity dialog), state and the one control; a quiet note once the entity is gone. */
 function DeviceChip(props: { entityId: string; name: string }) {
   const st = () => entity(props.entityId)();
   return (
-    <span
-      class="answer-chip inline-flex max-w-full items-center gap-2 rounded-full border border-separator bg-surface py-1 ps-3 pe-1.5 text-xs shadow-xs"
-      title={props.entityId}
-    >
-      <span class="truncate font-medium text-foreground">{props.name}</span>
-      <span class="shrink-0 tabular-nums text-muted">{formatState(st())}</span>
-      <DeviceAction entityId={props.entityId} />
-    </span>
+    <>
+      {() =>
+        gone(props.entityId) ? (
+          <span class="inline-flex max-w-full items-center rounded-full border border-dashed border-separator py-1 ps-3 pe-3 text-xs text-muted" title={props.entityId}>
+            <span class="truncate">{t("chat.cards.gone", { name: props.name })}</span>
+          </span>
+        ) : (
+          <span
+            class="answer-chip inline-flex max-w-full items-center gap-2 rounded-full border border-separator bg-surface py-1 ps-3 pe-1.5 text-xs shadow-xs"
+            title={props.entityId}
+          >
+            <button type="button" class="min-w-0 truncate text-start font-medium text-foreground hover:underline" onClick={() => openEntity(props.entityId)}>
+              {props.name}
+            </button>
+            <span class="shrink-0 tabular-nums text-muted">{formatState(st())}</span>
+            <DeviceAction entityId={props.entityId} />
+          </span>
+        )
+      }
+    </>
   );
 }

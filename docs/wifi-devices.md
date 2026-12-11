@@ -1,6 +1,6 @@
 # Wi-Fi lights and plugs
 
-Native local integrations (no cloud at runtime) for popular Wi-Fi brands. Each is added as a config entry (config flow / assistant) with the device host; mDNS-capable brands also show up in the **Discovered** inbox. Broadcast-only protocols (Kasa/Tapo, Yeelight, LIFX, Govee, Miio) offer an explicit **Scan network** action: service `<domain>.scan_network` (callable by the assistant / automations; response `{devices: [{name, host, model, mac, options}]}`) and `POST /api/integrations/{domain}/scan` (admin). One scan per call, never periodic; `options` pre-fill the config flow.
+Native local integrations (no cloud at runtime) for popular Wi-Fi brands. Each is added as a config entry (config flow / assistant) with the device host; mDNS-capable brands also show up in the **Discovered** inbox. Broadcast-only protocols (Kasa/Tapo, Yeelight, LIFX, Govee, WiZ, Miio) offer an explicit **Scan network** action: service `<domain>.scan_network` (callable by the assistant / automations; response `{devices: [{name, host, model, mac, options}]}`) and `POST /api/integrations/{domain}/scan` (admin). One scan per call, never periodic; `options` pre-fill the config flow.
 
 Common behaviour:
 
@@ -34,7 +34,7 @@ Domain `wled` (HA `wled`). Local JSON API (`/json`, `/json/state`, `/presets.jso
 <!-- section:tplink -->
 ## TP-Link Kasa / Tapo
 
-Domain `tplink` (HA `tplink` / python-kasa equivalent). Local only; polled every 10 s.
+Domain `tplink` (HA `tplink` / python-kasa equivalent). Local only; polled every 10 s (hubs 5 s).
 
 **Setup prerequisites**
 - Legacy Kasa (XOR protocol, TCP 9999: HS100/HS103/HS105/HS110/HS200/HS220/HS300/KP115/KP303/KL1xx/KL4xx/LB1xx on older firmware): host only, no credentials.
@@ -46,7 +46,7 @@ Domain `tplink` (HA `tplink` / python-kasa equivalent). Local only; polled every
 - `host`: IP, or `ip:port` = HTTP port for KLAP/AES (then XOR is skipped in auto mode).
 - `username` / `password` (stored as secret, redacted for non-admins).
 - `protocol`: `auto` (default: XOR on 9999 → KLAP `/app/handshake1` on HTTP 80 → AES securePassthrough), `xor`, `klap`, `aes`.
-- `port`: legacy Kasa TCP port (9999). `name`: override device name. `scan_interval`: poll seconds (10).
+- `port`: legacy Kasa TCP port (9999). `name`: override device name. `scan_interval`: poll seconds (10; hubs 5).
 
 **Entities**
 - Plugs / switches (HS1xx, KP1xx, P100/P105/P110/P115, Kasa switches) → `switch` (device name); legacy Kasa plugs also a `… LED` config switch.
@@ -58,9 +58,33 @@ Domain `tplink` (HA `tplink` / python-kasa equivalent). Local only; polled every
 - Device registry: model (+ hw version), firmware, MAC; unique ids `<mac>`, `<mac>_<key>`, sockets `<mac>_child_<nn>`.
 - Commands update state optimistically, then re-poll. KLAP / AES sessions are renewed on expiry or HTTP 403 (device reboot).
 
+**Tapo hubs (H100 / H200 / H500, KH100) and children** (`tplink/hub.rs`)
+- Setup: add the hub like any Tapo device (host + account); children need no setup. Children paired later appear on the next poll; unpaired ones → `unavailable` (kept in the registry; delete from the device page).
+- Detection: `get_device_info` `type` `SMART.*HUB` or model H100/H200/H500/KH100.
+- Each child = own registry device (`tplink_<device_id>`, model + hw, firmware, `via_device` = hub). Unique ids `<hub mac>_hc_<device_id>_<what>`.
+- Poll (every 5 s): one `multipleRequest` = `get_device_info` + `get_child_device_list` page 0 (+ alarm tones on first poll, `get_latest_firmware` every 6 h, `get_fw_download_state` while installing); further pages via `start_index` only when more children than one page. No per-child state queries.
+- Child commands: `control_child {device_id, requestData: {method: multipleRequest, params: {requests: [set_device_info …]}}}`; nested error codes checked.
+- Buttons: `get_trigger_logs` (page 5) per online button every 1.5 s (`min(1.5 s, scan_interval)`), only while a button is paired. First look remembers the newest log id (no replay); new entries fire in log-id order, once; log reset (ids restart) re-anchors.
+
+| Device | Entities |
+|---|---|
+| Hub | `siren` (`available_tones` from `get_support_alarm_type_list`; `tone`, `volume_level` → mute/low/normal/high, `duration` s → `play_alarm`; off → `stop_alarm`); `update` firmware (below) |
+| T100 motion | `binary_sensor` motion (`detected`) |
+| T110 contact | `binary_sensor` door (`open`) |
+| T300 water leak | `binary_sensor` moisture (`in_alarm` / `water_leak_status == water_leak`; attr `water_leak_status`) |
+| T310 / T315 | `sensor` temperature (°C/°F per `temp_unit`), humidity; T315 e-ink: no extra entities |
+| S200B / S200D | `event` button: `single_click`, `double_click`, `rotate_left`, `rotate_right` (attr `rotate_deg`); device triggers via the `event` domain |
+| KE100 TRV | `climate` heat/off: `temperature` (`target_temp`, 0.5 step, clamped to `min/max_control_temp`, 5–30), `current_temperature`, `hvac_action` heating/idle/off (`trv_states`), `battery`; off = `frost_protection_on`; `set_temperature` also switches back to heat. `switch` child lock (config). Heating mapping offers it as `trv` (by device model) |
+| S210 / S220 (hub children), other `device_on` children | `switch` |
+| All children | `binary_sensor` battery low (`at_low_battery`), `sensor` battery % (when reported), signal strength (dBm), signal level — diagnostic; hub `status: offline` → all child entities `unavailable` |
+
+- Hub firmware: `update.<hub>_firmware` — latest from `get_latest_firmware` (`need_to_upgrade`, `fw_ver`, `release_note` → release summary); `update.install` → `fw_download`, progress from `get_fw_download_state.download_progress`; done when the version changes (20 min cap). Skip / clear-skipped per docs/firmware-updates.md.
+- Child firmware: version on the device only (no child update entity).
+
 **Not supported**
 - Light effects / scenes (Kasa `lighting_effect`, Tapo `dynamic_light_effect`), schedules, timers, Tapo LED indicator, energy sensors on P304M sockets.
-- Cameras (C1xx/C2xx), hubs and their sensors (H100/H200, T-series), robot vacuums, Deco/routers.
+- Cameras (C1xx/C2xx, also as H200/H500 children: diagnostics only), robot vacuums, Deco/routers.
+- Hub children: child firmware updates, S220 second gang (one switch only), T315 e-ink settings, temperature/humidity history (`get_temperature_records`), KE100 calibration / window-open detection / schedules, hub alarm configuration (`set_alarm_configure`), button events while the hub is offline.
 
 **Scan network**: one-shot UDP broadcast — XOR-encrypted `get_sysinfo` to port 9999 (legacy Kasa: name, model, MAC) and the TDP probe to port 20002 (newer Kasa / Tapo: model, MAC, encryption type KLAP/AES, HTTP port). Results prefill `host`, `protocol`, `model`, `mac`; enter credentials for KLAP/AES devices. ~3 s; never periodic, no mDNS.
 <!-- /section:tplink -->
@@ -178,6 +202,13 @@ Domain `govee_light_local` (HA `govee_light_local` equivalent). Local JSON-over-
 **Not supported**: scenes / DIY / music modes (`ptReal`), segments, effects, transitions.
 
 <!-- /section:govee_light_local -->
+
+<!-- section:wiz -->
+## WiZ
+
+Domain `wiz` (HA `wiz`). Bulbs, strips, plugs (power meter) and fans over UDP 38899 + `syncPilot` pushes to hub UDP 38900; config flow by IP or broadcast search. Details: [wiz.md](wiz.md).
+
+<!-- /section:wiz -->
 
 <!-- section:xiaomi_miio -->
 ## Xiaomi Miio

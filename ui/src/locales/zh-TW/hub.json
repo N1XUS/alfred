@@ -875,5 +875,17 @@
   "flows.jellyfin.pick_user_hint": "已連線到 {server}。請選擇 Alfred 瀏覽和播放其媒體庫的使用者。",
   "flows.jellyfin.pick_user_missing": "請選擇伺服器上的一個使用者",
   "flows.field.user": "使用者",
+  "flows.wiz.user": "輸入 WiZ 燈泡、插座或風扇的 IP 位址，或留空以在網路中搜尋。請在路由器中為裝置指派固定 IP 位址。",
+  "flows.wiz.host_invalid": "請輸入裝置的 IP 位址",
+  "flows.wiz.unreachable": "{host} 上沒有 WiZ 裝置回應：{error}",
+  "flows.wiz.already_configured": "{host} 上的 WiZ 裝置已經設定好了。",
+  "flows.wiz.none_found": "找不到新的 WiZ 裝置。請確認裝置已通電並已在 WiZ 應用程式中設定，或輸入 IP 位址。",
+  "flows.wiz.pick_device": "裝置",
+  "flows.wiz.pick_device_hint": "找到 WiZ 裝置：{n} 個。請選擇要新增的裝置。",
+  "flows.wiz.pick_missing": "請從找到的裝置中選擇一個",
+  "integrations.wiz.field.host_hint": "留空以在網路中搜尋。",
+  "integrations.wiz.field.mac": "MAC 位址",
+  "integrations.wiz.field.mac_hint": "設定時自動填入。",
+  "integrations.wiz.field.device": "裝置",
   "notify.oauth_scope.message": "新功能需要此連線尚未取得的權限。請開啟「設定 → 整合」並按下「重新連線」。"
 }
