@@ -1,1 +1,26 @@
-{}
+{
+  "title": "Media",
+  "subtitle": "Răsfoiți foldere locale, servere și playere și redați pe orice difuzor sau ecran.",
+  "choose_player_first": "Alegeți mai întâi un player",
+  "choose_player_hint": "Alegeți o destinație în „Redă pe”.",
+  "playing": "Se redă {title}",
+  "playing_on": "pe {player}",
+  "sources": "Surse media",
+  "player_library": "Biblioteca {player}",
+  "play_on": "Redă pe",
+  "choose_player": "Alegeți un player…",
+  "no_player": "Niciun player nu poate reda media",
+  "browse": "Răsfoiește",
+  "grid_view": "Vizualizare grilă",
+  "list_view": "Vizualizare listă",
+  "reload": "Reîncarcă",
+  "path": "Cale media",
+  "play_all": "Redă tot",
+  "loading": "Se încarcă media…",
+  "empty_title": "Nimic aici",
+  "empty_hint": "Acest folder nu conține media redabilă sau navigabilă.",
+  "play": "Redă",
+  "play_item": "Redă {title}",
+  "not_shown": "{n, plural, one {încă # element neafișat} few {încă # elemente neafișate} other {încă # de elemente neafișate}}",
+  "choose_player_to_play": "Alegeți un player în „Redă pe” pentru a reda media."
+}
