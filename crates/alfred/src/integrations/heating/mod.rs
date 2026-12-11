@@ -9,6 +9,7 @@ pub mod learn;
 pub mod model;
 pub mod planner;
 pub mod runtime;
+pub mod said;
 pub mod services;
 pub mod sim;
 pub mod tariff;

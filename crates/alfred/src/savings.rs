@@ -27,6 +27,8 @@
 //! `GET /api/savings?period=`.
 
 use crate::core::Hub;
+use crate::i18n::Msg;
+use crate::integrations::heating::said::Said;
 use crate::moves::{Amount, Move};
 use anyhow::{anyhow, Result};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
@@ -104,8 +106,33 @@ pub struct Tip {
     /// Estimated saving per month (money), when one can be made.
     pub monthly: Option<f64>,
     pub unit: String,
-    /// `{label, service, data}` (one tap) or `{label, ask}` (a request for Alfred).
+    /// `{label, service, data}` (one tap) or `{label, ask}` (a request for Alfred), with `i18n` of `label` / `ask`.
     pub action: Value,
+    /// `{title, why, params}` (docs/i18n.md); `null` for texts that are not from the catalog (AI tips, learning ideas).
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub i18n: Value,
+}
+
+/// A tip's one-tap / ask action with its texts translatable.
+pub(crate) fn action(label: Said, ask: Option<Said>, call: Option<(&str, Value)>) -> Value {
+    let mut a = json!({"label": label.en});
+    if let Some(q) = &ask {
+        a["ask"] = json!(q.en);
+    }
+    if let Some((service, data)) = call {
+        a["service"] = json!(service);
+        a["data"] = data;
+    }
+    a["i18n"] = match &ask {
+        Some(q) => Said::fields(&[("label", &label), ("ask", q)]),
+        None => label.i18n("label"),
+    };
+    a
+}
+
+/// The "Ask Alfred" button label.
+pub(crate) fn ask_alfred() -> Said {
+    Said::new(Msg::new("energy.tip.ask_alfred"))
 }
 
 fn r2(x: f64) -> f64 {
@@ -220,20 +247,13 @@ fn amounts_text(v: &[Amount]) -> String {
     v.iter().filter(|a| a.value >= 0.005).map(amount_text).collect::<Vec<_>>().join(", ")
 }
 
-fn domain_label(d: &str) -> String {
-    match d {
-        "heating" => "Heating".into(),
-        "ev" => "Car charging".into(),
-        "irrigation" => "Watering".into(),
-        "mower" => "Mowing".into(),
-        o => {
-            let mut c = o.replace('_', " ");
-            if let Some(f) = c.get_mut(..1) {
-                f.make_ascii_uppercase();
-            }
-            c
-        }
+/// "Heating", "Car charging" …; other features by their domain ("Pool pump" from `pool_pump`).
+fn domain_label(d: &str) -> Said {
+    let mut c = d.replace('_', " ");
+    if let Some(f) = c.get_mut(..1) {
+        f.make_ascii_uppercase();
     }
+    Said::new(Msg::new("energy.savings.domain").p("domain", d).p("name", c))
 }
 
 /// The report for the `n` local days ending `today` (inclusive).
@@ -276,9 +296,11 @@ pub fn report(days: &[Day], today: NaiveDate, n: i64, period: &str) -> Value {
     if h_days > 0 {
         let s = (h_base - h_cost).max(0.0);
         let moves = doms.get("heating").map_or(0, |m| m.count);
-        by_domain.push(json!({"domain": "heating", "label": "Heating", "money": r2(s), "saved": [Amount::money(r2(s), h_unit.clone())], "count": moves,
+        let label = domain_label("heating");
+        let text = Said::new(Msg::new("energy.savings.heating_text").p("cost", amount_text(&Amount::money(h_cost, h_unit.clone()))).p("baseline", amount_text(&Amount::money(h_base, h_unit.clone()))));
+        by_domain.push(json!({"domain": "heating", "label": label.en, "money": r2(s), "saved": [Amount::money(r2(s), h_unit.clone())], "count": moves,
             "cost": r2(h_cost), "baseline": r2(h_base), "kwh": r2(h_kwh),
-            "text": format!("Cost {} instead of {} for a plain thermostat", amount_text(&Amount::money(h_cost, h_unit.clone())), amount_text(&Amount::money(h_base, h_unit.clone())))}));
+            "text": text.en, "i18n": Said::fields(&[("label", &label), ("text", &text)])}));
         if s >= 0.005 {
             parts.push(format!("heating {}", amounts_text(&[Amount::money(s, h_unit.clone())])));
         }
@@ -290,10 +312,11 @@ pub fn report(days: &[Day], today: NaiveDate, n: i64, period: &str) -> Value {
         }
         let t = amounts_text(&v);
         let label = domain_label(k);
-        by_domain.push(json!({"domain": k, "label": label, "money": r2(money_of(&v)), "saved": v, "count": m.count,
-            "text": if t.is_empty() { format!("{} smart move{}", m.count, if m.count == 1 { "" } else { "s" }) } else { format!("{t} over {} smart move{}", m.count, if m.count == 1 { "" } else { "s" }) }}));
+        let text = if t.is_empty() { Said::new(Msg::new("energy.savings.moves").p("n", m.count)) } else { Said::new(Msg::new("energy.savings.moves_saved").p("n", m.count).p("amounts", t.clone())) };
+        by_domain.push(json!({"domain": k, "label": label.en, "money": r2(money_of(&v)), "saved": v, "count": m.count,
+            "text": text.en, "i18n": Said::fields(&[("label", &label), ("text", &text)])}));
         if !t.is_empty() {
-            parts.push(format!("{} {t}", label.to_lowercase()));
+            parts.push(format!("{} {t}", label.en.to_lowercase()));
         }
     }
     by_domain.sort_by(|a, b| b["money"].as_f64().unwrap_or(0.0).total_cmp(&a["money"].as_f64().unwrap_or(0.0)));
@@ -308,27 +331,23 @@ pub fn report(days: &[Day], today: NaiveDate, n: i64, period: &str) -> Value {
         })
         .collect();
     let money = money_of(&saved);
-    let span = match period {
-        "week" => "this week",
-        "month" => "in the last 30 days",
-        "year" => "in the last year",
-        _ => "",
-    };
+    // The breakdown by feature (several parts) stays English: the UI lists the features itself.
     let text = if inside.is_empty() {
-        "No savings tracked yet: the report fills in day by day.".to_owned()
+        Said::new(Msg::new("energy.savings.report.none"))
     } else if money < 0.005 && saved.iter().all(|a| a.value < 0.005) {
-        format!("Nothing saved {span} yet.")
+        Said::new(Msg::new("energy.savings.report.nothing").p("period", period))
     } else {
         let head = amounts_text(&saved);
+        let one = Said::new(Msg::new("energy.savings.report.saved").p("amounts", head.clone()).p("period", period));
         if parts.len() > 1 {
-            format!("Saved {head} {span}: {}.", parts.join(", "))
+            Said { en: format!("{}: {}.", one.en.trim_end_matches('.'), parts.join(", ")), ..Default::default() }
         } else {
-            format!("Saved {head} {span}.")
+            one
         }
     };
     json!({
         "period": period, "from": fs, "to": ts, "days_tracked": inside.len(), "tracked_since": days.first().map(|d| d.date.clone()),
-        "money": r2(money), "unit": money_unit, "saved": saved, "text": text, "by_domain": by_domain, "days": series,
+        "money": r2(money), "unit": money_unit, "saved": saved, "text": text.en, "i18n": text.i18n("text"), "by_domain": by_domain, "days": series,
     })
 }
 
@@ -368,18 +387,19 @@ pub fn setpoint_tips(days: &[Day], today: NaiveDate) -> Vec<Tip> {
             continue;
         }
         let money = |x: f64| amounts_text(&[Amount::money(x, unit.clone())]);
+        let title = Said::new(Msg::new("energy.tip.setpoint.title").p("name", name.clone()));
+        let why = Msg::new("energy.tip.setpoint.why").p("name", name.clone()).p("cost", money(cost)).p("target", (target * 10.0).round() / 10.0).p("outdoor", outdoor.round()).p("days", v.len()).p("delta", delta.round());
+        let why = Said::with_en(why, &[("target", json!(format!("{target:.1}"))), ("outdoor", json!(format!("{outdoor:.0}"))), ("delta", json!(format!("{delta:.0}")))]);
+        let ask = Said::new(Msg::new("energy.tip.setpoint.ask").p("name", name.clone()));
         out.push(Tip {
             id: format!("setpoint:{id}"),
             kind: "heating".into(),
-            title: format!("{name} 1° cooler"),
-            why: format!(
-                "{name} cost about {} a day at {target:.1}° with {outdoor:.0}° outside ({} days). Heat loss follows the difference between inside and outside, so 1° less saves about 1/{delta:.0} of it.",
-                money(cost),
-                v.len()
-            ),
+            i18n: Said::fields(&[("title", &title), ("why", &why)]),
+            title: title.en,
+            why: why.en,
             monthly: Some(r2(monthly)),
             unit,
-            action: json!({"label": "Ask Alfred", "ask": format!("Lower the target in {name} by 1°")}),
+            action: action(ask_alfred(), Some(ask), None),
         });
     }
     out.sort_by(|a, b| b.monthly.unwrap_or(0.0).total_cmp(&a.monthly.unwrap_or(0.0)));
@@ -401,16 +421,18 @@ pub fn ev_tip(switch: &str, name: &str, slots: &[crate::integrations::prices::Sl
         return None;
     }
     let monthly = gain * EV_KW * EV_HOURS * EV_CHARGES_PER_MONTH;
+    let title = Said::new(Msg::new("energy.tip.ev.title").p("name", name));
+    let why = Msg::new("energy.tip.ev.why").p("cheap", r2(w)).p("avg", r2(avg)).p("unit", money).p("hours", EV_HOURS).p("charges", EV_CHARGES_PER_MONTH).p("kw", EV_KW);
+    let why = Said::with_en(why, &[("cheap", json!(format!("{w:.2}"))), ("avg", json!(format!("{avg:.2}")))]);
     Some(Tip {
         id: format!("ev:{switch}"),
         kind: "ev".into(),
-        title: format!("Charge the car on {name} in the cheapest hours"),
-        why: format!(
-            "The cheapest 3 hours of the next day cost {w:.2} {money}/kWh against {avg:.2} on average. Estimate: about {EV_CHARGES_PER_MONTH:.0} charges a month of {EV_HOURS:.0} h at {EV_KW:.0} kW."
-        ),
+        i18n: Said::fields(&[("title", &title), ("why", &why)]),
+        title: title.en,
+        why: why.en,
         monthly: Some(r2(monthly)),
         unit: money.to_owned(),
-        action: json!({"label": "Charge smartly", "service": "smart_charge.set", "data": {"switch": switch}}),
+        action: action(Said::new(Msg::new("energy.tip.ev.action")), None, Some(("smart_charge.set", json!({"switch": switch})))),
     })
 }
 
@@ -479,7 +501,8 @@ pub fn rule_tips(hub: &Hub, now: DateTime<Utc>) -> Vec<Tip> {
                 why: s.why.clone(),
                 monthly: None,
                 unit: String::new(),
-                action: json!({"label": "Automate", "service": "learning.accept_suggestion", "data": {"id": s.id}}),
+                action: action(Said::new(Msg::new("energy.tip.automate")), None, Some(("learning.accept_suggestion", json!({"id": s.id})))),
+                i18n: Value::Null,
             });
         }
     }
@@ -492,8 +515,8 @@ pub fn waste_tips(hub: &Hub, now: DateTime<Utc>) -> Vec<Tip> {
     waste::offers(&waste::load(hub), now, hub.core_config().tz())
         .into_iter()
         .map(|o| {
-            let (title, why, action) = waste::describe(&o, auto_away);
-            Tip { id: o.id.clone(), kind: "waste".into(), title, why, monthly: Some(o.monthly), unit: o.unit.clone(), action }
+            let (title, why, action) = waste::describe_said(&o, auto_away);
+            Tip { id: o.id.clone(), kind: "waste".into(), i18n: Said::fields(&[("title", &title), ("why", &why)]), title: title.en, why: why.en, monthly: Some(o.monthly), unit: o.unit.clone(), action }
         })
         .collect()
 }

@@ -1,5 +1,6 @@
 // Savings report (hub `savings` services): what Alfred saved per week / 30 days / year, and tips.
 import { api } from "./client.ts";
+import type { HubI18n } from "../lib/i18n.ts";
 
 export type SavingsPeriod = "week" | "month" | "year";
 
@@ -18,7 +19,9 @@ export interface SavingsTip {
   monthly: number | null;
   unit: string;
   /** One tap (`service` + `data`) or a request for Alfred (`ask`). */
-  action: { label: string; service?: string; data?: Record<string, unknown>; ask?: string };
+  action: { label: string; service?: string; data?: Record<string, unknown>; ask?: string; i18n?: HubI18n | null };
+  /** Message keys of `title` / `why` (built-in tips). */
+  i18n?: HubI18n | null;
 }
 
 export interface SavingsReport {
@@ -31,7 +34,8 @@ export interface SavingsReport {
   unit: string;
   saved: SavedAmount[];
   text: string;
-  by_domain: { domain: string; label: string; money: number; saved: SavedAmount[]; count: number; text: string }[];
+  i18n?: HubI18n | null;
+  by_domain: { domain: string; label: string; money: number; saved: SavedAmount[]; count: number; text: string; i18n?: HubI18n | null }[];
   days: { date: string; money: number; has_data: boolean }[];
   tips: SavingsTip[];
   tips_monthly: number;
@@ -46,8 +50,8 @@ interface WasteSummary {
   money: number;
   unit: string;
   count: number;
-  by_kind: { kind: string; label: string; kwh: number; money: number; count: number }[];
-  recent: { kind: string; label: string; name: string; start: string; end: string; kwh: number; money: number; estimated: boolean; ongoing: boolean }[];
+  by_kind: { kind: string; label: string; kwh: number; money: number; count: number; i18n?: HubI18n | null }[];
+  recent: { kind: string; label: string; i18n?: HubI18n | null; name: string; start: string; end: string; kwh: number; money: number; estimated: boolean; ongoing: boolean }[];
 }
 
 export async function getSavings(period: SavingsPeriod): Promise<SavingsReport> {

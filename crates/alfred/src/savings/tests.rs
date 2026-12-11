@@ -100,7 +100,15 @@ fn smart_charging_tip_prices_the_cheapest_hours_against_the_daily_average() {
     let t = ev_tip("switch.garage_charging", "Garage", &slots, "€", now).unwrap();
     // average 0.275, window 0.10 → 0.175 × 11 kW × 3 h × 20
     assert_eq!(t.monthly, Some(115.5));
-    assert_eq!(t.action, json!({"label": "Charge smartly", "service": "smart_charge.set", "data": {"switch": "switch.garage_charging"}}));
+    assert_eq!(t.action, json!({"label": "Charge smartly", "service": "smart_charge.set", "data": {"switch": "switch.garage_charging"}, "i18n": {"label": "energy.tip.ev.action"}}));
+    // English unchanged; the UI gets the message keys + params.
+    assert_eq!(t.title, "Charge the car on Garage in the cheapest hours");
+    assert_eq!(t.why, "The cheapest 3 hours of the next day cost 0.10 €/kWh against 0.27 on average. Estimate: about 20 charges a month of 3 h at 11 kW.");
+    assert_eq!(t.i18n["title"], "energy.tip.ev.title");
+    assert_eq!(t.i18n["why"], "energy.tip.ev.why");
+    assert_eq!(t.i18n["params"]["name"], "Garage");
+    assert_eq!(t.i18n["params"]["cheap"], json!(0.1));
+    assert_eq!(t.i18n["params"]["hours"], json!(3.0));
     let flat: Vec<Slot> = slots.iter().map(|s| Slot { value: 0.3, ..s.clone() }).collect();
     assert!(ev_tip("switch.garage_charging", "Garage", &flat, "€", now).is_none());
 }
@@ -198,7 +206,11 @@ async fn ai_tips_come_from_a_data_summary_and_join_the_report() {
     let rep = call(&h, DOMAIN, "report", json!({})).await.unwrap().response;
     let tips: Vec<&str> = rep["tips"].as_array().unwrap().iter().map(|t| t["kind"].as_str().unwrap()).collect();
     assert_eq!(tips, ["ai", "heating"]);
-    assert_eq!(rep["tips"][0]["action"], json!({"label": "Ask Alfred", "ask": "Turn the dehumidifier off at night"}));
+    assert_eq!(rep["tips"][0]["action"], json!({"label": "Ask Alfred", "ask": "Turn the dehumidifier off at night", "i18n": {"label": "energy.tip.ask_alfred"}}));
+    // AI texts stay as written; the built-in tip carries its message keys.
+    assert!(rep["tips"][0].get("i18n").is_none());
+    assert_eq!(rep["tips"][1]["i18n"]["title"], "energy.tip.setpoint.title");
+    assert_eq!(rep["tips"][1]["action"]["i18n"]["ask"], "energy.tip.setpoint.ask");
     assert!(rep["ai"]["at"].is_string());
     let id = rep["tips"][0]["id"].as_str().unwrap().to_owned();
     call(&h, DOMAIN, "dismiss_tip", json!({"id": id})).await.unwrap();

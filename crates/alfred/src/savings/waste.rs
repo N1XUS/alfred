@@ -22,6 +22,8 @@
 //! "sleeping" = the learned house state is `sleeping`.
 
 use crate::core::Hub;
+use crate::i18n::Msg;
+use crate::integrations::heating::said::Said;
 use anyhow::{anyhow, bail, Result};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
@@ -161,42 +163,55 @@ pub fn offers(l: &Ledger, now: DateTime<Utc>, tz: chrono_tz::Tz) -> Vec<Offer> {
     out
 }
 
-/// Title, explanation and one-tap action of an offer.
+/// Title, explanation and one-tap action of an offer (English).
 pub fn describe(o: &Offer, heating_auto_away: Option<bool>) -> (String, String, Value) {
-    let lost = format!("{} on {} of the last 14 days ({:.1} h, {:.1} kWh, {}{:.2})", what(&o.kind), o.days, o.hours, o.kwh, o.unit, o.money);
-    let rule = json!({"label": "Add rule", "service": "savings.add_rule", "data": {"id": o.id}});
-    match o.kind.as_str() {
-        "away_device" => (format!("Switch {} off when everyone leaves", o.name), format!("{} {lost}.", o.name), rule),
-        "away_light" => (format!("Turn {} off when everyone leaves", o.name), format!("{} {lost}.", o.name), rule),
-        "night_light" => (format!("Turn {} off when the house goes to sleep", o.name), format!("{} {lost}.", o.name), rule),
-        "away_heat" => {
-            let action = match heating_auto_away {
-                Some(false) => json!({"label": "Turn on away mode", "service": "heating.set_automation_enabled", "data": {"id": "auto_away", "enabled": true}}),
-                _ => json!({"label": "Ask Alfred", "ask": "Heating keeps comfort temperatures while nobody is home. Set it up to switch to away when everyone leaves."}),
-            };
-            ("Lower the heating when nobody is home".into(), format!("Rooms were heated at comfort {lost}."), action)
-        }
-        "window" => (
-            format!("Stop heating {} with the window open", o.name),
-            format!("{} kept heating {lost}.", o.name),
-            json!({"label": "Ask Alfred", "ask": format!("{} keeps heating while its window is open. Check its window sensor and the heating's window detection.", o.name)}),
-        ),
-        _ => (
-            format!("Stop {} heating past its target", o.name),
-            format!("{} kept heating {lost}.", o.name),
-            json!({"label": "Ask Alfred", "ask": format!("{} keeps heating above its comfort band. Find out why (valve, sensor placement, schedule) and fix it.", o.name)}),
-        ),
+    let (title, why, action) = describe_said(o, heating_auto_away);
+    (title.en, why.en, action)
+}
+
+/// [`describe`] with translatable texts (`action` carries its own `i18n`).
+pub fn describe_said(o: &Offer, heating_auto_away: Option<bool>) -> (Said, Said, Value) {
+    let kind = match o.kind.as_str() {
+        k @ ("away_device" | "away_light" | "night_light" | "away_heat" | "window") => k,
+        _ => "overshoot",
+    };
+    let cost = format!("{}{:.2}", o.unit, o.money);
+    let why = Msg::new(why_key(kind)).p("name", o.name.clone()).p("days", o.days).p("hours", o.hours).p("kwh", (o.kwh * 10.0).round() / 10.0).p("cost", cost);
+    let why = Said::with_en(why, &[("hours", json!(format!("{:.1}", o.hours))), ("kwh", json!(format!("{:.1}", o.kwh)))]);
+    let title = Said::new(Msg::new(title_key(kind)).p("name", o.name.clone()));
+    let rule = || super::action(Said::new(Msg::new("energy.tip.add_rule")), None, Some(("savings.add_rule", json!({"id": o.id}))));
+    let ask = |key: &'static str| super::action(super::ask_alfred(), Some(Said::new(Msg::new(key).p("name", o.name.clone()))), None);
+    let action = match kind {
+        "away_device" | "away_light" | "night_light" => rule(),
+        "away_heat" => match heating_auto_away {
+            Some(false) => super::action(Said::new(Msg::new("energy.tip.away_on")), None, Some(("heating.set_automation_enabled", json!({"id": "auto_away", "enabled": true})))),
+            _ => ask("energy.waste.ask.away_heat"),
+        },
+        "window" => ask("energy.waste.ask.window"),
+        _ => ask("energy.waste.ask.overshoot"),
+    };
+    (title, why, action)
+}
+
+fn title_key(kind: &str) -> &'static str {
+    match kind {
+        "away_device" => "energy.waste.title.away_device",
+        "away_light" => "energy.waste.title.away_light",
+        "night_light" => "energy.waste.title.night_light",
+        "away_heat" => "energy.waste.title.away_heat",
+        "window" => "energy.waste.title.window",
+        _ => "energy.waste.title.overshoot",
     }
 }
 
-fn what(kind: &str) -> &'static str {
+fn why_key(kind: &str) -> &'static str {
     match kind {
-        "away_device" => "drew power while nobody was home",
-        "away_light" => "was on while nobody was home",
-        "night_light" => "was on while everyone slept",
-        "away_heat" => "while nobody was home",
-        "window" => "with its window open",
-        _ => "above its comfort band",
+        "away_device" => "energy.waste.why.away_device",
+        "away_light" => "energy.waste.why.away_light",
+        "night_light" => "energy.waste.why.night_light",
+        "away_heat" => "energy.waste.why.away_heat",
+        "window" => "energy.waste.why.window",
+        _ => "energy.waste.why.overshoot",
     }
 }
 
@@ -368,9 +383,14 @@ pub fn summary(l: &Ledger, now: DateTime<Utc>, days: i64) -> Value {
         "money": r2(es.iter().map(|e| e.money).sum()),
         "unit": es.first().map(|e| e.unit.clone()).unwrap_or_else(|| "€".into()),
         "count": es.len(),
-        "by_kind": by_kind.into_iter().map(|(k, (kwh, money, n))| json!({"kind": k, "label": label(k), "kwh": r2(kwh), "money": r2(money), "count": n})).collect::<Vec<_>>(),
-        "recent": recent.iter().take(8).map(|e| json!({"kind": e.kind, "label": label(&e.kind), "name": e.name, "start": e.start, "end": e.end, "kwh": r2(e.kwh), "money": r2(e.money), "estimated": e.estimated, "ongoing": l.open.iter().any(|o| o.kind == e.kind && o.subject == e.subject && o.start == e.start)})).collect::<Vec<_>>(),
+        "by_kind": by_kind.into_iter().map(|(k, (kwh, money, n))| json!({"kind": k, "label": label(k), "i18n": label_i18n(k), "kwh": r2(kwh), "money": r2(money), "count": n})).collect::<Vec<_>>(),
+        "recent": recent.iter().take(8).map(|e| json!({"kind": e.kind, "label": label(&e.kind), "i18n": label_i18n(&e.kind), "name": e.name, "start": e.start, "end": e.end, "kwh": r2(e.kwh), "money": r2(e.money), "estimated": e.estimated, "ongoing": l.open.iter().any(|o| o.kind == e.kind && o.subject == e.subject && o.start == e.start)})).collect::<Vec<_>>(),
     })
+}
+
+/// `i18n` of [`label`] (`hub.energy.waste.kind`, a select on the kind).
+fn label_i18n(kind: &str) -> Value {
+    Said::new(Msg::new("energy.waste.kind").p("kind", kind)).i18n("label")
 }
 
 pub fn label(kind: &str) -> &'static str {
@@ -412,6 +432,26 @@ mod tests {
 
     fn obs(kind: &'static str, subject: &str, watts: f64) -> Obs {
         Obs { kind, subject: subject.into(), name: "Dehumidifier".into(), watts, estimated: false }
+    }
+
+    #[test]
+    fn offer_texts_keep_their_english_and_carry_message_keys() {
+        let o = Offer { id: "waste:window:climate.heating_living".into(), kind: "window".into(), subject: "climate.heating_living".into(), name: "Living room".into(), days: 4, hours: 3.25, kwh: 2.04, money: 0.6, unit: "€".into(), monthly: 1.29 };
+        let (title, why, action) = describe(&o, None);
+        assert_eq!(title, "Stop heating Living room with the window open");
+        assert_eq!(why, "Living room kept heating with its window open on 4 of the last 14 days (3.2 h, 2.0 kWh, €0.60).");
+        assert_eq!(action["label"], "Ask Alfred");
+        assert_eq!(action["i18n"]["label"], "energy.tip.ask_alfred");
+        assert_eq!(action["i18n"]["ask"], "energy.waste.ask.window");
+        let (t, w, _) = describe_said(&o, None);
+        assert_eq!(t.i18n("title"), json!({"title": "energy.waste.title.window", "params": {"name": "Living room"}}));
+        assert_eq!(w.key.as_deref(), Some("energy.waste.why.window"));
+        assert_eq!(w.params["days"], json!(4));
+        assert_eq!(w.params["cost"], "€0.60");
+        let away = Offer { kind: "away_heat".into(), ..o };
+        let (_, _, a) = describe_said(&away, Some(false));
+        assert_eq!(a["i18n"], json!({"label": "energy.tip.away_on"}));
+        assert_eq!(label_i18n("night_light"), json!({"label": "energy.waste.kind", "params": {"kind": "night_light"}}));
     }
 
     #[test]

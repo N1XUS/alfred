@@ -10,13 +10,16 @@ import { entity } from "../../api/ws.ts";
 import { COOL, EmitterIcons, HEAT, Pill, QuickChips, Sparkline, stateLabel, stateSurface, stateText, zoneView } from "./parts.tsx";
 import { Tip } from "../Tip.tsx";
 import { formatNumber, money, timeOnly } from "../../lib/format.ts";
-import { t } from "../../lib/i18n.ts";
+import { hubText, t, type HubI18n } from "../../lib/i18n.ts";
 
 /** One-line "why" for a zone: its first status line, else a plan decision about it, else the next change. */
 function zoneWhy(z: ZoneStatus): string {
-  if (z.status_lines.length) return z.status_lines[0];
+  if (z.status_lines.length) {
+    const line: { text: string; i18n?: HubI18n | null } = { text: z.status_lines[0], i18n: z.status_i18n?.[0] };
+    return hubText(line, "text");
+  }
   const d = heating()?.plan?.decisions.find((x) => x.subject === z.id || x.subject === z.name);
-  if (d) return d.text;
+  if (d) return hubText(d, "text");
   return z.next_change ? t("energy.heating.room.next", { temp: fmtTemp(z.next_change.temperature), time: timeOnly(z.next_change.at) }) : "";
 }
 

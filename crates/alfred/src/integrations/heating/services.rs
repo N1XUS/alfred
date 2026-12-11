@@ -6,6 +6,8 @@ use super::config::*;
 use super::learn::Learned;
 use super::model::House;
 use super::runtime::{zone_entity, Mode, Runtime, K_SCHEDULE};
+use super::said::Said;
+use crate::i18n::Msg;
 use super::sim::{self, SimOptions};
 use crate::core::climate_schedule::Schedule;
 use crate::core::{Hub, ServiceCall};
@@ -746,15 +748,19 @@ pub fn register(ctx: &mut SetupCtx, rt: &Arc<Runtime>) {
 pub fn automations(rt: &Runtime) -> Vec<Value> {
     let cfg = rt.config();
     let disabled = rt.live.lock().persist.disabled.clone();
-    let item = |id: &str, name: &str, plain: String| json!({"id": id, "name": name, "enabled": !disabled.iter().any(|d| d == id), "plain": plain});
+    let item = |id: &str, name: &'static str, plain: Said| {
+        let name = Said::new(Msg::new(name));
+        json!({"id": id, "name": name.en, "enabled": !disabled.iter().any(|d| d == id), "plain": plain.en, "i18n": Said::fields(&[("name", &name), ("plain", &plain)])})
+    };
     let zones: Vec<&str> = cfg.zones.iter().map(|z| z.name.as_str()).collect();
+    let say = |key: &'static str| Msg::new(key);
     json!([
-        item("house_planner", "House planner", format!("Every {} min, plan the next {} h of {} at the lowest cost that keeps every room in its comfort band.", cfg.replan_min, cfg.horizon_h, zones.join(", "))),
-        item("auto_away", "Away when everyone leaves", if cfg.presence.is_empty() { "Add presence entities to use this.".into() } else { format!("When nobody is home for {} min, hold eco temperatures; pre-heat when someone is within {} km.", cfg.away_delay_min, cfg.anticipate_km) }),
-        item("window_detection", "Pause on open window", format!("Contacts (after {} s), TRV window flags, or a {}° drop in {} min pause the room's heating for {} min.", cfg.zones.first().map(|z| z.window_delay_s).unwrap_or(30.0), cfg.window_drop_c, cfg.window_drop_min, cfg.window_hold_min)),
-        item("door_holdoff", "Door hold-off", format!("After an entrance door opens, radiators wait {} min after it closes before topping up, so short openings don't waste heat.", cfg.door_holdoff_min)),
-        item("valve_exercise", "Weekly valve exercise", format!("Every {} at {} open each TRV for 5 minutes to keep valves from seizing.", cfg.exercise_day, cfg.exercise_time)),
-        item("learning", "Learn the house", "Learn heat loss, emitter speed and power, and sensor bias from measurements every 10 minutes.".into()),
+        item("house_planner", "heating.automation.house_planner.name", Said::new(say("heating.automation.house_planner.plain").p("every", cfg.replan_min).p("hours", cfg.horizon_h).p("zones", zones.join(", ")))),
+        item("auto_away", "heating.automation.auto_away.name", if cfg.presence.is_empty() { Said::new(say("heating.automation.auto_away.no_presence")) } else { Said::new(say("heating.automation.auto_away.plain").p("min", cfg.away_delay_min).p("km", cfg.anticipate_km)) }),
+        item("window_detection", "heating.automation.window_detection.name", Said::new(say("heating.automation.window_detection.plain").p("delay", cfg.zones.first().map(|z| z.window_delay_s).unwrap_or(30.0)).p("drop", cfg.window_drop_c).p("min", cfg.window_drop_min).p("hold", cfg.window_hold_min))),
+        item("door_holdoff", "heating.automation.door_holdoff.name", Said::new(say("heating.automation.door_holdoff.plain").p("min", cfg.door_holdoff_min))),
+        item("valve_exercise", "heating.automation.valve_exercise.name", Said::with_en(say("heating.automation.valve_exercise.plain").p("day", cfg.exercise_day.clone()).p("time", cfg.exercise_time.clone()), &[("day", json!(cfg.exercise_day))])),
+        item("learning", "heating.automation.learning.name", Said::new(say("heating.automation.learning.plain"))),
     ])
     .as_array()
     .cloned()
@@ -781,16 +787,16 @@ const CLOSED_STATES: &[&str] = &["off", "closed"];
 pub fn take_control_plan(rt: &Runtime, id: &str) -> Result<Value> {
     let cfg = rt.config();
     let note = "Created by taking control of a built-in heating behaviour; the built-in version is turned off.";
-    let mut lost: Vec<String> = vec![];
+    let mut lost: Vec<Said> = vec![];
     let automations = match id {
         "auto_away" => {
             if cfg.presence.is_empty() {
                 bail!("no presence entities are set for heating; add some (heating.set_settings presence) first");
             }
             if cfg.anticipate_arrival && cfg.proximity_entity.is_some() {
-                lost.push(format!("Pre-heating when someone is within {} km of home", cfg.anticipate_km));
+                lost.push(Said::new(Msg::new("heating.take_control.lost.preheat").p("km", cfg.anticipate_km)));
             }
-            lost.push("Presence entities that are unavailable now count as away (built-in: as home)".into());
+            lost.push(Said::new(Msg::new("heating.take_control.lost.unavailable_away")));
             let p = &cfg.presence;
             vec![json!({
                 "alias": "Heating: away when everyone leaves",
@@ -826,11 +832,11 @@ pub fn take_control_plan(rt: &Runtime, id: &str) -> Result<Value> {
             }
             let without: Vec<&str> = cfg.zones.iter().filter(|z| z.windows.is_empty()).map(|z| z.name.as_str()).collect();
             if !without.is_empty() {
-                lost.push(format!("Rooms without a window contact ({}) are no longer paused", without.join(", ")));
+                lost.push(Said::new(Msg::new("heating.take_control.lost.no_contact").p("rooms", without.join(", "))));
             }
-            lost.push("Open-window flags reported by radiator valves".into());
+            lost.push(Said::new(Msg::new("heating.take_control.lost.trv_flags")));
             if cfg.window_temp_drop {
-                lost.push(format!("Pausing when the temperature falls {}° in {} min", cfg.window_drop_c, cfg.window_drop_min));
+                lost.push(Said::new(Msg::new("heating.take_control.lost.temp_drop").p("drop", cfg.window_drop_c).p("min", cfg.window_drop_min)));
             }
             with.iter()
                 .map(|z| {
@@ -880,7 +886,7 @@ pub fn take_control_plan(rt: &Runtime, id: &str) -> Result<Value> {
         }
         _ => bail!("'{id}' can't be turned into automations (convertible: {})", CONVERTIBLE.join(", ")),
     };
-    Ok(json!({ "id": id, "automations": automations, "lost": lost }))
+    Ok(json!({ "id": id, "automations": automations, "lost": lost.iter().map(|l| l.en.clone()).collect::<Vec<_>>(), "lost_i18n": Said::list(&lost) }))
 }
 
 /// Save the automations from [`take_control_plan`] and turn the built-in behaviour off.
@@ -901,5 +907,5 @@ pub fn take_control(rt: &Runtime, engine: &crate::automation::Engine, id: &str) 
         l.need_replan = true;
     }
     rt.save_persist();
-    Ok(json!({ "id": id, "automations": saved, "lost": plan["lost"] }))
+    Ok(json!({ "id": id, "automations": saved, "lost": plan["lost"], "lost_i18n": plan["lost_i18n"] }))
 }

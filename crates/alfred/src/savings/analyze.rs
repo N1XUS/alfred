@@ -67,7 +67,8 @@ pub fn tips(hub: &Hub, unit: &str) -> Vec<Tip> {
             why: t.why,
             monthly: t.monthly,
             unit: unit.to_owned(),
-            action: json!({"label": "Ask Alfred", "ask": t.ask}),
+            action: super::action(super::ask_alfred(), Some(crate::integrations::heating::said::Said { en: t.ask, ..Default::default() }), None),
+            i18n: Value::Null,
         })
         .collect()
 }

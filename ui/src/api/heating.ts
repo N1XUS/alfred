@@ -8,7 +8,7 @@ import { callService } from "./store.ts";
 import { subscribeEvents } from "./ws.ts";
 import type { Dict } from "./types.ts";
 import { formatNumber } from "../lib/format.ts";
-import { t } from "../lib/i18n.ts";
+import { t, type HubI18n } from "../lib/i18n.ts";
 
 export type SystemMode = "home" | "away" | "vacation" | "off";
 export type ZoneState = "heating" | "cooling" | "idle" | "window" | "away" | "off";
@@ -50,8 +50,12 @@ export interface ZoneStatus {
   state: ZoneState;
   window_open: boolean;
   reason: string;
+  /** Message key of `reason` (render with `hubText`). */
+  i18n?: HubI18n | null;
   next_change: { at: string; temperature: number } | null;
   status_lines: string[];
+  /** Message keys of `status_lines`, item by item (`{text, params}`). */
+  status_i18n?: (HubI18n | null)[];
   emitters: EmitterStatus[];
   power_w: number;
   power_measured: boolean;
@@ -98,6 +102,7 @@ export interface DhwStatus {
   /** 0..1 */
   charge_level: number | null;
   reason: string;
+  i18n?: HubI18n | null;
   next_charge: { from: string; to: string; kind: "top_up" | "boost" | "peak" | "legionella" } | null;
   ready_by: string | null;
   legionella_active: boolean;
@@ -127,6 +132,7 @@ interface Decision {
   to: string;
   subject: string;
   text: string;
+  i18n?: HubI18n | null;
   /** Estimated saving of this block against plain thermostats (currency units, ≥ 0). */
   saved: number;
 }
@@ -147,6 +153,8 @@ export interface HeatingStatus {
   mode: SystemMode;
   effective_mode: SystemMode;
   headline: string;
+  /** Message key of `headline`. */
+  i18n?: HubI18n | null;
   price: { current: number; unit: string };
   tariff: { price: number; level: TariffLevel; unit: string };
   power_w: number;
@@ -187,6 +195,8 @@ export interface SmartAutomation {
   enabled: boolean;
   /** What it does, in plain words, with the current settings filled in. */
   plain: string;
+  /** Message keys of `name` / `plain`. */
+  i18n?: HubI18n | null;
   /** "Take control" can turn it into plain automations. */
   convertible?: boolean;
 }
@@ -196,6 +206,8 @@ export interface TakeControlPlan {
   id: string;
   automations: { alias: string; description?: string }[];
   lost: string[];
+  /** Message keys of `lost`, item by item. */
+  lost_i18n?: (HubI18n | null)[];
 }
 
 export const heatingApi = {

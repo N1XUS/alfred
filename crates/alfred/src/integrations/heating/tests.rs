@@ -403,6 +403,13 @@ async fn runtime_window_door_frost_and_boiler() {
     assert_eq!(target(&h, "climate.lr_trv"), 7.0);
     let st = rt.status();
     assert_eq!(st["zones"][0]["state"], "window");
+    // English field unchanged; the UI gets the key + params.
+    assert_eq!(st["zones"][0]["reason"], "Paused: window contact open");
+    assert_eq!(st["zones"][0]["i18n"]["reason"], "heating.zone.window");
+    assert_eq!(st["zones"][0]["i18n"]["params"]["why"], "contact");
+    assert_eq!(st["zones"][0]["status_lines"].as_array().unwrap().len(), st["zones"][0]["status_i18n"].as_array().unwrap().len());
+    assert_eq!(st["zones"][0]["status_i18n"][0]["text"], "heating.zone.learning");
+    assert!(st["i18n"]["headline"].as_str().is_some_and(|k| k.starts_with("heating.")), "{}", st["i18n"]);
     assert_eq!(attr(&h, "climate.heating_living", "window_open"), true);
     h.set_state("binary_sensor.lr_window", "off", Default::default(), Default::default());
     rt.tick(t0 + Duration::minutes(10)).await;
@@ -422,6 +429,9 @@ async fn runtime_window_door_frost_and_boiler() {
     h.set_state("climate.hall_trv", "unavailable", Default::default(), Default::default());
     rt.tick(t0 + Duration::minutes(31)).await;
     assert!(rt.status()["zones"][1]["reason"].as_str().unwrap().contains("frost"), "{}", rt.status()["zones"][1]);
+    let z = &rt.status()["zones"][1];
+    assert_eq!(z["reason"], "Sensors unavailable — frost protection at 7°");
+    assert_eq!(z["i18n"], json!({"reason": "heating.zone.sensors_failed", "params": {"temp": 7.0}}));
 }
 
 #[tokio::test]
@@ -659,6 +669,23 @@ fn each_decision_says_what_it_saved_and_never_more_than_the_plan() {
     for s in &cfg.sources {
         assert!(p.decisions.iter().filter(|d| d.subject == s.name).all(|d| d.saved == 0.0), "run-time summaries claim nothing");
     }
+    // Every why-text is translatable: key + params, times as RFC 3339; the English text keeps house-local "HH:MM".
+    for d in &p.decisions {
+        let key = d.i18n["text"].as_str().unwrap_or_default();
+        assert!(key.starts_with("heating.decision."), "{d:?}");
+        if let Some(from) = d.i18n["params"]["from"].as_str() {
+            let t = chrono::DateTime::parse_from_rfc3339(from).expect("RFC 3339 time param");
+            assert!(d.text.contains(&t.with_timezone(&tz).format("%H:%M").to_string()), "{}", d.text);
+        }
+    }
+    let slab = p.decisions.iter().find(|d| d.i18n["text"] == "heating.decision.slab").expect("a slab charge");
+    assert!(slab.text.contains("charging the slab so"), "{}", slab.text);
+    assert_eq!(slab.i18n["params"]["why"], "cheap");
+    assert_eq!(slab.i18n["params"]["subject"], json!(slab.subject));
+    // The headline is one of the decisions, with its message.
+    let lead = p.decisions.iter().find(|d| d.text == p.headline).expect("headline from a decision");
+    assert_eq!(p.i18n["headline"], lead.i18n["text"]);
+    assert_eq!(p.i18n["params"], lead.i18n["params"]);
 }
 
 #[test]
@@ -666,7 +693,7 @@ fn started_decisions_become_heating_moves() {
     use super::planner::Decision;
     let t0 = Utc::now();
     let iso = |m: i64| (t0 + Duration::minutes(m)).to_rfc3339();
-    let d = |from: i64, to: i64, subject: &str, saved: f64| Decision { from: iso(from), to: iso(to), subject: subject.into(), text: format!("{subject} on"), saved };
+    let d = |from: i64, to: i64, subject: &str, saved: f64| Decision { from: iso(from), to: iso(to), subject: subject.into(), text: format!("{subject} on"), i18n: serde_json::Value::Null, saved };
     let plan = [d(-10, 120, "Floor", 0.2), d(-10, 600, "Heat pump", 0.0), d(30, 90, "Mat", 0.1), d(0, 30, "Mat", 0.0)];
     let moves = runtime::started_moves(&plan, &["Heat pump".to_string()], "€", t0);
     // Started only, no source summary; a block without a saving has no amount.

@@ -306,14 +306,33 @@ pub fn describe(c: &Cyl, p: &DhwPlan, hz: &Horizon, tz: Tz, unit: &str) -> Vec<s
             let (from, to) = (at(j.from), at(j.to));
             let avg = if c.electric { (j.from..j.to).filter_map(|k| hz.price.get(k)).sum::<f64>() / (j.to - j.from).max(1) as f64 } else { hz.gas_price };
             let cheap = c.electric && (j.from..j.to).all(|k| hz.cheap(k));
-            let price = if cheap { format!("cheap tariff, {avg:.2} {unit}") } else { format!("{avg:.2} {unit}") };
-            let why = match j.kind {
-                JobKind::TopUp => format!("below {:.0}°, topping up now", c.min_c),
-                JobKind::Boost => "hot water now".to_string(),
-                JobKind::Peak => format!("ready for the {} peak ({price})", j.ready.map(|r| hm(at(r))).unwrap_or_default()),
-                JobKind::Legionella => format!("weekly legionella cycle to {:.0}° at the cheapest time of the day ({price})", j.target_c),
+            let job = match j.kind {
+                JobKind::TopUp => "top_up",
+                JobKind::Boost => "boost",
+                JobKind::Peak => "peak",
+                JobKind::Legionella => "legionella",
             };
-            super::planner::Decision { from: from.with_timezone(&tz).to_rfc3339(), to: to.with_timezone(&tz).to_rfc3339(), subject: c.name.clone(), text: format!("{}: charging {}–{}, {why}", c.name, hm(from), hm(to)), saved: 0.0 }
+            let peak = j.ready.map(at);
+            let m = crate::i18n::Msg::new("heating.decision.dhw")
+                .p("subject", c.name.clone())
+                .p("from", from.with_timezone(&tz).to_rfc3339())
+                .p("to", to.with_timezone(&tz).to_rfc3339())
+                .p("job", job)
+                .p("min", c.min_c.round())
+                .p("target", j.target_c.round())
+                .p("peak", peak.unwrap_or(to).with_timezone(&tz).to_rfc3339())
+                .p("cheap", if cheap { "yes" } else { "no" })
+                .p("price", (avg * 100.0).round() / 100.0)
+                .p("unit", unit);
+            let en = [
+                ("from", serde_json::json!(hm(from))),
+                ("to", serde_json::json!(hm(to))),
+                ("peak", serde_json::json!(peak.map(hm).unwrap_or_default())),
+                ("price", serde_json::json!(format!("{avg:.2}"))),
+                ("min", serde_json::json!(format!("{:.0}", c.min_c))),
+                ("target", serde_json::json!(format!("{:.0}", j.target_c))),
+            ];
+            super::planner::decision(from.with_timezone(&tz).to_rfc3339(), to.with_timezone(&tz).to_rfc3339(), c.name.clone(), super::said::Said::with_en(m, &en))
         })
         .collect()
 }

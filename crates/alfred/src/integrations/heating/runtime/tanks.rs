@@ -71,7 +71,7 @@ pub struct DhwLive {
     /// The element's thermostat cut while the relay is on (or the estimate reached it).
     pub satisfied: bool,
     pub power_w: f64,
-    pub reason: String,
+    pub reason: Said,
     /// Goal of the running charge (°C).
     pub goal: Option<f64>,
     pub legionella_active: bool,
@@ -395,31 +395,37 @@ impl Runtime {
             }
             let boost_done = boost && reached(target, dl) && (d.element.is_none() || dl.want);
             let max_min = d.max_charge_min.unwrap_or_else(|| (2.0 * c.hours(10.0, c.charged_c.max(c.legionella_c)) * 60.0).max(60.0));
-            let hm = |k: usize| plan.as_ref().and_then(|p| p.start).map(|s| (s + Duration::seconds((k as f64 * p_step(&plan)) as i64)).with_timezone(&tz).format("%H:%M").to_string()).unwrap_or_default();
+            let at = |k: usize| plan.as_ref().and_then(|p| p.start).map(|s| s + Duration::seconds((k as f64 * p_step(&plan)) as i64));
+            let hm = |k: usize| at(k).map(|t| t.with_timezone(&tz).format("%H:%M").to_string()).unwrap_or_default();
+            let iso = |k: usize| at(k).map(|t| t.with_timezone(&tz).to_rfc3339());
+            let say = |key: &'static str| Said::new(Msg::new(key));
             let sensor_missing = d.element.is_none() && t.is_none();
             let too_hot = !dl.estimated && t.is_some_and(|t| t >= d.max_c);
             let paused = dl.watchdog_until.is_some_and(|w| now < w);
             let (mut want, mut reason, mut goal) = if m == DhwMode::Off {
-                (false, "Off".to_string(), target)
+                (false, say("heating.dhw.off"), target)
             } else if paused {
-                (false, "Paused by the charge watchdog".into(), target)
+                (false, say("heating.dhw.watchdog"), target)
             } else if sensor_missing {
-                (false, "Cylinder sensor unavailable: not charging".into(), target)
+                (false, say("heating.dhw.no_sensor"), target)
             } else if too_hot {
-                (false, format!("At its {:.0}° limit", d.max_c), target)
+                (false, Said::new(Msg::new("heating.dhw.at_limit").p("temp", d.max_c.round())), target)
             } else if dl.legionella_active {
-                (true, format!("Weekly legionella cycle to {:.0}°", c.legionella_c), c.legionella_c)
+                (true, Said::new(Msg::new("heating.dhw.legionella").p("temp", c.legionella_c.round())), c.legionella_c)
             } else if boost && !boost_done {
-                (true, "Hot water now".into(), target)
+                (true, say("heating.dhw.boost"), target)
             } else if t.is_some_and(|t| t < d.min_c) {
-                (true, format!("Below {:.0}°: topping up", d.min_c), target)
+                (true, Said::new(Msg::new("heating.dhw.top_up").p("temp", d.min_c.round())), target)
             } else if m == DhwMode::Performance {
                 let w = t.is_some_and(|t| t < target - 5.0) || (dl.want && !reached(target, dl));
-                (w, "Performance: kept hot".into(), target)
+                (w, say("heating.dhw.performance"), target)
             } else if slot && mode != Mode::Vacation {
                 let why = match job.as_ref() {
-                    Some(j) if j.kind == JobKind::Peak => format!("Charging until {}, ready for the {} peak", hm(j.to), j.ready.map(hm).unwrap_or_default()),
-                    _ => "Charging (planned)".into(),
+                    Some(j) if j.kind == JobKind::Peak => {
+                        let m = Msg::new("heating.dhw.peak").p("to", iso(j.to)).p("peak", j.ready.and_then(iso).or_else(|| iso(j.to)));
+                        Said::with_en(m, &[("to", json!(hm(j.to))), ("peak", json!(j.ready.map(hm).unwrap_or_default()))])
+                    }
+                    _ => say("heating.dhw.planned"),
                 };
                 (true, why, target)
             } else {
@@ -427,12 +433,12 @@ impl Runtime {
                     let k0 = p.start.map(|s| ((now - s).num_seconds() as f64 / p_step(&plan)).floor().max(0.0) as usize).unwrap_or(0);
                     x.jobs.iter().find(|j| j.from > k0).map(|j| j.from)
                 });
-                (false, next.map_or_else(|| "Ready".to_string(), |k| format!("Ready; next charge {}", hm(k))), target)
+                (false, next.map_or_else(|| say("heating.dhw.ready"), |k| Said::with_en(Msg::new("heating.dhw.ready_next").p("at", iso(k)), &[("at", json!(hm(k)))])), target)
             };
             // A coil charge ends at its goal; an element heater's thermostat ends it on its own.
             if want && d.element.is_none() && reached(goal, dl) {
                 want = false;
-                reason = format!("Charged to {:.0}°", t.unwrap_or(goal));
+                reason = Said::new(Msg::new("heating.dhw.charged").p("temp", t.unwrap_or(goal).round()));
             }
             let safety = m == DhwMode::Off || paused || sensor_missing || too_hot;
             if want != dl.want && !safety && dl.changed_at.is_some_and(|x| now - x < Duration::minutes(MIN_TOGGLE_MIN)) {
@@ -445,8 +451,8 @@ impl Runtime {
                     dl.watchdog_until = Some(now + Duration::minutes(WATCHDOG_PAUSE_MIN));
                     dl.heat_since = None;
                     want = false;
-                    reason = "Paused by the charge watchdog".into();
-                    notes.push(format!("{} heated for {:.0} min without reaching its temperature; paused it for an hour. Check the sensor, relay and element.", d.name, max_min));
+                    reason = say("heating.dhw.watchdog");
+                    notes.push(Msg::new("heating.notify.dhw_watchdog.message").p("name", d.name.clone()).p("min", max_min.round()));
                 }
             } else {
                 dl.heat_since = None;
@@ -472,7 +478,7 @@ impl Runtime {
             self.save_persist();
         }
         for n in notes {
-            self.hub.notify("Hot water watchdog", &n);
+            self.hub.notify_msg(Msg::new("heating.notify.dhw_watchdog.title"), n);
         }
     }
 
@@ -643,7 +649,7 @@ impl Runtime {
                     "target": r1(target), "min": d.min_c, "max": d.max_c, "volume_l": d.volume_l,
                     "heat_source": if d.element.is_some() { "element" } else { "boiler" },
                     "mode": m.as_str(), "state": state, "charging": x.want, "heating": x.heating, "charge_level": level,
-                    "reason": x.reason, "next_charge": next, "ready_by": ready, "legionella_active": x.legionella_active,
+                    "reason": x.reason.en, "i18n": x.reason.i18n("reason"), "next_charge": next, "ready_by": ready, "legionella_active": x.legionella_active,
                     "legionella_done": l.persist.legionella_done.get(&d.id).map(|t| t.to_rfc3339()),
                     "peaks": dhw::peak_times(d, learned.dhw.get(&d.id)).1,
                     "power_w": x.power_w.round(), "today_kwh": r2(l.today.dhw_kwh.get(&d.id).copied().unwrap_or(0.0)),
