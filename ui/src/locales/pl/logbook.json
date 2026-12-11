@@ -1,1 +1,27 @@
-{}
+{
+  "title": "Dziennik i historia",
+  "subtitle": "Co zmieniło się w domu i jak zmieniały się wartości.",
+  "tabs_label": "Dziennik lub historia",
+  "tab.logbook": "Dziennik",
+  "tab.history": "Historia",
+  "prev_day": "Poprzedni dzień",
+  "next_day": "Następny dzień",
+  "day": "Dzień",
+  "entity_optional": "Encja (opcjonalnie)",
+  "all_entities": "Wszystkie encje",
+  "clear_filter": "Wyczyść filtr",
+  "loading": "Ładowanie dziennika…",
+  "empty_title": "Brak wpisów",
+  "empty_hint": "Brak zdarzeń dla tego dnia i filtra.",
+  "by_user": "przez użytkownika",
+  "history.add_entity": "Dodaj encję",
+  "history.range": "Zakres",
+  "history.range_h": "{n} godz.",
+  "history.range_d": "{n} d",
+  "history.range_y": "{n} r.",
+  "history.empty_title": "Wybierz encje do wykresu",
+  "history.empty_hint": "Dodaj powyżej jedną lub więcej encji, aby zobaczyć ich historię.",
+  "history.remove": "Usuń",
+  "history.remove_entity": "Usuń {id}",
+  "history.stats_hint": "Statystyki długoterminowe na {period, select, hour {godzinę} day {dzień} other {tydzień}}: linie przerywane pokazują minimum i maksimum, linia ciągła średnią (sumy pokazują zmianę na {period, select, hour {godzinę} day {dzień} other {tydzień}})."
+}

@@ -1,1 +1,26 @@
-{}
+{
+  "title": "Multimedia",
+  "subtitle": "Przeglądaj lokalne foldery, serwery i odtwarzacze i odtwarzaj na dowolnym głośniku lub ekranie.",
+  "choose_player_first": "Najpierw wybierz odtwarzacz",
+  "choose_player_hint": "Wybierz cel w polu „Odtwarzaj na”.",
+  "playing": "Odtwarzanie: {title}",
+  "playing_on": "na {player}",
+  "sources": "Źródła multimediów",
+  "player_library": "Biblioteka: {player}",
+  "play_on": "Odtwarzaj na",
+  "choose_player": "Wybierz odtwarzacz…",
+  "no_player": "Żaden odtwarzacz nie może odtwarzać multimediów",
+  "browse": "Przeglądaj",
+  "grid_view": "Widok siatki",
+  "list_view": "Widok listy",
+  "reload": "Odśwież",
+  "path": "Ścieżka multimediów",
+  "play_all": "Odtwórz wszystko",
+  "loading": "Ładowanie multimediów…",
+  "empty_title": "Nic tu nie ma",
+  "empty_hint": "Ten folder nie zawiera multimediów do odtworzenia ani przeglądania.",
+  "play": "Odtwórz",
+  "play_item": "Odtwórz {title}",
+  "not_shown": "{n, plural, one {# element nie jest wyświetlany} few {# elementy nie są wyświetlane} many {# elementów nie jest wyświetlanych} other {# elementu nie wyświetlono}}",
+  "choose_player_to_play": "Wybierz odtwarzacz w polu „Odtwarzaj na”, aby odtworzyć multimedia."
+}
