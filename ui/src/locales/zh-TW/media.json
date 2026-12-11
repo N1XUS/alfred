@@ -1,1 +1,26 @@
-{}
+{
+  "title": "媒體",
+  "subtitle": "瀏覽本機資料夾、伺服器和播放器，並在任何喇叭或螢幕上播放。",
+  "choose_player_first": "請先選擇播放器",
+  "choose_player_hint": "在「播放到」中選擇目標。",
+  "playing": "正在播放 {title}",
+  "playing_on": "於 {player}",
+  "sources": "媒體來源",
+  "player_library": "{player} 媒體櫃",
+  "play_on": "播放到",
+  "choose_player": "選擇播放器…",
+  "no_player": "沒有可播放媒體的播放器",
+  "browse": "瀏覽",
+  "grid_view": "格狀檢視",
+  "list_view": "清單檢視",
+  "reload": "重新載入",
+  "path": "媒體路徑",
+  "play_all": "全部播放",
+  "loading": "正在載入媒體…",
+  "empty_title": "這裡沒有內容",
+  "empty_hint": "此資料夾中沒有可播放或可瀏覽的媒體。",
+  "play": "播放",
+  "play_item": "播放 {title}",
+  "not_shown": "{n, plural, other {還有 # 個項目未顯示}}",
+  "choose_player_to_play": "在「播放到」中選擇播放器以播放媒體。"
+}
