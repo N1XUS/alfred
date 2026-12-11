@@ -843,7 +843,7 @@ impl Engine {
             if let Some(s) = self.hub.states.get(e) {
                 let mut v = Map::new();
                 v.insert("state".into(), json!(s.state));
-                for k in ["brightness", "color_temp_kelvin", "rgb_color", "percentage", "current_position", "temperature", "hvac_mode", "volume_level"] {
+                for k in ["brightness", "color_temp_kelvin", "rgb_color", "percentage", "current_position", "temperature", "hvac_mode", "volume_level", "gradient", "gradient_mode"] {
                     if let Some(a) = s.attributes.get(k) {
                         v.insert(k.into(), a.clone());
                     }
@@ -939,6 +939,10 @@ pub async fn apply_scene_states(hub: &Arc<Hub>, entities: &Map<String, Value>, c
                 ("input_text", v) => Some(("set_value", Map::from_iter([("value".to_owned(), json!(v))]))),
                 ("media_player", "playing") => Some(("media_play", data.clone())),
                 ("media_player", "paused") => Some(("media_pause", Map::new())),
+                ("light", "on") if gradient_capable(&hub, eid) && data.get("gradient").and_then(Value::as_array).is_some_and(|g| g.len() >= 2) => {
+                    apply_gradient_scene(&hub, eid, data, ctx).await;
+                    return;
+                }
                 (_, "on") => {
                     data.retain(|k, _| matches!(k.as_str(), "brightness" | "color_temp_kelvin" | "rgb_color" | "percentage" | "brightness_pct" | "transition" | "effect"));
                     Some(("turn_on", data))
@@ -954,6 +958,33 @@ pub async fn apply_scene_states(hub: &Arc<Hub>, entities: &Map<String, Value>, c
         }
     });
     futures::future::join_all(futs).await;
+}
+
+/// Light that can show a gradient (Hue gradient strips: `gradient_points_capable` ≥ 2
+/// and the `hue.set_gradient` service). Other lights ignore a scene's `gradient`.
+fn gradient_capable(hub: &Hub, eid: &str) -> bool {
+    hub.services.has("hue", "set_gradient") && hub.states.get(eid).and_then(|s| s.attributes.get("gradient_points_capable").and_then(Value::as_u64)).is_some_and(|n| n >= 2)
+}
+
+/// A scene's gradient light: `light.turn_on` (brightness, transition; no single
+/// colour, which the gradient replaces), then `hue.set_gradient` with its colours
+/// (trimmed to what the light can show) and mode.
+async fn apply_gradient_scene(hub: &Arc<Hub>, eid: &str, mut data: Map<String, Value>, ctx: Context) {
+    let mut colors = data.remove("gradient").and_then(|g| g.as_array().cloned()).unwrap_or_default();
+    let cap = hub.states.get(eid).and_then(|s| s.attributes.get("gradient_points_capable").and_then(Value::as_u64)).unwrap_or(0) as usize;
+    colors.truncate(cap.max(2));
+    let mode = data.remove("gradient_mode").filter(Value::is_string);
+    data.retain(|k, _| matches!(k.as_str(), "brightness" | "brightness_pct" | "transition"));
+    if let Err(e) = hub.call_service("light", "turn_on", Target::entities([eid.to_owned()]), data, ctx.clone()).await {
+        tracing::warn!("scene: {eid} → turn_on: {e:#}");
+    }
+    let mut d = Map::from_iter([("colors".to_owned(), Value::Array(colors))]);
+    if let Some(m) = mode {
+        d.insert("mode".into(), m);
+    }
+    if let Err(e) = hub.call_service("hue", "set_gradient", Target::entities([eid.to_owned()]), d, ctx).await {
+        tracing::warn!("scene: {eid} → hue.set_gradient: {e:#}");
+    }
 }
 
 /// A scene's playing media player with `media_content_id`: source (e.g. the

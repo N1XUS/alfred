@@ -35,12 +35,17 @@ fn bulb_types_from_module_names() {
     let c = t.caps();
     assert_eq!(c.modes, vec!["color_temp", "rgb"]);
     assert!(c.effects.contains(&"Rhythm".to_owned()));
+    // No local gradient API: multi-colour scenes stand in for it (RGB only, all in effect_list).
+    let multi = t.multicolor_effects();
+    assert_eq!((multi.len(), multi[0], multi[15]), (16, "Ocean", "Halloween"));
+    assert!(multi.iter().all(|m| c.effects.iter().any(|e| e == m)) && !multi.contains(&"Warm White"));
     // Old firmware: no getModelConfig → getUserConfig ranges; nothing → defaults.
     let tw = bulb_type(&json!({"moduleName": "ESP56_SHTW3_01"}), None, Some(&json!({"extRange": [2700, 6500], "whiteRange": [2700, 6500]})));
     assert_eq!((tw.class, tw.min_kelvin, tw.max_kelvin), (Class::Tw, 2700, 6500));
     assert_eq!(tw.caps().modes, vec!["color_temp"]);
     assert_eq!(tw.scenes().len(), 14);
     assert!(!tw.caps().effects.contains(&"Ocean".to_owned()));
+    assert!(tw.multicolor_effects().is_empty());
     let dw = bulb_type(&json!({"moduleName": "ESP03_SHDW1_01"}), None, None);
     assert_eq!((dw.caps().modes, dw.scenes().len(), dw.min_kelvin), (vec!["brightness"], 8, 2700));
     let rgb_default = bulb_type(&json!({"moduleName": "ESP01_SHRGB_03"}), None, None);
@@ -260,6 +265,7 @@ async fn rgb_bulb_setup_commands_push_and_retry() {
     assert_eq!((lights[0].state.as_str(), a["color_temp_kelvin"].as_u64(), a["min_color_temp_kelvin"].as_u64(), a["max_color_temp_kelvin"].as_u64()), ("on", Some(3000), Some(2200), Some(6500)));
     assert_eq!(a["supported_color_modes"], json!(["color_temp", "rgb"]));
     assert_eq!(a["effect_list"].as_array().unwrap().len(), 33);
+    assert_eq!(a["multicolor_effects"].as_array().unwrap().len(), 16);
     let speed = h.states.domain("number");
     assert_eq!(speed.len(), 1);
     assert_eq!((speed[0].attributes["min"].as_u64(), speed[0].attributes["max"].as_u64()), (Some(10), Some(200)));

@@ -269,7 +269,12 @@ impl Dev {
         let p = self.pilot.lock().clone();
         let onoff = |b: bool| if b { "on" } else { "off" };
         if self.t.class.is_light() {
-            set_keep_name(&self.hub, &self.ids.main, onoff(p.on), light_attrs(&self.t.caps(), &p.light_state(&self.t)), &self.name);
+            let mut a = light_attrs(&self.t.caps(), &p.light_state(&self.t));
+            let multi = self.t.multicolor_effects();
+            if !multi.is_empty() {
+                a.insert("multicolor_effects".into(), json!(multi));
+            }
+            set_keep_name(&self.hub, &self.ids.main, onoff(p.on), a, &self.name);
         } else {
             let a: Attributes = json!({"device_class": "outlet"}).as_object().cloned().unwrap_or_default();
             set_keep_name(&self.hub, &self.ids.main, onoff(p.on), a, &self.name);

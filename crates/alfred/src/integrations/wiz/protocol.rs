@@ -144,7 +144,21 @@ impl BulbType {
         };
         SCENES.iter().filter(|(id, _)| ids.contains(id)).copied().collect()
     }
+
+    /// Scenes that show several colours at once (RGB lights only). WiZ has no
+    /// local per-segment / gradient command, so these are what the UI offers
+    /// in place of a gradient picker (`multicolor_effects` attribute).
+    pub fn multicolor_effects(&self) -> Vec<&'static str> {
+        if self.class != Class::Rgb {
+            return vec![];
+        }
+        SCENES.iter().filter(|(id, _)| MULTICOLOR_SCENES.contains(id)).map(|(_, n)| *n).collect()
+    }
 }
+
+/// Multi-colour dynamic scenes (Ocean, Romance, Sunset, Party, Fireplace,
+/// Forest, Pastel Colors, Spring … Halloween).
+const MULTICOLOR_SCENES: [u16; 16] = [1, 2, 3, 4, 5, 7, 8, 20, 21, 22, 23, 24, 25, 26, 27, 28];
 
 /// Built-in scenes (WiZ app names, as pywizlight / HA).
 pub const SCENES: [(u16, &str); 33] = [

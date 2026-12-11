@@ -17,6 +17,7 @@ import { kelvinRange, lightColorField, lightEffects, lightHasBrightness, lightHa
 import { WidgetFrame, WidgetHeader } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
 import { type HS, type RGB, favoritesFrom, hsToRgb, kelvinToRgb, lightCss, lightHs, rgbCss, rgbHex, rgbToHs } from "./color.ts";
+import { GradientSection } from "./Gradient.tsx";
 import { HsWheel } from "./Wheel.tsx";
 import { t } from "../../lib/i18n.ts";
 
@@ -187,6 +188,7 @@ export function LightPanel(props: { entityId: string }) {
         ) : null
       }
       {() => (hasTemp() && (mode() === "white" || !hasColor()) ? <KelvinSlider entityId={props.entityId} /> : null)}
+      <GradientSection entityId={props.entityId} />
       {() =>
         lightEffects(st()).length ? (
           <div class="flex flex-col gap-2">

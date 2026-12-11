@@ -37,6 +37,11 @@ Domain `wiz` (HA `wiz` / pywizlight equivalent). WiZ (Signify / Philips WiZ) bul
 - Commands update state optimistically after `setPilot` success.
 - Cost on a Pi 2: one UDP socket per device + one shared push socket; one tiny datagram per device per 15 s (less with pushes).
 
+## Gradients / multi-colour
+
+- No local per-segment or gradient command: the documented local API (`setPilot` / `getPilot`: `r g b c w`, `temp`, `sceneId`, `speed`, `dimming`, `ratio`; pywizlight / HA) sets one colour per device. WiZ gradient / "pixel" strips do their multi-colour looks via built-in scenes or the cloud app only.
+- Instead: attribute `multicolor_effects` (RGB lights) = multi-colour scenes (Ocean, Romance, Sunset, Party, Fireplace, Forest, Pastel Colors, Spring, Summer, Fall, Deepdive, Jungle, Mojito, Club, Christmas, Halloween); light dialog shows them as "Multi-color scenes" shortcuts where Hue lights get the gradient editor; `light.turn_on` `effect` sets them (assistant guidance mentions it for moods).
+
 ## Not supported
 
 - Firmware updates (fw version shown only), WiZ cloud features (schedules, rooms, groups), transitions / flash.

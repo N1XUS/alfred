@@ -435,7 +435,7 @@ function EditorDialog() {
     if (!draft || editorKind() !== "scenes") return;
     const entities = (draft.entities ?? {}) as Record<string, Dict>;
     const next: Record<string, Dict> = {};
-    const keep = ["brightness", "color_temp_kelvin", "rgb_color", "percentage", "position", "temperature", "hvac_mode", "volume_level"];
+    const keep = ["brightness", "color_temp_kelvin", "rgb_color", "percentage", "position", "temperature", "hvac_mode", "volume_level", "gradient", "gradient_mode"];
     for (const id of Object.keys(entities)) {
       const s = entity(id)();
       if (!s) {

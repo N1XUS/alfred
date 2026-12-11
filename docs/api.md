@@ -105,7 +105,7 @@ Producers (demo, MQTT discovery, ESPHome, Hue, Shelly, Tuya…) describe what an
 
 | Domain | Attributes | `supported_features` bits |
 |---|---|---|
-| light | `supported_color_modes`, `color_mode`, `min_color_temp_kelvin`, `max_color_temp_kelvin`, `effect_list`, `effect`; Hue: `gradient_points_capable`, `dynamics_speed` | EFFECT 4, FLASH 8, TRANSITION 32 |
+| light | `supported_color_modes`, `color_mode`, `min_color_temp_kelvin`, `max_color_temp_kelvin`, `effect_list`, `effect`; Hue: `gradient_points_capable`, `gradient`, `gradient_mode`, `gradient_modes`, `dynamics_speed`; WiZ: `multicolor_effects` | EFFECT 4, FLASH 8, TRANSITION 32 |
 | climate | `hvac_modes`, `hvac_action`, `min_temp`, `max_temp`, `target_temp_step`, `temperature` or `target_temp_low`/`target_temp_high`, `preset_modes`/`preset_mode`, `fan_modes`/`fan_mode`, `swing_modes`/`swing_mode`, `humidity`, `current_humidity`, `min_humidity`/`max_humidity`; `native_schedule: true` if the device runs its own schedule | TARGET_TEMPERATURE 1, TARGET_TEMPERATURE_RANGE 2, TARGET_HUMIDITY 4, FAN_MODE 8, PRESET_MODE 16, SWING_MODE 32, TURN_OFF 128, TURN_ON 256 |
 | fan | `percentage`, `percentage_step`, `preset_modes`/`preset_mode`, `oscillating`, `direction` | SET_SPEED 1, OSCILLATE 2, DIRECTION 4, PRESET_MODE 8, TURN_OFF 16, TURN_ON 32 |
 | cover | `current_position`, `current_tilt_position`, `device_class` | OPEN 1, CLOSE 2, SET_POSITION 4, STOP 8, OPEN_TILT 16, CLOSE_TILT 32, STOP_TILT 64, SET_TILT_POSITION 128 |
@@ -300,7 +300,12 @@ Blueprint = { "domain": "automation"|"script", "path", "name", "description", "a
 ### Hue
 
 - Lights: `effect_list`/`effect` (v1 `colorloop`; with API v2 also `candle`, `fire`, `prism`, `sparkle`, `opal`, `glisten`, `underwater`, `cosmos`, `sunbeam`, `enchant`, timed `sunrise`/`sunset` — whatever the bulb reports), `supported_features` (FLASH, TRANSITION, EFFECT), `gradient_points_capable` (gradient strips, v2). `light.turn_on` handles `effect`, `transition`, `flash`. API v2 (`https://<bridge>/clip/v2`, same username) is used automatically when reachable; otherwise v1 only.
-- `hue.set_gradient` `{ "entity_id": "light.lightstrip", "colors": [[255,0,0],[0,0,255], ...] }` — 2..`gradient_points_capable` colours, v2 only.
+- Gradients (lightstrips, Play gradient, Festavia; v2 only):
+  - Attributes: `gradient_points_capable` (max colours), `gradient` (current colours `[[r,g,b],…]` at full brightness, strip order; absent while the light shows one colour), `gradient_mode` (`interpolated_palette` | `interpolated_palette_mirrored` | `random_pixelated`), `gradient_modes` (what the light offers).
+  - Read back from v2 (setup + 30 s refresh) and the v2 eventstream (`/eventstream/clip/v2`, SSE, one connection per bridge, reconnect with backoff 5 s→2 min): gradient updates land at once.
+  - `hue.set_gradient` `{ "entity_id": "light.lightstrip", "colors": [[255,0,0],[0,0,255], ...], "mode": "interpolated_palette_mirrored" }` — 2..`gradient_points_capable` colours and/or `mode` (validated against `gradient_modes`); colours clamped into the light's gamut (`color.gamut`); attributes updated optimistically.
+  - Scenes: capture (`scene.create`, `save_scene`, editor Capture) stores `gradient` + `gradient_mode`; replay = `light.turn_on` (brightness/transition, no single colour) then `hue.set_gradient` (colours trimmed to the light's limit). Lights without `gradient_points_capable` ignore the field.
+  - UI: light dialog › Gradient: 2..N stops (colour wheel per stop, add / remove, move earlier/later via buttons or Alt+←/→), live preview (always LTR = strip order, also in RTL locales), blend mode, Apply.
 - Scenes: every room/zone scene on the bridge is a `scene.<group>_<scene>` entity (attributes `hue_group`, `hue_scene_id`, `hue_type` room, zone, …, `entity_id` member lights); `scene.turn_on` (optional `transition`) recalls it on the bridge.
 
 **Sensitive services** (REST + WS `call_service`: admin only; AI: only with `ai.allow_sensitive` and an admin caller): `rest.*`, `rest_command.*`, `shell_command.*`, `command_line.*`, `python_script.*`, `mqtt.publish`, `mqtt.dump`, `scene.create`, `ai.*` (except `ai.ask`), `system.*`, `homeassistant.restart|stop|reload_*`.

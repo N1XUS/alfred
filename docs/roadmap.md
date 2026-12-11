@@ -88,6 +88,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 
 ## Stage 2 — popular devices + media + cameras
 - ☑ Wi-Fi lights/plugs: WLED, TP-Link Kasa/Tapo, Yeelight, LIFX, Nanoleaf, Govee LAN, WiZ (UDP + push, docs/wiz.md), Xiaomi Miio (local protocols, mDNS / passive SSDP discovery, explicit `scan_network`; docs/wifi-devices.md)
+- ☑ Light gradients: Hue read-back (`gradient`, `gradient_mode`) via v2 + eventstream, `hue.set_gradient` colours/mode, scene capture/replay, gradient editor in the light dialog; WiZ: no local gradient API → multi-colour scene shortcuts (docs/api.md § Hue, docs/wiz.md)
 - ☑ TP-Link Tapo hubs (H100/H200/H500): T100/T110/T300/T310/T315 sensors, S200 button events, KE100 TRV climate, siren, hub firmware updates (docs/wifi-devices.md)
 - ☑ Media: Chromecast (cast v2), Sonos (UPnP/SOAP + GENA), DLNA renderer/server, Kodi, Jellyfin/Plex, Spotify (Web API; search_media, play_on a named speaker/room, queue, like/save; mood guidance for the assistant); media sources + browse API (docs/media.md). Apple TV: discovery only (control needs Companion pairing + MRP)
 - ✅ Cameras: ONVIF, RTSP, snapshots, go2rtc/WebRTC live view, Frigate events (docs/cameras.md)

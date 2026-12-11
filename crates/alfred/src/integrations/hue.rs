@@ -8,13 +8,18 @@
 //! - **API v2** (`https://<host>/clip/v2`, optional, self-signed cert, header
 //!   `hue-application-key`): probed once at setup; when available it is
 //!   refreshed every 30 s and adds the v2 effects (candle, fire, …), timed
-//!   effects (sunrise/sunset), gradient capability and dynamics speed. v2
-//!   lights are matched to v1 lights through their `id_v1`. If v2 is not
-//!   reachable everything keeps working on v1 alone.
+//!   effects (sunrise/sunset), gradients and dynamics speed. v2 lights are
+//!   matched to v1 lights through their `id_v1`. If v2 is not reachable
+//!   everything keeps working on v1 alone.
+//! - **v2 eventstream** (`GET https://<host>/eventstream/clip/v2`, SSE): one
+//!   long-lived connection when v2 is available; light `gradient` updates are
+//!   applied at once (other state still comes from the 5 s v1 poll).
 //!
 //! Light attributes follow Home Assistant: `supported_features` (TRANSITION,
-//! FLASH, EFFECT), `effect_list`, `effect`, plus `gradient_points_capable` and
-//! `dynamics_speed` from v2. Service `hue.set_gradient` sets gradient colours.
+//! FLASH, EFFECT), `effect_list`, `effect`, plus from v2
+//! `gradient_points_capable`, `gradient` (current colours as `[[r,g,b],…]`),
+//! `gradient_mode`, `gradient_modes` and `dynamics_speed`. Service
+//! `hue.set_gradient` sets gradient colours and/or mode.
 
 use super::light::color::{kelvin_to_mired, mired_to_kelvin, rgb_to_xy, xy_to_rgb};
 use super::light::LightCmd;
@@ -36,6 +41,8 @@ const POLL: Duration = Duration::from_secs(5);
 const V2_EVERY: u32 = 6;
 const TIMEOUT: Duration = Duration::from_secs(5);
 const V2_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+/// An eventstream connection is re-opened after at most this long.
+const EVENTSTREAM_MAX: Duration = Duration::from_secs(3600);
 
 pub struct Hue;
 
@@ -75,10 +82,82 @@ pub struct V2Light {
     /// Currently active effect or timed effect (None = no effect).
     pub effect: Option<String>,
     pub gradient_points: Option<u64>,
+    /// Current gradient colours (CIE xy), strip order; empty = single colour.
+    pub gradient: Vec<(f64, f64)>,
+    /// Current gradient mode (`interpolated_palette`, …).
+    pub gradient_mode: Option<String>,
+    /// Gradient modes this light supports (`gradient.mode_values`).
+    pub gradient_modes: Vec<String>,
+    /// Colour gamut triangle (red, green, blue) from `color.gamut`.
+    pub gamut: Option<Gamut>,
     pub dynamics_speed: Option<f64>,
 }
 
+/// A light's colour gamut: CIE xy of its red, green and blue corners.
+pub type Gamut = [(f64, f64); 3];
+
+/// Gradient modes known to the Hue API v2 (used when a light does not list its own).
+pub const GRADIENT_MODES: [&str; 3] = ["interpolated_palette", "interpolated_palette_mirrored", "random_pixelated"];
+
+fn xy_of(v: &Value) -> Option<(f64, f64)> {
+    Some((v["x"].as_f64()?, v["y"].as_f64()?))
+}
+
+/// `gradient.points` → xy list (points without a colour are skipped).
+fn gradient_points(g: &Value) -> Option<Vec<(f64, f64)>> {
+    Some(g["points"].as_array()?.iter().filter_map(|p| xy_of(&p["color"]["xy"])).collect())
+}
+
+fn parse_gamut(c: &Value) -> Option<Gamut> {
+    let g = &c["gamut"];
+    Some([xy_of(&g["red"])?, xy_of(&g["green"])?, xy_of(&g["blue"])?])
+}
+
+/// Clamp `p` into the gamut triangle (closest point on its edge when outside).
+pub fn clamp_to_gamut(p: (f64, f64), g: &Gamut) -> (f64, f64) {
+    let cross = |a: (f64, f64), b: (f64, f64), c: (f64, f64)| (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
+    let (r, gr, b) = (g[0], g[1], g[2]);
+    let (d1, d2, d3) = (cross(r, gr, p), cross(gr, b, p), cross(b, r, p));
+    let neg = d1 < 0.0 || d2 < 0.0 || d3 < 0.0;
+    let pos = d1 > 0.0 || d2 > 0.0 || d3 > 0.0;
+    if !(neg && pos) {
+        return p;
+    }
+    let closest = |a: (f64, f64), b: (f64, f64)| {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let len = dx * dx + dy * dy;
+        let t = if len == 0.0 { 0.0 } else { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len).clamp(0.0, 1.0) };
+        (a.0 + t * dx, a.1 + t * dy)
+    };
+    let d = |q: (f64, f64)| (q.0 - p.0).powi(2) + (q.1 - p.1).powi(2);
+    let r4 = |v: f64| (v * 10000.0).round() / 10000.0;
+    let best = [closest(r, gr), closest(gr, b), closest(b, r)].into_iter().min_by(|a, b| d(*a).total_cmp(&d(*b))).unwrap_or(p);
+    (r4(best.0), r4(best.1))
+}
 impl V2Light {
+    /// Apply a v2 light object (full resource or eventstream update) to the
+    /// gradient fields. Returns true when the gradient or its mode changed.
+    pub fn merge_gradient(&mut self, l: &Value) -> bool {
+        let g = &l["gradient"];
+        if !g.is_object() {
+            return false;
+        }
+        let before = (self.gradient.clone(), self.gradient_mode.clone());
+        if let Some(n) = g["points_capable"].as_u64().filter(|n| *n > 0) {
+            self.gradient_points = Some(n);
+        }
+        if let Some(p) = gradient_points(g) {
+            self.gradient = p;
+        }
+        if let Some(m) = g["mode"].as_str() {
+            self.gradient_mode = Some(m.to_owned());
+        }
+        if let Some(ms) = g["mode_values"].as_array() {
+            self.gradient_modes = ms.iter().filter_map(Value::as_str).map(str::to_owned).collect();
+        }
+        before != (self.gradient.clone(), self.gradient_mode.clone())
+    }
+
     fn is_timed(&self, effect: &str) -> bool {
         self.timed_effects.iter().any(|e| e == effect)
     }
@@ -110,9 +189,10 @@ pub fn parse_v2_lights(v: &Value) -> HashMap<String, V2Light> {
         }
         let timed_effects = strs(&l["timed_effects"]["effect_values"]);
         let effect = active(&l["effects"]["status"]).or_else(|| active(&l["effects_v2"]["status"]["effect"])).or_else(|| active(&l["timed_effects"]["status"]));
-        let gradient_points = l["gradient"]["points_capable"].as_u64().filter(|n| *n > 0);
         let dynamics_speed = l["dynamics"]["speed"].as_f64();
-        out.insert(lid.to_owned(), V2Light { id: id.to_owned(), effects, timed_effects, effect, gradient_points, dynamics_speed });
+        let mut v = V2Light { id: id.to_owned(), effects, timed_effects, effect, dynamics_speed, gamut: parse_gamut(&l["color"]), ..Default::default() };
+        v.merge_gradient(l);
+        out.insert(lid.to_owned(), v);
     }
     out
 }
@@ -147,9 +227,7 @@ pub fn light_state(light: &Value, v2: Option<&V2Light>) -> (String, Attributes) 
                 effects.push(e.clone());
             }
         }
-        if let Some(n) = v.gradient_points {
-            a.insert("gradient_points_capable".into(), json!(n));
-        }
+        gradient_attrs(&mut a, v);
         if let Some(s) = v.dynamics_speed {
             a.insert("dynamics_speed".into(), json!(s));
         }
@@ -201,6 +279,27 @@ pub fn light_state(light: &Value, v2: Option<&V2Light>) -> (String, Attributes) 
         "off"
     };
     (s.into(), a)
+}
+
+/// Gradient attributes of a v2 light: `gradient_points_capable`, `gradient`
+/// (`[[r,g,b],…]` at full brightness, only while ≥ 2 points are set),
+/// `gradient_mode`, `gradient_modes`.
+pub fn gradient_attrs(a: &mut Attributes, v: &V2Light) {
+    for k in ["gradient_points_capable", "gradient", "gradient_mode", "gradient_modes"] {
+        a.remove(k);
+    }
+    let Some(n) = v.gradient_points else { return };
+    a.insert("gradient_points_capable".into(), json!(n));
+    if v.gradient.len() >= 2 {
+        let rgb: Vec<[i64; 3]> = v.gradient.iter().map(|(x, y)| xy_to_rgb(*x, *y)).collect();
+        a.insert("gradient".into(), json!(rgb));
+    }
+    if let Some(m) = &v.gradient_mode {
+        a.insert("gradient_mode".into(), json!(m));
+    }
+    if !v.gradient_modes.is_empty() {
+        a.insert("gradient_modes".into(), json!(v.gradient_modes));
+    }
 }
 
 /// Body for `PUT /lights/<id>/state` (effects are light specific, see [`effect_plan`]).
@@ -270,24 +369,87 @@ pub fn effect_plan(effect: &str, effect_list: &[String], v2: Option<&V2Light>, c
     })
 }
 
-/// v2 body for a gradient from `[[r,g,b], ...]` (2..=`capable` colours).
-pub fn gradient_body(colors: &Value, capable: u64) -> Result<Value> {
-    let arr = colors.as_array().ok_or_else(|| anyhow!("colors must be a list of [r, g, b]"))?;
-    if arr.len() < 2 || arr.len() as u64 > capable {
-        bail!("colors must contain 2..={capable} entries (got {})", arr.len());
+/// v2 body for a gradient: `colors` `[[r,g,b], ...]` (2..=`capable`, strip
+/// order, clamped into the light's gamut) and/or a `mode` (validated against
+/// the light's `modes`, else [`GRADIENT_MODES`]).
+pub fn gradient_body(colors: Option<&Value>, mode: Option<&str>, v: &V2Light) -> Result<Value> {
+    let capable = v.gradient_points.unwrap_or(0);
+    let mut g = Map::new();
+    if let Some(colors) = colors.filter(|c| !c.is_null()) {
+        let arr = colors.as_array().ok_or_else(|| anyhow!("colors must be a list of [r, g, b]"))?;
+        if arr.len() < 2 || arr.len() as u64 > capable {
+            bail!("colors must contain 2..={capable} entries (got {})", arr.len());
+        }
+        let mut points = vec![];
+        for c in arr {
+            let rgb: Vec<i64> = c
+                .as_array()
+                .filter(|a| a.len() == 3)
+                .map(|a| a.iter().filter_map(|v| v.as_f64()).filter(|v| (0.0..=255.0).contains(v)).map(|v| v.round() as i64).collect())
+                .filter(|v: &Vec<i64>| v.len() == 3)
+                .ok_or_else(|| anyhow!("each colour must be [r, g, b] with values 0-255, got {c}"))?;
+            let xy = rgb_to_xy([rgb[0], rgb[1], rgb[2]]);
+            let (x, y) = v.gamut.as_ref().map_or(xy, |gm| clamp_to_gamut(xy, gm));
+            points.push(json!({"color": {"xy": {"x": x, "y": y}}}));
+        }
+        g.insert("points".into(), json!(points));
     }
-    let mut points = vec![];
-    for c in arr {
-        let rgb: Vec<i64> = c
-            .as_array()
-            .filter(|a| a.len() == 3)
-            .map(|a| a.iter().filter_map(|v| v.as_f64()).filter(|v| (0.0..=255.0).contains(v)).map(|v| v.round() as i64).collect())
-            .filter(|v: &Vec<i64>| v.len() == 3)
-            .ok_or_else(|| anyhow!("each colour must be [r, g, b] with values 0-255, got {c}"))?;
-        let (x, y) = rgb_to_xy([rgb[0], rgb[1], rgb[2]]);
-        points.push(json!({"color": {"xy": {"x": x, "y": y}}}));
+    if let Some(m) = mode {
+        let known: Vec<&str> = if v.gradient_modes.is_empty() { GRADIENT_MODES.to_vec() } else { v.gradient_modes.iter().map(String::as_str).collect() };
+        if !known.contains(&m) {
+            bail!("unknown gradient mode '{m}'; valid modes: {}", known.join(", "));
+        }
+        g.insert("mode".into(), json!(m));
     }
-    Ok(json!({"gradient": {"points": points}}))
+    if g.is_empty() {
+        bail!("colors or mode is required");
+    }
+    Ok(json!({ "gradient": g }))
+}
+
+/// Split one SSE stream into `data:` payloads (one per event).
+#[derive(Default)]
+pub struct SseParser {
+    buf: String,
+    data: String,
+}
+
+impl SseParser {
+    pub fn push(&mut self, chunk: &str) -> Vec<String> {
+        self.buf.push_str(chunk);
+        let mut out = vec![];
+        while let Some(i) = self.buf.find('\n') {
+            let line = self.buf[..i].trim_end_matches('\r').to_owned();
+            self.buf.drain(..=i);
+            if line.is_empty() {
+                if !self.data.is_empty() {
+                    out.push(std::mem::take(&mut self.data));
+                }
+            } else if let Some(d) = line.strip_prefix("data:") {
+                if !self.data.is_empty() {
+                    self.data.push('\n');
+                }
+                self.data.push_str(d.strip_prefix(' ').unwrap_or(d));
+            }
+        }
+        // Guard against a peer that never ends a line.
+        if self.buf.len() > 1 << 20 {
+            self.buf.clear();
+        }
+        out
+    }
+}
+
+/// Light objects from one eventstream `data:` payload (`[{type: update, data: [...]}]`).
+pub fn event_light_updates(payload: &str) -> Vec<Value> {
+    let Ok(v) = serde_json::from_str::<Value>(payload) else { return vec![] };
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| e["type"].as_str() == Some("update"))
+        .flat_map(|e| e["data"].as_array().cloned().unwrap_or_default())
+        .filter(|d| d["type"].as_str() == Some("light") && d["id"].is_string())
+        .collect()
 }
 
 /// Optimistic (state, attributes) after a successful v1 command.
@@ -440,6 +602,52 @@ impl Bridge {
     fn v2_light(&self, lid: &str) -> Option<V2Light> {
         self.v2.lock().as_ref()?.get(lid).cloned()
     }
+
+    /// Merge a v2 light object (eventstream update or a sent body) into the
+    /// cache and refresh the entity's gradient attributes when they changed.
+    fn apply_v2_update(&self, hub: &Hub, rid: &str, upd: &Value) {
+        let changed = {
+            let mut g = self.v2.lock();
+            let Some(m) = g.as_mut() else { return };
+            let Some((lid, v)) = m.iter_mut().find(|(_, v)| v.id == rid) else { return };
+            v.merge_gradient(upd).then(|| (lid.clone(), v.clone()))
+        };
+        let Some((lid, v)) = changed else { return };
+        let eid = self.lights.lock().iter().find(|(_, l)| **l == lid).map(|(e, _)| e.clone());
+        if let Some(s) = eid.and_then(|e| hub.states.get(&e)) {
+            let mut a = s.attributes.clone();
+            gradient_attrs(&mut a, &v);
+            hub.set_state(&s.entity_id, &s.state, a, Context::new());
+        }
+    }
+
+    /// Follow the v2 eventstream until it ends or fails.
+    async fn eventstream(&self, hub: &Hub) -> Result<()> {
+        use futures::StreamExt;
+        let url = format!("{}/eventstream/clip/v2", self.v2_base.trim_end_matches("/clip/v2"));
+        let resp = super::rest::client(false)
+            .get(&url)
+            .header("hue-application-key", &self.key)
+            .header("accept", "text/event-stream")
+            .timeout(EVENTSTREAM_MAX)
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            bail!("HTTP {}", resp.status());
+        }
+        let mut stream = resp.bytes_stream();
+        let mut sse = SseParser::default();
+        while let Some(chunk) = stream.next().await {
+            for payload in sse.push(&String::from_utf8_lossy(&chunk?)) {
+                for upd in event_light_updates(&payload) {
+                    if let Some(rid) = upd["id"].as_str() {
+                        self.apply_v2_update(hub, rid, &upd);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 struct HueOwner(Arc<Bridge>);
@@ -504,17 +712,27 @@ impl HueOwner {
         Ok(Value::Null)
     }
 
-    async fn gradient_service(&self, call: ServiceCall) -> Result<Value> {
-        let colors = call.data.get("colors").ok_or_else(|| anyhow!("colors is required"))?;
+    async fn gradient_service(&self, hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
+        let colors = call.data.get("colors");
+        let mode = match call.data.get("mode") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) if s.is_empty() => None,
+            Some(Value::String(s)) => Some(s.as_str()),
+            Some(_) => bail!("mode must be a string"),
+        };
         for id in &call.entity_ids {
             let Some(lid) = self.0.lights.lock().get(id).cloned() else { bail!("{id} is not a Hue light") };
             if self.0.v2.lock().is_none() {
                 bail!("gradients need the Hue API v2, which is not available on this bridge");
             }
             let v = self.0.v2_light(&lid).ok_or_else(|| anyhow!("{id}: light not found in Hue API v2"))?;
-            let cap = v.gradient_points.ok_or_else(|| anyhow!("{id} is not gradient capable"))?;
-            let body = gradient_body(colors, cap)?;
+            if v.gradient_points.is_none() {
+                bail!("{id} is not gradient capable");
+            }
+            let body = gradient_body(colors, mode, &v)?;
             self.0.put_v2(&v.id, &body).await?;
+            // Optimistic: the eventstream / next v2 refresh confirms it.
+            self.0.apply_v2_update(&hub, &v.id, &body);
         }
         Ok(Value::Null)
     }
@@ -528,7 +746,7 @@ impl EntityOwner for HueOwner {
     async fn handle_service(&self, hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
         match call.domain.as_str() {
             "scene" => self.scene_service(hub, call).await,
-            "hue" if call.service == "set_gradient" => self.gradient_service(call).await,
+            "hue" if call.service == "set_gradient" => self.gradient_service(hub, call).await,
             _ => self.light_service(hub, call).await,
         }
     }
@@ -809,13 +1027,31 @@ impl Integration for Hue {
             "hue",
             "set_gradient",
             "Set gradient",
-            "Set the colours of a Hue gradient light (needs Hue API v2)",
+            "Set several colours along a Hue gradient light (lightstrip, Play gradient, Festavia); only lights with a gradient_points_capable attribute (needs Hue API v2)",
             json!({
                 "entity_id": { "description": "Gradient-capable Hue light(s)", "example": "light.gradient_strip", "required": true },
-                "colors": { "description": "2..gradient_points_capable colours as [r, g, b] (0-255)", "example": [[255, 0, 0], [0, 0, 255]], "required": true }
+                "colors": { "description": "2..gradient_points_capable colours as [r, g, b] (0-255), in strip order", "example": [[255, 0, 0], [0, 0, 255]] },
+                "mode": { "description": "interpolated_palette (blend), interpolated_palette_mirrored (mirrored from the centre) or random_pixelated (see gradient_modes)", "example": "interpolated_palette" }
             }),
             crate::service_fn!(|hub, call| set_gradient(hub, call).await),
         );
+
+        if bridge.v2.lock().is_some() {
+            let (b, h) = (bridge.clone(), hub.clone());
+            ctx.spawn(async move {
+                let mut wait = Duration::from_secs(5);
+                loop {
+                    match b.eventstream(&h).await {
+                        Ok(()) => wait = Duration::from_secs(5),
+                        Err(e) => {
+                            tracing::debug!("hue: eventstream: {e:#}");
+                            wait = (wait * 2).min(Duration::from_secs(120));
+                        }
+                    }
+                    tokio::time::sleep(wait).await;
+                }
+            });
+        }
 
         ctx.spawn(async move {
             let mut failing = false;
@@ -873,7 +1109,11 @@ mod tests {
              "effects": {"status": "no_effect", "status_values": ["no_effect", "candle"], "effect_values": ["no_effect", "candle", "fire"]},
              "effects_v2": {"action": {"effect_values": ["no_effect", "candle", "fire", "sparkle"]}, "status": {"effect": "no_effect"}},
              "timed_effects": {"status": "no_effect", "effect_values": ["no_effect", "sunrise", "sunset"]},
-             "gradient": {"points_capable": 5}, "dynamics": {"speed": 0.5, "speed_valid": true}},
+             "gradient": {"points_capable": 5, "mode": "interpolated_palette", "mode_values": ["interpolated_palette", "interpolated_palette_mirrored"],
+                          "points": [{"color": {"xy": {"x": 0.6, "y": 0.32}}}, {"color": {"xy": {"x": 0.17, "y": 0.6}}}]},
+             "color": {"xy": {"x": 0.3, "y": 0.3}, "gamut_type": "C",
+                       "gamut": {"red": {"x": 0.6915, "y": 0.3083}, "green": {"x": 0.17, "y": 0.7}, "blue": {"x": 0.1532, "y": 0.0475}}},
+             "dynamics": {"speed": 0.5, "speed_valid": true}},
             {"id": "bbbb-2", "id_v1": "/lights/2", "type": "light"},
             {"id": "bad/id", "id_v1": "/lights/9"},
             {"id": "cccc-3", "type": "light"}
@@ -921,6 +1161,10 @@ mod tests {
         assert_eq!(v.timed_effects, vec!["sunrise", "sunset"]);
         assert_eq!(v.effect, None);
         assert_eq!(v.gradient_points, Some(5));
+        assert_eq!(v.gradient, vec![(0.6, 0.32), (0.17, 0.6)]);
+        assert_eq!(v.gradient_mode.as_deref(), Some("interpolated_palette"));
+        assert_eq!(v.gradient_modes, vec!["interpolated_palette", "interpolated_palette_mirrored"]);
+        assert_eq!(v.gamut, Some([(0.6915, 0.3083), (0.17, 0.7), (0.1532, 0.0475)]));
         assert_eq!(v.dynamics_speed, Some(0.5));
         assert_eq!(m["2"], V2Light { id: "bbbb-2".into(), ..Default::default() });
 
@@ -931,7 +1175,18 @@ mod tests {
         assert_eq!(a["effect_list"], json!(["none", "colorloop", "candle", "fire", "sparkle", "sunrise", "sunset"]));
         assert_eq!(a["effect"], "candle");
         assert_eq!(a["gradient_points_capable"], 5);
+        assert_eq!(a["gradient"].as_array().unwrap().len(), 2);
+        assert!(a["gradient"][0][0].as_i64().unwrap() > 200, "first point is red: {}", a["gradient"]);
+        assert!(a["gradient"][1][1].as_i64().unwrap() > 200, "second point is green: {}", a["gradient"]);
+        assert_eq!(a["gradient_mode"], "interpolated_palette");
+        assert_eq!(a["gradient_modes"], json!(["interpolated_palette", "interpolated_palette_mirrored"]));
         assert_eq!(a["dynamics_speed"], 0.5);
+        // A gradient light showing one colour (no points): capability only.
+        let mut single = v.clone();
+        single.gradient.clear();
+        let (_, a) = light_state(&l, Some(&single));
+        assert_eq!(a["gradient_points_capable"], 5);
+        assert!(!a.contains_key("gradient"));
         // White-ambiance light with v2 effects only: EFFECT without colorloop.
         let ww = json!({"name": "W", "type": "Color temperature light", "state": {"on": true, "bri": 1, "ct": 300, "colormode": "ct"}});
         let only = V2Light { id: "x".into(), effects: vec!["candle".into()], ..Default::default() };
@@ -981,16 +1236,80 @@ mod tests {
         assert!(effect_plan("candle", &list, None, "none").is_err());
     }
 
+    fn strip() -> V2Light {
+        parse_v2_lights(&v2_fixture()).remove("1").unwrap()
+    }
+
     #[test]
     fn builds_gradients() {
-        let b = gradient_body(&json!([[255, 0, 0], [0, 0, 255]]), 5).unwrap();
+        let v = strip();
+        let b = gradient_body(Some(&json!([[255, 0, 0], [0, 0, 255]])), None, &v).unwrap();
         let pts = b["gradient"]["points"].as_array().unwrap();
         assert_eq!(pts.len(), 2);
         assert!(pts[0]["color"]["xy"]["x"].as_f64().unwrap() > 0.6);
-        assert!(gradient_body(&json!([[255, 0, 0]]), 5).is_err());
-        assert!(gradient_body(&json!([[1, 2, 3], [1, 2, 3], [1, 2, 3]]), 2).is_err());
-        assert!(gradient_body(&json!([[256, 0, 0], [0, 0, 0]]), 5).is_err());
-        assert!(gradient_body(&json!([[0, 0], [0, 0, 0]]), 5).is_err());
+        assert!(b["gradient"].get("mode").is_none());
+        let b = gradient_body(Some(&json!([[255, 0, 0], [0, 0, 255]])), Some("interpolated_palette_mirrored"), &v).unwrap();
+        assert_eq!(b["gradient"]["mode"], "interpolated_palette_mirrored");
+        assert_eq!(gradient_body(None, Some("interpolated_palette"), &v).unwrap(), json!({"gradient": {"mode": "interpolated_palette"}}));
+        // This light does not list random_pixelated; a light without mode_values accepts the known ones.
+        let e = gradient_body(None, Some("random_pixelated"), &v).unwrap_err().to_string();
+        assert!(e.contains("valid modes: interpolated_palette, interpolated_palette_mirrored"), "{e}");
+        let bare = V2Light { gradient_points: Some(3), ..Default::default() };
+        assert!(gradient_body(None, Some("random_pixelated"), &bare).is_ok());
+        assert!(gradient_body(None, Some("sparkle"), &bare).is_err());
+        assert!(gradient_body(None, None, &v).is_err());
+        assert!(gradient_body(Some(&json!([[255, 0, 0]])), None, &v).is_err());
+        assert!(gradient_body(Some(&json!([[1, 2, 3], [1, 2, 3], [1, 2, 3]])), None, &V2Light { gradient_points: Some(2), ..Default::default() }).is_err());
+        assert!(gradient_body(Some(&json!([[256, 0, 0], [0, 0, 0]])), None, &v).is_err());
+        assert!(gradient_body(Some(&json!([[0, 0], [0, 0, 0]])), None, &v).is_err());
+    }
+
+    /// rgb → xy (gamut-clamped, as sent) → rgb (as read back) stays close for
+    /// colours inside the gamut; out-of-gamut colours land on its edge.
+    #[test]
+    fn gradient_colours_round_trip() {
+        let g = strip().gamut.unwrap();
+        for rgb in [[80, 200, 190], [120, 40, 255], [255, 255, 255], [255, 60, 150], [90, 220, 90]] {
+            let (x, y) = clamp_to_gamut(rgb_to_xy(rgb), &g);
+            let back = xy_to_rgb(x, y);
+            // Read-back is at full brightness: compare normalised channels.
+            let norm = |c: [i64; 3]| {
+                let m = *c.iter().max().unwrap() as f64;
+                c.map(|v| v as f64 / m)
+            };
+            let (a, b) = (norm(rgb), norm(back));
+            for i in 0..3 {
+                assert!((a[i] - b[i]).abs() < 0.12, "{rgb:?} → ({x}, {y}) → {back:?}");
+            }
+        }
+        // Inside: unchanged. Outside: the closest point on the triangle (pure
+        // red is redder than gamut C's red corner, so it lands there).
+        assert_eq!(clamp_to_gamut((0.3, 0.3), &g), (0.3, 0.3));
+        assert_eq!(clamp_to_gamut(rgb_to_xy([255, 0, 0]), &g), (0.6915, 0.3083));
+        let (x, y) = clamp_to_gamut((0.05, 0.9), &g);
+        assert!((x - 0.17).abs() < 0.02 && (y - 0.7).abs() < 0.02, "({x}, {y})");
+        let (x, y) = clamp_to_gamut((0.8, 0.1), &g);
+        assert!(x <= 0.6915 && y >= 0.0475, "({x}, {y})");
+    }
+
+    #[test]
+    fn parses_the_eventstream() {
+        let mut p = SseParser::default();
+        assert!(p.push(": hi\n\nid: 1:0\ndata: [{\"type\":\"upd").is_empty());
+        let got = p.push("ate\",\"data\":[{\"id\":\"aaaa-1\",\"type\":\"light\",\"gradient\":{\"mode\":\"random_pixelated\"}},{\"id\":\"x\",\"type\":\"grouped_light\"}]}]\r\n\r\n");
+        assert_eq!(got.len(), 1);
+        let ups = event_light_updates(&got[0]);
+        assert_eq!(ups.len(), 1);
+        assert_eq!(ups[0]["id"], "aaaa-1");
+        assert!(event_light_updates("[{\"type\":\"delete\",\"data\":[{\"id\":\"a\",\"type\":\"light\"}]}]").is_empty());
+        assert!(event_light_updates("not json").is_empty());
+
+        let mut v = strip();
+        assert!(!v.merge_gradient(&json!({"on": {"on": true}})));
+        assert!(v.merge_gradient(&ups[0]));
+        assert_eq!((v.gradient_mode.as_deref(), v.gradient.len()), (Some("random_pixelated"), 2));
+        assert!(v.merge_gradient(&json!({"gradient": {"points": []}})));
+        assert!(v.gradient.is_empty());
     }
 
     #[test]
@@ -1025,11 +1344,26 @@ mod tests {
         struct S {
             log: Log,
             v2: bool,
+            /// Payloads sent to open `/eventstream/clip/v2` connections.
+            events: tokio::sync::broadcast::Sender<String>,
             /// Pairing attempts (`POST /api`): the first answers "link button not pressed".
             links: Arc<std::sync::atomic::AtomicU32>,
         }
 
-        async fn handle(State(s): State<S>, method: Method, uri: Uri, body: String) -> (axum::http::StatusCode, String) {
+        async fn handle(State(s): State<S>, method: Method, uri: Uri, body: String) -> axum::response::Response {
+            use axum::response::IntoResponse;
+            if s.v2 && uri.path() == "/eventstream/clip/v2" {
+                let rx = s.events.subscribe();
+                let stream = futures::stream::unfold(rx, |mut rx| async move {
+                    let d = rx.recv().await.ok()?;
+                    Some((Ok::<_, std::convert::Infallible>(format!("id: 1:0\ndata: {d}\n\n")), rx))
+                });
+                return ([("content-type", "text/event-stream")], axum::body::Body::from_stream(stream)).into_response();
+            }
+            route(s, method, uri, body).await.into_response()
+        }
+
+        async fn route(s: S, method: Method, uri: Uri, body: String) -> (axum::http::StatusCode, String) {
             let path = uri.path().to_owned();
             if method == Method::POST && path == "/api" {
                 s.log.lock().push((method.to_string(), path.clone(), serde_json::from_str(&body).unwrap_or(Value::Null)));
@@ -1064,10 +1398,17 @@ mod tests {
 
         /// Returns (addr, request log).
         pub async fn start(v2: bool) -> (std::net::SocketAddr, Log) {
-            let log: Log = Arc::default();
-            let app = Router::new().fallback(handle).with_state(S { log: log.clone(), v2, links: Arc::default() });
-            let addr = crate::testkit::serve(app).await;
+            let (addr, log, _) = start_with_events(v2).await;
             (addr, log)
+        }
+
+        /// Also returns the eventstream sender.
+        pub async fn start_with_events(v2: bool) -> (std::net::SocketAddr, Log, tokio::sync::broadcast::Sender<String>) {
+            let log: Log = Arc::default();
+            let (events, _) = tokio::sync::broadcast::channel(16);
+            let app = Router::new().fallback(handle).with_state(S { log: log.clone(), v2, events: events.clone(), links: Arc::default() });
+            let addr = crate::testkit::serve(app).await;
+            (addr, log, events)
         }
     }
 
@@ -1165,7 +1506,12 @@ mod tests {
     }
 
     async fn setup_hub(v2: bool) -> (Arc<Hub>, fake::Log, tempfile::TempDir) {
-        let (addr, log) = fake::start(v2).await;
+        let (hub, log, _, d) = setup_hub_events(v2).await;
+        (hub, log, d)
+    }
+
+    async fn setup_hub_events(v2: bool) -> (Arc<Hub>, fake::Log, tokio::sync::broadcast::Sender<String>, tempfile::TempDir) {
+        let (addr, log, events) = fake::start_with_events(v2).await;
         let (s, d) = crate::core::storage::Storage::temp();
         let hub = Hub::new(s, d.path().to_owned()).unwrap();
         let entry = super::super::ConfigEntry {
@@ -1177,7 +1523,7 @@ mod tests {
         };
         let mut ctx = SetupCtx::new(hub.clone(), entry);
         Hue.setup(&mut ctx).await.unwrap();
-        (hub, log, d)
+        (hub, log, events, d)
     }
 
     async fn call(hub: &Arc<Hub>, domain: &str, service: &str, data: Value) -> Result<()> {
@@ -1253,6 +1599,87 @@ mod tests {
         let e = call(&hub, "hue", "set_gradient", json!({"entity_id": "light.bulb", "colors": [[1, 2, 3], [4, 5, 6]]})).await.unwrap_err().to_string();
         assert!(e.contains("not found in Hue API v2") || e.contains("not gradient capable"), "{e}");
         assert!(call(&hub, "hue", "set_gradient", json!({"entity_id": "light.strip", "colors": [[1, 2, 3]]})).await.is_err());
+    }
+
+    /// Read-back at setup, set_gradient with a mode (body + optimistic
+    /// attributes), then an eventstream update changes the attributes at once.
+    #[tokio::test]
+    async fn gradient_read_back_set_and_eventstream() {
+        let (hub, log, events, _d) = setup_hub_events(true).await;
+        let a = hub.states.get("light.strip").unwrap().attributes;
+        assert_eq!(a["gradient"].as_array().unwrap().len(), 2);
+        assert_eq!(a["gradient_mode"], "interpolated_palette");
+        assert!(!hub.states.get("light.bulb").unwrap().attributes.contains_key("gradient"));
+
+        call(&hub, "hue", "set_gradient", json!({"entity_id": "light.strip", "colors": [[255, 0, 0], [255, 160, 0], [0, 0, 255]], "mode": "interpolated_palette_mirrored"})).await.unwrap();
+        let (p, b) = last(&log);
+        assert_eq!(p, "/clip/v2/resource/light/aaaa-1");
+        assert_eq!(b["gradient"]["mode"], "interpolated_palette_mirrored");
+        assert_eq!(b["gradient"]["points"].as_array().unwrap().len(), 3);
+        let a = hub.states.get("light.strip").unwrap().attributes;
+        assert_eq!(a["gradient_mode"], "interpolated_palette_mirrored");
+        let g = a["gradient"].as_array().unwrap();
+        assert_eq!(g.len(), 3);
+        assert!(g[0][0].as_i64().unwrap() > 200 && g[2][2].as_i64().unwrap() > 200, "{g:?}");
+        // Mode alone.
+        call(&hub, "hue", "set_gradient", json!({"entity_id": "light.strip", "mode": "interpolated_palette"})).await.unwrap();
+        assert_eq!(last(&log).1, json!({"gradient": {"mode": "interpolated_palette"}}));
+        let e = call(&hub, "hue", "set_gradient", json!({"entity_id": "light.strip", "mode": "disco"})).await.unwrap_err().to_string();
+        assert!(e.contains("unknown gradient mode"), "{e}");
+
+        // Eventstream: wait for the hub to connect, then push an update.
+        for _ in 0..100 {
+            if events.receiver_count() > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(events.receiver_count() > 0, "hub opened the eventstream");
+        let upd = json!([{"type": "update", "id": "e1", "data": [{"id": "aaaa-1", "id_v1": "/lights/1", "type": "light",
+            "gradient": {"mode": "interpolated_palette", "points": [{"color": {"xy": {"x": 0.17, "y": 0.6}}}, {"color": {"xy": {"x": 0.16, "y": 0.06}}}]}}]}]);
+        events.send(upd.to_string()).unwrap();
+        let mut ok = false;
+        for _ in 0..100 {
+            let a = hub.states.get("light.strip").unwrap().attributes;
+            if a["gradient_mode"] == "interpolated_palette" && a["gradient"].as_array().is_some_and(|g| g.len() == 2) {
+                assert!(a["gradient"][0][1].as_i64().unwrap() > 200 && a["gradient"][1][2].as_i64().unwrap() > 200, "{}", a["gradient"]);
+                ok = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(ok, "eventstream update applied");
+    }
+
+    /// A scene captures the strip's gradient (+ mode) and replays it with
+    /// hue.set_gradient after light.turn_on; on a plain light the field is ignored.
+    #[tokio::test]
+    async fn scene_captures_and_replays_gradients() {
+        let (hub, log, _d) = setup_hub(true).await;
+        let eng = crate::automation::engine::Engine::new(hub.clone());
+        let sc = eng.snapshot_scene("mood", "Mood", &["light.strip".into(), "light.bulb".into()]).unwrap();
+        let strip = &sc.entities["light.strip"];
+        assert_eq!(strip["gradient"].as_array().unwrap().len(), 2);
+        assert_eq!(strip["gradient_mode"], "interpolated_palette");
+        assert!(sc.entities["light.bulb"].get("gradient").is_none());
+
+        let ents: Map<String, Value> = serde_json::from_value(json!({
+            "light.strip": {"state": "on", "brightness": 128, "rgb_color": [1, 2, 3], "gradient": [[255, 0, 0], [0, 0, 255], [0, 255, 0]], "gradient_mode": "interpolated_palette_mirrored"},
+            "light.bulb": {"state": "on", "brightness": 100, "gradient": [[255, 0, 0], [0, 0, 255]]}
+        }))
+        .unwrap();
+        let n = log.lock().len();
+        crate::automation::engine::apply_scene_states(&hub, &ents, Context::new()).await;
+        let l: Vec<(String, Value)> = log.lock()[n..].iter().map(|(_, p, b)| (p.clone(), b.clone())).collect();
+        let strip_v1 = l.iter().position(|(p, _)| p == "/api/user1/lights/1/state").expect("strip turned on");
+        assert_eq!(l[strip_v1].1, json!({"on": true, "bri": 127}), "single colour dropped when a gradient follows");
+        let grad = l.iter().position(|(p, _)| p == "/clip/v2/resource/light/aaaa-1").expect("gradient sent");
+        assert!(grad > strip_v1, "gradient after turn_on");
+        assert_eq!(l[grad].1["gradient"]["points"].as_array().unwrap().len(), 3);
+        assert_eq!(l[grad].1["gradient"]["mode"], "interpolated_palette_mirrored");
+        let bulb = l.iter().find(|(p, _)| p == "/api/user1/lights/2/state").expect("bulb turned on");
+        assert_eq!(bulb.1["on"], true);
+        assert_eq!(l.iter().filter(|(p, _)| p.starts_with("/clip/v2/")).count(), 1, "no gradient for the plain bulb");
     }
 
     #[tokio::test]
