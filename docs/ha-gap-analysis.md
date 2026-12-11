@@ -68,7 +68,7 @@ Snapshot 2026-12-06. ✅ have · 🟡 partial · ❌ missing. Priority: **P0** n
 ## Frontend
 | Area | Status | Gap | Prio |
 |---|---|---|---|
-| Dashboards | 🟡 editor + 7 card types | widget variants (in progress), stacks/grid/sections view, conditional cards, badges, map, logbook, history, media control, picture-elements, glance, thermostat/humidifier/alarm panels, iframe, YAML mode | P0 widgets; P1 rest |
+| Dashboards | 🟡 editor + 7 card types | widget variants (in progress), stacks/grid/sections view, conditional cards, badges, map, thermostat/humidifier/alarm panels, YAML mode (✅ HA-style history-graph / logbook / glance / picture-elements / media-control / iframe cards, docs/dashboard-cards.md) | P0 widgets; P1 rest |
 | Floorplan (picture-elements / ha-floorplan) | ✅ native, AI-built, live 2.5D/3D | HA: hand-drawn SVG + YAML per element. Alfred: house model (docs/house.md) built from a plan photo (vision), chat or RoomPlan/SVG import; live 3D cutaway + 2D plan with felt-temp room colours, emitter glow, open windows/doors, device states, energy lines. Gap: per-room photo backgrounds | — |
 | Custom cards | ❌ | frontend plugin API (web components) + store; HACS frontend equivalent | P1 |
 | Themes | 🟡 light/dark | custom themes, per-user theme, accent color | P2 |

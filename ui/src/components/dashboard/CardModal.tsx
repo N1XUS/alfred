@@ -29,12 +29,15 @@ import { EntityField } from "../EntityField.tsx";
 import { createJsonMode, JsonPane } from "../JsonPane.tsx";
 import { Pick } from "../Pick.tsx";
 import { SuggestInput } from "../SuggestInput.tsx";
+import { HaCardForm, haCardProblem, haCardSummary } from "./HaCardForms.tsx";
+import { HA_CARD_TYPES, type HaCardType } from "./haCards.ts";
 
 /**
  * Card types in picker order; label `dashboards.card_modal.type.<type>`, hint `dashboards.card_modal.type_hint.<type>`.
  * `custom` stands for every `custom:<tag>` card (docs/custom-cards.md).
  */
-const CARD_TYPES: string[] = ["tile", "widget", "heading", "kpi", "activity", "entities", "area", "sensor_graph", "statistics", "energy", "map", "markdown", "custom"];
+const CARD_TYPES: string[] = ["tile", "widget", "heading", "kpi", "activity", "entities", "area", "sensor_graph", "statistics", "energy", "map", "markdown", "custom", ...HA_CARD_TYPES];
+const isHa = (kind: string): kind is HaCardType => (HA_CARD_TYPES as readonly string[]).includes(kind);
 
 /** Picker items (translated: call while rendering). */
 const periods = (): { value: StatPeriod; label: string }[] =>
@@ -48,7 +51,7 @@ const hourItems = () => [
   { value: "168", label: t("dashboards.card_modal.last_week") },
 ];
 const NEEDS_ENTITIES = new Set(["tile", "entities", "sensor_graph", "statistics"]);
-const ONE_ENTITY = new Set(["widget", "kpi"]);
+const ONE_ENTITY = new Set(["widget", "kpi", "media-control"]);
 
 export function cardTypeLabel(kind: string): string {
   const tag = customTag(kind);
@@ -65,6 +68,7 @@ export function cardSummary(c: DashboardCard): string {
     const tag = customTag(c.type) ?? String(c.type);
     return registeredCards().find((r) => r.type === tag)?.description ?? t("dashboards.card_modal.summary_custom", { tag });
   }
+  if (isHa(c.type)) return haCardSummary(c.type, c);
   switch (c.type) {
     case "markdown":
       return (c.content ?? "").split("\n")[0].slice(0, 80) || t("dashboards.card_modal.empty_text");
@@ -263,6 +267,8 @@ export function CardModal(props: {
     if (NEEDS_ENTITIES.has(c.type) && !(c.entities ?? []).length) return void toast.warning(t("dashboards.card_modal.need_entities"));
     if (c.type === "area" && !c.area_id) return void toast.warning(t("dashboards.card_modal.need_area"));
     if (c.type === "heading" && !c.title) return void toast.warning(t("dashboards.card_modal.need_heading_title"));
+    const problem = isHa(c.type) ? haCardProblem(c.type, c) : null;
+    if (problem) return void toast.warning(problem);
     props.onCommit(c);
   };
 
@@ -275,6 +281,7 @@ export function CardModal(props: {
 
   const form = (kind: string) => {
     if (kind === "custom") return <CustomCardForm tag={tag} card={card} />;
+    if (isHa(kind)) return <HaCardForm kind={kind} card={card} oneEntity={oneEntity} />;
     if (kind === "markdown")
       return (
         <div class="flex flex-col gap-1">
@@ -393,7 +400,7 @@ export function CardModal(props: {
   };
 
   return (
-    <Modal.Content isOpen={props.open} size={type() === "widget" ? "lg" : "md"} scroll="inside">
+    <Modal.Content isOpen={props.open} size={type() === "widget" || type() === "picture-elements" ? "lg" : "md"} scroll="inside">
       <Modal.Header>
         <Modal.Heading>{initial ? t("dashboards.editor.card_edit") : t("dashboards.editor.add_card")}</Modal.Heading>
       </Modal.Header>

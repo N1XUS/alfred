@@ -408,6 +408,11 @@ fn specs() -> Vec<Spec> {
              heading {title, heading_style?: title|subtitle, icon?, badges?}, activity {entities?, area_id?, hours? (24), limit? (8), alfred? (true: include what Alfred did)}, \
              kpi {entity, period?: hour|day|week|month (compare, default day), invert? (lower is better), icon?}, \
              map {entities? (persons / device_trackers to show; default all the user can see), zones? (default true)}. \
+             HA-style: history-graph {entities, hours_to_show? (24, 1-720)}, logbook {entities? | target? {entity_id?, area_id?, device_id?}, hours_to_show? (24, ≤168), max_items? (10)}, \
+             glance {entities: [id | {entity, name?, icon?, tap_action?}], columns? (1-12), show_name?/show_icon?/show_state? (true)}, \
+             picture-elements {image (hub path /… or http(s) URL) | camera_image (camera.*) | image_entity (image.*), elements: [{type: state-badge|state-icon|state-label|icon|image, entity?, icon?, image?, prefix?, suffix?, style: {left: \"40%\", top: \"60%\"}, tap_action?}]}, \
+             media-control {entity: media_player.*}, iframe {url (http(s) or hub path), aspect_ratio? (\"50%\" | \"16:9\")}. \
+             tap_action: {action: more-info|toggle|none|perform-action, perform_action: domain.service, data?, target?}. \
              custom:<element-name> {…free-form config passed to the card's setConfig} (a custom card from an admin-enabled dashboard resource; element name lowercase with a hyphen). \
              badges: [entity_id | {entity, name?, icon?, visibility?}] = chips above a view. \
              visibility (any card, badge or view; all must hold): {condition:state, entity, state|state_not (string or list)}, {condition:numeric_state, entity, above?, below?}, \

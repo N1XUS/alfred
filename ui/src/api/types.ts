@@ -490,6 +490,13 @@ export type DashboardCardType =
   | "activity"
   | "kpi"
   | "map"
+  /** Home Assistant style cards (docs/dashboard-cards.md; config keys as in HA). */
+  | "history-graph"
+  | "logbook"
+  | "glance"
+  | "picture-elements"
+  | "media-control"
+  | "iframe"
   /** A custom card from a dashboard resource (docs/custom-cards.md); the rest of the card is its config. */
   | `custom:${string}`;
 export type StatPeriod = "hour" | "day" | "week" | "month";
