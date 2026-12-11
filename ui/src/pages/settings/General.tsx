@@ -11,7 +11,7 @@ import { toast } from "@rivetjs/ui/toast";
 import { Save } from "lucide";
 import { api } from "../../api/client.ts";
 import { attempt, config, displayName, isAdmin, user } from "../../api/store.ts";
-import { Panel, FIELD } from "../../components/common.tsx";
+import { Panel, FIELD, SETTINGS_GRID } from "../../components/common.tsx";
 import { Pick } from "../../components/Pick.tsx";
 import { LocateButton } from "../../components/LocateButton.tsx";
 import { TimeZonePicker } from "../../components/TimeZonePicker.tsx";
@@ -88,7 +88,8 @@ export function GeneralSection() {
   };
 
   return (
-    <div class="grid gap-5 lg:grid-cols-[2fr_1fr]">
+    <div class={SETTINGS_GRID}>
+      <div class="flex flex-col gap-5">
       <Panel>
         <h2 class="mb-4 font-semibold">{t("settings.general.home")}</h2>
         {!isAdmin() && <AdminOnly />}
@@ -151,17 +152,6 @@ export function GeneralSection() {
           }
         </div>
       </Panel>
-      <div class="flex flex-col gap-5">
-        <Panel>
-          <h2 class="mb-1 font-semibold">{t("settings.appearance.title")}</h2>
-          <p class="mb-3 text-sm text-muted">{t("settings.appearance.hint")}</p>
-          <Segment aria-label={t("settings.appearance.theme")} selectedKey={themeKey}>
-            <Segment.Item id="system">{t("settings.appearance.system")}</Segment.Item>
-            <Segment.Item id="light">{t("settings.appearance.light")}</Segment.Item>
-            <Segment.Item id="dark">{t("settings.appearance.dark")}</Segment.Item>
-          </Segment>
-        </Panel>
-        <HubLanguages />
         <Panel>
           <h2 class="mb-3 font-semibold">{t("settings.account.title")}</h2>
           <div class="flex items-center gap-3">
@@ -181,6 +171,18 @@ export function GeneralSection() {
             </div>
           </div>
         </Panel>
+      </div>
+      <div class="flex flex-col gap-5">
+        <Panel>
+          <h2 class="mb-1 font-semibold">{t("settings.appearance.title")}</h2>
+          <p class="mb-3 text-sm text-muted">{t("settings.appearance.hint")}</p>
+          <Segment aria-label={t("settings.appearance.theme")} selectedKey={themeKey}>
+            <Segment.Item id="system">{t("settings.appearance.system")}</Segment.Item>
+            <Segment.Item id="light">{t("settings.appearance.light")}</Segment.Item>
+            <Segment.Item id="dark">{t("settings.appearance.dark")}</Segment.Item>
+          </Segment>
+        </Panel>
+        <HubLanguages />
       </div>
     </div>
   );

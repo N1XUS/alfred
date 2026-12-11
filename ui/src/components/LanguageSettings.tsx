@@ -84,6 +84,7 @@ export function HubLanguages() {
         />
         <CheckboxGroup
           variant={FIELD}
+          class="grid grid-cols-2 gap-x-4 [&>:not([data-slot=checkbox])]:col-span-full"
           label={t("settings.language.enabled")}
           description={t("settings.language.enabled_hint")}
           value={extra}

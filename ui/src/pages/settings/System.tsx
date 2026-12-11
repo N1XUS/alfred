@@ -14,7 +14,7 @@ import { downloadHubDiagnostics } from "../../api/flows.ts";
 import { attempt, isAdmin, isOwner } from "../../api/store.ts";
 import { ResetPanel } from "../../components/ResetPanel.tsx";
 import type { SafeMode } from "../../api/types.ts";
-import { Loading, Panel, Loaded, useLoad } from "../../components/common.tsx";
+import { Loading, Panel, Loaded, SETTINGS_GRID, useLoad } from "../../components/common.tsx";
 import { confirm } from "../../components/confirm.tsx";
 import { HttpsPanel } from "../../components/HttpsPanel.tsx";
 import { UpdatePanel } from "../../components/UpdatePanel.tsx";
@@ -206,7 +206,7 @@ export function SystemSection() {
   });
 
   return (
-    <div class="grid gap-5 lg:grid-cols-[1fr_1.4fr] [&>*]:min-w-0">
+    <div class={SETTINGS_GRID}>
       <div class="flex flex-col gap-5">
         {() => {
           const sm = info()?.keepalive?.safe_mode;
@@ -282,10 +282,10 @@ export function SystemSection() {
           </div>
           {isAdmin() && <p class="mt-3 text-xs text-muted">{t("admin.system.maintenance.diagnostics_hint")}</p>}
         </Panel>
-        {isAdmin() && <BackupsPanel />}
+        {isAdmin() && <div id="settings-backups" class="scroll-mt-4"><BackupsPanel /></div>}
         <HttpsPanel />
-        {isAdmin() && <UpdatePanel />}
-        {isOwner() && <ResetPanel />}
+        {isAdmin() && <div id="settings-update" class="scroll-mt-4"><UpdatePanel /></div>}
+        {isOwner() && <div id="settings-reset" class="scroll-mt-4"><ResetPanel /></div>}
       </div>
       <Panel>
         <div class="mb-3 flex items-center justify-between">

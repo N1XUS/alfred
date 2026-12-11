@@ -17,7 +17,7 @@ import { Save, Smartphone } from "lucide";
 import { api, errorMessage } from "../../api/client.ts";
 import { attempt, isAdmin } from "../../api/store.ts";
 import type { RemoteStatus } from "../../api/types.ts";
-import { LoadError, Loading, Panel, FIELD } from "../../components/common.tsx";
+import { LoadError, Loading, Panel, FIELD, SETTINGS_GRID } from "../../components/common.tsx";
 import { navigate } from "../../router.ts";
 import { poll } from "../../components/live.tsx";
 import { AdminOnly } from "./AdminOnly.tsx";
@@ -130,7 +130,7 @@ export function RemoteSection() {
           <Loading />
         ) : (
           untrack(() => (
-            <div class="grid gap-5 lg:grid-cols-2">
+            <div class={SETTINGS_GRID}>
               <Panel>
                 <div class="mb-4 flex items-center justify-between gap-2">
                   <h2 class="font-semibold">{t("admin.remote.relay.title")}</h2>

@@ -12,7 +12,7 @@ import { Save } from "lucide";
 import { api, errorMessage } from "../../api/client.ts";
 import { attempt, isAdmin } from "../../api/store.ts";
 import type { AiModel, AiProvider } from "../../api/types.ts";
-import { Panel, FIELD, Loaded, useLoad } from "../../components/common.tsx";
+import { Panel, FIELD, Loaded, SETTINGS_GRID, useLoad } from "../../components/common.tsx";
 import { Pick } from "../../components/Pick.tsx";
 import { t, tOr } from "../../lib/i18n.ts";
 import { AdminOnly } from "./AdminOnly.tsx";
@@ -123,9 +123,10 @@ export function AiSection() {
   return (
     <div>
       {!isAdmin() && <AdminOnly />}
+      <div class={SETTINGS_GRID}>
       <Loaded of={loader}>
         {() => (
-            <Panel class="max-w-2xl">
+            <Panel>
               <div class="flex flex-col gap-4">
                 <Pick
                   label={t("admin.ai.provider")}
@@ -291,6 +292,7 @@ export function AiSection() {
             </Panel>
         )}
       </Loaded>
+      </div>
     </div>
   );
 }

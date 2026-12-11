@@ -22,6 +22,9 @@ import type { IconData } from "../lib/icons.ts";
 import { isChunkLoadError, recoverFromChunkError } from "../lib/chunks.ts";
 import { t } from "../lib/i18n.ts";
 
+/** Two equal columns used by every Settings page, so panels line up from page to page. */
+export const SETTINGS_GRID = "grid items-start gap-5 lg:grid-cols-2 [&>*]:min-w-0";
+
 /** Variant of form controls on surfaces (see the rule at the top of this file). */
 export const FIELD = "secondary" as const;
 /** Secondary-variant classes for components without a typed `variant` prop. */

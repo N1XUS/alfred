@@ -6,6 +6,7 @@ import { clientEffect, lazyComponent } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { ChevronLeft, ChevronRight } from "lucide";
 import { isAdmin, user } from "../api/store.ts";
+import { route } from "../router.ts";
 import { lazyOptions, Loading, PageHeader } from "../components/common.tsx";
 import { chunkLoaded } from "../lib/chunks.ts";
 import { SecuritySection } from "../components/SecuritySection.tsx";
@@ -46,6 +47,23 @@ export function Settings(props: { tab?: string }) {
   const current = computed(
     () => SECTIONS.find((t) => t.id === tab()) ?? SECTIONS[0],
   );
+  // `#/settings/<section>/<panel>` (repair fixes) opens the section and scrolls to that panel, also when the
+  // section is already open.
+  clientEffect(() => {
+    const [, sec, panel] = route().segments;
+    if (!panel || !valid(sec)) return;
+    tab.set(sec);
+    picked.set(true);
+    let tries = 0;
+    const go = () => {
+      const el = document.getElementById(`settings-${panel}`);
+      if (el) {
+        const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+        el.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+      } else if (++tries < 20) setTimeout(go, 50);
+    };
+    setTimeout(go, 0);
+  });
   // Keep the URL in step with the section without re-creating the page.
   clientEffect(() => {
     const target = picked() ? `#/settings/${tab()}` : "#/settings";
@@ -116,7 +134,7 @@ export function Settings(props: { tab?: string }) {
             </div>
           ))}
         </nav>
-        <section class={["min-w-0", !picked() && "max-md:hidden"]}>
+        <section class={["min-w-0 max-w-5xl", !picked() && "max-md:hidden"]}>
           <div class="mb-4 flex items-center gap-1 md:hidden">
             <Button
               variant="ghost"

@@ -186,7 +186,7 @@ fn battery_issues(hub: &Hub, out: &mut Vec<Issue>) {
 fn backup_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
     let c = backups::config(hub);
     let st = backups::status(hub);
-    let fix = link("#/settings/system", "repairs.fix.backup_settings");
+    let fix = link("#/settings/system/backups", "repairs.fix.backup_settings");
     let failed = st.last_error.is_some() && st.last_attempt.is_some_and(|a| st.last_ok.is_none_or(|ok| a > ok));
     if failed {
         out.push(Issue::msg("backup:failed", Severity::Error, Msg::new("repairs.backup_failed.title"), Msg::new("repairs.backup_failed.description").p("error", st.last_error.clone().unwrap_or_default())).fix(fix.clone()));
@@ -235,7 +235,7 @@ fn system_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
         if !o.ok {
             out.push(
                 Issue::msg("system:reset", Severity::Error, Msg::new("repairs.reset_failed.title"), Msg::new("repairs.reset_failed.description").p("reason", o.error.unwrap_or_default()))
-                    .fix(link("#/settings/system", "repairs.fix.try_again")),
+                    .fix(link("#/settings/system/reset", "repairs.fix.try_again")),
             );
         } else if !o.warnings.is_empty() {
             out.push(Issue::msg("system:reset", Severity::Warning, Msg::new("repairs.reset_leftovers.title"), Msg::new("repairs.reset_leftovers.description").p("files", o.warnings.join("; "))));
@@ -256,9 +256,9 @@ fn system_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
         let pct = free as f64 * 100.0 / total.max(1) as f64;
         let desc = Msg::new("repairs.disk.description").p("free", gb(free)).p("total", gb(total)).p("pct", pct.round());
         if free < 200_000_000 || pct < 3.0 {
-            out.push(Issue::msg("system:disk", Severity::Error, Msg::new("repairs.disk_full.title"), desc).fix(link("#/settings/system", "repairs.fix.backups")));
+            out.push(Issue::msg("system:disk", Severity::Error, Msg::new("repairs.disk_full.title"), desc).fix(link("#/settings/system/backups", "repairs.fix.backups")));
         } else if free < 1_000_000_000 || pct < 10.0 {
-            out.push(Issue::msg("system:disk", Severity::Warning, Msg::new("repairs.disk_filling.title"), desc).fix(link("#/settings/system", "repairs.fix.backups")));
+            out.push(Issue::msg("system:disk", Severity::Warning, Msg::new("repairs.disk_filling.title"), desc).fix(link("#/settings/system/backups", "repairs.fix.backups")));
         }
     }
 }
@@ -268,7 +268,7 @@ fn update_issues(out: &mut Vec<Issue>) {
     if let Some(a) = crate::update::available() {
         out.push(
             Issue::msg(format!("system:update:{}", a.version), Severity::Info, Msg::new("repairs.update.title").p("version", a.version.clone()), Msg::new("repairs.update.description").p("current", crate::update::VERSION))
-                .fix(link("#/settings/system", "repairs.fix.update")),
+                .fix(link("#/settings/system/update", "repairs.fix.update")),
         );
     }
 }
