@@ -1,1 +1,27 @@
-{}
+{
+  "title": "Registro e historial",
+  "subtitle": "Qué cambió en tu casa y cómo evolucionaron los valores.",
+  "tabs_label": "Registro o historial",
+  "tab.logbook": "Registro",
+  "tab.history": "Historial",
+  "prev_day": "Día anterior",
+  "next_day": "Día siguiente",
+  "day": "Día",
+  "entity_optional": "Entidad (opcional)",
+  "all_entities": "Todas las entidades",
+  "clear_filter": "Quitar filtro",
+  "loading": "Cargando el registro…",
+  "empty_title": "No hay nada registrado",
+  "empty_hint": "No hay eventos para este día y filtro.",
+  "by_user": "por un usuario",
+  "history.add_entity": "Añadir entidad",
+  "history.range": "Intervalo",
+  "history.range_h": "{n} h",
+  "history.range_d": "{n} d",
+  "history.range_y": "{n} a",
+  "history.empty_title": "Elige entidades para el gráfico",
+  "history.empty_hint": "Añade una o más entidades arriba para ver su historial.",
+  "history.remove": "Quitar",
+  "history.remove_entity": "Quitar {id}",
+  "history.stats_hint": "Estadísticas a largo plazo por {period, select, hour {hora} day {día} other {semana}}: las líneas discontinuas muestran el mínimo y el máximo, y la línea continua, la media (los totales muestran el cambio por {period, select, hour {hora} day {día} other {semana}})."
+}

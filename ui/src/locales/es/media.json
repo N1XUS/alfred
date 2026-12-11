@@ -1,1 +1,26 @@
-{}
+{
+  "title": "Multimedia",
+  "subtitle": "Explora carpetas locales, servidores y reproductores, y reproduce en cualquier altavoz o pantalla.",
+  "choose_player_first": "Elige primero un reproductor",
+  "choose_player_hint": "Elige un destino en «Reproducir en».",
+  "playing": "Reproduciendo {title}",
+  "playing_on": "en {player}",
+  "sources": "Fuentes multimedia",
+  "player_library": "Biblioteca de {player}",
+  "play_on": "Reproducir en",
+  "choose_player": "Elige un reproductor…",
+  "no_player": "Ningún reproductor puede reproducir contenido",
+  "browse": "Explorar",
+  "grid_view": "Vista de cuadrícula",
+  "list_view": "Vista de lista",
+  "reload": "Recargar",
+  "path": "Ruta multimedia",
+  "play_all": "Reproducir todo",
+  "loading": "Cargando contenido multimedia…",
+  "empty_title": "No hay nada aquí",
+  "empty_hint": "Esta carpeta no tiene contenido reproducible ni explorable.",
+  "play": "Reproducir",
+  "play_item": "Reproducir {title}",
+  "not_shown": "{n, plural, one {# elemento más no mostrado} other {# elementos más no mostrados}}",
+  "choose_player_to_play": "Elige un reproductor en «Reproducir en» para reproducir contenido."
+}
