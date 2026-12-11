@@ -2,16 +2,16 @@
 // Overview dashboard: a stored dashboard when one exists, otherwise auto-generated tiles grouped by area.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
-import { clientEffect, For, lazyComponent, Show } from "@rivetjs/runtime/dom";
+import { clientEffect, For, lazyComponent, ref, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Markdown } from "@rivetjs/ui/markdown";
 import { Segment } from "@rivetjs/ui/segment";
 import { Skeleton } from "@rivetjs/ui/skeleton";
-import { Pencil, Shapes, SlidersHorizontal, Workflow } from "lucide";
+import { Braces, Pencil, Shapes, SlidersHorizontal, Workflow } from "lucide";
 import { api } from "../api/client.ts";
 import { areaById, areas, attempt, config, displayName, isAdmin, domainOf, entityAreaId, entityName, registryById } from "../api/store.ts";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
-import type { Dashboard, DashboardCard } from "../api/types.ts";
+import type { Dashboard, DashboardCard, DashboardSection, DashboardView } from "../api/types.ts";
 import { entity, entityIds, entitiesLoaded } from "../api/ws.ts";
 import { Empty, lazyOptions, Loading } from "../components/common.tsx";
 import { chunkLoaded } from "../lib/chunks.ts";
@@ -24,11 +24,17 @@ import { isInternalDashboard } from "../widgets/prefs.ts";
 import { BadgeRow, dashboardContext, Gate, shownIds, viewportWidth } from "../components/dashboard/EntityChip.tsx";
 import { HeadingCard } from "../components/dashboard/HeadingCard.tsx";
 import { dashboardViews, isVisible, normalizeCard } from "../lib/visibility.ts";
+import { cardRows, cardSpan, isStack, sectionSpan, sectionWidth, viewColumns, viewType } from "../lib/sections.ts";
 
 const DashboardEditor = lazyComponent(
   () => import("./DashboardEditor.tsx"),
   (m) => chunkLoaded(m).DashboardEditor,
   lazyOptions(() => <Loading label={t("dashboards.overview.loading_editor")} />, "the dashboard editor"),
+);
+const RawConfigModal = lazyComponent(
+  () => import("../components/dashboard/RawConfigModal.tsx"),
+  (m) => chunkLoaded(m).RawConfigModal,
+  lazyOptions(() => null, "the raw config editor"),
 );
 const EnergyCard = lazyComponent(
   () => import("../components/DashboardCards.tsx"),
@@ -308,13 +314,110 @@ function WidgetCardGrid(props: { cards: DashboardCard[] }) {
     <div class={GRID_CLASS}>
       {props.cards.map((c) => (
         <Gate when={c.visibility}>
-          {c.type === "kpi" ? (
-            () => (shownIds([c.entity ?? c.entities?.[0] ?? ""]).length ? <KpiCard card={c} /> : null)
-          ) : c.entity ? (
-            () => (shownIds([c.entity!]).length ? <EntityTile entityId={c.entity!} widget={c.widget} size={c.size} options={c.options} /> : null)
-          ) : (
-            <div class="rounded-2xl border border-dashed border-separator p-4 text-sm text-muted">{t("dashboards.overview.widget_no_entity")}</div>
-          )}
+          <GriddedCard card={c} />
+        </Gate>
+      ))}
+    </div>
+  );
+}
+
+/** One `widget` / `kpi` card (no visibility gate). */
+function GriddedCard(props: { card: DashboardCard }) {
+  const c = props.card;
+  return c.type === "kpi" ? (
+    <>{() => (shownIds([c.entity ?? c.entities?.[0] ?? ""]).length ? <KpiCard card={c} /> : null)}</>
+  ) : c.entity ? (
+    <>{() => (shownIds([c.entity!]).length ? <EntityTile entityId={c.entity!} widget={c.widget} size={c.size} options={c.options} /> : null)}</>
+  ) : (
+    <div class="rounded-2xl border border-dashed border-separator p-4 text-sm text-muted">{t("dashboards.overview.widget_no_entity")}</div>
+  );
+}
+
+/** Any card on its own (sections, panels, stacks): behind its visibility conditions. */
+function SingleCard(props: { card: DashboardCard }) {
+  const c = normalizeCard(props.card);
+  return (
+    <Gate when={c.visibility}>
+      {GRIDDED.has(c.type) ? <GriddedCard card={c} /> : isStack(c.type) ? <StackCard card={c} /> : <CardBody card={c} />}
+    </Gate>
+  );
+}
+
+/** `vertical-stack` / `horizontal-stack` / `grid`: the cards they hold (HA semantics; side by side collapses on narrow screens). */
+function StackCard(props: { card: DashboardCard }) {
+  const c = props.card;
+  const cards = Array.isArray(c.cards) ? c.cards : [];
+  const cols = Math.min(12, Math.max(1, Math.round(Number(c.columns) || 3)));
+  const box =
+    c.type === "horizontal-stack"
+      ? "flex flex-col gap-3 @xl:flex-row @xl:[&>*]:min-w-0 @xl:[&>*]:flex-1"
+      : c.type === "grid"
+        ? "grid gap-3"
+        : "flex flex-col gap-3";
+  return (
+    <div class="col-span-full flex flex-col gap-2">
+      {c.title && <h3 class="text-sm font-semibold uppercase tracking-wide text-muted">{c.title}</h3>}
+      <div class={box} style={c.type === "grid" ? { "grid-template-columns": `repeat(${cols}, minmax(0, 1fr))` } : {}}>
+        {cards.map((child) => (
+          <div class={c.type === "grid" && c.square !== false ? "@container aspect-square min-w-0 overflow-hidden" : "@container min-w-0"}>
+            <SingleCard card={child} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** `panel` view: the first card, full width. */
+function PanelView(props: { cards: DashboardCard[] }) {
+  const first = props.cards[0];
+  return first ? (
+    <SingleCard card={first} />
+  ) : (
+    <p class="rounded-2xl border border-dashed border-separator py-10 text-center text-sm text-muted">{t("dashboards.editor.no_cards")}</p>
+  );
+}
+
+/**
+ * `sections` view: sections side by side (as many as fit, at most `max_columns`), each a 12-column grid where cards
+ * take `grid_options.columns`; narrow sections widen small cards.
+ */
+function SectionsView(props: { view: DashboardView }) {
+  const box = ref<HTMLDivElement>();
+  const width = signal(0);
+  clientEffect(() => {
+    const el = box();
+    if (!el) return;
+    const ro = new ResizeObserver(() => width.set(el.clientWidth));
+    ro.observe(el);
+    width.set(el.clientWidth);
+    return () => ro.disconnect();
+  });
+  const v = props.view;
+  const sections = [
+    // Cards stored on the view itself (older saves / HA) come first, as one section.
+    ...(Array.isArray(v.cards) && v.cards.length ? [{ cards: v.cards } as DashboardSection] : []),
+    ...(Array.isArray(v.sections) ? v.sections : []),
+  ];
+  const cols = computed(() => viewColumns(width(), v.max_columns));
+  return (
+    <div ref={box} class="grid items-start gap-4" style={{ "grid-template-columns": `repeat(${cols()}, minmax(0, 1fr))` }}>
+      {sections.map((s) => (
+        <Gate when={s.visibility}>
+          <section class="grid grid-cols-12 content-start gap-3" style:grid-column={`span ${sectionSpan(s, cols())}`}>
+            {(Array.isArray(s.cards) ? s.cards : []).map((c) => {
+              const rows = cardRows(c);
+              return (
+                <div
+                  class="@container min-w-0 [&>*]:h-full"
+                  style:grid-column={`span ${cardSpan(c, sectionWidth(width(), cols(), sectionSpan(s, cols())))}`}
+                  style={rows ? { "grid-row": `span ${rows}`, "min-height": `${rows * 3.5}rem` } : {}}
+                >
+                  <SingleCard card={c} />
+                </div>
+              );
+            })}
+          </section>
         </Gate>
       ))}
     </div>
@@ -384,6 +487,7 @@ function DashboardCardView(props: { card: DashboardCard }) {
 
 function CardBody(props: { card: DashboardCard }) {
   const c = props.card;
+  if (isStack(c.type)) return <StackCard card={c} />;
   if (c.type === "heading") return <HeadingCard card={c} />;
   if (String(c.type).startsWith("custom:")) return <CustomCard card={c} />;
   if (c.type === "activity") return <ActivityCard card={c} />;
@@ -474,8 +578,14 @@ function StoredDashboard(props: { dashboard: Dashboard }) {
           v ? (
             <div class="flex flex-col gap-6">
               <BadgeRow badges={v.badges} />
-              {cardRuns((Array.isArray(v.cards) ? v.cards : []).map(normalizeCard)).map((run) =>
-                run.widgets ? <WidgetCardGrid cards={run.widgets} /> : <DashboardCardView card={run.card!} />,
+              {viewType(v) === "sections" ? (
+                <SectionsView view={v} />
+              ) : viewType(v) === "panel" ? (
+                <PanelView cards={Array.isArray(v.cards) ? v.cards : []} />
+              ) : (
+                cardRuns((Array.isArray(v.cards) ? v.cards : []).map(normalizeCard)).map((run) =>
+                  run.widgets ? <WidgetCardGrid cards={run.widgets} /> : <DashboardCardView card={run.card!} />,
+                )
               )}
             </div>
           ) : (
@@ -492,6 +602,8 @@ export function Overview() {
   const selected = signal<string | number | null>("auto");
   const editing = signal(false);
   const customizing = signal(false);
+  /** Raw config (YAML) editor open for the current dashboard. */
+  const rawOpen = signal(false);
 
   const current = computed(() => dashboards().find((x) => x.id === selected()) ?? null);
   const customize = async () => {
@@ -537,10 +649,16 @@ export function Overview() {
             editing() || !isAdmin() ? null : (
               <div class="shrink-0">
                 {current() ? (
-                  <Button size="sm" variant="ghost" onPress={() => editing.set(true)}>
-                    <Icon icon={Pencil} size={14} />
-                    {t("dashboards.overview.edit")}
-                  </Button>
+                  <div class="flex items-center gap-1">
+                    <Button size="sm" variant="ghost" onPress={() => rawOpen.set(true)}>
+                      <Icon icon={Braces} size={14} />
+                      {t("dashboards.raw.open")}
+                    </Button>
+                    <Button size="sm" variant="ghost" onPress={() => editing.set(true)}>
+                      <Icon icon={Pencil} size={14} />
+                      {t("dashboards.overview.edit")}
+                    </Button>
+                  </div>
                 ) : entitiesLoaded() && groups().length > 0 ? (
                   <Button size="sm" variant="ghost" isPending={customizing()} onPress={() => void customize()}>
                     <Icon icon={SlidersHorizontal} size={14} />
@@ -592,6 +710,20 @@ export function Overview() {
           )
         }
       </header>
+      {() => {
+        const d = current();
+        if (!rawOpen() || !d || !isAdmin()) return null;
+        return untrack(() => (
+          <RawConfigModal
+            dashboard={d}
+            onClose={() => rawOpen.set(false)}
+            onSaved={(saved) => {
+              dashboards.set(dashboards().map((x) => (x.id === saved.id ? saved : x)));
+              rawOpen.set(false);
+            }}
+          />
+        ));
+      }}
       {() => {
         const d = current();
         const edit = editing();

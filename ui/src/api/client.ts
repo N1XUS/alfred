@@ -116,6 +116,8 @@ class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly code?: string,
+    /** The parsed error body (extra fields such as a raw dashboard error's `path` / `line`). */
+    readonly body?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "ApiError";
@@ -177,6 +179,7 @@ function authHeaders(): Record<string, string> {
 async function errorFromResponse(res: Response): Promise<ApiError> {
   let message = `${res.status} ${res.statusText || "Request failed"}`;
   let code: string | undefined;
+  let parsed: Record<string, unknown> | undefined;
   try {
     const text = await res.text();
     if (text) {
@@ -187,6 +190,7 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
           code?: string;
           i18n?: HubI18n;
         };
+        if (body && typeof body === "object") parsed = body as Record<string, unknown>;
         if (typeof body.error === "object" && body.error) {
           message = body.error.message ?? message;
           code = body.error.code;
@@ -203,7 +207,7 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
   } catch {
     /* body unreadable */
   }
-  return new ApiError(message, res.status, code);
+  return new ApiError(message, res.status, code, parsed);
 }
 
 /** Low-level fetch with auth header + 401 handling; returns the Response (for streams / blobs). */
@@ -365,6 +369,10 @@ export const api = {
   updateEntity: (id: string, body: EntityPatch) => request<EntityEntry>(`entities/${enc(id)}`, { method: "PATCH", body }),
   dashboards: () => request<Dashboard[]>("dashboards"),
   saveDashboard: (d: Dashboard) => request<Dashboard>(`dashboards/${enc(d.id)}`, { method: "PUT", body: d }),
+  /** Admin: the dashboard as YAML (raw config editor). */
+  rawDashboard: (id: string) => request<{ id: string; yaml: string }>(`dashboards/${enc(id)}/raw`),
+  /** Admin: save YAML / JSON; a 400's `ApiError.body` has `path` (bad value) or `line` / `column` (syntax). */
+  saveRawDashboard: (id: string, yaml: string) => request<Dashboard>(`dashboards/${enc(id)}/raw`, { method: "PUT", body: { yaml } }),
 
   // automations / scripts / scenes
   automations: () => request<Automation[]>("automations"),
@@ -556,6 +564,11 @@ export async function downloadBackup(stored?: string): Promise<void> {
 /** The hub's machine-readable error code (e.g. `pin_required`), when it sent one. */
 export function errorCode(err: unknown): string | undefined {
   return err instanceof ApiError ? err.code : undefined;
+}
+
+/** The hub's parsed error body (extra fields beyond the message), when it sent one. */
+export function errorBody(err: unknown): Record<string, unknown> | undefined {
+  return err instanceof ApiError ? err.body : undefined;
 }
 
 /** Human message for any thrown value. */

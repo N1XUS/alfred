@@ -1795,6 +1795,25 @@ const server = createServer(async (req, res) => {
         }
         break;
       case "dashboards":
+        // Raw config editor: the mock has no YAML parser, so it serves / accepts JSON (valid YAML).
+        if (seg[2] === "raw" && seg[1]) {
+          const i = dashboards.findIndex((x) => x.id === seg[1]);
+          if (m === "GET") return i < 0 ? fail(res, 404, "dashboard not found", "not_found") : send(res, 200, { id: seg[1], yaml: JSON.stringify(dashboards[i], null, 2) + "\n" });
+          if (m === "PUT") {
+            let d;
+            try {
+              d = JSON.parse(body.yaml ?? "");
+            } catch (e) {
+              return send(res, 400, { error: "invalid", message: `mock accepts JSON only: ${e.message}`, line: 1 });
+            }
+            const bad = (d.views ?? []).flatMap((v, vi) => (v.sections ?? []).flatMap((s, si) => (s.cards ?? []).map((c, ci) => [c, `views[${vi}].sections[${si}].cards[${ci}]`]))).find(([c]) => typeof c.type === "string" && c.type.startsWith("custom:") && !/^custom:[a-z][a-z0-9._]*-[a-z0-9._-]*$/.test(c.type));
+            if (bad) return send(res, 400, { error: "invalid", message: `${bad[1]}: "${bad[0].type}" is not a custom card type`, path: bad[1] });
+            const out = { ...d, id: seg[1], title: d.title || dashboards[i]?.title || seg[1] };
+            if (i >= 0) dashboards[i] = out;
+            else dashboards.push(out);
+            return send(res, 200, out);
+          }
+        }
         if (m === "PUT" && seg[1]) {
           if (!body.title || !Array.isArray(body.views)) return fail(res, 400, "invalid dashboard", "bad_request");
           const d = { ...body, id: seg[1] };

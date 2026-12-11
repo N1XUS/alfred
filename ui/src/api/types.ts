@@ -490,6 +490,10 @@ export type DashboardCardType =
   | "activity"
   | "kpi"
   | "map"
+  /** Stack cards (Home Assistant names): their `cards` stacked, side by side, or in a `columns` grid. */
+  | "vertical-stack"
+  | "horizontal-stack"
+  | "grid"
   /** A custom card from a dashboard resource (docs/custom-cards.md); the rest of the card is its config. */
   | `custom:${string}`;
 export type StatPeriod = "hour" | "day" | "week" | "month";
@@ -540,12 +544,44 @@ export interface DashboardCard {
   invert?: boolean;
   /** `map` cards: show zone circles (default true). */
   zones?: boolean;
+  /** Stack / `grid` cards: the cards they hold. */
+  cards?: DashboardCard[];
+  /** `grid` cards: columns (default 3) and square cells. */
+  columns?: number;
+  square?: boolean;
+  /** Sections views: the card's size on the section's 12-column grid (HA `grid_options`). */
+  grid_options?: GridOptions;
+  [extra: string]: unknown;
+}
+
+/** A card's size in a section: `columns` 1-12 (3 = quarter, 6 = half) or "full"; `rows` (≈ 56 px each) or "auto". */
+export interface GridOptions {
+  columns?: number | "full";
+  rows?: number | "auto";
+  [extra: string]: unknown;
+}
+
+/** View layouts: `masonry` (default, cards flow), `sections` (grid of sections), `panel` (first card, full width). */
+export type ViewType = "masonry" | "sections" | "panel";
+
+/** One section of a sections view: its cards on a 12-column grid (start it with a heading card). */
+export interface DashboardSection {
+  type?: string;
+  cards: DashboardCard[];
+  /** How many view columns the section spans (default 1). */
+  column_span?: number;
+  visibility?: VisibilityCondition[];
   [extra: string]: unknown;
 }
 
 export interface DashboardView {
   title: string;
   cards: DashboardCard[];
+  /** Layout (default masonry); HA `panel: true` = panel. */
+  type?: ViewType | (string & {});
+  /** `sections` views: the sections and how many sit side by side at most (default 4). */
+  sections?: DashboardSection[];
+  max_columns?: number;
   /** Entity chips above the cards. */
   badges?: DashboardBadge[];
   /** The view is listed only while every condition holds. */
