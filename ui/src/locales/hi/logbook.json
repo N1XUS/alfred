@@ -1,1 +1,27 @@
-{}
+{
+  "title": "लॉगबुक और इतिहास",
+  "subtitle": "आपके घर में क्या बदला, और मान कैसे बदलते रहे।",
+  "tabs_label": "लॉगबुक या इतिहास",
+  "tab.logbook": "लॉगबुक",
+  "tab.history": "इतिहास",
+  "prev_day": "पिछला दिन",
+  "next_day": "अगला दिन",
+  "day": "दिन",
+  "entity_optional": "एंटिटी (वैकल्पिक)",
+  "all_entities": "सभी एंटिटी",
+  "clear_filter": "फ़िल्टर हटाएँ",
+  "loading": "लॉगबुक लोड हो रही है…",
+  "empty_title": "कुछ दर्ज नहीं",
+  "empty_hint": "इस दिन और फ़िल्टर के लिए कोई इवेंट नहीं।",
+  "by_user": "उपयोगकर्ता द्वारा",
+  "history.add_entity": "एंटिटी जोड़ें",
+  "history.range": "अवधि",
+  "history.range_h": "{n} घं",
+  "history.range_d": "{n} दि",
+  "history.range_y": "{n} वर्ष",
+  "history.empty_title": "चार्ट के लिए एंटिटी चुनें",
+  "history.empty_hint": "उनका इतिहास देखने के लिए ऊपर एक या अधिक एंटिटी जोड़ें।",
+  "history.remove": "हटाएँ",
+  "history.remove_entity": "{id} हटाएँ",
+  "history.stats_hint": "प्रति {period, select, hour {घंटा} day {दिन} other {सप्ताह}} दीर्घकालिक आँकड़े: डैश वाली रेखाएँ न्यूनतम और अधिकतम दिखाती हैं, ठोस रेखा औसत (कुल योग प्रति {period, select, hour {घंटा} day {दिन} other {सप्ताह}} बदलाव दिखाते हैं)।"
+}
