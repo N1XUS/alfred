@@ -126,5 +126,7 @@
   "appearance.custom_title": "Temi personalizzati",
   "appearance.custom_hint": "JSON: nome del tema → variabili colore chiaro / scuro (vedi docs/themes.md). Sono accettati solo colori e lunghezze.",
   "appearance.json_invalid": "JSON non valido: {error}",
-  "appearance.save_themes": "Salva temi"
+  "appearance.save_themes": "Salva temi",
+  "section.zones": "Zone",
+  "section.zones_hint": "Luoghi sulla mappa, mappa stradale"
 }

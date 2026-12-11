@@ -120,5 +120,6 @@
   "nav.calendar": "Calendar",
   "nav.developer": "Instrumente pentru dezvoltatori",
   "search.template_editor": "Editor de șabloane",
-  "step_up.body_reset": "Resetarea șterge date. Pentru a reseta hubul, introduceți {method, select, totp {codul din aplicația de autentificare} other {parola}}. Alfred nu va mai cere reconfirmarea identității timp de {minutes, plural, one {# minut} few {# minute} other {# de minute}} pe acest dispozitiv."
+  "step_up.body_reset": "Resetarea șterge date. Pentru a reseta hubul, introduceți {method, select, totp {codul din aplicația de autentificare} other {parola}}. Alfred nu va mai cere reconfirmarea identității timp de {minutes, plural, one {# minut} few {# minute} other {# de minute}} pe acest dispozitiv.",
+  "nav.map": "Hartă"
 }

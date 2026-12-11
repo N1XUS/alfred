@@ -126,5 +126,7 @@
   "appearance.custom_title": "Custom themes",
   "appearance.custom_hint": "JSON: theme name → light / dark color variables (see docs/themes.md). Only colors and lengths are accepted.",
   "appearance.json_invalid": "Not valid JSON: {error}",
-  "appearance.save_themes": "Save themes"
+  "appearance.save_themes": "Save themes",
+  "section.zones": "Zones",
+  "section.zones_hint": "Places on the map, street map"
 }

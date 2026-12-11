@@ -769,5 +769,11 @@
   "card_modal.custom_registered": "उपलब्ध कस्टम कार्ड",
   "card_modal.custom_tag": "एलिमेंट का नाम",
   "card_modal.custom_options_hint": "कार्ड के विकल्प JSON टैब में सेट करें: type को छोड़कर हर फ़ील्ड कार्ड को उसके कॉन्फ़िग के रूप में मिलता है।",
-  "card_modal.custom_trust": "कस्टम कार्ड डैशबोर्ड संसाधनों का कोड इस डैशबोर्ड को देखने वाले की पूरी पहुँच के साथ चलाते हैं।"
+  "card_modal.custom_trust": "कस्टम कार्ड डैशबोर्ड संसाधनों का कोड इस डैशबोर्ड को देखने वाले की पूरी पहुँच के साथ चलाते हैं।",
+  "card_modal.type.map": "नक्शा",
+  "card_modal.type_hint.map": "निजी नक्शे पर घर, ज़ोन और GPS वाले लोग।",
+  "card_modal.people_optional": "लोग और ट्रैकर (वैकल्पिक: डिफ़ॉल्ट रूप से सभी)",
+  "card_modal.show_zones": "ज़ोन दिखाएँ",
+  "card_modal.map_hint": "जब तक सड़क नक्शा चालू न हो (सेटिंग्स › ज़ोन), किसी मैप सेवा के बिना बनाया जाता है।",
+  "card_modal.everyone": "सभी"
 }

@@ -126,5 +126,7 @@
   "appearance.custom_title": "कस्टम थीम",
   "appearance.custom_hint": "JSON: थीम का नाम → लाइट / डार्क रंग वेरिएबल (docs/themes.md देखें)। सिर्फ़ रंग और लंबाइयाँ स्वीकार हैं।",
   "appearance.json_invalid": "अमान्य JSON: {error}",
-  "appearance.save_themes": "थीम सहेजें"
+  "appearance.save_themes": "थीम सहेजें",
+  "section.zones": "ज़ोन",
+  "section.zones_hint": "नक्शे पर जगहें, सड़क नक्शा"
 }

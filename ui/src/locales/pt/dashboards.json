@@ -769,5 +769,11 @@
   "card_modal.custom_registered": "Cartões personalizados disponíveis",
   "card_modal.custom_tag": "Nome do elemento",
   "card_modal.custom_options_hint": "Defina as opções do cartão na aba JSON: todos os campos, exceto type, vão para o cartão como sua configuração.",
-  "card_modal.custom_trust": "Os cartões personalizados executam código dos recursos do painel com todo o acesso de quem vê este painel."
+  "card_modal.custom_trust": "Os cartões personalizados executam código dos recursos do painel com todo o acesso de quem vê este painel.",
+  "card_modal.type.map": "Mapa",
+  "card_modal.type_hint.map": "Casa, zonas e pessoas com GPS num mapa privado.",
+  "card_modal.people_optional": "Pessoas e rastreadores (opcional: todos por padrão)",
+  "card_modal.show_zones": "Mostrar zonas",
+  "card_modal.map_hint": "Desenhado sem serviços de mapas, a menos que o mapa de ruas esteja ligado (Configurações › Zonas).",
+  "card_modal.everyone": "Todos"
 }

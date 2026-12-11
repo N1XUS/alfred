@@ -126,5 +126,7 @@
   "appearance.custom_title": "Własne motywy",
   "appearance.custom_hint": "JSON: nazwa motywu → zmienne kolorów jasnych / ciemnych (zob. docs/themes.md). Akceptowane są tylko kolory i długości.",
   "appearance.json_invalid": "Nieprawidłowy JSON: {error}",
-  "appearance.save_themes": "Zapisz motywy"
+  "appearance.save_themes": "Zapisz motywy",
+  "section.zones": "Strefy",
+  "section.zones_hint": "Miejsca na mapie, mapa ulic"
 }

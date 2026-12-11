@@ -9,6 +9,7 @@ import {
   Flame,
   LayoutDashboard,
   LayoutTemplate,
+  Map as MapIcon,
   Puzzle,
   RadioTower,
   ScrollText,
@@ -60,6 +61,7 @@ export const ADVANCED_GROUPS: { label: string; items: NavItem[] }[] = [
     item("energy", { id: "energy", icon: Zap, href: "#/energy" }),
     item("media", { id: "media", icon: Clapperboard, href: "#/media" }),
     item("calendar", { id: "calendar", icon: CalendarDays, href: "#/calendar" }),
+    item("map", { id: "map", icon: MapIcon, href: "#/map" }),
     item("logbook", { id: "logbook", icon: ChartLine, href: "#/logbook" }),
   ]),
   group("automation", [

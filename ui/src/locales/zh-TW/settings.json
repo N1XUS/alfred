@@ -126,5 +126,7 @@
   "appearance.custom_title": "自訂主題",
   "appearance.custom_hint": "JSON：主題名稱 → 淺色 / 深色顏色變數（見 docs/themes.md）。只接受顏色和長度。",
   "appearance.json_invalid": "JSON 無效：{error}",
-  "appearance.save_themes": "儲存主題"
+  "appearance.save_themes": "儲存主題",
+  "section.zones": "區域",
+  "section.zones_hint": "地圖上的地點、街道地圖"
 }

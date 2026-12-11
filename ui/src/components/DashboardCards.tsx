@@ -9,7 +9,7 @@ import { Chip } from "@rivetjs/ui/chip";
 import { Kpi } from "@rivetjs/ui/kpi";
 import { Skeleton } from "@rivetjs/ui/skeleton";
 import { TrendChip } from "@rivetjs/ui/trend-chip";
-import { ArrowRight, History, PlugZap, Sparkles, Sun, Upload, Wallet, Zap } from "lucide";
+import { ArrowRight, History, Map as MapIcon, PlugZap, Sparkles, Sun, Upload, Wallet, Zap } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
 import { entityAreaId, entityName } from "../api/store.ts";
 import type { DashboardCard, EnergyConfig, EnergySummary, LogbookEntry, StatPeriod, StatRow } from "../api/types.ts";
@@ -22,6 +22,7 @@ import { entityIcon, namedIcon, type IconData } from "../lib/icons.ts";
 import { href } from "../router.ts";
 import { kpiFigures, kpiGranularity, kpiWindows, trendOf, type KpiFigures } from "./dashboard/kpi.ts";
 import { openEntity } from "./entityDialog.ts";
+import { LiveMap } from "./map/LiveMap.tsx";
 import { StatisticsChart, defaultRange } from "./StatisticsChart.tsx";
 
 function Figure(props: { icon: IconData; label: string; value: string; tone: string }) {
@@ -325,5 +326,24 @@ export function KpiCard(props: { card: DashboardCard }) {
         <Kpi.Description>{description()}</Kpi.Description>
       </Kpi>
     </button>
+  );
+}
+
+/** Home, zones and people / trackers on the self-contained map (street tiles only when an admin turned them on). */
+export function MapCard(props: { card: DashboardCard }) {
+  return (
+    <div class="col-span-full rounded-2xl border border-separator bg-surface p-4 shadow-xs">
+      <div class="mb-3 flex items-center justify-between gap-2">
+        <h3 class="flex items-center gap-2 font-semibold">
+          <Icon icon={MapIcon} size={16} class="text-accent" />
+          {props.card.title || t("shell.nav.map")}
+        </h3>
+        <a href={href("/map")} class="inline-flex items-center gap-1 text-xs text-accent hover:underline">
+          {t("dashboards.card.details")}
+          <Icon icon={ArrowRight} size={12} class="rtl:-scale-x-100" />
+        </a>
+      </div>
+      <LiveMap entities={props.card.entities} zones={props.card.zones !== false} class="h-72" label={props.card.title || t("map.aria")} />
+    </div>
   );
 }

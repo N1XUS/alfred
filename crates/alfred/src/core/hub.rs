@@ -35,10 +35,60 @@ pub struct CoreConfig {
     /// See [`Self::enabled_languages`].
     #[serde(default)]
     pub languages: Vec<String>,
+    /// `zone.home` radius in metres (Settings › Zones; docs/map.md).
+    #[serde(default = "home_radius")]
+    pub home_radius: f64,
+    /// Map panel street-map tiles: off by default (the tile server sees the viewed area).
+    #[serde(default)]
+    pub map_tiles: MapTiles,
 }
 
 fn metric() -> String {
     "metric".into()
+}
+
+fn home_radius() -> f64 {
+    100.0
+}
+
+/// Street-map tiles for the Map panel. The browser fetches them straight from `url`
+/// (never through the hub), so they are off unless an admin turns them on.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MapTiles {
+    pub enabled: bool,
+    /// `{z}/{x}/{y}` template (https).
+    pub url: String,
+    /// Credit shown on the map (required by most tile servers, e.g. OpenStreetMap).
+    pub attribution: String,
+}
+
+pub const OSM_TILES: &str = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+
+impl Default for MapTiles {
+    fn default() -> Self {
+        Self { enabled: false, url: OSM_TILES.into(), attribution: "© OpenStreetMap contributors".into() }
+    }
+}
+
+impl MapTiles {
+    /// An https URL with `{z}`, `{x}` and `{y}`; attribution non-empty while enabled.
+    pub fn validate(&self) -> Result<(), String> {
+        let u = self.url.trim();
+        if !u.starts_with("https://") || u.len() > 500 || u.chars().any(|c| c.is_whitespace() || c == '"' || c == '<' || c == '>') {
+            return Err("tile URL must be an https:// address".into());
+        }
+        if !["{z}", "{x}", "{y}"].iter().all(|p| u.contains(p)) {
+            return Err("tile URL needs {z}, {x} and {y}".into());
+        }
+        if self.enabled && self.attribution.trim().is_empty() {
+            return Err("tile attribution required".into());
+        }
+        if self.attribution.len() > 300 {
+            return Err("tile attribution too long".into());
+        }
+        Ok(())
+    }
 }
 
 impl Default for CoreConfig {
@@ -53,6 +103,8 @@ impl Default for CoreConfig {
             currency: None,
             language: None,
             languages: Vec::new(),
+            home_radius: home_radius(),
+            map_tiles: MapTiles::default(),
         }
     }
 }

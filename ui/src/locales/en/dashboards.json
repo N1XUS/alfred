@@ -769,5 +769,11 @@
   "card_modal.custom_registered": "Available custom cards",
   "card_modal.custom_tag": "Element name",
   "card_modal.custom_options_hint": "Set the card's options in the JSON tab: every field except type goes to the card as its config.",
-  "card_modal.custom_trust": "Custom cards run code from dashboard resources with the full access of whoever views this dashboard."
+  "card_modal.custom_trust": "Custom cards run code from dashboard resources with the full access of whoever views this dashboard.",
+  "card_modal.type.map": "Map",
+  "card_modal.type_hint.map": "Home, zones and people with GPS on a private map.",
+  "card_modal.people_optional": "People and trackers (optional: everyone by default)",
+  "card_modal.show_zones": "Show zones",
+  "card_modal.map_hint": "Drawn without any map service unless the street map is on (Settings › Zones).",
+  "card_modal.everyone": "Everyone"
 }

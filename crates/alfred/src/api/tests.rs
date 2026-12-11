@@ -1128,6 +1128,8 @@ mod security;
 mod i18n;
 /// UI themes: per-user appearance, admin-only theme management.
 mod themes;
+/// Zones API, home radius and map tile settings.
+mod zones;
 
 #[tokio::test]
 async fn statistics_period_param() {

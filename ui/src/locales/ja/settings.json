@@ -126,5 +126,7 @@
   "appearance.custom_title": "カスタムテーマ",
   "appearance.custom_hint": "JSON：テーマ名 → ライト / ダークのカラー変数（docs/themes.md 参照）。色と長さのみ使用できます。",
   "appearance.json_invalid": "無効な JSON：{error}",
-  "appearance.save_themes": "テーマを保存"
+  "appearance.save_themes": "テーマを保存",
+  "section.zones": "ゾーン",
+  "section.zones_hint": "地図上の場所、道路地図"
 }

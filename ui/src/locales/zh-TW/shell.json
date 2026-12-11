@@ -120,5 +120,6 @@
   "nav.calendar": "行事曆",
   "nav.developer": "開發人員工具",
   "search.template_editor": "範本編輯器",
-  "step_up.body_reset": "重設會清除資料。若要重設中樞，請輸入{method, select, totp {驗證器 App 中的驗證碼} other {你的密碼}}。之後 {minutes, plural, other {# 分鐘}}內，Alfred 不會在這部裝置上再次詢問。"
+  "step_up.body_reset": "重設會清除資料。若要重設中樞，請輸入{method, select, totp {驗證器 App 中的驗證碼} other {你的密碼}}。之後 {minutes, plural, other {# 分鐘}}內，Alfred 不會在這部裝置上再次詢問。",
+  "nav.map": "地圖"
 }

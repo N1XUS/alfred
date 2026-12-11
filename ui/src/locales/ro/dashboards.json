@@ -769,5 +769,11 @@
   "card_modal.custom_registered": "Carduri personalizate disponibile",
   "card_modal.custom_tag": "Numele elementului",
   "card_modal.custom_options_hint": "Setează opțiunile cardului în fila JSON: toate câmpurile în afară de type ajung la card drept configurația lui.",
-  "card_modal.custom_trust": "Cardurile personalizate rulează cod din resursele de panou cu tot accesul celui care vede acest panou."
+  "card_modal.custom_trust": "Cardurile personalizate rulează cod din resursele de panou cu tot accesul celui care vede acest panou.",
+  "card_modal.type.map": "Hartă",
+  "card_modal.type_hint.map": "Casa, zonele și persoanele cu GPS pe o hartă privată.",
+  "card_modal.people_optional": "Persoane și trackere (opțional: implicit toți)",
+  "card_modal.show_zones": "Arată zonele",
+  "card_modal.map_hint": "Desenată fără servicii de hărți, dacă harta stradală nu e pornită (Setări › Zone).",
+  "card_modal.everyone": "Toți"
 }

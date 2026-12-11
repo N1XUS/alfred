@@ -120,6 +120,11 @@ const CalendarPage = lazyComponent(
   (m) => chunkLoaded(m).Calendar,
   lazyOpts,
 );
+const MapPage = lazyComponent(
+  () => import("./Map.tsx"),
+  (m) => chunkLoaded(m).MapPage,
+  lazyOpts,
+);
 const NotFound = lazyComponent(
   () => import("./NotFound.tsx"),
   (m) => chunkLoaded(m).NotFound,
@@ -171,6 +176,8 @@ function meta(segments: string[]): PageMeta {
       return page(t("shell.nav.media"), adv("views"));
     case "calendar":
       return page(t("dashboards.page.calendar"), adv("views"));
+    case "map":
+      return page(t("shell.nav.map"), adv("views"));
     case "logbook":
     case "history":
       return page(t("shell.nav.logbook"), adv("views"));
@@ -263,6 +270,8 @@ function render(p: string) {
       return <Developer tab={b} />;
     case "calendar":
       return <CalendarPage />;
+    case "map":
+      return <MapPage />;
     default:
       return <NotFound />;
   }

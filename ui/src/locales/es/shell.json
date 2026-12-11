@@ -120,5 +120,6 @@
   "nav.calendar": "Calendario",
   "nav.developer": "Herramientas de desarrollo",
   "search.template_editor": "Editor de plantillas Jinja",
-  "step_up.body_reset": "Restablecer borra datos. Para restablecer el hub, introduce {method, select, totp {el código de tu app de autenticación} other {tu contraseña}}. Alfred no volverá a pedirlo durante {minutes, plural, one {# minuto} other {# minutos}} en este dispositivo."
+  "step_up.body_reset": "Restablecer borra datos. Para restablecer el hub, introduce {method, select, totp {el código de tu app de autenticación} other {tu contraseña}}. Alfred no volverá a pedirlo durante {minutes, plural, one {# minuto} other {# minutos}} en este dispositivo.",
+  "nav.map": "Mapa"
 }

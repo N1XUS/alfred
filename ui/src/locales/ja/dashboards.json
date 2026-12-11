@@ -769,5 +769,11 @@
   "card_modal.custom_registered": "利用できるカスタムカード",
   "card_modal.custom_tag": "要素名",
   "card_modal.custom_options_hint": "カードのオプションは JSON タブで設定します。type 以外のすべてのフィールドがカードの設定として渡されます。",
-  "card_modal.custom_trust": "カスタムカードは、このダッシュボードを見ている人のすべての権限でダッシュボードリソースのコードを実行します。"
+  "card_modal.custom_trust": "カスタムカードは、このダッシュボードを見ている人のすべての権限でダッシュボードリソースのコードを実行します。",
+  "card_modal.type.map": "地図",
+  "card_modal.type_hint.map": "自宅、ゾーン、GPS のある人をプライベートな地図に表示。",
+  "card_modal.people_optional": "人とトラッカー（任意：既定は全員）",
+  "card_modal.show_zones": "ゾーンを表示",
+  "card_modal.map_hint": "道路地図がオンでない限り（設定 › ゾーン）、地図サービスを使わずに描画します。",
+  "card_modal.everyone": "全員"
 }

@@ -120,5 +120,6 @@
   "nav.calendar": "Kalendarz",
   "nav.developer": "Narzędzia deweloperskie",
   "search.template_editor": "Edytor szablonów",
-  "step_up.body_reset": "Reset usuwa dane. Aby zresetować hub, wpisz {method, select, totp {kod z aplikacji uwierzytelniającej} other {swoje hasło}}. Alfred nie zapyta ponownie przez {minutes, plural, one {# minutę} few {# minuty} many {# minut} other {# minuty}} na tym urządzeniu."
+  "step_up.body_reset": "Reset usuwa dane. Aby zresetować hub, wpisz {method, select, totp {kod z aplikacji uwierzytelniającej} other {swoje hasło}}. Alfred nie zapyta ponownie przez {minutes, plural, one {# minutę} few {# minuty} many {# minut} other {# minuty}} na tym urządzeniu.",
+  "nav.map": "Mapa"
 }

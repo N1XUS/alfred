@@ -120,5 +120,6 @@
   "nav.calendar": "कैलेंडर",
   "nav.developer": "डेवलपर टूल",
   "search.template_editor": "टेम्पलेट एडिटर",
-  "step_up.body_reset": "रीसेट करने से डेटा मिट जाता है। हब को रीसेट करने के लिए {method, select, totp {अपने ऑथेंटिकेटर ऐप का कोड} other {अपना पासवर्ड}} दर्ज करें। Alfred इस डिवाइस पर {minutes, plural, one {# मिनट} other {# मिनट}} तक दोबारा नहीं पूछेगा।"
+  "step_up.body_reset": "रीसेट करने से डेटा मिट जाता है। हब को रीसेट करने के लिए {method, select, totp {अपने ऑथेंटिकेटर ऐप का कोड} other {अपना पासवर्ड}} दर्ज करें। Alfred इस डिवाइस पर {minutes, plural, one {# मिनट} other {# मिनट}} तक दोबारा नहीं पूछेगा।",
+  "nav.map": "नक्शा"
 }

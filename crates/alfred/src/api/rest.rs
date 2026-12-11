@@ -617,7 +617,13 @@ async fn patch_config(State(s): State<AppState>, _a: Admin, Json(patch): Json<Ma
     if cfg.time_zone.parse::<chrono_tz::Tz>().is_err() {
         return Err(ApiError(StatusCode::BAD_REQUEST, format!("unknown time zone {}", cfg.time_zone)));
     }
+    if !(crate::integrations::zone::MIN_RADIUS..=crate::integrations::zone::MAX_RADIUS).contains(&cfg.home_radius) {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "home_radius out of range".into()));
+    }
+    cfg.map_tiles.url = cfg.map_tiles.url.trim().to_owned();
+    cfg.map_tiles.validate().map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
     s.hub.set_core_config(cfg.clone())?;
+    crate::integrations::zone::sync(&s.hub);
     Ok(Json(json!(cfg)))
 }
 

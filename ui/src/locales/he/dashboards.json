@@ -769,5 +769,11 @@
   "card_modal.custom_registered": "כרטיסים מותאמים זמינים",
   "card_modal.custom_tag": "שם הרכיב",
   "card_modal.custom_options_hint": "הגדירו את אפשרויות הכרטיס בלשונית JSON: כל שדה מלבד type מועבר לכרטיס כהגדרות שלו.",
-  "card_modal.custom_trust": "כרטיסים מותאמים מריצים קוד ממשאבי הלוחות עם כל ההרשאות של מי שצופה בלוח הזה."
+  "card_modal.custom_trust": "כרטיסים מותאמים מריצים קוד ממשאבי הלוחות עם כל ההרשאות של מי שצופה בלוח הזה.",
+  "card_modal.type.map": "מפה",
+  "card_modal.type_hint.map": "הבית, האזורים ואנשים עם GPS על מפה פרטית.",
+  "card_modal.people_optional": "אנשים ומכשירי מעקב (רשות: כולם כברירת מחדל)",
+  "card_modal.show_zones": "הצגת אזורים",
+  "card_modal.map_hint": "מצוירת בלי שירותי מפות, אלא אם מפת הרחובות פועלת (הגדרות › אזורים).",
+  "card_modal.everyone": "כולם"
 }

@@ -141,7 +141,7 @@ Generated from the registry (`alfred mcp --list-tools`); a test keeps this list 
 | `update_entity` | admin | Change an entity's registry entry: name, icon, area_id (null clears), aliases, hidden, disabled, labels, and namespaced options (e.g. {"ui": {"widget": "slider"}}; null removes a namespace). |
 | `update_device` | admin | Rename a device or move it to an area (null clears). |
 | `list_dashboards` | admin | Dashboards with their cards. |
-| `save_dashboard` | admin | Create or replace a dashboard {id, title, icon?, views:[{title, badges?, visibility?, cards}]}, or append with add_cards (+ view: index or title). Card types incl. heading / activity / kpi and `custom:<element-name>` (free-form config; docs/custom-cards.md); `visibility` conditions (state, numeric_state, screen, user, role, and/or) on cards, badges and views (docs/api.md "Dashboard"). |
+| `save_dashboard` | admin | Create or replace a dashboard {id, title, icon?, views:[{title, badges?, visibility?, cards}]}, or append with add_cards (+ view: index or title). Card types incl. heading / activity / kpi / map and `custom:<element-name>` (free-form config; docs/custom-cards.md); `visibility` conditions (state, numeric_state, screen, user, role, and/or) on cards, badges and views (docs/api.md "Dashboard"). |
 | `delete_dashboard` | admin | Delete a dashboard. |
 | `list_users` | admin | Users (no secrets). |
 | `list_tokens` | admin | Access tokens (long-lived, MCP and OAuth) of all users — metadata only. |

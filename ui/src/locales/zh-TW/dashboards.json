@@ -769,5 +769,11 @@
   "card_modal.custom_registered": "可用的自訂卡片",
   "card_modal.custom_tag": "元素名稱",
   "card_modal.custom_options_hint": "在 JSON 分頁中設定卡片選項：除 type 外的所有欄位都會作為設定傳給卡片。",
-  "card_modal.custom_trust": "自訂卡片會以檢視此儀表板者的全部權限執行來自儀表板資源的程式碼。"
+  "card_modal.custom_trust": "自訂卡片會以檢視此儀表板者的全部權限執行來自儀表板資源的程式碼。",
+  "card_modal.type.map": "地圖",
+  "card_modal.type_hint.map": "在私人地圖上顯示家、區域和帶 GPS 的人員。",
+  "card_modal.people_optional": "人員和追蹤器（選填：預設全部）",
+  "card_modal.show_zones": "顯示區域",
+  "card_modal.map_hint": "除非開啟街道地圖（設定 › 區域），否則不使用任何地圖服務繪製。",
+  "card_modal.everyone": "所有人"
 }

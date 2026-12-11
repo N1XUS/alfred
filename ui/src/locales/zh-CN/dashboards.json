@@ -769,5 +769,11 @@
   "card_modal.custom_registered": "可用的自定义卡片",
   "card_modal.custom_tag": "元素名称",
   "card_modal.custom_options_hint": "在 JSON 标签页中设置卡片选项：除 type 外的所有字段都会作为配置传给卡片。",
-  "card_modal.custom_trust": "自定义卡片会以查看此仪表板的人的全部权限运行来自仪表板资源的代码。"
+  "card_modal.custom_trust": "自定义卡片会以查看此仪表板的人的全部权限运行来自仪表板资源的代码。",
+  "card_modal.type.map": "地图",
+  "card_modal.type_hint.map": "在私有地图上显示家、区域和带 GPS 的人员。",
+  "card_modal.people_optional": "人员和追踪器（可选：默认全部）",
+  "card_modal.show_zones": "显示区域",
+  "card_modal.map_hint": "除非开启街道地图（设置 › 区域），否则不使用任何地图服务绘制。",
+  "card_modal.everyone": "所有人"
 }

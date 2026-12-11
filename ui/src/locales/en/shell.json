@@ -120,5 +120,6 @@
   "nav.calendar": "Calendar",
   "nav.developer": "Developer tools",
   "search.template_editor": "Template editor",
-  "step_up.body_reset": "Resetting erases data. To reset the hub, enter {method, select, totp {the code from your authenticator app} other {your password}}. Alfred won't ask again for {minutes, plural, one {# minute} other {# minutes}} on this device."
+  "step_up.body_reset": "Resetting erases data. To reset the hub, enter {method, select, totp {the code from your authenticator app} other {your password}}. Alfred won't ask again for {minutes, plural, one {# minute} other {# minutes}} on this device.",
+  "nav.map": "Map"
 }

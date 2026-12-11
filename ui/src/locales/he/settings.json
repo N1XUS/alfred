@@ -126,5 +126,7 @@
   "appearance.custom_title": "ערכות נושא מותאמות",
   "appearance.custom_hint": "JSON: שם ערכה → משתני צבע בהיר / כהה (ראו docs/themes.md). רק צבעים ואורכים מתקבלים.",
   "appearance.json_invalid": "JSON לא תקין: {error}",
-  "appearance.save_themes": "שמירת ערכות נושא"
+  "appearance.save_themes": "שמירת ערכות נושא",
+  "section.zones": "אזורים",
+  "section.zones_hint": "מקומות על המפה, מפת רחובות"
 }

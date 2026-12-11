@@ -769,5 +769,11 @@
   "card_modal.custom_registered": "Dostępne karty niestandardowe",
   "card_modal.custom_tag": "Nazwa elementu",
   "card_modal.custom_options_hint": "Opcje karty ustaw na karcie JSON: każde pole oprócz type trafia do karty jako jej konfiguracja.",
-  "card_modal.custom_trust": "Karty niestandardowe uruchamiają kod z zasobów pulpitów z pełnym dostępem osoby, która ogląda ten pulpit."
+  "card_modal.custom_trust": "Karty niestandardowe uruchamiają kod z zasobów pulpitów z pełnym dostępem osoby, która ogląda ten pulpit.",
+  "card_modal.type.map": "Mapa",
+  "card_modal.type_hint.map": "Dom, strefy i osoby z GPS na prywatnej mapie.",
+  "card_modal.people_optional": "Osoby i lokalizatory (opcjonalnie: domyślnie wszyscy)",
+  "card_modal.show_zones": "Pokaż strefy",
+  "card_modal.map_hint": "Rysowana bez serwisów mapowych, chyba że włączono mapę ulic (Ustawienia › Strefy).",
+  "card_modal.everyone": "Wszyscy"
 }

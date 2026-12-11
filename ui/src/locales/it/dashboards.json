@@ -769,5 +769,11 @@
   "card_modal.custom_registered": "Schede personalizzate disponibili",
   "card_modal.custom_tag": "Nome dell'elemento",
   "card_modal.custom_options_hint": "Imposta le opzioni della scheda nella scheda JSON: ogni campo tranne type arriva alla scheda come sua configurazione.",
-  "card_modal.custom_trust": "Le schede personalizzate eseguono codice delle risorse della dashboard con tutto l'accesso di chi guarda questa dashboard."
+  "card_modal.custom_trust": "Le schede personalizzate eseguono codice delle risorse della dashboard con tutto l'accesso di chi guarda questa dashboard.",
+  "card_modal.type.map": "Mappa",
+  "card_modal.type_hint.map": "Casa, zone e persone con GPS su una mappa privata.",
+  "card_modal.people_optional": "Persone e localizzatori (facoltativo: tutti per impostazione predefinita)",
+  "card_modal.show_zones": "Mostra zone",
+  "card_modal.map_hint": "Disegnata senza servizi di mappe, a meno che la mappa stradale sia attiva (Impostazioni › Zone).",
+  "card_modal.everyone": "Tutti"
 }

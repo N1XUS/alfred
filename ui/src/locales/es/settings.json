@@ -126,5 +126,7 @@
   "appearance.custom_title": "Temas personalizados",
   "appearance.custom_hint": "JSON: nombre del tema → variables de color claras / oscuras (ver docs/themes.md). Solo se aceptan colores y longitudes.",
   "appearance.json_invalid": "JSON no válido: {error}",
-  "appearance.save_themes": "Guardar temas"
+  "appearance.save_themes": "Guardar temas",
+  "section.zones": "Zonas",
+  "section.zones_hint": "Lugares en el mapa, mapa callejero"
 }

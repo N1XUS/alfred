@@ -769,5 +769,11 @@
   "card_modal.custom_registered": "البطاقات المخصّصة المتاحة",
   "card_modal.custom_tag": "اسم العنصر",
   "card_modal.custom_options_hint": "اضبط خيارات البطاقة في علامة تبويب JSON: كل حقل عدا type يصل إلى البطاقة كإعداداتها.",
-  "card_modal.custom_trust": "تشغّل البطاقات المخصّصة شيفرة من موارد اللوحات بكامل صلاحيات من يشاهد هذه اللوحة."
+  "card_modal.custom_trust": "تشغّل البطاقات المخصّصة شيفرة من موارد اللوحات بكامل صلاحيات من يشاهد هذه اللوحة.",
+  "card_modal.type.map": "خريطة",
+  "card_modal.type_hint.map": "المنزل والمناطق والأشخاص الذين لديهم GPS على خريطة خاصة.",
+  "card_modal.people_optional": "الأشخاص وأجهزة التتبع (اختياري: الجميع افتراضيًا)",
+  "card_modal.show_zones": "عرض المناطق",
+  "card_modal.map_hint": "تُرسم دون أي خدمة خرائط ما لم تكن خريطة الشوارع مفعّلة (الإعدادات › المناطق).",
+  "card_modal.everyone": "الجميع"
 }

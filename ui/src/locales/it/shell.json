@@ -120,5 +120,6 @@
   "nav.calendar": "Calendario",
   "nav.developer": "Strumenti per sviluppatori",
   "search.template_editor": "Editor dei template",
-  "step_up.body_reset": "La reimpostazione cancella i dati. Per reimpostare l'hub, inserisci {method, select, totp {il codice dell'app di autenticazione} other {la tua password}}. Alfred non lo chiederà di nuovo su questo dispositivo per {minutes, plural, one {# minuto} other {# minuti}}."
+  "step_up.body_reset": "La reimpostazione cancella i dati. Per reimpostare l'hub, inserisci {method, select, totp {il codice dell'app di autenticazione} other {la tua password}}. Alfred non lo chiederà di nuovo su questo dispositivo per {minutes, plural, one {# minuto} other {# minuti}}.",
+  "nav.map": "Mappa"
 }

@@ -126,5 +126,7 @@
   "appearance.custom_title": "Свои темы",
   "appearance.custom_hint": "JSON: имя темы → переменные цветов для светлой / тёмной (см. docs/themes.md). Принимаются только цвета и длины.",
   "appearance.json_invalid": "Некорректный JSON: {error}",
-  "appearance.save_themes": "Сохранить темы"
+  "appearance.save_themes": "Сохранить темы",
+  "section.zones": "Зоны",
+  "section.zones_hint": "Места на карте, карта улиц"
 }
