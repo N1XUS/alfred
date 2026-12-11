@@ -1,1 +1,26 @@
-{}
+{
+  "title": "メディア",
+  "subtitle": "ローカルフォルダー、サーバー、プレーヤーを閲覧し、任意のスピーカーや画面で再生します。",
+  "choose_player_first": "先にプレーヤーを選んでください",
+  "choose_player_hint": "「再生先」でターゲットを選んでください。",
+  "playing": "{title} を再生中",
+  "playing_on": "再生先: {player}",
+  "sources": "メディアソース",
+  "player_library": "{player} のライブラリ",
+  "play_on": "再生先",
+  "choose_player": "プレーヤーを選択…",
+  "no_player": "メディアを再生できるプレーヤーがありません",
+  "browse": "閲覧",
+  "grid_view": "グリッド表示",
+  "list_view": "リスト表示",
+  "reload": "再読み込み",
+  "path": "メディアパス",
+  "play_all": "すべて再生",
+  "loading": "メディアを読み込み中…",
+  "empty_title": "何もありません",
+  "empty_hint": "このフォルダーには再生または閲覧できるメディアがありません。",
+  "play": "再生",
+  "play_item": "{title} を再生",
+  "not_shown": "{n, plural, other {ほか#件は表示されていません}}",
+  "choose_player_to_play": "メディアを再生するには「再生先」でプレーヤーを選んでください。"
+}
