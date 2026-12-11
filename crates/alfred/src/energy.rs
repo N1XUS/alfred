@@ -131,12 +131,7 @@ pub fn summary(hub: &Hub, start: DateTime<Utc>, end: DateTime<Utc>, period: Peri
     } else if let Some(p) = c.price_per_kwh {
         totals.insert("cost".into(), json!(((import * p) * 100.0).round() / 100.0));
     }
-    let period_s = match period {
-        Period::Hour => "hour",
-        Period::Day => "day",
-        Period::Week => "week",
-        Period::Month => "month",
-    };
+    let period_s = period.as_str();
     Ok(json!({
         "period": period_s,
         "start": start.to_rfc3339(),

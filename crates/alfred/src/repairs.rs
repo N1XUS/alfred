@@ -273,6 +273,24 @@ fn update_issues(out: &mut Vec<Issue>) {
     }
 }
 
+/// Device firmware updates on offer (one grouped issue; nothing installs by itself).
+fn firmware_issues(hub: &Hub, out: &mut Vec<Issue>) {
+    let offered: Vec<Value> = crate::core::firmware::list(hub, &|_| true).into_iter().filter(|u| u["available"] == json!(true)).collect();
+    if offered.is_empty() {
+        return;
+    }
+    let names: Vec<String> = offered.iter().map(|u| u["device"].as_str().or(u["name"].as_str()).unwrap_or_default().to_owned()).collect();
+    let mut i = Issue::msg(
+        "firmware:updates",
+        Severity::Info,
+        Msg::new("repairs.firmware.title").p("count", offered.len()),
+        Msg::new("repairs.firmware.description").p("count", offered.len()).p("names", names.join(", ")),
+    )
+    .fix(link("#/settings/system/firmware", "repairs.fix.firmware"));
+    i.entities = offered.iter().filter_map(|u| u["entity_id"].as_str().map(str::to_owned)).collect();
+    out.push(i);
+}
+
 fn automation_issues(engine: &Engine, now: DateTime<Utc>, out: &mut Vec<Issue>) {
     for a in engine.list() {
         let Some(t) = engine.traces(&a.id).into_iter().next() else { continue };
@@ -319,6 +337,7 @@ pub fn collect(hub: &Hub, engine: Option<&Engine>, im: Option<&IntegrationManage
     backup_issues(hub, now, &mut v);
     system_issues(hub, now, &mut v);
     update_issues(&mut v);
+    firmware_issues(hub, &mut v);
     if let Some(e) = engine {
         automation_issues(e, now, &mut v);
     }

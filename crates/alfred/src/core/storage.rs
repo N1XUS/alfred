@@ -28,6 +28,10 @@ const HISTORY: TableDefinition<(&str, i64), &[u8]> = TableDefinition::new("histo
 const LOGBOOK: TableDefinition<(i64, u64), &[u8]> = TableDefinition::new("logbook");
 /// (entity_id, hour start ms) → hourly statistics row (kept forever; tiny).
 const STATS: TableDefinition<(&str, i64), &[u8]> = TableDefinition::new("statistics");
+/// (entity_id, 5-minute start ms) → short-term statistics row (same shape; purged
+/// after `recorder.short_term_keep_days`).
+const STATS_SHORT: TableDefinition<(&str, i64), &[u8]> = TableDefinition::new("statistics_short_term");
+type StatsTable = TableDefinition<'static, (&'static str, i64), &'static [u8]>;
 
 #[derive(Clone)]
 pub struct Storage {
@@ -113,6 +117,7 @@ impl Storage {
             w.open_table(HISTORY)?;
             w.open_table(LOGBOOK)?;
             w.open_table(STATS)?;
+            w.open_table(STATS_SHORT)?;
         }
         w.commit()?;
         Ok(Self { db: Arc::new(db), seq: Arc::new(AtomicU64::new(0)), path: path.to_owned(), writes: Arc::new(Writes::new()) })
@@ -152,11 +157,13 @@ impl Storage {
                 let (k, v) = e?;
                 dst.insert(k.value(), v.value())?;
             }
-            let src = r.open_table(STATS)?;
-            let mut dst = w.open_table(STATS)?;
-            for e in src.iter()? {
-                let (k, v) = e?;
-                dst.insert(k.value(), v.value())?;
+            for table in [STATS, STATS_SHORT] {
+                let src = r.open_table(table)?;
+                let mut dst = w.open_table(table)?;
+                for e in src.iter()? {
+                    let (k, v) = e?;
+                    dst.insert(k.value(), v.value())?;
+                }
             }
         }
         w.commit()?;
@@ -434,12 +441,68 @@ impl Storage {
     // ---------- statistics ----------
 
     pub fn stats_put(&self, rows: &[(String, i64, Value)]) -> Result<()> {
+        self.rows_put(STATS, rows)
+    }
+
+    /// Rows with start in [start_ms, end_ms).
+    pub fn stats_range(&self, entity_id: &str, start_ms: i64, end_ms: i64) -> Result<Vec<(i64, Value)>> {
+        self.rows_range(STATS, entity_id, start_ms, end_ms)
+    }
+
+    /// Latest row strictly before `before_ms`.
+    pub fn stats_last_before(&self, entity_id: &str, before_ms: i64) -> Result<Option<(i64, Value)>> {
+        self.rows_last_before(STATS, entity_id, before_ms)
+    }
+
+    /// Short-term (5-minute) rows.
+    pub fn stats_short_put(&self, rows: &[(String, i64, Value)]) -> Result<()> {
+        self.rows_put(STATS_SHORT, rows)
+    }
+
+    pub fn stats_short_range(&self, entity_id: &str, start_ms: i64, end_ms: i64) -> Result<Vec<(i64, Value)>> {
+        self.rows_range(STATS_SHORT, entity_id, start_ms, end_ms)
+    }
+
+    pub fn stats_short_last_before(&self, entity_id: &str, before_ms: i64) -> Result<Option<(i64, Value)>> {
+        self.rows_last_before(STATS_SHORT, entity_id, before_ms)
+    }
+
+    /// Drop short-term rows that start before `before_ms`. Seeks entity by entity
+    /// (no full scan of the table). Returns rows removed.
+    pub fn stats_short_purge(&self, before_ms: i64) -> Result<usize> {
+        use redb::ReadableTableMetadata;
+        use std::ops::Bound;
+        let w = self.db.begin_write()?;
+        let removed;
+        {
+            let mut t = w.open_table(STATS_SHORT)?;
+            let before = t.len()?;
+            let mut ids: Vec<String> = vec![];
+            let mut next = t.first()?.map(|(k, _)| k.value().0.to_owned());
+            while let Some(id) = next {
+                next = t.range::<(&str, i64)>((Bound::Excluded((id.as_str(), i64::MAX)), Bound::Unbounded))?.next().transpose()?.map(|(k, _)| k.value().0.to_owned());
+                ids.push(id);
+            }
+            for id in &ids {
+                t.retain_in((id.as_str(), i64::MIN)..(id.as_str(), before_ms), |_, _| false)?;
+            }
+            removed = before.saturating_sub(t.len()?) as usize;
+        }
+        if removed == 0 {
+            w.abort()?;
+            return Ok(0);
+        }
+        commit(w, &self.writes, self.writes.bulk())?;
+        Ok(removed)
+    }
+
+    fn rows_put(&self, table: StatsTable, rows: &[(String, i64, Value)]) -> Result<()> {
         if rows.is_empty() {
             return Ok(());
         }
         let w = self.db.begin_write()?;
         {
-            let mut t = w.open_table(STATS)?;
+            let mut t = w.open_table(table)?;
             for (e, ts, v) in rows {
                 t.insert((e.as_str(), *ts), serde_json::to_vec(v)?.as_slice())?;
             }
@@ -448,10 +511,9 @@ impl Storage {
         Ok(())
     }
 
-    /// Rows with start in [start_ms, end_ms).
-    pub fn stats_range(&self, entity_id: &str, start_ms: i64, end_ms: i64) -> Result<Vec<(i64, Value)>> {
+    fn rows_range(&self, table: StatsTable, entity_id: &str, start_ms: i64, end_ms: i64) -> Result<Vec<(i64, Value)>> {
         let r = self.db.begin_read()?;
-        let t = r.open_table(STATS)?;
+        let t = r.open_table(table)?;
         let mut out = vec![];
         for e in t.range((entity_id, start_ms)..(entity_id, end_ms))? {
             let (k, v) = e?;
@@ -460,10 +522,9 @@ impl Storage {
         Ok(out)
     }
 
-    /// Latest row strictly before `before_ms`.
-    pub fn stats_last_before(&self, entity_id: &str, before_ms: i64) -> Result<Option<(i64, Value)>> {
+    fn rows_last_before(&self, table: StatsTable, entity_id: &str, before_ms: i64) -> Result<Option<(i64, Value)>> {
         let r = self.db.begin_read()?;
-        let t = r.open_table(STATS)?;
+        let t = r.open_table(table)?;
         let mut it = t.range((entity_id, i64::MIN)..(entity_id, before_ms))?;
         match it.next_back() {
             Some(e) => {
@@ -512,11 +573,11 @@ impl Storage {
         Ok(out)
     }
 
-    /// Rows in the history, logbook and statistics tables.
+    /// Rows in the history, logbook and statistics tables (both tiers).
     pub fn bulk_counts(&self) -> Result<(u64, u64, u64)> {
         use redb::ReadableTableMetadata;
         let r = self.db.begin_read()?;
-        Ok((r.open_table(HISTORY)?.len()?, r.open_table(LOGBOOK)?.len()?, r.open_table(STATS)?.len()?))
+        Ok((r.open_table(HISTORY)?.len()?, r.open_table(LOGBOOK)?.len()?, r.open_table(STATS)?.len()? + r.open_table(STATS_SHORT)?.len()?))
     }
 
     /// Copy this database into `dest` in one write transaction (selective reset): every
@@ -553,11 +614,13 @@ impl Storage {
                     let (k, v) = e?;
                     dst.insert(k.value(), v.value())?;
                 }
-                let src = r.open_table(STATS)?;
-                let mut dst = w.open_table(STATS)?;
-                for e in src.iter()? {
-                    let (k, v) = e?;
-                    dst.insert(k.value(), v.value())?;
+                for table in [STATS, STATS_SHORT] {
+                    let src = r.open_table(table)?;
+                    let mut dst = w.open_table(table)?;
+                    for e in src.iter()? {
+                        let (k, v) = e?;
+                        dst.insert(k.value(), v.value())?;
+                    }
                 }
             }
         }

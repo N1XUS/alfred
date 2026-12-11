@@ -853,5 +853,8 @@
   "moves.irrigation.skipped": "ההשקיה דולגה ליום אחד: צפויים {mm, number} מ״מ גשם ב-24 השעות הקרובות",
   "house.import.json": "JSON של התוכנית",
   "house.import.sketch": "מלבני סקיצה; דלתות וחלונות אינם בפורמט הזה: הוסיפו אותם בצ׳אט.",
-  "house.import.magicplan": "Magicplan XML: חדרים בלבד; הוסיפו דלתות וחלונות בצ׳אט"
+  "house.import.magicplan": "Magicplan XML: חדרים בלבד; הוסיפו דלתות וחלונות בצ׳אט",
+  "repairs.firmware.title": "{count, plural, one {עדכון קושחה אחד זמין} two {שני עדכוני קושחה זמינים} other {# עדכוני קושחה זמינים}}",
+  "repairs.firmware.description": "עבור: {names}. שום דבר לא מותקן מעצמו: עברו על העדכונים והתקינו כל אחד כשנוח לכם. השאירו את המכשיר מחובר לחשמל עד לסיום.",
+  "repairs.fix.firmware": "עיון בעדכונים"
 }

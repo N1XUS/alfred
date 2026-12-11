@@ -402,6 +402,19 @@ add(
   { friendly_name: "Alfred", title: "Alfred", installed_version: "0.1.0", latest_version: "0.2.0", skipped_version: null, release_url: "https://example.com/alfred/releases", in_progress: false, auto_update: false, supported_features: 0 },
   null,
 );
+// Device firmware (docs/firmware-updates.md): one offered, one current.
+add(
+  "update.porch_plug_firmware",
+  "on",
+  { friendly_name: "Porch plug Firmware", device_class: "firmware", entity_category: "config", title: "Shelly firmware", installed_version: "1.4.2", latest_version: "1.4.4", skipped_version: null, release_summary: null, release_url: "https://shelly-api-docs.shelly.cloud/gen2/changelog/", in_progress: false, update_percentage: null, auto_update: false, supported_features: 5 },
+  null,
+);
+add(
+  "update.hall_sensor_firmware",
+  "off",
+  { friendly_name: "Hall sensor Firmware", device_class: "firmware", entity_category: "config", title: "Hall sensor", installed_version: "2024.6.0", latest_version: "2024.6.0", skipped_version: null, release_summary: null, release_url: null, in_progress: false, update_percentage: null, auto_update: false, supported_features: 21 },
+  null,
+);
 add("schedule.heating_hours", "on", { friendly_name: "Heating hours", next_event: new Date(Date.now() + 3 * 3600_000).toISOString() }, null);
 add("input_datetime.wake_up", "07:00:00", { friendly_name: "Wake up", has_date: false, has_time: true, hour: 7, minute: 0, second: 0, timestamp: 25200 }, "bedroom");
 add(
@@ -1476,6 +1489,11 @@ async function callService(domain, service, body) {
         attrs = { skipped_version: null };
         break;
       case "update.install":
+        if (s.attributes.device_class === "firmware") {
+          attrs = { in_progress: true, update_percentage: 0 };
+          setTimeout(() => setState(id, "off", { in_progress: false, update_percentage: null, installed_version: s.attributes.latest_version }), 6000);
+          break;
+        }
         throw Object.assign(new Error("Alfred can't install updates itself: update the package or OS image on the host"), { status: 400 });
       default:
         throw Object.assign(new Error(`Service ${domain}.${service} not found`), { status: 400 });
@@ -2103,6 +2121,7 @@ const server = createServer(async (req, res) => {
       case "system":
         if (seg[1] === "restart") return send(res, 200, {});
         if (seg[1] === "logs") return send(res, 200, [{ time: now(), level: "info", message: "hub started" }]);
+        if (seg[1] === "update") return send(res, 200, { helper_installed: false, staged: false, version: config.version, last: null, release: { configured: false, feed: null, arch: "aarch64", check: null } });
         return send(res, 200, {
           version: config.version,
           uptime_s: 93784,
@@ -2353,7 +2372,7 @@ function statMeta() {
   }
   return out;
 }
-const PERIOD_MS = { hour: HOUR, day: 24 * HOUR, week: 7 * 24 * HOUR, month: 30 * 24 * HOUR };
+const PERIOD_MS = { "5minute": HOUR / 12, hour: HOUR, day: 24 * HOUR, week: 7 * 24 * HOUR, month: 30 * 24 * HOUR };
 /** Deterministic pseudo-random in [0,1). */
 const rnd = (n) => {
   const x = Math.sin(n * 12.9898) * 43758.5453;
@@ -2362,12 +2381,14 @@ const rnd = (n) => {
 function bucketStarts(start, end, period) {
   const out = [];
   const d = new Date(start);
-  if (period !== "hour") d.setHours(0, 0, 0, 0);
+  if (period === "5minute") d.setMinutes(d.getMinutes() - (d.getMinutes() % 5), 0, 0);
+  else if (period !== "hour") d.setHours(0, 0, 0, 0);
   else d.setMinutes(0, 0, 0);
   if (period === "month") d.setDate(1);
   while (d.getTime() < end) {
     out.push(d.getTime());
-    if (period === "hour") d.setHours(d.getHours() + 1);
+    if (period === "5minute") d.setMinutes(d.getMinutes() + 5);
+    else if (period === "hour") d.setHours(d.getHours() + 1);
     else if (period === "day") d.setDate(d.getDate() + 1);
     else if (period === "week") d.setDate(d.getDate() + 7);
     else d.setMonth(d.getMonth() + 1);
@@ -2405,8 +2426,8 @@ function statistics(q) {
       }
       const base = numState(id);
       const amp = Math.abs(base) * 0.08 + 0.8;
-      const mean = base + Math.sin((t / HOUR / 24) * 2 * Math.PI) * amp * (period === "hour" ? 1 : 0.3) + (rnd(i + base) - 0.5) * amp * 0.4;
-      const spread = period === "hour" ? amp * 0.15 : amp * (0.6 + rnd(i) * 0.5);
+      const mean = base + Math.sin((t / HOUR / 24) * 2 * Math.PI) * amp * (len <= HOUR ? 1 : 0.3) + (rnd(i + base) - 0.5) * amp * 0.4;
+      const spread = len <= HOUR ? amp * (len / HOUR) * 0.15 : amp * (0.6 + rnd(i) * 0.5);
       return { start: new Date(t).toISOString(), mean: +mean.toFixed(2), min: +(mean - spread).toFixed(2), max: +(mean + spread).toFixed(2) };
     });
   }

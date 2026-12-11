@@ -4,7 +4,7 @@ Settings › System › Reset (owner only). Every kind of data is one box: tick 
 
 ## Where the hub keeps its data
 
-- `<config dir>/alfred.redb` (redb): `kv` table (JSON documents by key), `history`, `logbook`, `statistics` tables
+- `<config dir>/alfred.redb` (redb): `kv` table (JSON documents by key), `history`, `logbook`, `statistics`, `statistics_short_term` tables
 - `<config dir>/` files and folders: `alfred.toml`, `tls/`, `.backups/`, `plugins/`, `plugin_data/`, `media/`, `tts_cache/`, `voice/`, `blueprints/`, `logs/`, `update/`, watchdog files (`boot-attempts.json`, `last-crash.txt`)
 - Key → category: `PREFIXES` in `core/reset.rs` (first match wins). Unknown keys = per-integration data (`<domain>/<entry id>/…`: price caches, helper state, IR codes, HomeKit pairing…) → **Integrations**
 - Files → category: `FILES` in `core/reset.rs`
@@ -21,7 +21,7 @@ Settings › System › Reset (owner only). Every kind of data is one box: tick 
 | Rooms, floors and house plan | Areas, floors, labels, house plan + drafts, setup interview | `registry/areas`, `registry/floors`, `registry/labels`, `house/*`, `onboarding/*` | Kept devices lose their room (`area_id` cleared) |
 | Automations, scripts, scenes and schedules | Automations, scripts, scenes, stored + imported blueprints, climate schedules | `automations/*`, `scripts/*`, `scenes/*`, `blueprints/*`, `climate_schedule/*`, folder `blueprints/` | Steps on erased devices / rooms do nothing |
 | Dashboards | Dashboards and cards | `dashboards/*` | Cards on erased devices show unavailable |
-| History and statistics | State history, logbook, long-term statistics, automation run traces | tables `history`, `logbook`, `statistics`; `automation_runs/*` | Energy charts are built from statistics |
+| History and statistics | State history, logbook, long-term statistics, automation run traces | tables `history`, `logbook`, `statistics`, `statistics_short_term`; `automation_runs/*` | Energy charts are built from statistics |
 | Energy and cost data | Energy settings, savings reports, smart-move log, EV charging sessions | `energy/*`, `savings/*`, `moves/*`, `smart_charge/sessions` | Past numbers need History |
 | Heating, smart planning and learned habits | Heating setup, schedules, thermal model; learned routines / suggestions; Wi-Fi sensing calibration; smart charging / mowing plans | `heating/*`, `learning/*`, `wifi_sensing/baselines`, `smart_charge/*`, `smart_mow/*` | Relearns when devices are erased |
 | Assistant chats | Conversations, undo list | `ai/conv/*`, `ai/undo` | Chats of erased accounts always go |

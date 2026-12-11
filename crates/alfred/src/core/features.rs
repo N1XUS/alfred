@@ -101,7 +101,9 @@ pub mod lawn_mower {
 
 pub mod update {
     pub const INSTALL: u64 = 1;
+    pub const SPECIFIC_VERSION: u64 = 2;
     pub const PROGRESS: u64 = 4;
+    pub const BACKUP: u64 = 8;
     pub const RELEASE_NOTES: u64 = 16;
 }
 

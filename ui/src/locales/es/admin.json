@@ -802,5 +802,13 @@
   "scope.temp.device_placeholder": "Dispositivo",
   "scope.temp.note": "Nota (opcional)",
   "scope.temp.note_placeholder": "Fontanero, martes",
-  "scope.temp.give_access": "Conceder acceso"
+  "scope.temp.give_access": "Conceder acceso",
+  "firmware.title": "Firmware de los dispositivos",
+  "firmware.intro": "Actualizaciones de firmware que ofrecen tus dispositivos. Nada se instala solo: abre una para leer las notas de la versión e instalarla.",
+  "firmware.none": "Aún ningún dispositivo informa aquí de su versión de firmware.",
+  "firmware.all_current": "El firmware de todos los dispositivos está actualizado.",
+  "firmware.available": "{count, plural, one {# actualización} other {# actualizaciones}}",
+  "firmware.versions": "{installed} → {latest}",
+  "firmware.update": "Actualización disponible",
+  "firmware.skipped": "Omitida"
 }

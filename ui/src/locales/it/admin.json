@@ -802,5 +802,13 @@
   "scope.temp.device_placeholder": "Dispositivo",
   "scope.temp.note": "Nota (facoltativa)",
   "scope.temp.note_placeholder": "Idraulico, martedì",
-  "scope.temp.give_access": "Concedi accesso"
+  "scope.temp.give_access": "Concedi accesso",
+  "firmware.title": "Firmware dei dispositivi",
+  "firmware.intro": "Aggiornamenti firmware offerti dai tuoi dispositivi. Niente si installa da solo: aprine uno per leggere le note di rilascio e installarlo.",
+  "firmware.none": "Nessun dispositivo riporta ancora qui la versione del firmware.",
+  "firmware.all_current": "Il firmware di tutti i dispositivi è aggiornato.",
+  "firmware.available": "{count, plural, one {# aggiornamento} other {# aggiornamenti}}",
+  "firmware.versions": "{installed} → {latest}",
+  "firmware.update": "Aggiornamento disponibile",
+  "firmware.skipped": "Saltato"
 }

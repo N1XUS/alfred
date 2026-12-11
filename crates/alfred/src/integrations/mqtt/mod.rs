@@ -306,7 +306,11 @@ impl Conn {
 
     fn push_state(&self, ent: &Ent) {
         let Some(id) = &ent.entity_id else { return };
-        let (st, attrs) = ent.disc.hub_state(&ent.rt, self.connected.load(Ordering::Relaxed));
+        let (mut st, mut attrs) = ent.disc.hub_state(&ent.rt, self.connected.load(Ordering::Relaxed));
+        if ent.disc.component == "update" {
+            // update.skip survives restarts and re-announcements.
+            crate::core::firmware::apply_skip(&self.hub, id, &mut st, &mut attrs);
+        }
         self.hub.set_state(id, &st, attrs, Context::new());
     }
 
@@ -561,6 +565,18 @@ impl EntityOwner for MqttOwner {
             bail!("MQTT broker not connected");
         }
         for id in &call.entity_ids {
+            let is_update = {
+                let inner = conn.inner.lock();
+                inner.by_entity.get(id).and_then(|d| inner.ents.get(d)).is_some_and(|e| e.disc.component == "update")
+            };
+            if is_update {
+                if crate::core::firmware::skip(&hub, id, &call.service, &call.context)? {
+                    continue;
+                }
+                if call.service == "install" {
+                    crate::core::firmware::check_install(&hub, id, &call.data)?;
+                }
+            }
             let (msgs, optimistic, qos, retain) = {
                 let inner = conn.inner.lock();
                 let Some(ent) = inner.by_entity.get(id).and_then(|d| inner.ents.get(d)) else { continue };
@@ -923,6 +939,25 @@ mod tests {
         let u = st(&hub, "update.living_room_bulb");
         assert_eq!(u.state, "off");
         assert_eq!(u.attributes["in_progress"], false);
+    }
+
+    #[tokio::test]
+    async fn z2m_ota_skip_is_persisted() {
+        let (conn, hub, _d, _el) = test_conn();
+        feed(&conn, IKEA_BULB);
+        let id = "update.living_room_bulb";
+        let target = || crate::core::Target::entities([id.to_owned()]);
+        hub.call_service("update", "skip", target(), Default::default(), Context::new()).await.unwrap();
+        let u = st(&hub, id);
+        assert_eq!((u.state.as_str(), u.attributes["skipped_version"].clone()), ("off", json!("587765297")));
+        assert_eq!(crate::core::firmware::skipped(&hub, id).as_deref(), Some("587765297"));
+        // Z2M re-publishes the device state (and after a restart the runtime is fresh): still skipped.
+        send(&conn, "zigbee2mqtt/Living room bulb", json!({"state": "ON", "update": {"state": "available", "installed_version": 587757111, "latest_version": 587765297}}));
+        assert_eq!(st(&hub, id).state, "off");
+        hub.call_service("update", "clear_skipped", target(), Default::default(), Context::new()).await.unwrap();
+        assert_eq!(st(&hub, id).state, "on");
+        send(&conn, "zigbee2mqtt/Living room bulb", json!({"state": "ON", "update": {"state": "idle", "installed_version": 587765297, "latest_version": 587765297}}));
+        assert!(hub.call_service("update", "install", target(), Default::default(), Context::new()).await.is_err(), "nothing to install");
     }
 
     #[tokio::test]

@@ -21,7 +21,7 @@ Open: personal-grade vs product for other households (decides depth of image/doc
 Order of work: P1 history/stats + device page → P2 domains → P3 OAuth flows + cloud → P4 router presence → P5 Pi image. Each item = backend + AI/MCP tools + ≤1 glance card (product direction below).
 
 Tier 1 — switching blockers
-- ✅ P1 Long-term statistics: hourly rollups (mean/min/max for measurements, sum/change for meters), kept forever (`core/statistics.rs`); ☐ 5-min short-term tier
+- ✅ P1 Long-term statistics: hourly rollups (mean/min/max for measurements, sum/change for meters), kept forever (`core/statistics.rs`); ✅ 5-min short-term tier (`statistics_short_term`, `period=5minute`, retention `recorder.short_term_keep_days`, docs/statistics.md)
 - ✅ P1 History + statistics API (`/api/history`, `/api/statistics`), AI tools `get_history` / `get_statistics`
 - ✅ P1 Device page: `GET /api/devices/{id}/related` + AI `get_device` (entities, automations/scripts/scenes using it, 24 h activity); device sheet in the entity dialog (readings w/ 24 h charts, entities, used by, activity); ✅ diagnostics download (docs/diagnostics.md)
 - ✅ P1 Helpers: statistics, trend, filter, history_stats (`integrations/helpers_ext/`, HA option names; AI creates them via the helper tools)
@@ -47,7 +47,7 @@ Tier 2 — daily polish
 Tier 3 — appliance
 - ☐ P5 Flashable Alfred Pi image with Mosquitto + Zigbee2MQTT bundled; OTA OS updates
 - ✅ Repairs / issue registry ✅ + system health ✅ (Settings → System, home glance); ✅ diagnostics download (hub / entry / device, docs/diagnostics.md)
-- ☐ Firmware update entities (ESPHome, Shelly, Tuya OTA, Z2M)
+- ✅ Firmware update entities: Shelly Gen1/Gen2+ (install + progress), ESPHome native `update` entities (install, % progress, release notes), Zigbee2MQTT (OTA install + %), persisted skip, grouped repair, Settings › System › Device firmware, `list_updates` tool; Tuya: not supported (no local OTA) — docs/firmware-updates.md
 - ✅ Selective factory reset (2026-12-10): per-category checklist, presets, backup first, owner + step-up, home network only (docs/reset.md)
 - ☑ Security: TOTP two-factor (QR enrol, recovery codes, admin reset), failed-login backoff visible + clearable (Settings → Security, Repairs warning)
 - ☑ Security: trusted home networks skip the 2FA code (never via relay)
@@ -159,7 +159,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 ## Stage 6 — platform
 - ◐ Config flows: ✅ OAuth2 application credentials + reauth, ✅ reconfigure with write-only secrets; ☐ multi-step
 - ◐ Areas: ✅ floors, labels (UI + AI tools); ☐ categories, area pictures
-- ◐ Updates: ✅ hub self-update (upload build, helper installs + rolls back); ☐ update entities for plugins, ESPHome/Shelly/Tuya firmware
+- ◐ Updates: ✅ hub self-update (upload build, helper installs + rolls back); ✅ firmware update entities (ESPHome/Shelly/Z2M, docs/firmware-updates.md); ☐ update entities for plugins; Tuya OTA not supported
 - ◐ Backups: ✅ scheduled, retention, encrypted, folder/WebDAV targets, upload + restore from UI; ☐ S3, partial restore
 - ✅ Repairs (failed/needs-login integrations, offline devices, batteries, backups, disk, clock, failing automations; ignore-until-changed, one-tap retry) + Settings panel + home glance row; ✅ failed integrations auto-retry with back-off; ✅ diagnostics download
 - ☐ Data export: Prometheus `/metrics`, InfluxDB, MQTT statestream; recorder include/exclude UI

@@ -90,8 +90,9 @@ Generated from the registry (`alfred mcp --list-tools`); a test keeps this list 
 | `device_automations` | read | What a device offers for automations in plain words: triggers ("Hall sensor detects motion", remote presses), conditions ("Lamp is on"), actions ("Turn on Lamp"), each with a ready config and the fields to fill. |
 | `get_history` | read | State history of an entity over the last N hours (default 24, max 720), downsampled to at most `points` (default 60). |
 | `get_logbook` | read | Recent events in the home (things turned on/off, automations triggered) over the last N hours (default 6). |
-| `get_statistics` | read | Hourly/daily/weekly/monthly statistics (mean/min/max or sum) for sensor entities. period: hour\|day\|week\|month; days back (default 7). |
+| `get_statistics` | read | 5-minute/hourly/daily/weekly/monthly statistics (mean/min/max or sum) for sensor entities. period: 5minute (last ~10 days only)\|hour\|day\|week\|month; days back (default 7). |
 | `search` | read | Search entities, devices, areas, automations, scripts and scenes by text. |
+| `list_updates` | read | Device firmware updates (Shelly, ESPHome, Zigbee2MQTT…): installed vs latest, offered / skipped / installing, installable. Default only offered; `all=true` every device. Install via `call_service` `update.install`, only when asked. |
 | `list_areas` | read | Areas (with floor), floors and labels. |
 | `list_services` | read | Available services, optionally for one domain, with their fields. |
 | `list_automations` | read | Existing automations with id, alias, enabled flag and last trigger time. |

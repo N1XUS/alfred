@@ -481,6 +481,8 @@ export type DashboardCardType =
   | "kpi"
   | "map";
 export type StatPeriod = "hour" | "day" | "week" | "month";
+/** What `/api/statistics` can return: a card period, or the short-term 5-minute tier (last ~10 days). */
+export type StatGranularity = "5minute" | StatPeriod;
 
 /**
  * When a dashboard card, badge or view shows (Home Assistant's `visibility` shape, so imports map 1:1). Every condition
