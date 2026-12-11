@@ -746,5 +746,9 @@
   "visibility.group_empty": "空の \"{kind}\"（非表示）",
   "visibility.always": "常に表示",
   "visibility.not_list": "非表示：表示条件の設定がリストではありません",
-  "visibility.shown_when": "{conditions}の場合に表示"
+  "visibility.shown_when": "{conditions}の場合に表示",
+  "widget.update.install": "インストール",
+  "widget.update.install_q": "{name} に {version} をインストールしますか？",
+  "widget.update.install_body": "完了するまでデバイスの電源と接続を保ってください。再起動し、数分間使用できなくなることがあります。",
+  "widget.update.installing": "インストール中…"
 }

@@ -51,6 +51,7 @@ pub enum Info {
     Select(ListEntitiesSelectResponse),
     Lock(ListEntitiesLockResponse),
     Climate(ListEntitiesClimateResponse),
+    Update(ListEntitiesUpdateResponse),
 }
 
 macro_rules! each_info {
@@ -68,6 +69,7 @@ macro_rules! each_info {
             Info::Select($i) => $e,
             Info::Lock($i) => $e,
             Info::Climate($i) => $e,
+            Info::Update($i) => $e,
         }
     };
 }
@@ -90,6 +92,7 @@ pub fn decode_list(ty: u16, data: &[u8]) -> Option<Result<Info>> {
         id::LIST_SELECT => d(data, Info::Select),
         id::LIST_LOCK => d(data, Info::Lock),
         id::LIST_CLIMATE => d(data, Info::Climate),
+        id::LIST_UPDATE => d(data, Info::Update),
         _ => return None,
     })
 }
@@ -133,6 +136,7 @@ impl Info {
             Info::Select(_) => "select",
             Info::Lock(_) => "lock",
             Info::Climate(_) => "climate",
+            Info::Update(_) => "update",
         }
     }
     /// ESPHome platform name (for unique ids).
@@ -205,6 +209,13 @@ impl Info {
             Info::TextSensor(i) => put("device_class", &i.device_class),
             Info::Switch(i) => put("device_class", &i.device_class),
             Info::Button(i) => put("device_class", &i.device_class),
+            Info::Update(i) => {
+                put("device_class", if i.device_class.is_empty() { "firmware" } else { &i.device_class });
+                if !a.contains_key("entity_category") {
+                    a.insert("entity_category".into(), json!("config"));
+                }
+                a.insert("supported_features".into(), json!(self.supported_features()));
+            }
             Info::Cover(i) => {
                 put("device_class", &i.device_class);
                 a.insert("supported_features".into(), json!(self.supported_features()));
@@ -323,6 +334,7 @@ impl Info {
                 }
                 x
             }
+            Info::Update(_) => crate::core::firmware::feat::INSTALL | crate::core::firmware::feat::PROGRESS,
             Info::Climate(c) => {
                 use features::climate as f;
                 let mut x = if c.supports_two_point_target_temperature { f::TARGET_TEMPERATURE_RANGE } else { f::TARGET_TEMPERATURE };
@@ -354,6 +366,7 @@ pub enum StateMsg {
     Select(SelectStateResponse),
     Lock(LockStateResponse),
     Climate(ClimateStateResponse),
+    Update(UpdateStateResponse),
 }
 
 pub fn decode_state(ty: u16, data: &[u8]) -> Option<Result<StateMsg>> {
@@ -372,6 +385,7 @@ pub fn decode_state(ty: u16, data: &[u8]) -> Option<Result<StateMsg>> {
         id::SELECT_STATE => d(data, StateMsg::Select),
         id::LOCK_STATE => d(data, StateMsg::Lock),
         id::CLIMATE_STATE => d(data, StateMsg::Climate),
+        id::UPDATE_STATE => d(data, StateMsg::Update),
         _ => return None,
     })
 }
@@ -390,6 +404,7 @@ impl StateMsg {
             StateMsg::Select(m) => m.key,
             StateMsg::Lock(m) => m.key,
             StateMsg::Climate(m) => m.key,
+            StateMsg::Update(m) => m.key,
         }
     }
 }
@@ -504,6 +519,28 @@ pub fn render_state(info: &Info, msg: &StateMsg, friendly: &str) -> Option<(Stri
             _ => STATE_UNKNOWN,
         }
         .into(),
+        (Info::Update(_), StateMsg::Update(m)) => {
+            let opt = |s: &str| Some(s.trim().to_owned()).filter(|s| !s.is_empty());
+            let mut features = info.supported_features();
+            if !m.release_summary.is_empty() {
+                features |= crate::core::firmware::feat::RELEASE_NOTES;
+            }
+            let fw = crate::core::firmware::Firmware {
+                installed: opt(&m.current_version),
+                latest: opt(&m.latest_version).or_else(|| opt(&m.current_version)),
+                title: opt(&m.title),
+                release_summary: opt(&m.release_summary),
+                release_url: opt(&m.release_url),
+                in_progress: m.in_progress,
+                percentage: (m.in_progress && m.has_progress).then(|| f32_val(m.progress)),
+                features,
+            };
+            a.extend(fw.attributes(None));
+            info.static_attrs(friendly).into_iter().filter(|(k, _)| k == "device_class" || k == "entity_category").for_each(|(k, v)| {
+                a.insert(k, v);
+            });
+            if m.missing_state { STATE_UNKNOWN } else { fw.state(None) }.into()
+        }
         (Info::Climate(i), StateMsg::Climate(m)) => {
             if i.supports_current_temperature && m.current_temperature.is_finite() {
                 a.insert("current_temperature".into(), json!(f32_val(m.current_temperature)));
@@ -687,6 +724,7 @@ pub fn build_command(info: &Info, service: &str, data: &Map<String, Value>, curr
             }
             (id::CLIMATE_COMMAND, enc(&cmd))
         }
+        (Info::Update(_), "install") => (id::UPDATE_COMMAND, enc(&UpdateCommandRequest { key, command: 1 })),
         (i, s) => bail!("{}.{s} not supported by ESPHome entity", i.domain()),
     })
 }
@@ -848,12 +886,15 @@ impl Shared {
             }
         };
         // Render under the lock, publish without it.
-        let (entity_id, is_climate, st, mut attrs) = {
+        let (entity_id, is_climate, mut st, mut attrs) = {
             let inner = self.inner.lock();
             let Some(ent) = inner.ents.get(&msg.key()) else { return };
             let Some((st, attrs)) = render_state(&ent.info, &msg, &ent.friendly) else { return };
             (ent.entity_id.clone(), matches!(ent.info, Info::Climate(_)), st, attrs)
         };
+        if matches!(msg, StateMsg::Update(_)) {
+            crate::core::firmware::apply_skip(&self.hub, &entity_id, &mut st, &mut attrs);
+        }
         if let (true, Some(cur)) = (is_climate, self.hub.states.get(&entity_id)) {
             // Remember the last active mode for climate.turn_on.
             let last = if cur.state != "off" && cur.state != STATE_UNAVAILABLE && cur.state != STATE_UNKNOWN { Some(json!(cur.state)) } else { cur.attributes.get("last_hvac_mode").cloned() };
@@ -985,6 +1026,14 @@ impl EntityOwner for EsphomeOwner {
                 inner.by_entity.get(id).and_then(|k| inner.ents.get(k)).map(|e| e.info.clone())
             };
             let Some(info) = info else { continue };
+            if matches!(info, Info::Update(_)) {
+                if crate::core::firmware::skip(&hub, id, &call.service, &call.context)? {
+                    continue;
+                }
+                if call.service == "install" {
+                    crate::core::firmware::check_install(&hub, id, &call.data)?;
+                }
+            }
             let (ty, bytes) = build_command(&info, &call.service, &call.data, hub.states.get(id).as_ref())?;
             sh.send(ty, &bytes).await?;
             if matches!(info, Info::Button(_)) {

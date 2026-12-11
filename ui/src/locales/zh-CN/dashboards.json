@@ -746,5 +746,9 @@
   "visibility.group_empty": "空的“{kind}”条件（隐藏）",
   "visibility.always": "始终显示",
   "visibility.not_list": "已隐藏：可见性设置不是列表",
-  "visibility.shown_when": "在以下情况显示：{conditions}"
+  "visibility.shown_when": "在以下情况显示：{conditions}",
+  "widget.update.install": "安装",
+  "widget.update.install_q": "在 {name} 上安装 {version}？",
+  "widget.update.install_body": "完成前请保持设备通电并联网。设备可能会重启，并在几分钟内不可用。",
+  "widget.update.installing": "正在安装…"
 }

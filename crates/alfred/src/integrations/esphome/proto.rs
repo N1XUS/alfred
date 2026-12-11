@@ -60,6 +60,9 @@ pub mod id {
     pub const VOICE_ASSISTANT_RESPONSE: u16 = 91;
     pub const VOICE_ASSISTANT_EVENT_RESPONSE: u16 = 92;
     pub const VOICE_ASSISTANT_AUDIO: u16 = 106;
+    pub const LIST_UPDATE: u16 = 116;
+    pub const UPDATE_STATE: u16 = 117;
+    pub const UPDATE_COMMAND: u16 = 118;
     pub const VOICE_ASSISTANT_ANNOUNCE_REQUEST: u16 = 119;
     pub const VOICE_ASSISTANT_ANNOUNCE_FINISHED: u16 = 120;
 }
@@ -430,6 +433,25 @@ pub struct ListEntitiesButtonResponse {
     pub device_class: String,
 }
 
+/// `update` entity (firmware served by e.g. `update: platform: http_request`).
+#[derive(Clone, PartialEq, Message)]
+pub struct ListEntitiesUpdateResponse {
+    #[prost(string, tag = "1")]
+    pub object_id: String,
+    #[prost(fixed32, tag = "2")]
+    pub key: u32,
+    #[prost(string, tag = "3")]
+    pub name: String,
+    #[prost(string, tag = "5")]
+    pub icon: String,
+    #[prost(bool, tag = "6")]
+    pub disabled_by_default: bool,
+    #[prost(int32, tag = "7")]
+    pub entity_category: i32,
+    #[prost(string, tag = "8")]
+    pub device_class: String,
+}
+
 // ---------------- states ----------------
 
 #[derive(Clone, PartialEq, Message)]
@@ -575,6 +597,31 @@ pub struct LockStateResponse {
     pub state: i32,
 }
 
+#[derive(Clone, PartialEq, Message)]
+pub struct UpdateStateResponse {
+    #[prost(fixed32, tag = "1")]
+    pub key: u32,
+    #[prost(bool, tag = "2")]
+    pub missing_state: bool,
+    #[prost(bool, tag = "3")]
+    pub in_progress: bool,
+    #[prost(bool, tag = "4")]
+    pub has_progress: bool,
+    /// 0–100
+    #[prost(float, tag = "5")]
+    pub progress: f32,
+    #[prost(string, tag = "6")]
+    pub current_version: String,
+    #[prost(string, tag = "7")]
+    pub latest_version: String,
+    #[prost(string, tag = "8")]
+    pub title: String,
+    #[prost(string, tag = "9")]
+    pub release_summary: String,
+    #[prost(string, tag = "10")]
+    pub release_url: String,
+}
+
 // ---------------- commands ----------------
 
 #[derive(Clone, PartialEq, Message)]
@@ -716,6 +763,15 @@ pub struct LockCommandRequest {
 pub struct ButtonCommandRequest {
     #[prost(fixed32, tag = "1")]
     pub key: u32,
+}
+
+/// 0 none, 1 install (UPDATE_COMMAND_UPDATE), 2 check.
+#[derive(Clone, PartialEq, Message)]
+pub struct UpdateCommandRequest {
+    #[prost(fixed32, tag = "1")]
+    pub key: u32,
+    #[prost(int32, tag = "2")]
+    pub command: i32,
 }
 
 #[derive(Clone, PartialEq, Message)]

@@ -746,5 +746,9 @@
   "visibility.group_empty": "un «{kind}» vacío (oculto)",
   "visibility.always": "Siempre visible",
   "visibility.not_list": "Oculta: el ajuste de visibilidad no es una lista",
-  "visibility.shown_when": "Se muestra cuando {conditions}"
+  "visibility.shown_when": "Se muestra cuando {conditions}",
+  "widget.update.install": "Instalar",
+  "widget.update.install_q": "¿Instalar {version} en {name}?",
+  "widget.update.install_body": "Mantén el dispositivo encendido y conectado hasta que termine. Puede reiniciarse y no estar disponible durante unos minutos.",
+  "widget.update.installing": "Instalando…"
 }

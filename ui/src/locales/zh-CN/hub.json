@@ -853,5 +853,8 @@
   "moves.irrigation.skipped": "跳过一天浇水：未来 24 小时预计降雨 {mm, number} 毫米",
   "house.import.json": "平面图 JSON",
   "house.import.sketch": "草图矩形；此格式不含门窗：请在聊天中添加。",
-  "house.import.magicplan": "Magicplan XML：仅房间；请在聊天中添加门窗"
+  "house.import.magicplan": "Magicplan XML：仅房间；请在聊天中添加门窗",
+  "repairs.firmware.title": "{count, plural, other {有 # 个固件更新可用}}",
+  "repairs.firmware.description": "适用于：{names}。不会自动安装：请查看更新，并在方便时逐个安装。完成前请保持设备通电。",
+  "repairs.fix.firmware": "查看更新"
 }

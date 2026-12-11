@@ -314,6 +314,8 @@ fn specs() -> Vec<Spec> {
             obj(json!({"entity_id": {"type": ["string", "array"], "items": str_()}, "period": {"type": "string", "enum": ["5minute", "hour", "day", "week", "month"]}, "days": {"type": "number"}}), &["entity_id"])),
         spec!("search", "Search the home", Read, true, false, "Search entities, devices, areas, automations, scripts and scenes by text.",
             obj(json!({"query": str_(), "kinds": {"type": "array", "items": {"type": "string", "enum": ["entity", "device", "area", "automation", "script", "scene"]}}}), &["query"])),
+        spec!("list_updates", "Firmware updates", Read, true, false, "Device firmware `update` entities (Shelly, ESPHome, Zigbee2MQTT…): installed vs latest version, whether an update is offered, skipped or installing, and whether Alfred can install it. Default: only offered updates; all=true lists every device. Install with call_service update.install (only when the user asks; nothing installs automatically).",
+            obj(json!({"all": {"type": "boolean"}}), &[])),
         spec!("list_areas", "Areas, floors, labels", Read, true, false, "Areas (with floor), floors and labels.", obj(json!({}), &[])),
         spec!("list_services", "List services", Read, true, false, "Available services, optionally for one domain, with their fields.", obj(json!({"domain": str_()}), &[])),
         spec!("list_automations", "List automations", Read, true, false, "Existing automations with id, alias, enabled flag and last trigger time.", obj(json!({}), &[])),

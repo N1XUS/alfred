@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 use std::sync::Arc;
 
 const NAMES: &[&str] = &[
-    "get_entities", "get_state", "get_device", "device_automations", "get_history", "get_logbook", "get_statistics", "search", "list_areas", "list_services", "list_automations", "get_automation", "render_template", "list_scripts", "list_scenes", "call_service", "run_script",
+    "get_entities", "get_state", "get_device", "device_automations", "get_history", "get_logbook", "get_statistics", "search", "list_updates", "list_areas", "list_services", "list_automations", "get_automation", "render_template", "list_scripts", "list_scenes", "call_service", "run_script",
     "activate_scene",
 ];
 
@@ -204,6 +204,11 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> R
                 }
             }
             Ok(Value::Object(out))
+        }
+        "list_updates" => {
+            let all = args.get("all").and_then(Value::as_bool).unwrap_or(false);
+            let rows: Vec<Value> = crate::core::firmware::list(hub, &|id| grant.allows(hub, id)).into_iter().filter(|u| all || u["available"] == json!(true) || u["in_progress"] != json!(false)).collect();
+            Ok(json!({ "updates": rows, "count": rows.len() }))
         }
         "list_areas" => {
             let mut areas = hub.registry.areas();

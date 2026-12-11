@@ -746,5 +746,9 @@
   "visibility.group_empty": "«{kind}» فارغ (مخفي)",
   "visibility.always": "يظهر دائمًا",
   "visibility.not_list": "مخفي: إعداد الظهور ليس قائمة",
-  "visibility.shown_when": "يظهر عندما {conditions}"
+  "visibility.shown_when": "يظهر عندما {conditions}",
+  "widget.update.install": "تثبيت",
+  "widget.update.install_q": "تثبيت {version} على {name}؟",
+  "widget.update.install_body": "أبقِ الجهاز موصولًا بالطاقة والشبكة حتى ينتهي. قد يُعاد تشغيله ويصبح غير متاح لبضع دقائق.",
+  "widget.update.installing": "جارٍ التثبيت…"
 }
