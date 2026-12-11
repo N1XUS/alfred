@@ -887,5 +887,16 @@
   "integrations.wiz.field.mac": "MAC アドレス",
   "integrations.wiz.field.mac_hint": "セットアップ時に自動入力されます。",
   "integrations.wiz.field.device": "デバイス",
-  "notify.oauth_scope.message": "新しい機能に、この接続にまだ許可されていない権限が必要です。設定 → 連携 を開き、「再接続」を押してください。"
+  "notify.oauth_scope.message": "新しい機能に、この接続にまだ許可されていない権限が必要です。設定 → 連携 を開き、「再接続」を押してください。",
+  "dashboards.invalid.not_object": "{path}: オブジェクトである必要があります",
+  "dashboards.invalid.not_list": "{path}: リストである必要があります",
+  "dashboards.invalid.text": "{path}: テキストである必要があります",
+  "dashboards.invalid.type_text": "{path}: タイプはテキストである必要があります",
+  "dashboards.invalid.custom_tag": "{path}: \"{type}\" はカスタムカードの種類ではありません（custom:要素名、小文字でハイフンを含む。例: custom:my-card）",
+  "dashboards.invalid.view_type": "{path}: 不明なビューの種類 \"{type}\"（masonry、sections、panel のいずれか）",
+  "dashboards.invalid.number_range": "{path}: {min}〜{max} の整数である必要があります",
+  "dashboards.invalid.grid_columns": "{path}: 1〜12 の整数または full である必要があります",
+  "dashboards.invalid.grid_rows": "{path}: 1〜{max} の整数または auto である必要があります",
+  "dashboards.invalid.boolean": "{path}: true または false である必要があります",
+  "dashboards.invalid.too_deep": "{path}: カードの入れ子が深すぎます（最大 {max} 階層）"
 }

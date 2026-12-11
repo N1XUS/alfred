@@ -887,5 +887,16 @@
   "integrations.wiz.field.mac": "MAC 位址",
   "integrations.wiz.field.mac_hint": "設定時自動填入。",
   "integrations.wiz.field.device": "裝置",
-  "notify.oauth_scope.message": "新功能需要此連線尚未取得的權限。請開啟「設定 → 整合」並按下「重新連線」。"
+  "notify.oauth_scope.message": "新功能需要此連線尚未取得的權限。請開啟「設定 → 整合」並按下「重新連線」。",
+  "dashboards.invalid.not_object": "{path}：必須是物件",
+  "dashboards.invalid.not_list": "{path}：必須是清單",
+  "dashboards.invalid.text": "{path}：必須是文字",
+  "dashboards.invalid.type_text": "{path}：類型必須是文字",
+  "dashboards.invalid.custom_tag": "{path}：\"{type}\" 不是自訂卡片類型（custom:元素名稱，小寫且含連字號，例如 custom:my-card）",
+  "dashboards.invalid.view_type": "{path}：未知的檢視類型 \"{type}\"（masonry、sections 或 panel）",
+  "dashboards.invalid.number_range": "{path}：必須是 {min} 到 {max} 之間的整數",
+  "dashboards.invalid.grid_columns": "{path}：必須是 1 到 12 之間的整數，或 full",
+  "dashboards.invalid.grid_rows": "{path}：必須是 1 到 {max} 之間的整數，或 auto",
+  "dashboards.invalid.boolean": "{path}：必須是 true 或 false",
+  "dashboards.invalid.too_deep": "{path}：卡片巢狀過深（最多 {max} 層）"
 }

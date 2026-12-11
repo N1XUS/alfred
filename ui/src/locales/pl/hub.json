@@ -887,5 +887,16 @@
   "integrations.wiz.field.mac": "Adres MAC",
   "integrations.wiz.field.mac_hint": "Uzupełniane podczas konfiguracji.",
   "integrations.wiz.field.device": "Urządzenie",
-  "notify.oauth_scope.message": "Nowa funkcja potrzebuje uprawnienia, którego to połączenie jeszcze nie ma. Otwórz Ustawienia → Integracje i naciśnij Połącz ponownie."
+  "notify.oauth_scope.message": "Nowa funkcja potrzebuje uprawnienia, którego to połączenie jeszcze nie ma. Otwórz Ustawienia → Integracje i naciśnij Połącz ponownie.",
+  "dashboards.invalid.not_object": "{path}: musi być obiektem",
+  "dashboards.invalid.not_list": "{path}: musi być listą",
+  "dashboards.invalid.text": "{path}: musi być tekstem",
+  "dashboards.invalid.type_text": "{path}: typ musi być tekstem",
+  "dashboards.invalid.custom_tag": "{path}: \"{type}\" nie jest typem karty niestandardowej (custom:nazwa-elementu, małymi literami z myślnikiem, np. custom:my-card)",
+  "dashboards.invalid.view_type": "{path}: nieznany typ widoku \"{type}\" (masonry, sections lub panel)",
+  "dashboards.invalid.number_range": "{path}: musi być liczbą całkowitą od {min} do {max}",
+  "dashboards.invalid.grid_columns": "{path}: musi być liczbą całkowitą od 1 do 12 lub full",
+  "dashboards.invalid.grid_rows": "{path}: musi być liczbą całkowitą od 1 do {max} lub auto",
+  "dashboards.invalid.boolean": "{path}: musi być true lub false",
+  "dashboards.invalid.too_deep": "{path}: karty są zagnieżdżone zbyt głęboko (najwyżej {max} poziomów)"
 }

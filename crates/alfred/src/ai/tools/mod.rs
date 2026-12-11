@@ -403,7 +403,10 @@ fn specs() -> Vec<Spec> {
         // ---------------------------------------------------------------- dashboards
         spec!("list_dashboards", "List dashboards", Admin, true, false, "Dashboards with their cards.", obj(json!({}), &[])),
         spec!("save_dashboard", "Save dashboard", Admin, false, false,
-            "Create or replace a dashboard {id, title, icon?, views:[{title, badges?, visibility?, cards:[…]}]}, or append with add_cards (+ view: index or title, default the first view). \
+            "Create or replace a dashboard {id, title, icon?, views:[{title, type?, badges?, visibility?, cards:[…]}]}, or append with add_cards (+ view: index or title, default the first view; a sections view gets them in its last section). \
+             View type: masonry (default: cards flow) | panel (first card full width) | sections {max_columns? 1-10 (default 4), sections:[{cards:[…], column_span?}]}: \
+             each section is a 12-column grid, start it with a heading card; a card's width/height there = grid_options {columns: 1-12 (3 quarter, 6 half, 12 or \"full\"), rows?: 1-12 | \"auto\"}. \
+             Stack cards hold cards: vertical-stack {cards}, horizontal-stack {cards}, grid {cards, columns? (default 3), square?} (nest at most 8 deep). \
              Card types: tile|entities {entities}, area {area_id}, widget {entity, widget?, size?}, sensor_graph|statistics {entities, period?}, energy, markdown {content}, \
              heading {title, heading_style?: title|subtitle, icon?, badges?}, activity {entities?, area_id?, hours? (24), limit? (8), alfred? (true: include what Alfred did)}, \
              kpi {entity, period?: hour|day|week|month (compare, default day), invert? (lower is better), icon?}, \

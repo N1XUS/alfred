@@ -887,5 +887,16 @@
   "integrations.wiz.field.mac": "כתובת MAC",
   "integrations.wiz.field.mac_hint": "ממולא בזמן ההגדרה.",
   "integrations.wiz.field.device": "מכשיר",
-  "notify.oauth_scope.message": "תכונה חדשה צריכה הרשאה שעדיין לא ניתנה לחיבור הזה. פתחו את הגדרות ← שילובים ולחצו על \"חיבור מחדש\"."
+  "notify.oauth_scope.message": "תכונה חדשה צריכה הרשאה שעדיין לא ניתנה לחיבור הזה. פתחו את הגדרות ← שילובים ולחצו על \"חיבור מחדש\".",
+  "dashboards.invalid.not_object": "{path}: חייב להיות אובייקט",
+  "dashboards.invalid.not_list": "{path}: חייב להיות רשימה",
+  "dashboards.invalid.text": "{path}: חייב להיות טקסט",
+  "dashboards.invalid.type_text": "{path}: הסוג חייב להיות טקסט",
+  "dashboards.invalid.custom_tag": "{path}: \"{type}\" אינו סוג כרטיס מותאם (custom:שם-רכיב, אותיות קטנות עם מקף, למשל custom:my-card)",
+  "dashboards.invalid.view_type": "{path}: סוג תצוגה לא מוכר \"{type}\" (masonry, sections או panel)",
+  "dashboards.invalid.number_range": "{path}: חייב להיות מספר שלם בין {min} ל-{max}",
+  "dashboards.invalid.grid_columns": "{path}: חייב להיות מספר שלם בין 1 ל-12, או full",
+  "dashboards.invalid.grid_rows": "{path}: חייב להיות מספר שלם בין 1 ל-{max}, או auto",
+  "dashboards.invalid.boolean": "{path}: חייב להיות true או false",
+  "dashboards.invalid.too_deep": "{path}: הכרטיסים מקוננים עמוק מדי (לכל היותר {max} רמות)"
 }

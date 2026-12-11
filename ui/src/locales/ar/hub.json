@@ -887,5 +887,16 @@
   "integrations.wiz.field.mac": "عنوان MAC",
   "integrations.wiz.field.mac_hint": "يُملأ أثناء الإعداد.",
   "integrations.wiz.field.device": "الجهاز",
-  "notify.oauth_scope.message": "تحتاج ميزة جديدة إلى إذن لم يُمنح لهذا الاتصال بعد. افتح الإعدادات ← التكاملات واضغط «إعادة الاتصال»."
+  "notify.oauth_scope.message": "تحتاج ميزة جديدة إلى إذن لم يُمنح لهذا الاتصال بعد. افتح الإعدادات ← التكاملات واضغط «إعادة الاتصال».",
+  "dashboards.invalid.not_object": "{path}: يجب أن يكون كائنًا",
+  "dashboards.invalid.not_list": "{path}: يجب أن يكون قائمة",
+  "dashboards.invalid.text": "{path}: يجب أن يكون نصًا",
+  "dashboards.invalid.type_text": "{path}: يجب أن يكون النوع نصًا",
+  "dashboards.invalid.custom_tag": "{path}: \"{type}\" ليس نوع بطاقة مخصصة (custom:اسم-العنصر، بأحرف صغيرة مع شرطة، مثل custom:my-card)",
+  "dashboards.invalid.view_type": "{path}: نوع عرض غير معروف \"{type}\" (masonry أو sections أو panel)",
+  "dashboards.invalid.number_range": "{path}: يجب أن يكون عددًا صحيحًا من {min} إلى {max}",
+  "dashboards.invalid.grid_columns": "{path}: يجب أن يكون عددًا صحيحًا من 1 إلى 12، أو full",
+  "dashboards.invalid.grid_rows": "{path}: يجب أن يكون عددًا صحيحًا من 1 إلى {max}، أو auto",
+  "dashboards.invalid.boolean": "{path}: يجب أن يكون true أو false",
+  "dashboards.invalid.too_deep": "{path}: البطاقات متداخلة بعمق كبير (بحد أقصى {max} مستويات)"
 }

@@ -887,5 +887,16 @@
   "integrations.wiz.field.mac": "MAC 地址",
   "integrations.wiz.field.mac_hint": "设置时自动填写。",
   "integrations.wiz.field.device": "设备",
-  "notify.oauth_scope.message": "新功能需要此连接尚未获得的权限。请打开“设置 → 集成”并点击“重新连接”。"
+  "notify.oauth_scope.message": "新功能需要此连接尚未获得的权限。请打开“设置 → 集成”并点击“重新连接”。",
+  "dashboards.invalid.not_object": "{path}：必须是对象",
+  "dashboards.invalid.not_list": "{path}：必须是列表",
+  "dashboards.invalid.text": "{path}：必须是文本",
+  "dashboards.invalid.type_text": "{path}：类型必须是文本",
+  "dashboards.invalid.custom_tag": "{path}：\"{type}\" 不是自定义卡片类型（custom:元素名，小写且含连字符，例如 custom:my-card）",
+  "dashboards.invalid.view_type": "{path}：未知的视图类型 \"{type}\"（masonry、sections 或 panel）",
+  "dashboards.invalid.number_range": "{path}：必须是 {min} 到 {max} 之间的整数",
+  "dashboards.invalid.grid_columns": "{path}：必须是 1 到 12 之间的整数，或 full",
+  "dashboards.invalid.grid_rows": "{path}：必须是 1 到 {max} 之间的整数，或 auto",
+  "dashboards.invalid.boolean": "{path}：必须是 true 或 false",
+  "dashboards.invalid.too_deep": "{path}：卡片嵌套过深（最多 {max} 层）"
 }

@@ -831,6 +831,21 @@ fn append_cards(d: &mut Value, cards: &[Value], view: Option<&Value>) -> Result<
             Some(_) => bail!("view: an index or a view title"),
         };
         let v = &mut views[i];
+        // A sections view: into its last section (a new one when it has none).
+        if v.get("type").and_then(Value::as_str) == Some("sections") {
+            if !v.get("sections").is_some_and(|s| s.as_array().is_some_and(|a| !a.is_empty())) {
+                v["sections"] = json!([{ "type": "grid", "cards": [] }]);
+            }
+            if let Some(last) = v["sections"].as_array_mut().and_then(|a| a.last_mut()) {
+                if !last.get("cards").is_some_and(Value::is_array) {
+                    last["cards"] = json!([]);
+                }
+                if let Some(a) = last["cards"].as_array_mut() {
+                    a.extend(cards.iter().cloned());
+                }
+            }
+            return Ok(());
+        }
         if !v.get("cards").is_some_and(Value::is_array) {
             v["cards"] = json!([]);
         }
@@ -865,6 +880,14 @@ mod tests {
         assert!(super::append_cards(&mut d, std::slice::from_ref(&card), Some(&json!(5))).is_err());
         assert!(super::append_cards(&mut d, std::slice::from_ref(&card), Some(&json!("Attic"))).is_err());
         assert!(d.get("cards").is_none(), "no stray top-level cards");
+        // A sections view: the last section.
+        let mut sec = json!({ "views": [{ "title": "S", "type": "sections", "sections": [{ "cards": [] }, { "cards": [{ "type": "tile" }] }] }] });
+        super::append_cards(&mut sec, std::slice::from_ref(&card), None).unwrap();
+        assert_eq!(sec["views"][0]["sections"][1]["cards"].as_array().unwrap().len(), 2);
+        assert!(sec["views"][0].get("cards").is_none());
+        let mut empty = json!({ "views": [{ "title": "S", "type": "sections" }] });
+        super::append_cards(&mut empty, std::slice::from_ref(&card), None).unwrap();
+        assert_eq!(empty["views"][0]["sections"][0]["cards"], json!([card]));
         // Older top-level shape keeps its shape.
         let mut old = json!({ "title": "x", "cards": [] });
         super::append_cards(&mut old, std::slice::from_ref(&card), None).unwrap();

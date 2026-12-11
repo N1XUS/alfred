@@ -887,5 +887,16 @@
   "integrations.wiz.field.mac": "Endereço MAC",
   "integrations.wiz.field.mac_hint": "Preenchido na configuração.",
   "integrations.wiz.field.device": "Dispositivo",
-  "notify.oauth_scope.message": "Uma nova funcionalidade precisa de uma permissão que esta ligação ainda não tem. Abra Definições → Integrações e prima Ligar novamente."
+  "notify.oauth_scope.message": "Uma nova funcionalidade precisa de uma permissão que esta ligação ainda não tem. Abra Definições → Integrações e prima Ligar novamente.",
+  "dashboards.invalid.not_object": "{path}: deve ser um objeto",
+  "dashboards.invalid.not_list": "{path}: deve ser uma lista",
+  "dashboards.invalid.text": "{path}: deve ser texto",
+  "dashboards.invalid.type_text": "{path}: o tipo deve ser texto",
+  "dashboards.invalid.custom_tag": "{path}: \"{type}\" não é um tipo de cartão personalizado (custom:nome-do-elemento, minúsculas com hífen, ex. custom:my-card)",
+  "dashboards.invalid.view_type": "{path}: tipo de vista desconhecido \"{type}\" (masonry, sections ou panel)",
+  "dashboards.invalid.number_range": "{path}: deve ser um número inteiro de {min} a {max}",
+  "dashboards.invalid.grid_columns": "{path}: deve ser um número inteiro de 1 a 12, ou full",
+  "dashboards.invalid.grid_rows": "{path}: deve ser um número inteiro de 1 a {max}, ou auto",
+  "dashboards.invalid.boolean": "{path}: deve ser true ou false",
+  "dashboards.invalid.too_deep": "{path}: os cartões estão aninhados demais (no máximo {max} níveis)"
 }

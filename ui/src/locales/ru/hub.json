@@ -887,5 +887,16 @@
   "integrations.wiz.field.mac": "MAC-адрес",
   "integrations.wiz.field.mac_hint": "Заполняется при настройке.",
   "integrations.wiz.field.device": "Устройство",
-  "notify.oauth_scope.message": "Новой функции нужно разрешение, которого у этого подключения ещё нет. Откройте «Настройки» → «Интеграции» и нажмите «Переподключить»."
+  "notify.oauth_scope.message": "Новой функции нужно разрешение, которого у этого подключения ещё нет. Откройте «Настройки» → «Интеграции» и нажмите «Переподключить».",
+  "dashboards.invalid.not_object": "{path}: должно быть объектом",
+  "dashboards.invalid.not_list": "{path}: должно быть списком",
+  "dashboards.invalid.text": "{path}: должно быть текстом",
+  "dashboards.invalid.type_text": "{path}: тип должен быть текстом",
+  "dashboards.invalid.custom_tag": "{path}: \"{type}\" не является типом пользовательской карточки (custom:имя-элемента, строчными буквами с дефисом, напр. custom:my-card)",
+  "dashboards.invalid.view_type": "{path}: неизвестный тип вида \"{type}\" (masonry, sections или panel)",
+  "dashboards.invalid.number_range": "{path}: должно быть целым числом от {min} до {max}",
+  "dashboards.invalid.grid_columns": "{path}: должно быть целым числом от 1 до 12 или full",
+  "dashboards.invalid.grid_rows": "{path}: должно быть целым числом от 1 до {max} или auto",
+  "dashboards.invalid.boolean": "{path}: должно быть true или false",
+  "dashboards.invalid.too_deep": "{path}: карточки вложены слишком глубоко (не более {max} уровней)"
 }

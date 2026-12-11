@@ -887,5 +887,16 @@
   "integrations.wiz.field.mac": "MAC address",
   "integrations.wiz.field.mac_hint": "Filled in at setup.",
   "integrations.wiz.field.device": "Device",
-  "notify.oauth_scope.message": "A new feature needs a permission this link was not granted yet. Open Settings → Integrations and press Reconnect."
+  "notify.oauth_scope.message": "A new feature needs a permission this link was not granted yet. Open Settings → Integrations and press Reconnect.",
+  "dashboards.invalid.not_object": "{path}: must be an object",
+  "dashboards.invalid.not_list": "{path}: must be a list",
+  "dashboards.invalid.text": "{path}: must be text",
+  "dashboards.invalid.type_text": "{path}: the type must be text",
+  "dashboards.invalid.custom_tag": "{path}: \"{type}\" is not a custom card type (custom:element-name, lowercase with a hyphen, e.g. custom:my-card)",
+  "dashboards.invalid.view_type": "{path}: unknown view type \"{type}\" (masonry, sections or panel)",
+  "dashboards.invalid.number_range": "{path}: must be a whole number from {min} to {max}",
+  "dashboards.invalid.grid_columns": "{path}: must be a whole number from 1 to 12, or full",
+  "dashboards.invalid.grid_rows": "{path}: must be a whole number from 1 to {max}, or auto",
+  "dashboards.invalid.boolean": "{path}: must be true or false",
+  "dashboards.invalid.too_deep": "{path}: cards are nested too deep (at most {max} levels)"
 }

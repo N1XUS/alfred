@@ -62,6 +62,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/entities/{entity_id}", get(get_entity).patch(patch_entity))
         .route("/api/dashboards", get(dashboards))
         .route("/api/dashboards/{id}", put(put_dashboard).delete(delete_dashboard))
+        .route("/api/dashboards/{id}/raw", get(raw_dashboard).put(put_raw_dashboard))
         .route("/api/automations", get(list_automations).post(create_automation))
         .route("/api/automations/{id}", get(get_automation).put(put_automation).delete(delete_automation))
         .route("/api/automations/{id}/trigger", post(trigger_automation))
@@ -955,11 +956,57 @@ async fn dashboards(State(s): State<AppState>, _u: CurrentUser) -> ApiResult<Jso
     Ok(Json(json!(s.hub.storage.scan::<Value>("dashboards/")?.into_iter().map(|(_, v)| v).collect::<Vec<_>>())))
 }
 
-async fn put_dashboard(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Json(mut d): Json<Value>) -> ApiResult<Json<Value>> {
+async fn put_dashboard(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Json(mut d): Json<Value>) -> Result<Json<Value>, super::MsgApiError> {
     crate::core::dashboards::validate(&d)?;
     d["id"] = json!(id);
     s.hub.storage.set(&format!("dashboards/{id}"), &d)?;
     Ok(Json(d))
+}
+
+/// Raw config editor (docs/dashboards.md): the stored dashboard as YAML.
+async fn raw_dashboard(State(s): State<AppState>, _a: Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let d: Value = s.hub.storage.get(&format!("dashboards/{id}"))?.ok_or_else(|| not_found("dashboard"))?;
+    Ok(Json(json!({ "id": id, "yaml": crate::core::dashboards::to_yaml(&d) })))
+}
+
+#[derive(Deserialize)]
+struct RawDashboard {
+    yaml: String,
+}
+
+/// Save a raw (YAML / JSON) config. Errors: `{error, message, i18n?, path?, line?, column?}` (`path` = the bad value,
+/// e.g. `views[1].sections[0].cards[2]`; `line` / `column` for YAML syntax errors).
+async fn put_raw_dashboard(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Json(r): Json<RawDashboard>) -> Response {
+    use crate::core::dashboards as dash;
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        return ApiError(StatusCode::BAD_REQUEST, "dashboard id: letters, digits, _ and - only".into()).into_response();
+    }
+    let key = format!("dashboards/{id}");
+    let before: Option<Value> = match s.hub.storage.get(&key) {
+        Ok(b) => b,
+        Err(e) => return ApiError::from(e).into_response(),
+    };
+    let d = match dash::from_raw(&id, &r.yaml, before.as_ref()) {
+        Ok(d) => d,
+        Err(e) => {
+            let mut body = json!({ "error": "invalid", "message": format!("{e:#}") });
+            if let Some(m) = crate::i18n::msg_of(&e) {
+                body["i18n"] = crate::i18n::fields(&[("message", m)]);
+            }
+            if let Some(p) = dash::error_path(&e) {
+                body["path"] = json!(p);
+            }
+            if let Some(y) = e.downcast_ref::<dash::YamlError>() {
+                body["line"] = json!(y.line);
+                body["column"] = json!(y.column);
+            }
+            return (StatusCode::BAD_REQUEST, Json(body)).into_response();
+        }
+    };
+    if let Err(e) = s.hub.storage.set(&key, &d) {
+        return ApiError::from(e).into_response();
+    }
+    Json(d).into_response()
 }
 
 async fn delete_dashboard(State(s): State<AppState>, _a: Admin, Path(id): Path<String>) -> ApiResult<Json<Value>> {

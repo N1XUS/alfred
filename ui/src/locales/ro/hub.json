@@ -887,5 +887,16 @@
   "integrations.wiz.field.mac": "Adresă MAC",
   "integrations.wiz.field.mac_hint": "Completată la configurare.",
   "integrations.wiz.field.device": "Dispozitiv",
-  "notify.oauth_scope.message": "O funcție nouă are nevoie de o permisiune pe care această conexiune nu o are încă. Deschideți Setări → Integrări și apăsați Reconectează."
+  "notify.oauth_scope.message": "O funcție nouă are nevoie de o permisiune pe care această conexiune nu o are încă. Deschideți Setări → Integrări și apăsați Reconectează.",
+  "dashboards.invalid.not_object": "{path}: trebuie să fie un obiect",
+  "dashboards.invalid.not_list": "{path}: trebuie să fie o listă",
+  "dashboards.invalid.text": "{path}: trebuie să fie text",
+  "dashboards.invalid.type_text": "{path}: tipul trebuie să fie text",
+  "dashboards.invalid.custom_tag": "{path}: \"{type}\" nu este un tip de card personalizat (custom:nume-element, cu litere mici și cratimă, ex. custom:my-card)",
+  "dashboards.invalid.view_type": "{path}: tip de vizualizare necunoscut \"{type}\" (masonry, sections sau panel)",
+  "dashboards.invalid.number_range": "{path}: trebuie să fie un număr întreg de la {min} la {max}",
+  "dashboards.invalid.grid_columns": "{path}: trebuie să fie un număr întreg de la 1 la 12 sau full",
+  "dashboards.invalid.grid_rows": "{path}: trebuie să fie un număr întreg de la 1 la {max} sau auto",
+  "dashboards.invalid.boolean": "{path}: trebuie să fie true sau false",
+  "dashboards.invalid.too_deep": "{path}: cardurile sunt imbricate prea adânc (cel mult {max} niveluri)"
 }

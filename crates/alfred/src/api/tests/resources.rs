@@ -168,3 +168,39 @@ async fn dashboards_accept_custom_cards() {
     assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
     assert!(v["message"].as_str().unwrap().contains("custom:"), "{v}");
 }
+
+#[tokio::test]
+async fn dashboard_raw_config_round_trip() {
+    let t = setup();
+    let d = json!({ "title": "Home", "icon": null, "views": [{ "title": "A", "type": "sections", "sections": [{ "cards": [{ "type": "heading", "title": "Hi" }] }] }] });
+    let (st, _) = call(&t, "PUT", "/api/dashboards/home", Some(&t.admin), Some(d), None).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, v) = call(&t, "GET", "/api/dashboards/home/raw", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let yaml = v["yaml"].as_str().unwrap().to_owned();
+    assert!(yaml.contains("type: sections"), "{yaml}");
+    let (st, _) = call(&t, "GET", "/api/dashboards/home/raw", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = call(&t, "GET", "/api/dashboards/nope/raw", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // Save back with an HA card the UI does not know: kept (shown as an unsupported card), title kept.
+    assert!(yaml.contains("    - type: heading\n      title: Hi\n"), "{yaml}");
+    let edited = yaml.replace("      title: Hi\n", "      title: Hi\n    - type: gauge\n      entity: sensor.x\n").replace("title: Home\n", "");
+    let (st, v) = call(&t, "PUT", "/api/dashboards/home/raw", Some(&t.admin), Some(json!({ "yaml": edited })), None).await;
+    assert_eq!(st, StatusCode::OK, "{v} {edited}");
+    assert_eq!(v["title"], "Home");
+    assert_eq!(v["views"][0]["sections"][0]["cards"][1]["type"], "gauge");
+
+    // Errors: path-addressed validation, YAML syntax with a line.
+    let bad = "views:\n  - type: sections\n    sections:\n      - cards:\n          - type: custom:Bad\n";
+    let (st, v) = call(&t, "PUT", "/api/dashboards/home/raw", Some(&t.admin), Some(json!({ "yaml": bad })), None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert_eq!(v["path"], "views[0].sections[0].cards[0]", "{v}");
+    assert_eq!(v["i18n"]["message"], "dashboards.invalid.custom_tag");
+    let (st, v) = call(&t, "PUT", "/api/dashboards/home/raw", Some(&t.admin), Some(json!({ "yaml": "views:\n  - title: [\n" })), None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(v["line"].as_u64().is_some(), "{v}");
+    let (st, _) = call(&t, "PUT", "/api/dashboards/home/raw", Some(&t.user), Some(json!({ "yaml": "views: []" })), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+}

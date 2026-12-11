@@ -887,5 +887,16 @@
   "integrations.wiz.field.mac": "Dirección MAC",
   "integrations.wiz.field.mac_hint": "Se rellena durante la configuración.",
   "integrations.wiz.field.device": "Dispositivo",
-  "notify.oauth_scope.message": "Una función nueva necesita un permiso que esta conexión aún no tiene. Abre Ajustes → Integraciones y pulsa Reconectar."
+  "notify.oauth_scope.message": "Una función nueva necesita un permiso que esta conexión aún no tiene. Abre Ajustes → Integraciones y pulsa Reconectar.",
+  "dashboards.invalid.not_object": "{path}: debe ser un objeto",
+  "dashboards.invalid.not_list": "{path}: debe ser una lista",
+  "dashboards.invalid.text": "{path}: debe ser texto",
+  "dashboards.invalid.type_text": "{path}: el tipo debe ser texto",
+  "dashboards.invalid.custom_tag": "{path}: \"{type}\" no es un tipo de tarjeta personalizada (custom:nombre-de-elemento, en minúsculas y con guion, p. ej. custom:my-card)",
+  "dashboards.invalid.view_type": "{path}: tipo de vista desconocido \"{type}\" (masonry, sections o panel)",
+  "dashboards.invalid.number_range": "{path}: debe ser un número entero de {min} a {max}",
+  "dashboards.invalid.grid_columns": "{path}: debe ser un número entero de 1 a 12, o full",
+  "dashboards.invalid.grid_rows": "{path}: debe ser un número entero de 1 a {max}, o auto",
+  "dashboards.invalid.boolean": "{path}: debe ser true o false",
+  "dashboards.invalid.too_deep": "{path}: las tarjetas están anidadas demasiado (como máximo {max} niveles)"
 }

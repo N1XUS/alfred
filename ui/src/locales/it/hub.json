@@ -887,5 +887,16 @@
   "integrations.wiz.field.mac": "Indirizzo MAC",
   "integrations.wiz.field.mac_hint": "Compilato durante la configurazione.",
   "integrations.wiz.field.device": "Dispositivo",
-  "notify.oauth_scope.message": "Una nuova funzione richiede un permesso che questa connessione non ha ancora. Apri Impostazioni → Integrazioni e premi Riconnetti."
+  "notify.oauth_scope.message": "Una nuova funzione richiede un permesso che questa connessione non ha ancora. Apri Impostazioni → Integrazioni e premi Riconnetti.",
+  "dashboards.invalid.not_object": "{path}: deve essere un oggetto",
+  "dashboards.invalid.not_list": "{path}: deve essere un elenco",
+  "dashboards.invalid.text": "{path}: deve essere testo",
+  "dashboards.invalid.type_text": "{path}: il tipo deve essere testo",
+  "dashboards.invalid.custom_tag": "{path}: \"{type}\" non è un tipo di scheda personalizzata (custom:nome-elemento, minuscolo con trattino, es. custom:my-card)",
+  "dashboards.invalid.view_type": "{path}: tipo di vista sconosciuto \"{type}\" (masonry, sections o panel)",
+  "dashboards.invalid.number_range": "{path}: deve essere un numero intero da {min} a {max}",
+  "dashboards.invalid.grid_columns": "{path}: deve essere un numero intero da 1 a 12, oppure full",
+  "dashboards.invalid.grid_rows": "{path}: deve essere un numero intero da 1 a {max}, oppure auto",
+  "dashboards.invalid.boolean": "{path}: deve essere true o false",
+  "dashboards.invalid.too_deep": "{path}: le schede sono annidate troppo in profondità (al massimo {max} livelli)"
 }
