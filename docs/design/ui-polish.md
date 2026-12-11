@@ -33,13 +33,13 @@ Position: dashboards are an Advanced surface; the home glance is the product. In
 | HA card | Matters? | Alfred today | Minimal version | Effort |
 |---|---|---|---|---|
 | heading / title | yes (structure) | markdown card | `heading` card: title + optional entity chips (reuse badges renderer) | S |
-| glance | yes | `tiles` / `entities` | covered — skip | – |
-| history-graph | yes | `sensor_graph`, `statistics`, `sensor.graph` widget | covered | – |
+| glance | yes | `tiles` / `entities` | ✅ `glance` card (HA keys; docs/dashboard-cards.md) | S |
+| history-graph | yes | `sensor_graph`, `statistics`, `sensor.graph` widget | ✅ `history-graph` card (lines + state timelines, HA keys) | S |
 | logbook | medium | Logbook page | `activity` card: last N logbook rows for entities/area, plus "what Alfred did" (brief) rows — fits trust pillar | S |
 | map | medium | – | `map` card = small static map of persons + zones, tap → map sheet (§2a). Ships with map | M (with 2a) |
 | gauge / thermostat / light / media / weather / alarm / todo / calendar | yes | widgets exist | covered by `widget` card | – |
-| picture-elements | low | 3D house replaces it | skip | – |
-| iframe / webpage | low, security risk | – | skip (or allow-listed same-origin only) | – |
+| picture-elements | low | 3D house replaces it | ✅ `picture-elements` (5 element types, position editor; hub / camera / image-entity / admin-set URL backgrounds) | M |
+| iframe / webpage | low, security risk | – | ✅ `iframe`: http(s) / hub path only, sandboxed (never same-origin + scripts for Alfred's origin), no referrer, admin-only | S |
 | camera / picture-entity | yes | `camera.live/snapshot`, `image.picture` widgets | covered | – |
 | statistic (single number) | medium | `statistics` chart | `kpi` card via `@rivetjs/ui/kpi` + `trend-chip` (value, Δ vs previous period) | S |
 | energy-* (distribution, sankey) | medium | `energy` summary card | defer; Energy page owns it | – |

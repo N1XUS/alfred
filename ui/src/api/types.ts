@@ -490,6 +490,13 @@ export type DashboardCardType =
   | "activity"
   | "kpi"
   | "map"
+  /** Home Assistant style cards (docs/dashboard-cards.md; config keys as in HA). */
+  | "history-graph"
+  | "logbook"
+  | "glance"
+  | "picture-elements"
+  | "media-control"
+  | "iframe"
   /** Stack cards (Home Assistant names): their `cards` stacked, side by side, or in a `columns` grid. */
   | "vertical-stack"
   | "horizontal-stack"

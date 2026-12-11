@@ -66,6 +66,25 @@ const CustomCard = lazyComponent(
   (m) => chunkLoaded(m).CustomCard,
   lazyOptions(() => <Skeleton class="col-span-full h-28 rounded-2xl" />, "this card"),
 );
+/** HA-style cards (docs/dashboard-cards.md), one chunk. */
+const haCard = (name: "HistoryGraphCard" | "LogbookCard" | "GlanceCard" | "MediaControlCard" | "IframeCard", h: string) =>
+  lazyComponent(
+    () => import("../components/dashboard/HaCards.tsx"),
+    (m) => chunkLoaded(m)[name],
+    lazyOptions(() => <Skeleton class={`col-span-full ${h} rounded-2xl`} />, "this card"),
+  );
+const HA_CARDS: Record<string, ReturnType<typeof haCard>> = {
+  "history-graph": haCard("HistoryGraphCard", "h-48"),
+  logbook: haCard("LogbookCard", "h-48"),
+  glance: haCard("GlanceCard", "h-28"),
+  "media-control": haCard("MediaControlCard", "h-48"),
+  iframe: haCard("IframeCard", "h-64"),
+};
+const PictureElementsCard = lazyComponent(
+  () => import("../components/dashboard/PictureElementsCard.tsx"),
+  (m) => chunkLoaded(m).PictureElementsCard,
+  lazyOptions(() => <Skeleton class="col-span-full h-64 rounded-2xl" />, "this card"),
+);
 
 const DOMAIN_ORDER = [
   "light",
@@ -493,6 +512,9 @@ function CardBody(props: { card: DashboardCard }) {
   if (c.type === "activity") return <ActivityCard card={c} />;
   if (c.type === "energy") return <EnergyCard card={c} />;
   if (c.type === "map") return <MapCard card={c} />;
+  if (c.type === "picture-elements") return <PictureElementsCard card={c} />;
+  const Ha = HA_CARDS[c.type];
+  if (Ha) return <Ha card={c} />;
   if (c.type === "statistics" || c.type === "sensor_graph") {
     // Same card, entity list narrowed to what the user may see; hidden when nothing is left.
     const ids = computed(() => shownIds(c.entities ?? []));

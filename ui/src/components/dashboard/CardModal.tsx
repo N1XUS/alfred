@@ -30,12 +30,15 @@ import { EntityField } from "../EntityField.tsx";
 import { createJsonMode, JsonPane } from "../JsonPane.tsx";
 import { Pick } from "../Pick.tsx";
 import { SuggestInput } from "../SuggestInput.tsx";
+import { HaCardForm, haCardProblem, haCardSummary } from "./HaCardForms.tsx";
+import { HA_CARD_TYPES, type HaCardType } from "./haCards.ts";
 
 /**
  * Card types in picker order; label `dashboards.card_modal.type.<type>`, hint `dashboards.card_modal.type_hint.<type>`.
  * `custom` stands for every `custom:<tag>` card (docs/custom-cards.md).
  */
-const CARD_TYPES: string[] = ["tile", "widget", "heading", "kpi", "activity", "entities", "area", "sensor_graph", "statistics", "energy", "map", "markdown", "custom"];
+const CARD_TYPES: string[] = ["tile", "widget", "heading", "kpi", "activity", "entities", "area", "sensor_graph", "statistics", "energy", "map", "markdown", "custom", ...HA_CARD_TYPES];
+const isHa = (kind: string): kind is HaCardType => (HA_CARD_TYPES as readonly string[]).includes(kind);
 /** Stack cards (lib/sections.ts), offered after the others; label / hint keys as above. */
 const STACK_CARD_TYPES: string[] = [...STACK_TYPES];
 
@@ -51,7 +54,7 @@ const hourItems = () => [
   { value: "168", label: t("dashboards.card_modal.last_week") },
 ];
 const NEEDS_ENTITIES = new Set(["tile", "entities", "sensor_graph", "statistics"]);
-const ONE_ENTITY = new Set(["widget", "kpi"]);
+const ONE_ENTITY = new Set(["widget", "kpi", "media-control"]);
 
 export function cardTypeLabel(kind: string): string {
   const tag = customTag(kind);
@@ -73,6 +76,7 @@ export function cardSummary(c: DashboardCard): string {
     const tag = customTag(c.type) ?? String(c.type);
     return registeredCards().find((r) => r.type === tag)?.description ?? t("dashboards.card_modal.summary_custom", { tag });
   }
+  if (isHa(c.type)) return haCardSummary(c.type, c);
   switch (c.type) {
     case "markdown":
       return (c.content ?? "").split("\n")[0].slice(0, 80) || t("dashboards.card_modal.empty_text");
@@ -241,7 +245,8 @@ export function CardModal(props: {
     if (!isStack(kind)) delete c.cards;
     else if (!Array.isArray(c.cards)) c.cards = [];
     if (kind !== "grid") {
-      delete c.columns;
+      // `glance` cards have their own `columns`.
+      if (!isHa(kind)) delete c.columns;
       delete c.square;
     }
     if (Array.isArray(c.entities) && !c.entities.length && !NEEDS_ENTITIES.has(kind)) delete c.entities;
@@ -281,6 +286,8 @@ export function CardModal(props: {
     if (c.type === "area" && !c.area_id) return void toast.warning(t("dashboards.card_modal.need_area"));
     if (c.type === "heading" && !c.title) return void toast.warning(t("dashboards.card_modal.need_heading_title"));
     if (isStack(c.type) && !(c.cards ?? []).length) return void toast.warning(t("dashboards.card_modal.need_cards"));
+    const problem = isHa(c.type) ? haCardProblem(c.type, c) : null;
+    if (problem) return void toast.warning(problem);
     props.onCommit(c);
   };
 
@@ -294,6 +301,7 @@ export function CardModal(props: {
   const form = (kind: string) => {
     if (kind === "custom") return <CustomCardForm tag={tag} card={card} />;
     if (isStack(kind)) return <StackForm kind={kind} card={card} depth={depth} userName={props.userName} />;
+    if (isHa(kind)) return <HaCardForm kind={kind} card={card} oneEntity={oneEntity} />;
     if (kind === "markdown")
       return (
         <div class="flex flex-col gap-1">
@@ -412,7 +420,7 @@ export function CardModal(props: {
   };
 
   return (
-    <Modal.Content isOpen={props.open} size={type() === "widget" ? "lg" : "md"} scroll="inside">
+    <Modal.Content isOpen={props.open} size={type() === "widget" || type() === "picture-elements" ? "lg" : "md"} scroll="inside">
       <Modal.Header>
         <Modal.Heading>{initial ? t("dashboards.editor.card_edit") : t("dashboards.editor.add_card")}</Modal.Heading>
       </Modal.Header>
