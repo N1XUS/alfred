@@ -1,1 +1,26 @@
-{}
+{
+  "title": "Media",
+  "subtitle": "Sfoglia cartelle locali, server e lettori, e riproduci su qualsiasi altoparlante o schermo.",
+  "choose_player_first": "Scegli prima un lettore",
+  "choose_player_hint": "Seleziona una destinazione in «Riproduci su».",
+  "playing": "Riproduzione di {title}",
+  "playing_on": "su {player}",
+  "sources": "Sorgenti multimediali",
+  "player_library": "Libreria di {player}",
+  "play_on": "Riproduci su",
+  "choose_player": "Scegli un lettore…",
+  "no_player": "Nessun lettore può riprodurre contenuti multimediali",
+  "browse": "Sfoglia",
+  "grid_view": "Vista a griglia",
+  "list_view": "Vista a elenco",
+  "reload": "Ricarica",
+  "path": "Percorso multimediale",
+  "play_all": "Riproduci tutto",
+  "loading": "Caricamento contenuti multimediali…",
+  "empty_title": "Nessun contenuto",
+  "empty_hint": "Questa cartella non contiene contenuti multimediali riproducibili o sfogliabili.",
+  "play": "Riproduci",
+  "play_item": "Riproduci {title}",
+  "not_shown": "{n, plural, one {# altro elemento non mostrato} other {altri # elementi non mostrati}}",
+  "choose_player_to_play": "Scegli un lettore in «Riproduci su» per riprodurre contenuti multimediali."
+}

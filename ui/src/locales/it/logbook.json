@@ -1,1 +1,27 @@
-{}
+{
+  "title": "Registro e cronologia",
+  "subtitle": "Cosa è cambiato in casa e come si sono evoluti i valori.",
+  "tabs_label": "Registro o cronologia",
+  "tab.logbook": "Registro",
+  "tab.history": "Cronologia",
+  "prev_day": "Giorno precedente",
+  "next_day": "Giorno successivo",
+  "day": "Giorno",
+  "entity_optional": "Entità (facoltativa)",
+  "all_entities": "Tutte le entità",
+  "clear_filter": "Cancella filtro",
+  "loading": "Caricamento registro…",
+  "empty_title": "Nessuna voce",
+  "empty_hint": "Nessun evento per questo giorno e filtro.",
+  "by_user": "da un utente",
+  "history.add_entity": "Aggiungi entità",
+  "history.range": "Intervallo",
+  "history.range_h": "{n} h",
+  "history.range_d": "{n} g",
+  "history.range_y": "{n} a",
+  "history.empty_title": "Scegli le entità da visualizzare",
+  "history.empty_hint": "Aggiungi una o più entità qui sopra per vederne la cronologia.",
+  "history.remove": "Rimuovi",
+  "history.remove_entity": "Rimuovi {id}",
+  "history.stats_hint": "Statistiche a lungo termine per {period, select, hour {ora} day {giorno} other {settimana}}: le linee tratteggiate indicano minimo e massimo, la linea continua la media (i totali mostrano la variazione per {period, select, hour {ora} day {giorno} other {settimana}})."
+}
