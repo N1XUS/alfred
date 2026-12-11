@@ -730,7 +730,7 @@ impl Integration for Plex {
             None => {
                 let (id, code) = srv.create_pin().await.map_err(|e| anyhow!("cannot reach plex.tv to start the sign-in ({e:#}); enter a Plex token instead"))?;
                 let link = auth_link(&srv.client_id, &code);
-                ctx.hub.notify("Plex sign-in", &format!("Open {link} and sign in to Plex to link Alfred with {name}. The link is valid for 5 minutes."));
+                ctx.hub.notify_msg(crate::i18n::Msg::new("integrations.plex.sign_in.title"), crate::i18n::Msg::new("integrations.plex.sign_in.message").p("link", link.clone()).p("name", name.clone()));
                 tracing::info!("plex {name}: waiting for plex.tv sign-in (see notification)");
                 Some(id)
             }
@@ -743,7 +743,7 @@ impl Integration for Plex {
             if let Some(id) = pin {
                 if !srv.wait_for_pin(id).await {
                     tracing::warn!("plex {}: plex.tv sign-in timed out", srv.name);
-                    hub.notify("Plex sign-in", &format!("Sign-in for {} timed out. Reload the Plex entry to get a new link, or enter a token.", srv.name));
+                    hub.notify_msg(crate::i18n::Msg::new("integrations.plex.sign_in.title"), crate::i18n::Msg::new("integrations.plex.sign_in_timeout.message").p("name", srv.name.clone()));
                     futures::future::pending::<()>().await;
                 }
             }

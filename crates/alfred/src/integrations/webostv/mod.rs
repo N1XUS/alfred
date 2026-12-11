@@ -524,7 +524,7 @@ async fn pair(hub: &Arc<Hub>, host: &str, test_url: Option<&str>) -> Result<(Str
     let hub2 = hub.clone();
     let key = client::register(&mut ws, None, client::PAIRING_TIMEOUT, move || {
         tracing::info!("webostv {h}: pairing: accept the connection request on the TV (60 s)");
-        hub2.notify("LG TV pairing", &format!("Accept the connection request shown on the TV at {h} within 60 seconds."));
+        hub2.notify_msg(crate::i18n::Msg::new("integrations.webostv.pairing.title"), crate::i18n::Msg::new("integrations.webostv.pairing.message").p("host", h.clone()));
     })
     .await?;
     let (c, _ev, io) = Client::start(ws, tls);

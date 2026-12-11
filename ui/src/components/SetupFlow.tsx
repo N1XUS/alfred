@@ -14,7 +14,7 @@ import { ChevronRight, CircleCheck, ExternalLink } from "lucide";
 import { errorMessage } from "../api/client.ts";
 import { flowsApi, type EntryFlowSource, type FlowStep } from "../api/flows.ts";
 import type { ConfigEntry, Dict } from "../api/types.ts";
-import { hasKey, hubText, t, type HubI18n } from "../lib/i18n.ts";
+import { hasKey, hubText, t, tOr, type HubI18n } from "../lib/i18n.ts";
 import { FIELD } from "./common.tsx";
 import { cleanValues, SchemaForm, schemaDefaults, validateSchema } from "./SchemaForm.tsx";
 
@@ -29,6 +29,13 @@ const ENTRY_SOURCES = new Set(["reauth", "reconfigure", "options"]);
 const describe = (s: FlowStep): string | undefined => {
   const step = s as FlowStep & { description?: string; i18n?: HubI18n | null };
   return step.i18n?.description ? hubText(step, "description") : step.description;
+};
+
+/** A form error in the reader's language: `hub.<i18n.errors[field]>` when the hub sent a key, else its English text. */
+const formError = (s: FlowStep, field: string, english: string): string => {
+  const i18n = (s as { i18n?: HubI18n | null }).i18n;
+  const key = (i18n?.errors as Record<string, string> | undefined)?.[field];
+  return key ? tOr(`hub.${key}`, english, i18n?.params) : english;
 };
 
 /** Abort reasons without a `hub.flows.abort.*` key that the UI words itself. */
@@ -174,8 +181,8 @@ export function SetupFlow(props: {
 
   const fieldErrors = () => {
     const s = step();
-    const server = s?.type === "form" ? { ...(s.errors ?? {}) } : {};
-    delete server.base;
+    const server: Record<string, string> = {};
+    if (s?.type === "form") for (const [k, v] of Object.entries(s.errors ?? {})) if (k !== "base") server[k] = formError(s, k, v);
     return { ...server, ...clientErrors() };
   };
 
@@ -216,7 +223,7 @@ export function SetupFlow(props: {
                   <Alert status="danger">
                     <Alert.Indicator />
                     <Alert.Content>
-                      <Alert.Description>{s.errors.base}</Alert.Description>
+                      <Alert.Description>{formError(s, "base", s.errors.base)}</Alert.Description>
                     </Alert.Content>
                   </Alert>
                 )}

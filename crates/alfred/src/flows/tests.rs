@@ -210,6 +210,10 @@ async fn default_flow_is_one_form_from_the_schema() {
 
     let err = fm.step(&v.flow_id, input(json!({ "port": 1 }))).await.unwrap();
     assert!(matches!(&err.result, FlowResult::Form { errors, .. } if errors["base"].as_str().unwrap().contains("host")), "{err:?}");
+    // Validation errors are translatable: English unchanged, key + params in `i18n.errors`.
+    let FlowResult::Form { errors, i18n: Some(i18n), .. } = &err.result else { panic!("{err:?}") };
+    assert_eq!(errors["base"], "'host' is required");
+    assert_eq!(i18n, &json!({ "errors": { "base": "flows.error.required" }, "params": { "field": "host" } }));
     let done = fm.step(&v.flow_id, input(json!({ "host": "h" }))).await.unwrap();
     let st = done.entry.unwrap();
     assert_eq!((st.entry.title.as_str(), st.state), ("Found box", "loaded"));
@@ -271,6 +275,9 @@ async fn menu_progress_external_and_errors() {
     let v = fm.start("multi", "user", Map::new()).await.unwrap();
     let boom = fm.step(&v.flow_id, pick("boom")).await.unwrap();
     assert!(matches!(&boom.result, FlowResult::Abort { reason, description: Some(d), .. } if reason == "flow_error" && d.contains("exploded")), "{boom:?}");
+    let FlowResult::Abort { description: Some(d), i18n: Some(i18n), .. } = &boom.result else { unreachable!() };
+    assert_eq!(i18n["description"], "flows.abort.flow_error_detail");
+    assert!(i18n["params"]["error"].as_str().is_some_and(|e| e.contains("exploded")) && d.starts_with("Something went wrong during setup: "), "{boom:?}");
     assert!(fm.get(&v.flow_id).await.is_err(), "aborted flows are gone");
     let v = fm.start("multi", "user", Map::new()).await.unwrap();
     let bad = fm.step(&v.flow_id, pick("bad")).await.unwrap();
@@ -302,4 +309,77 @@ fn results_parse_from_plugins_and_validate() {
     // Wire shape.
     let v = json!(FlowResult::form("user", json!({})).with_error("base", "nope").with_description("hi"));
     assert_eq!(v, json!({ "type": "form", "step_id": "user", "schema": {}, "errors": { "base": "nope" }, "description": "hi" }));
+}
+
+#[test]
+fn error_and_description_keys_merge() {
+    let r = FlowResult::form("link", json!({})).with_msg(Msg::new("flows.hue.link")).with_error_msg("base", Msg::new("flows.hue.pair_failed").p("host", "10.0.0.9").p("error", "timeout"));
+    let v = json!(r);
+    assert_eq!(v["errors"]["base"], "Cannot pair with the bridge at 10.0.0.9: timeout");
+    assert_eq!(v["i18n"], json!({ "description": "flows.hue.link", "errors": { "base": "flows.hue.pair_failed" }, "params": { "host": "10.0.0.9", "error": "timeout" } }));
+    // A description added after an error keeps the error key.
+    let r = FlowResult::form("x", json!({})).with_error_msg("host", Msg::new("flows.hue.host_invalid")).with_msg(Msg::new("flows.hue.user"));
+    assert_eq!(json!(r)["i18n"], json!({ "errors": { "host": "flows.hue.host_invalid" }, "description": "flows.hue.user" }));
+}
+
+#[test]
+fn builtin_form_labels_get_message_keys() {
+    let mut s = crate::integrations::builtin().into_iter().find(|i| i.domain() == "ping").unwrap().config_schema();
+    s["properties"]["scan_interval"]["title"] = json!("Changed label");
+    schema_i18n("ping", &mut s);
+    let p = &s["properties"];
+    assert_eq!(p["host"]["i18n"], json!({ "title": "integrations.ping.field.host" }));
+    assert_eq!(p["name"]["i18n"], json!({ "title": "flows.field.name" }), "shared label");
+    assert!(p["scan_interval"].get("i18n").is_none(), "a changed English label falls back to English");
+    assert_eq!(p["host"]["title"], "IP address (fixed / reserved in the router)", "English kept");
+
+    let mut s = crate::integrations::builtin().into_iter().find(|i| i.domain() == "tado").unwrap().config_schema();
+    schema_i18n("tado", &mut s);
+    assert_eq!(s["properties"]["overlay_termination"]["i18n"]["enumNames"][1], "integrations.tado.field.overlay_termination.manual");
+
+    // Every label / hint of every built-in form has a key (except the heating planner's, owned elsewhere,
+    // and hints that show template braces, which messages cannot hold).
+    let mut missing = vec![];
+    for i in crate::integrations::builtin() {
+        if i.domain() == "heating" {
+            continue;
+        }
+        let mut s = i.config_schema();
+        schema_i18n(i.domain(), &mut s);
+        for (k, p) in s["properties"].as_object().into_iter().flatten() {
+            for f in ["title", "description"] {
+                let text = p.get(f).and_then(Value::as_str).unwrap_or_default();
+                if !text.is_empty() && !text.contains('{') && p.get("i18n").and_then(|x| x.get(f)).is_none() {
+                    missing.push(format!("{}.{k}.{f}", i.domain()));
+                }
+            }
+        }
+    }
+    assert!(missing.is_empty(), "labels without a hub.json key: {missing:?}");
+}
+
+#[tokio::test]
+async fn oauth_app_form_labels_are_translatable() {
+    let (fm, im, _d) = manager();
+    im.create_entry_with_id("c1", "cloud", "Cloud", Map::new()).await.unwrap();
+    let v = fm.start_with(StartReq { source: Some("reauth".into()), entry_id: Some("c1".into()), redirect_uri: Some("http://hub.local/cb".into()), ..Default::default() }).await.unwrap();
+    let FlowResult::Form { schema, .. } = &v.result else { panic!("{v:?}") };
+    assert_eq!(schema["properties"]["client_id"]["i18n"]["title"], "flows.field.client_id");
+    assert_eq!(schema["properties"]["client_secret"]["i18n"]["title"], "flows.field.client_secret");
+}
+
+#[test]
+fn integration_notifications_render_the_old_english() {
+    let m = Msg::new("integrations.homekit.paired.message").p("name", "Alfred Bridge");
+    assert_eq!(m.en(), "“Alfred Bridge” was added to Apple Home.");
+    let m = Msg::new("integrations.nanoleaf.pairing.message").p("host", "10.0.0.5").p("seconds", 30);
+    assert_eq!(m.en(), "Hold the power button on the Nanoleaf controller at 10.0.0.5 for 5-7 s until the LEDs flash. Waiting 30 s.");
+    let m = Msg::new("integrations.tuya.learning.message").p("remote", "IR hub").p("command", "power").p("device", "TV");
+    assert_eq!(m.en(), "Point the remote at IR hub and press 'power' (for TV).");
+    let m = Msg::new("integrations.samsungtv.pairing.message").p("client", "Alfred").p("host", "10.0.0.7");
+    assert_eq!(m.en(), "Allow \"Alfred\" on the TV at 10.0.0.7 within 60 seconds.");
+    let m = Msg::new("integrations.plex.sign_in.message").p("link", "https://plex.tv/link").p("name", "Den");
+    assert_eq!(m.en(), "Open https://plex.tv/link and sign in to Plex to link Alfred with Den. The link is valid for 5 minutes.");
+    let m = Msg::new("integrations.enphase.token_rejected.message").p("host", "10.0.0.8").p("name", "Roof");
+    assert_eq!(m.en(), "The gateway at 10.0.0.8 no longer accepts the owner token. Create a new one at entrez.enphaseenergy.com and update the Roof entry.");
 }

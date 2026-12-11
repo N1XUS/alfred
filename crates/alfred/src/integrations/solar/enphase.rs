@@ -105,7 +105,7 @@ impl Integration for Enphase {
                         if e.downcast_ref::<Unauthorized>().is_some() && !told {
                             told = true;
                             sensors.unavailable();
-                            hub.notify("Enphase token rejected", &format!("The gateway at {host} no longer accepts the owner token. Create a new one at entrez.enphaseenergy.com and update the {name} entry."));
+                            hub.notify_msg(crate::i18n::Msg::new("integrations.enphase.token_rejected.title"), crate::i18n::Msg::new("integrations.enphase.token_rejected.message").p("host", host.clone()).p("name", name.clone()));
                         } else if gone {
                             tracing::info!("enphase {host}: {e:#}");
                             sensors.unavailable();

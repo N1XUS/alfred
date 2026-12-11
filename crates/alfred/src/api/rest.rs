@@ -1066,7 +1066,9 @@ async fn integrations(State(s): State<AppState>, _u: CurrentUser) -> Json<Value>
         .list()
         .iter()
         .map(|i| {
-            let schema = i.config_schema();
+            // Field label keys for the UI's options form (`properties.<p>.i18n`).
+            let mut schema = i.config_schema();
+            crate::flows::schema_i18n(i.domain(), &mut schema);
             let oauth = i.oauth2().map(|o| json!({ "console_url": o.console_url, "credentials": crate::integrations::oauth2::client(&s.hub, i.domain(), &o).is_some(), "device": o.device_authorize_url.is_some() }));
             let es: Vec<Value> = entries
                 .iter()

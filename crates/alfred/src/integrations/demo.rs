@@ -518,7 +518,7 @@ fn remote_service(hub: &Arc<Hub>, id: &str, call: &ServiceCall) -> Result<()> {
                 a.insert("commands".into(), Value::Object(all));
                 a.insert("learning".into(), Value::Null);
                 hub.set_state(&id, &cur.state, a, ctx);
-                hub.notify("Demo IR", &format!("Learned {} for {dev}", commands.join(", ")));
+                hub.notify_msg(crate::i18n::Msg::new("integrations.demo.ir_learned.title"), crate::i18n::Msg::new("integrations.demo.ir_learned.message").p("commands", commands.join(", ")).p("device", dev.clone()));
             });
         }
         _ => {

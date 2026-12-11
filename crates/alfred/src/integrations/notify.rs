@@ -117,6 +117,23 @@ fn fields() -> Value {
     })
 }
 
+/// The user's title, else "Notification" from the hub catalog (title key in `i18n`; the message is the user's).
+fn title_or_default(title: Option<String>) -> (String, Option<Value>) {
+    match title {
+        Some(t) => (t, None),
+        None => {
+            let m = crate::i18n::Msg::new("integrations.notify.default_title");
+            (m.en(), Some(crate::i18n::fields(&[("title", &m)])))
+        }
+    }
+}
+
+/// A UI (inbox) notification for a notify call without a target.
+fn notify_ui(hub: &Arc<Hub>, m: &Message) {
+    let (title, i18n) = title_or_default(m.title.clone());
+    hub.notify_with(crate::core::notifications::NewNotification { title, message: m.message.clone(), source: "hub".into(), i18n, ..Default::default() });
+}
+
 /// HA's `persistent_notification.create / dismiss / dismiss_all / mark_read` over the hub's notification store.
 fn register_persistent_notification_services(hub: &Arc<Hub>) {
     use crate::core::notifications::NewNotification;
@@ -134,14 +151,15 @@ fn register_persistent_notification_services(hub: &Arc<Hub>) {
         }),
         crate::service_fn!(|hub, call| {
             let m = message_from(&call)?;
+            let (title, i18n) = title_or_default(m.title);
             let n = hub.notify_with(NewNotification {
                 id: call.get_str("notification_id").map(str::to_owned),
-                title: m.title.unwrap_or_else(|| "Notification".into()),
+                title,
                 message: m.message,
                 source: "service".into(),
                 link: call.get_str("link").map(str::to_owned),
                 audience: Default::default(),
-                i18n: None,
+                i18n,
             });
             Ok(json!({ "notification_id": n.notification_id }))
         }),
@@ -188,7 +206,7 @@ fn register_base_services(hub: &Arc<Hub>) {
         fields(),
         crate::service_fn!(|hub, call| {
             let m = message_from(&call)?;
-            hub.notify(m.title.as_deref().unwrap_or("Notification"), &m.message);
+            notify_ui(&hub, &m);
             Ok(Value::Null)
         }),
     );
@@ -200,7 +218,7 @@ fn register_base_services(hub: &Arc<Hub>) {
         fields(),
         crate::service_fn!(|hub, call| {
             let m = message_from(&call)?;
-            hub.notify(m.title.as_deref().unwrap_or("Notification"), &m.message);
+            notify_ui(&hub, &m);
             let targets: Vec<(String, Target)> = TARGETS.lock().values().cloned().collect();
             let results = futures::future::join_all(targets.iter().map(|(name, t)| {
                 let m = &m;
@@ -234,7 +252,7 @@ impl EntityOwner for NotifyEntity {
         let m = message_from(&call)?;
         match &self.target {
             Some(t) => send(t, &m).await?,
-            None => hub.notify(m.title.as_deref().unwrap_or("Notification"), &m.message),
+            None => notify_ui(&hub, &m),
         }
         let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         for id in &call.entity_ids {
@@ -415,6 +433,9 @@ mod tests {
         assert_eq!(l.len(), 2);
         assert_eq!((l[1].notification_id.as_str(), l[1].title.as_str(), l[1].link.as_deref(), l[1].source.as_str()), ("washer", "Laundry", Some("#/energy"), "service"));
         assert_eq!(l[0].title, "Notification");
+        // The default title is translatable; the user's own title and message are not.
+        assert_eq!(l[0].i18n, Some(json!({ "title": "integrations.notify.default_title" })));
+        assert_eq!(l[1].i18n, None);
         call(&hub, "persistent_notification", "mark_read", json!({})).await.unwrap();
         assert_eq!(hub.notifications.unread(), 0);
         call(&hub, "persistent_notification", "dismiss", json!({"notification_id": "washer"})).await.unwrap();

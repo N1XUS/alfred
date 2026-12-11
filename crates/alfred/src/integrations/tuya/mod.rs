@@ -343,7 +343,7 @@ async fn remote_service(dev: &Arc<TuyaDevice>, hub: &Arc<Hub>, call: &ServiceCal
             for c in &cmds {
                 let mut rx = dev.updates.subscribe();
                 dev.set(ir::study_start(layout)).await?;
-                hub.notify("Learning IR command", &format!("Point the remote at {} and press '{c}' (for {device}).", dev.cfg.name));
+                hub.notify_msg(crate::i18n::Msg::new("integrations.tuya.learning.title"), crate::i18n::Msg::new("integrations.tuya.learning.message").p("remote", dev.cfg.name.clone()).p("command", c.clone()).p("device", device.clone()));
                 let got = tokio::time::timeout(timeout, async {
                     loop {
                         match rx.recv().await {

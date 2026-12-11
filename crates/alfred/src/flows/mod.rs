@@ -21,7 +21,7 @@
 use crate::core::Hub;
 use crate::i18n::Msg;
 use crate::integrations::oauth2::{self, Token};
-use crate::integrations::{validate_options, ConfigEntry, EntryStatus, Integration, IntegrationManager};
+use crate::integrations::{ConfigEntry, EntryStatus, Integration, IntegrationManager};
 use crate::plugins::PluginManager;
 use anyhow::{anyhow, bail, Result};
 use parking_lot::Mutex;
@@ -147,6 +147,68 @@ fn empty_schema() -> Value {
     json!({ "type": "object", "properties": {} })
 }
 
+/// Merge `add` into a result's `i18n` object (`params` and `errors` merged one level deep).
+fn merge_i18n(slot: &mut Option<Value>, add: Value) {
+    let Value::Object(add) = add else { return };
+    let cur = slot.get_or_insert_with(|| json!({}));
+    let Some(cur) = cur.as_object_mut() else { return };
+    for (k, v) in add {
+        match (cur.get_mut(&k), v) {
+            (Some(Value::Object(a)), Value::Object(b)) if k == "params" || k == "errors" => a.extend(b),
+            (_, v) => {
+                cur.insert(k, v);
+            }
+        }
+    }
+}
+
+/// Message keys for the labels of a built-in form (`properties.<p>.i18n`: `title`, `description`,
+/// `enumNames`), from the hub catalog: `integrations.<domain>.field.<p>[_hint]` (enum options
+/// `….<p>.<value>`), else a shared `flows.field.*` text. A key is used only while its English equals
+/// the schema's text, so a changed label falls back to English instead of a stale translation.
+pub fn schema_i18n(domain: &str, schema: &mut Value) {
+    use std::collections::HashMap;
+    static SHARED: std::sync::OnceLock<HashMap<&'static str, &'static str>> = std::sync::OnceLock::new();
+    let cat = crate::i18n::en_catalog();
+    let shared = SHARED.get_or_init(|| cat.iter().filter(|(k, _)| k.starts_with("flows.field.")).map(|(k, v)| (v.as_str(), k.as_str())).collect());
+    let lookup = |own: String, text: &str| -> Option<String> {
+        match cat.get(&own) {
+            Some(en) if en == text => Some(own),
+            _ => shared.get(text).map(|k| (*k).to_owned()),
+        }
+    };
+    let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut) else { return };
+    for (name, p) in props.iter_mut() {
+        let Some(p) = p.as_object_mut() else { continue };
+        let mut keys = Map::new();
+        if let Some(k) = p.get("title").and_then(Value::as_str).and_then(|t| lookup(format!("integrations.{domain}.field.{name}"), t)) {
+            keys.insert("title".into(), json!(k));
+        }
+        if let Some(k) = p.get("description").and_then(Value::as_str).and_then(|t| lookup(format!("integrations.{domain}.field.{name}_hint"), t)) {
+            keys.insert("description".into(), json!(k));
+        }
+        if let (Some(vals), Some(names)) = (p.get("enum").and_then(Value::as_array), p.get("enumNames").and_then(Value::as_array)) {
+            let opts: Vec<Value> = vals
+                .iter()
+                .zip(names)
+                .map(|(v, n)| {
+                    let own = format!("integrations.{domain}.field.{name}.{}", v.as_str().unwrap_or_default());
+                    match (cat.get(&own), n.as_str()) {
+                        (Some(en), Some(n)) if en == n && v.is_string() => json!(own),
+                        _ => Value::Null,
+                    }
+                })
+                .collect();
+            if opts.iter().any(|o| !o.is_null()) {
+                keys.insert("enumNames".into(), Value::Array(opts));
+            }
+        }
+        if !keys.is_empty() {
+            p.insert("i18n".into(), Value::Object(keys));
+        }
+    }
+}
+
 /// Abort for a plugin that cannot run a setup flow now (not running, or options-only).
 fn plugin_not_ready(e: anyhow::Error) -> FlowResult {
     FlowResult::abort("plugin_not_ready").with_msg(Msg::new("flows.abort.plugin_not_ready").p("error", e.to_string()))
@@ -194,9 +256,23 @@ impl FlowResult {
         self = self.with_description(msg.en());
         match &mut self {
             Self::Form { i18n, .. } | Self::Menu { i18n, .. } | Self::Progress { i18n, .. } | Self::External { i18n, .. } | Self::Abort { i18n, .. } => {
-                *i18n = Some(crate::i18n::fields(&[("description", &msg)]));
+                merge_i18n(i18n, crate::i18n::fields(&[("description", &msg)]));
             }
             Self::CreateEntry { .. } => {}
+        }
+        self
+    }
+    /// [`Self::with_error`] from the hub catalog: the English text in `errors`, its key in
+    /// `i18n.errors.<field>` (params shared in `i18n.params`).
+    pub fn with_error_msg(mut self, field: &str, msg: crate::i18n::Msg) -> Self {
+        self = self.with_error(field, msg.en());
+        if let Self::Form { i18n, .. } = &mut self {
+            let mut add = Map::new();
+            add.insert("errors".into(), json!({ field: msg.key }));
+            if !msg.params.is_empty() {
+                add.insert("params".into(), Value::Object(msg.params.clone()));
+            }
+            merge_i18n(i18n, Value::Object(add));
         }
         self
     }
@@ -308,9 +384,9 @@ pub fn default_step(schema: &Value, title: &str, ctx: &FlowCtx, step_id: &str, i
     let Some(input) = input else {
         return Ok(FlowResult::form("user", schema_with_defaults(schema, &ctx.discovery)).last_step());
     };
-    match validate_options(schema, &input) {
-        Ok(()) => Ok(FlowResult::create(ctx.ctx_str("title").unwrap_or_else(|| title.to_owned()), input)),
-        Err(e) => Ok(FlowResult::form("user", schema_with_defaults(schema, &input)).last_step().with_error("base", e.to_string())),
+    match crate::integrations::options_error(schema, &input) {
+        None => Ok(FlowResult::create(ctx.ctx_str("title").unwrap_or_else(|| title.to_owned()), input)),
+        Some(m) => Ok(FlowResult::form("user", schema_with_defaults(schema, &input)).last_step().with_error_msg("base", m)),
     }
 }
 
@@ -702,10 +778,19 @@ impl FlowManager {
         };
         flow.touched = Instant::now();
         match r.and_then(|r| r.validate().map(|_| r)) {
-            Ok(r) => r,
+            Ok(mut r) => {
+                // Field labels of built-in forms (incl. the hub's default / OAuth forms) and of the hub's OAuth
+                // app form; plugins' own texts stay as sent.
+                if let FlowResult::Form { step_id: sid, schema, .. } = &mut r {
+                    if matches!(flow.handler, Handler::Builtin(_)) || sid == OAUTH_APP_STEP {
+                        schema_i18n(&flow.domain, schema);
+                    }
+                }
+                r
+            }
             Err(e) => {
                 tracing::warn!("setup flow {} ({}) step {step_id}: {e:#}", flow.id, flow.domain);
-                FlowResult::abort("flow_error").with_description(format!("{e:#}"))
+                FlowResult::abort("flow_error").with_msg(Msg::new("flows.abort.flow_error_detail").p("error", format!("{e:#}")))
             }
         }
     }
@@ -753,9 +838,9 @@ impl FlowManager {
             // Options: a redacted secret shown in the form keeps its value. Reauth needs new ones.
             crate::api::keep_secrets(&mut check, &entry.options, Some(&schema));
         }
-        match validate_options(&sub, &check) {
-            Ok(()) => Ok(FlowResult::create(entry.title.clone(), input)),
-            Err(e) => Ok(FlowResult::form(&flow.source, schema_with_defaults(&sub, &input)).last_step().with_error("base", e.to_string())),
+        match crate::integrations::options_error(&sub, &check) {
+            None => Ok(FlowResult::create(entry.title.clone(), input)),
+            Some(m) => Ok(FlowResult::form(&flow.source, schema_with_defaults(&sub, &input)).last_step().with_error_msg("base", m)),
         }
     }
 

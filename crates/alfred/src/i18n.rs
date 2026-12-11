@@ -147,7 +147,7 @@ pub fn english_name(code: &str) -> String {
 
 const EN_HUB: &str = include_str!("../../../ui/src/locales/en/hub.json");
 
-fn en_catalog() -> &'static HashMap<String, String> {
+pub(crate) fn en_catalog() -> &'static HashMap<String, String> {
     static C: OnceLock<HashMap<String, String>> = OnceLock::new();
     C.get_or_init(|| serde_json::from_str(EN_HUB).unwrap_or_default())
 }

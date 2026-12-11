@@ -581,7 +581,7 @@ async fn pair(hub: &Arc<Hub>, host: &str, ep: &Endpoints, token_auth: bool) -> R
     let hub2 = hub.clone();
     let (ws, token) = open_any(host, ep, None, token_auth, PAIRING_TIMEOUT, move || {
         tracing::info!("samsungtv {h}: pairing: accept the connection request on the TV (60 s)");
-        hub2.notify("Samsung TV pairing", &format!("Allow \"{}\" on the TV at {h} within 60 seconds.", proto::CLIENT_NAME));
+        hub2.notify_msg(crate::i18n::Msg::new("integrations.samsungtv.pairing.title"), crate::i18n::Msg::new("integrations.samsungtv.pairing.message").p("client", proto::CLIENT_NAME).p("host", h.clone()));
     })
     .await?;
     drop(ws);

@@ -15,7 +15,17 @@ import { FIELD } from "./common.tsx";
 import { EntityField } from "./EntityField.tsx";
 import { areas } from "../api/store.ts";
 import { formatNumber } from "../lib/format.ts";
-import { t } from "../lib/i18n.ts";
+import { t, tOr } from "../lib/i18n.ts";
+
+/** Hub message keys of a field's texts (`properties.<p>.i18n`, sent for built-in integrations; plugins send plain text). */
+type FieldKeys = { title?: string; description?: string; enumNames?: (string | null)[] };
+const keysOf = (p: JSONSchema) => p.i18n as FieldKeys | undefined;
+/** A field's label / hint in the reader's language: `hub.<key>` when the hub sent one, else the schema's English. */
+function fieldText(p: JSONSchema, field: "title" | "description"): string {
+  const key = keysOf(p)?.[field];
+  const english = p[field] ?? "";
+  return key ? tOr(`hub.${key}`, english) : english;
+}
 
 const typeOf = (s: JSONSchema): string => (Array.isArray(s.type) ? (s.type.find((x) => x !== "null") ?? "string") : (s.type ?? (s.enum ? "string" : "string")));
 
@@ -76,6 +86,13 @@ export function cleanValues(values: Dict): Dict {
   return out;
 }
 
+/** Option label of an `enum` field: translated `enumNames` entry, else the English one, else the value. */
+function enumLabel(p: JSONSchema, i: number, v: unknown): string {
+  const english = p.enumNames?.[i] ?? String(v);
+  const key = keysOf(p)?.enumNames?.[i];
+  return key ? tOr(`hub.${key}`, english) : english;
+}
+
 export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Dict>; errors?: Record<string, string>; idPrefix: string; emptyText?: string | null }) {
   const entries = Object.entries(props.schema?.properties ?? {});
   const required = new Set(props.schema?.required ?? []);
@@ -98,7 +115,7 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
 
   function renderField(key: string, p: JSONSchema) {
     const kind = typeOf(p);
-    const label = p.title ?? key;
+    const label = p.title ? fieldText(p, "title") : key;
     const id = `${props.idPrefix}-${key}`;
     const err = () => props.errors?.[key];
     if (p.format === "entity" || p.format === "entities") {
@@ -120,7 +137,7 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
             onChange={(v) => set(key, v)}
             invalid={!!err()}
           />
-          {err() ? <p class="text-xs text-danger">{err()}</p> : p.description ? <p class="text-xs text-muted">{p.description}</p> : null}
+          {err() ? <p class="text-xs text-danger">{err()}</p> : p.description ? <p class="text-xs text-muted">{fieldText(p, "description")}</p> : null}
         </div>
       );
     }
@@ -144,7 +161,7 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
           ) : p.format === "areas" && !areas().length ? (
             <p class="text-xs text-muted">{t("devices.form.no_areas")}</p>
           ) : p.description ? (
-            <p class="text-xs text-muted">{p.description}</p>
+            <p class="text-xs text-muted">{fieldText(p, "description")}</p>
           ) : null}
         </div>
       );
@@ -153,12 +170,12 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
       return (
         <div class="flex flex-col gap-1">
           <Switch isSelected={() => !!props.values()[key]} onChange={(v: boolean) => set(key, v)} label={label} />
-          {err() ? <p class="text-xs text-danger">{err()}</p> : p.description ? <p class="text-xs text-muted">{p.description}</p> : null}
+          {err() ? <p class="text-xs text-danger">{err()}</p> : p.description ? <p class="text-xs text-muted">{fieldText(p, "description")}</p> : null}
         </div>
       );
     }
     if (Array.isArray(p.enum)) {
-      const items = [...(required.has(key) ? [] : [{ value: "", label: "–" }]), ...p.enum.map((v, i) => ({ value: String(v), label: p.enumNames?.[i] ?? String(v) }))];
+      const items = [...(required.has(key) ? [] : [{ value: "", label: "–" }]), ...p.enum.map((v, i) => ({ value: String(v), label: enumLabel(p, i, v) }))];
       return (
         <div class="flex flex-col gap-1">
           <Pick
@@ -171,7 +188,7 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
               set(key, v === "" ? undefined : orig);
             }}
           />
-          {err() ? <p class="text-xs text-danger">{err()}</p> : p.description ? <p class="text-xs text-muted">{p.description}</p> : null}
+          {err() ? <p class="text-xs text-danger">{err()}</p> : p.description ? <p class="text-xs text-muted">{fieldText(p, "description")}</p> : null}
         </div>
       );
     }
@@ -192,7 +209,7 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
             value={() => String(props.values()[key] ?? "")}
             onInput={(e) => set(key, e.currentTarget.value)}
           />
-          {err() ? <p class="text-xs text-danger">{err()}</p> : p.description ? <p class="text-xs text-muted">{p.description}</p> : null}
+          {err() ? <p class="text-xs text-danger">{err()}</p> : p.description ? <p class="text-xs text-muted">{fieldText(p, "description")}</p> : null}
         </div>
       );
     }
@@ -222,7 +239,7 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
             set(key, numeric ? (raw === "" ? undefined : Number(raw)) : raw);
           }}
         />
-        {err() ? <p class="text-xs text-danger">{err()}</p> : p.description ? <p class="text-xs text-muted">{p.description}</p> : null}
+        {err() ? <p class="text-xs text-danger">{err()}</p> : p.description ? <p class="text-xs text-muted">{fieldText(p, "description")}</p> : null}
       </div>
     );
   }

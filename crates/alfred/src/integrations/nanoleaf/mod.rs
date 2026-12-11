@@ -198,7 +198,7 @@ async fn pair(hub: &Arc<Hub>, root: &str, host: &str, timeout: Duration, every: 
             }
             Ok(r) if first => {
                 tracing::info!("nanoleaf {host}: pairing: hold the power button for 5-7 s (HTTP {})", r.status().as_u16());
-                hub.notify("Nanoleaf pairing", &format!("Hold the power button on the Nanoleaf controller at {host} for 5-7 s until the LEDs flash. Waiting {} s.", timeout.as_secs()));
+                hub.notify_msg(crate::i18n::Msg::new("integrations.nanoleaf.pairing.title"), crate::i18n::Msg::new("integrations.nanoleaf.pairing.message").p("host", host).p("seconds", timeout.as_secs()));
             }
             Ok(_) => {}
             Err(e) if first => bail!("cannot reach Nanoleaf at {host}: {:#}", http_err(e)),

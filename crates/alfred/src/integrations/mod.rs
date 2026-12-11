@@ -746,11 +746,20 @@ pub fn diagnostics_bundle(hub: &Hub, integration: Value, entry: Value, entities:
 
 /// Minimal JSON-Schema validation: required keys + primitive types + enums.
 pub fn validate_options(schema: &Value, options: &Map<String, Value>) -> Result<()> {
+    match options_error(schema, options) {
+        Some(m) => bail!("{}", m.en()),
+        None => Ok(()),
+    }
+}
+
+/// [`validate_options`] as a hub message (`flows.error.*`; English via `Msg::en`).
+pub fn options_error(schema: &Value, options: &Map<String, Value>) -> Option<crate::i18n::Msg> {
+    use crate::i18n::Msg;
     if let Some(req) = schema.get("required").and_then(Value::as_array) {
         for r in req.iter().filter_map(Value::as_str) {
             match options.get(r) {
-                None | Some(Value::Null) => bail!("'{r}' is required"),
-                Some(Value::String(s)) if s.is_empty() => bail!("'{r}' is required"),
+                None | Some(Value::Null) => return Some(Msg::new("flows.error.required").p("field", r)),
+                Some(Value::String(s)) if s.is_empty() => return Some(Msg::new("flows.error.required").p("field", r)),
                 _ => {}
             }
         }
@@ -769,16 +778,16 @@ pub fn validate_options(schema: &Value, options: &Map<String, Value>) -> Result<
                 _ => true,
             } || v.is_null();
             if !ok {
-                bail!("'{k}' must be of type {ty}");
+                return Some(Msg::new("flows.error.type").p("field", k.as_str()).p("type", ty));
             }
             if let Some(en) = p.get("enum").and_then(Value::as_array) {
                 if !v.is_null() && !en.contains(v) {
-                    bail!("'{k}' must be one of {}", Value::Array(en.clone()));
+                    return Some(Msg::new("flows.error.one_of").p("field", k.as_str()).p("values", Value::Array(en.clone()).to_string()));
                 }
             }
         }
     }
-    Ok(())
+    None
 }
 
 /// A simple owner backed by a closure (handy for integrations).

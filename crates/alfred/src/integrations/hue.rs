@@ -677,12 +677,12 @@ impl Integration for Hue {
                     return Ok(FlowResult::form("reconfigure", schema_with_defaults(&host_schema, &cur)).last_step().with_msg(crate::i18n::Msg::new("flows.hue.reconfigure")));
                 };
                 let host = input.get("host").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_owned();
-                let form = |msg: String| FlowResult::form("reconfigure", schema_with_defaults(&host_schema, &input)).last_step().with_error("host", msg);
+                let form = |msg: crate::i18n::Msg| FlowResult::form("reconfigure", schema_with_defaults(&host_schema, &input)).last_step().with_error_msg("host", msg);
                 if host.is_empty() || host.contains('/') || host.contains(' ') {
-                    return Ok(form("Enter the bridge's IP address or host name".into()));
+                    return Ok(form(crate::i18n::Msg::new("flows.hue.host_invalid")));
                 }
                 if ctx.configured("host", &host) {
-                    return Ok(form(format!("Another Hue entry uses {host} already")));
+                    return Ok(form(crate::i18n::Msg::new("flows.hue.host_in_use").p("host", host.clone())));
                 }
                 let user = ctx.entry_str("username").unwrap_or_default();
                 match key_accepted(&host, &user).await {
@@ -692,7 +692,7 @@ impl Integration for Hue {
                         ctx.context.insert("host".into(), json!(host));
                         Ok(link_form().with_msg(crate::i18n::Msg::new("flows.hue.unknown_app").p("host", host.clone())))
                     }
-                    Err(e) => Ok(form(format!("{e:#}"))),
+                    Err(e) => Ok(FlowResult::form("reconfigure", schema_with_defaults(&host_schema, &input)).last_step().with_error("host", format!("{e:#}"))),
                 }
             }
             "user" => {
@@ -701,7 +701,7 @@ impl Integration for Hue {
                 };
                 let host = input.get("host").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_owned();
                 if host.is_empty() || host.contains('/') || host.contains(' ') {
-                    return Ok(FlowResult::form("user", schema_with_defaults(&host_schema, &input)).with_error("host", "Enter the bridge's IP address or host name"));
+                    return Ok(FlowResult::form("user", schema_with_defaults(&host_schema, &input)).with_error_msg("host", crate::i18n::Msg::new("flows.hue.host_invalid")));
                 }
                 if ctx.configured("host", &host) {
                     return Ok(FlowResult::abort("already_configured").with_msg(crate::i18n::Msg::new("flows.hue.already_configured").p("host", host.clone())));
@@ -716,8 +716,8 @@ impl Integration for Hue {
                 }
                 match register_user(&host).await {
                     Ok(username) => Ok(link_done(ctx, host, Some(username))),
-                    Err(LinkError::NotPressed) => Ok(link_form().with_error("base", "The link button was not pressed. Press it, then Submit within 30 seconds.")),
-                    Err(LinkError::Other(e)) => Ok(link_form().with_error("base", format!("Cannot pair with the bridge at {host}: {e}"))),
+                    Err(LinkError::NotPressed) => Ok(link_form().with_error_msg("base", crate::i18n::Msg::new("flows.hue.not_pressed"))),
+                    Err(LinkError::Other(e)) => Ok(link_form().with_error_msg("base", crate::i18n::Msg::new("flows.hue.pair_failed").p("host", host.clone()).p("error", e))),
                 }
             }
             other => bail!("unknown step '{other}'"),

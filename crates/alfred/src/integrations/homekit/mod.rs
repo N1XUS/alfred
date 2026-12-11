@@ -133,7 +133,7 @@ async fn run(bridge: Arc<Bridge>, listener: tokio::net::TcpListener) {
         tracing::info!("homekit: {what} “{}” on port {} ({} accessories, paired: {})", bridge.name, bridge.port, bridge.db.read().accessories.len(), p.is_paired());
         if !p.is_paired() {
             // Never the code itself: notifications are readable by every user.
-            bridge.hub.notify("HomeKit setup code", &format!("To add “{}” in the Home app, open Integrations → HomeKit as an admin to see the QR code and setup code.", bridge.name));
+            bridge.hub.notify_msg(crate::i18n::Msg::new("integrations.homekit.setup_code.title"), crate::i18n::Msg::new("integrations.homekit.setup_code.message").p("name", bridge.name.clone()));
         }
     }
     let server = tokio::spawn(server::serve(bridge.clone(), listener));
@@ -240,7 +240,7 @@ pub fn reset(entry_id: &str) -> Result<()> {
     let b = bridge_for(entry_id).ok_or_else(|| anyhow!("homekit bridge not found (is the entry loaded?)"))?;
     b.reset_pairing();
     tracing::info!("homekit {}: pairing reset", b.name);
-    b.hub.notify("HomeKit setup code", &format!("“{}” was reset. Add it again in the Home app: open Integrations → HomeKit as an admin for the new QR code and setup code.", b.name));
+    b.hub.notify_msg(crate::i18n::Msg::new("integrations.homekit.setup_code.title"), crate::i18n::Msg::new("integrations.homekit.reset.message").p("name", b.name.clone()));
     Ok(())
 }
 

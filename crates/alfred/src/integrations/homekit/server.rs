@@ -280,7 +280,7 @@ impl Conn {
                     b.save();
                     b.advertise();
                     tracing::info!("homekit {}: paired with a controller", b.name);
-                    b.hub.notify("HomeKit paired", &format!("“{}” was added to Apple Home.", b.name));
+                    b.hub.notify_msg(crate::i18n::Msg::new("integrations.homekit.paired.title"), crate::i18n::Msg::new("integrations.homekit.paired.message").p("name", b.name.clone()));
                 }
                 (response(200, TLV8, &body), None)
             }
