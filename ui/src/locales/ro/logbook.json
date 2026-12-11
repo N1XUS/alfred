@@ -1,1 +1,27 @@
-{}
+{
+  "title": "Jurnal și istoric",
+  "subtitle": "Ce s-a schimbat în casa dumneavoastră și cum au evoluat valorile.",
+  "tabs_label": "Jurnal sau istoric",
+  "tab.logbook": "Jurnal",
+  "tab.history": "Istoric",
+  "prev_day": "Ziua anterioară",
+  "next_day": "Ziua următoare",
+  "day": "Zi",
+  "entity_optional": "Entitate (opțional)",
+  "all_entities": "Toate entitățile",
+  "clear_filter": "Șterge filtrul",
+  "loading": "Se încarcă jurnalul…",
+  "empty_title": "Nimic înregistrat",
+  "empty_hint": "Niciun eveniment pentru această zi și acest filtru.",
+  "by_user": "de utilizator",
+  "history.add_entity": "Adaugă entitate",
+  "history.range": "Interval",
+  "history.range_h": "{n} h",
+  "history.range_d": "{n} z",
+  "history.range_y": "{n} a",
+  "history.empty_title": "Alegeți entități pentru grafic",
+  "history.empty_hint": "Adăugați mai sus una sau mai multe entități pentru a le vedea istoricul.",
+  "history.remove": "Elimină",
+  "history.remove_entity": "Elimină {id}",
+  "history.stats_hint": "Statistici pe termen lung pe {period, select, hour {oră} day {zi} other {săptămână}}: liniile punctate arată minimul și maximul, linia continuă media (totalurile arată variația pe {period, select, hour {oră} day {zi} other {săptămână}})."
+}
