@@ -2,6 +2,7 @@ pub mod bus;
 pub mod backups;
 pub mod climate_schedule;
 pub mod features;
+pub mod firmware;
 pub mod hub;
 pub mod notifications;
 pub mod recorder;

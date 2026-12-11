@@ -176,8 +176,26 @@ function Section(props: { title: string; children?: Content }) {
   );
 }
 
+/** The device's firmware update entity offering a new version, if any. */
+function FirmwareNotice(props: { entityId: string }) {
+  const st = entity(props.entityId);
+  return (
+    <>
+      {st()?.state === "on" && (
+        <button type="button" class="rounded-xl bg-accent-soft px-3 py-1.5 text-start hover:opacity-90" onClick={() => openEntity(props.entityId)}>
+          <p class="text-[0.6875rem] uppercase tracking-wide text-accent">{t("devices.device.firmware")}</p>
+          <p class="text-sm font-medium text-foreground" dir="auto">
+            {t("devices.device.firmware_update", { installed: String(st()?.attributes.installed_version ?? "–"), latest: String(st()?.attributes.latest_version ?? "–") })}
+          </p>
+        </button>
+      )}
+    </>
+  );
+}
+
 function Facts(props: { data: DeviceRelated }) {
   const d = props.data.device;
+  const fwUpdate = props.data.entities.find((e) => e.entity_id.startsWith("update.") && e.device_class === "firmware");
   const rows = [
     [t("devices.device.integration"), d.platform ? cap(d.platform.replace(/_/g, " ")) : null],
     [t("devices.device.firmware"), d.sw_version],
@@ -191,6 +209,7 @@ function Facts(props: { data: DeviceRelated }) {
           <p class="text-sm font-medium text-foreground">{v}</p>
         </div>
       ))}
+      {fwUpdate && <FirmwareNotice entityId={fwUpdate.entity_id} />}
     </div>
   );
 }

@@ -640,5 +640,6 @@
   "zwave.param_default": "типово {value}",
   "zwave.set": "Задати",
   "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 або 3497-011-2332",
+  "device.firmware_update": "{installed} → доступна {latest}",
   "flow.step_of": "Крок {step} з {total}"
 }
