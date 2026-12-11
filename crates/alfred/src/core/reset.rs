@@ -22,8 +22,9 @@
 //! start-up watchdog files.
 
 use super::Hub;
+use crate::i18n::Msg;
 use super::storage::Storage;
-use anyhow::{bail, ensure, Context as _, Result};
+use anyhow::{ensure, Context as _, Result};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -128,54 +129,65 @@ impl Category {
         Self::ALL.into_iter().find(|c| c.id() == s)
     }
 
-    pub fn label(self) -> &'static str {
+    /// Catalog key of the label (`hub.reset.category.<id>.label`).
+    pub fn label_key(self) -> &'static str {
         match self {
-            C::Accounts => "Accounts",
-            C::Sessions => "Sign-ins and access tokens",
-            C::Ai => "AI provider and key",
-            C::Integrations => "Integrations and their passwords",
-            C::Devices => "Devices and entities",
-            C::Rooms => "Rooms, floors and house plan",
-            C::Automations => "Automations, scripts, scenes and schedules",
-            C::Dashboards => "Dashboards",
-            C::History => "History and statistics",
-            C::Energy => "Energy and cost data",
-            C::Learning => "Heating, smart planning and learned habits",
-            C::Chats => "Assistant chats",
-            C::Notifications => "Notifications and daily briefs",
-            C::AccessLog => "Access log",
-            C::Voice => "Voice assistants",
-            C::Plugins => "Plugins",
-            C::Media => "Media files and speech cache",
-            C::Backups => "Backups",
-            C::Network => "Remote access and HTTPS",
-            C::Settings => "General settings",
+            C::Accounts => "reset.category.accounts.label",
+            C::Sessions => "reset.category.sessions.label",
+            C::Ai => "reset.category.ai.label",
+            C::Integrations => "reset.category.integrations.label",
+            C::Devices => "reset.category.devices.label",
+            C::Rooms => "reset.category.rooms.label",
+            C::Automations => "reset.category.automations.label",
+            C::Dashboards => "reset.category.dashboards.label",
+            C::History => "reset.category.history.label",
+            C::Energy => "reset.category.energy.label",
+            C::Learning => "reset.category.learning.label",
+            C::Chats => "reset.category.chats.label",
+            C::Notifications => "reset.category.notifications.label",
+            C::AccessLog => "reset.category.access_log.label",
+            C::Voice => "reset.category.voice.label",
+            C::Plugins => "reset.category.plugins.label",
+            C::Media => "reset.category.media.label",
+            C::Backups => "reset.category.backups.label",
+            C::Network => "reset.category.network.label",
+            C::Settings => "reset.category.settings.label",
         }
     }
 
-    pub fn description(self) -> &'static str {
+    /// Catalog key of what the box erases (`hub.reset.category.<id>.description`). Safety text:
+    /// every translation must name exactly what is erased.
+    pub fn description_key(self) -> &'static str {
         match self {
-            C::Accounts => "People who can sign in, with their passwords and two-factor setup. Pick whose accounts to keep.",
-            C::Sessions => "Signed-in browsers and phones, long-lived tokens, assistant (MCP) connections and guest links. Your current sign-in stays when you keep your account.",
-            C::Ai => "The AI provider, model and API key the assistant uses.",
-            C::Integrations => "Connected services and hubs (Hue, Zigbee, weather, calendars…) with the passwords, keys and sign-ins stored for them, and ignored discoveries.",
-            C::Devices => "The device and entity list with your names, icons, aliases and hidden / disabled choices, and the last known states.",
-            C::Rooms => "Rooms, floors, labels, the house plan and the setup interview.",
-            C::Automations => "Automations, scripts, scenes, blueprints and climate schedules.",
-            C::Dashboards => "Your dashboards and their cards.",
-            C::History => "State history, the logbook, long-term statistics and automation run traces.",
-            C::Energy => "Energy settings, savings reports, smart-move log and charging sessions.",
-            C::Learning => "Heating setup, schedules and the learned thermal model, learned routines and suggestions, Wi-Fi sensing calibration, smart charging and mowing plans.",
-            C::Chats => "Conversations with the assistant and its undo list.",
-            C::Notifications => "Notifications in the inbox and past daily briefs.",
-            C::AccessLog => "Who signed in and what sensitive actions ran; the assistant's action log; system log files.",
-            C::Voice => "Voice pipelines, the preferred pipeline and generated sentence files.",
-            C::Plugins => "Installed plugins, their settings and data.",
-            C::Media => "Files in the media folder (camera snapshots, recordings, your own files) and cached speech.",
-            C::Backups => "Backup archives on the hub and the backup schedule, encryption password and NAS / WebDAV settings.",
-            C::Network => "Remote access pairing (phones must pair again), trusted networks and the local HTTPS certificate (devices must trust it again).",
-            C::Settings => "Hub name, location, time zone, units, currency, language, security settings and ignored repairs.",
+            C::Accounts => "reset.category.accounts.description",
+            C::Sessions => "reset.category.sessions.description",
+            C::Ai => "reset.category.ai.description",
+            C::Integrations => "reset.category.integrations.description",
+            C::Devices => "reset.category.devices.description",
+            C::Rooms => "reset.category.rooms.description",
+            C::Automations => "reset.category.automations.description",
+            C::Dashboards => "reset.category.dashboards.description",
+            C::History => "reset.category.history.description",
+            C::Energy => "reset.category.energy.description",
+            C::Learning => "reset.category.learning.description",
+            C::Chats => "reset.category.chats.description",
+            C::Notifications => "reset.category.notifications.description",
+            C::AccessLog => "reset.category.access_log.description",
+            C::Voice => "reset.category.voice.description",
+            C::Plugins => "reset.category.plugins.description",
+            C::Media => "reset.category.media.description",
+            C::Backups => "reset.category.backups.description",
+            C::Network => "reset.category.network.description",
+            C::Settings => "reset.category.settings.description",
         }
+    }
+
+    pub fn label(self) -> String {
+        crate::i18n::Msg::new(self.label_key()).en()
+    }
+
+    pub fn description(self) -> String {
+        crate::i18n::Msg::new(self.description_key()).en()
     }
 }
 
@@ -622,16 +634,15 @@ pub struct Dependency {
     pub erase: &'static str,
     pub count: usize,
     pub message: String,
+    /// `{ "message": <key>, "params": { "n": count } }`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub i18n: Option<Value>,
 }
 
 /// The dependencies that apply to a selection.
 pub fn warnings_for<'a>(deps: &'a [Dependency], erase: &BTreeSet<Category>) -> Vec<&'a Dependency> {
     let erased = |id: &str| Category::parse(id).is_some_and(|c| erase.contains(&c));
     deps.iter().filter(|d| !erased(d.keep) && (if d.erase == "*" { !erase.is_empty() } else { erased(d.erase) })).collect()
-}
-
-fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 /// Every string in a JSON value.
@@ -743,59 +754,48 @@ pub fn plan_view(hub: &Hub, users: &[PlanUser], me: &str) -> Result<Value> {
     let energy_cfg = get("energy/config").is_some();
     let name = hub.core_config().location_name;
 
-    let summary = |c: Category| -> (usize, String) {
+    let summary = |c: Category| -> (usize, Msg) {
         let k = keys.get(&c).copied().unwrap_or(0);
         let f = files.get(&c).copied().unwrap_or(0) as usize;
+        let n = |key: &'static str, n: usize| Msg::new(key).p("n", n);
         match c {
-            C::Accounts => (users.len(), plural(users.len(), "person", "people")),
-            C::Sessions => {
-                let mut parts = vec![plural(tokens, "sign-in or token", "sign-ins and tokens")];
-                if links > 0 {
-                    parts.push(plural(links, "guest link", "guest links"));
-                }
-                if clients > 0 {
-                    parts.push(plural(clients, "assistant app", "assistant apps"));
-                }
-                (tokens + links + clients, parts.join(", "))
-            }
-            C::Ai => (usize::from(ai_provider.is_some()), ai_provider.clone().map_or("Not set up".into(), |p| format!("Set up ({p})"))),
-            C::Integrations => (entries.len(), plural(entries.len(), "integration", "integrations")),
-            C::Devices => (devices.len() + entities.len(), format!("{}, {}", plural(devices.len(), "device", "devices"), plural(entities.len(), "entity", "entities"))),
-            C::Rooms => (areas, format!("{}{}", plural(areas, "room", "rooms"), if get("house/plan").is_some() { ", house plan" } else { "" })),
-            C::Automations => {
-                let mut parts = vec![plural(automations, "automation", "automations"), plural(scripts, "script", "scripts"), plural(scenes, "scene", "scenes")];
-                if blueprints > 0 {
-                    parts.push(plural(blueprints, "blueprint", "blueprints"));
-                }
-                if schedules > 0 {
-                    parts.push(plural(schedules, "schedule", "schedules"));
-                }
-                (automations + scripts + scenes + blueprints + schedules, parts.join(", "))
-            }
-            C::Dashboards => (dashboards.len(), plural(dashboards.len(), "dashboard", "dashboards")),
-            C::History => {
-                let n = (hist + logb + stats) as usize;
-                (n, format!("{} history points, {} logbook entries, {} statistics rows", hist, logb, stats))
-            }
-            C::Energy => (k, if k == 0 { "Nothing saved".into() } else if energy_cfg { "Energy settings and reports".into() } else { "Reports and logs".into() }),
-            C::Learning => (k, if k == 0 { "Nothing learned yet".into() } else { plural(k, "saved model or plan", "saved models and plans") }),
-            C::Chats => (chats, plural(chats, "conversation", "conversations")),
-            C::Notifications => (notifications, plural(notifications, "notification", "notifications")),
-            C::AccessLog => (audit, plural(audit, "entry", "entries")),
-            C::Voice => (pipelines.len(), plural(pipelines.len(), "pipeline", "pipelines")),
+            C::Accounts => (users.len(), n("reset.summary.accounts", users.len())),
+            C::Sessions => (tokens + links + clients, Msg::new("reset.summary.sessions").p("tokens", tokens).p("links", links).p("clients", clients)),
+            C::Ai => (usize::from(ai_provider.is_some()), Msg::new("reset.summary.ai").p("configured", if ai_provider.is_some() { "yes" } else { "no" }).p("provider", ai_provider.clone().unwrap_or_default())),
+            C::Integrations => (entries.len(), n("reset.summary.integrations", entries.len())),
+            C::Devices => (devices.len() + entities.len(), Msg::new("reset.summary.devices").p("devices", devices.len()).p("entities", entities.len())),
+            C::Rooms => (areas, n("reset.summary.rooms", areas).p("plan", if get("house/plan").is_some() { "yes" } else { "no" })),
+            C::Automations => (
+                automations + scripts + scenes + blueprints + schedules,
+                Msg::new("reset.summary.automations").p("automations", automations).p("scripts", scripts).p("scenes", scenes).p("blueprints", blueprints).p("schedules", schedules),
+            ),
+            C::Dashboards => (dashboards.len(), n("reset.summary.dashboards", dashboards.len())),
+            C::History => ((hist + logb + stats) as usize, Msg::new("reset.summary.history").p("history", hist).p("logbook", logb).p("stats", stats)),
+            C::Energy => (k, Msg::new("reset.summary.energy").p("state", if k == 0 { "empty" } else if energy_cfg { "settings" } else { "reports" })),
+            C::Learning => (k, n("reset.summary.learning", k)),
+            C::Chats => (chats, n("reset.summary.chats", chats)),
+            C::Notifications => (notifications, n("reset.summary.notifications", notifications)),
+            C::AccessLog => (audit, n("reset.summary.access_log", audit)),
+            C::Voice => (pipelines.len(), n("reset.summary.voice", pipelines.len())),
             C::Plugins => {
                 let installed = std::fs::read_dir(hub.config_dir.join("plugins")).map(|r| r.flatten().filter(|e| e.path().is_dir()).count()).unwrap_or(0);
-                (installed + plugin_entries, format!("{}, {}", plural(installed, "installed plugin", "installed plugins"), plural(plugin_entries, "plugin setup", "plugin setups")))
+                (installed + plugin_entries, Msg::new("reset.summary.plugins").p("installed", installed).p("setups", plugin_entries))
             }
-            C::Media => (f, plural(f, "file", "files")),
-            C::Backups => (backups, plural(backups, "backup", "backups")),
-            C::Network => (usize::from(remote) + usize::from(tls), match (remote, tls) {
-                (true, true) => "Remote access paired, HTTPS certificate".into(),
-                (true, false) => "Remote access paired".into(),
-                (false, true) => "HTTPS certificate".into(),
-                (false, false) => "Not set up".into(),
-            }),
-            C::Settings => (1, format!("\"{name}\"")),
+            C::Media => (f, n("reset.summary.media", f)),
+            C::Backups => (backups, n("reset.summary.backups", backups)),
+            C::Network => (
+                usize::from(remote) + usize::from(tls),
+                Msg::new("reset.summary.network").p(
+                    "state",
+                    match (remote, tls) {
+                        (true, true) => "both",
+                        (true, false) => "remote",
+                        (false, true) => "https",
+                        (false, false) => "none",
+                    },
+                ),
+            ),
+            C::Settings => (1, Msg::new("reset.summary.settings").p("name", name.clone())),
         }
     };
 
@@ -816,30 +816,36 @@ pub fn plan_view(hub: &Hub, users: &[PlanUser], me: &str) -> Result<Value> {
     let (others_tokens, others_chats) = (not_mine("auth/tokens/"), not_mine("ai/conv/"));
 
     let mut deps = vec![];
-    let mut dep = |id: &'static str, keep: Category, erase: &'static str, count: usize, message: String| {
+    let mut dep = |id: &'static str, keep: Category, erase: &'static str, count: usize, key: &'static str| {
         if count > 0 {
-            deps.push(Dependency { id, keep: keep.id(), erase, count, message });
+            let m = Msg::new(key).p("n", count);
+            deps.push(Dependency { id, keep: keep.id(), erase, count, message: m.en(), i18n: Some(crate::i18n::fields(&[("message", &m)])) });
         }
     };
-    dep("automations_devices", C::Automations, "devices", auto_dev, format!("{} {} devices you're erasing; they'll show as unavailable until those devices are added again.", plural(auto_dev, "automation, script or scene", "automations, scripts and scenes"), if auto_dev == 1 { "uses" } else { "use" }));
-    dep("automations_rooms", C::Automations, "rooms", auto_area, format!("{} rooms you're erasing; those steps will do nothing.", plural(auto_area, "automation, script or scene refers to", "automations, scripts and scenes refer to")));
-    dep("dashboards_devices", C::Dashboards, "devices", dash_dev, format!("{} devices you're erasing; those cards will show as unavailable.", plural(dash_dev, "dashboard shows", "dashboards show")));
-    dep("devices_integrations", C::Devices, "integrations", dev_from_int, format!("{} from integrations you're erasing; they'll stay listed as unavailable until you remove them or set the integrations up again.", plural(dev_from_int, "device comes", "devices come")));
-    dep("integrations_devices", C::Integrations, "devices", entries.len(), format!("Your {} will add {} devices again after the restart, with default names and no rooms.", plural(entries.len(), "integration", "integrations"), if entries.len() == 1 { "its" } else { "their" }));
-    dep("devices_rooms", C::Devices, "rooms", in_rooms, format!("{} will lose {} room.", plural(in_rooms, "device or entity", "devices and entities"), if in_rooms == 1 { "its" } else { "their" }));
-    dep("energy_history", C::Energy, "history", usize::from(energy_cfg) * stats as usize, "Energy and cost charts are built from statistics; past numbers will be gone.".into());
-    dep("voice_integrations", C::Voice, "integrations", voice_int, format!("{} speech services set up as integrations; set them up again or pick others.", plural(voice_int, "voice pipeline uses", "voice pipelines use")));
-    dep("voice_ai", C::Voice, "ai", voice_ai, format!("{} the AI assistant; they'll fall back to built-in commands until an AI provider is set up again.", plural(voice_ai, "voice pipeline talks to", "voice pipelines talk to")));
-    dep("learning_devices", C::Learning, "devices", if dev_ids.is_empty() { 0 } else { learning_keys }, "Heating plans and learned habits refer to devices you're erasing; they'll relearn once the devices are back.".into());
-    dep("sessions_accounts", C::Sessions, "accounts", others_tokens, "Sign-ins and tokens of erased accounts are removed with the account.".into());
-    dep("chats_accounts", C::Chats, "accounts", others_chats, "Chats of erased accounts are removed with the account.".into());
-    dep("backups_any", C::Backups, "*", backups, format!("{} still {} the data you're erasing; restoring one brings it back.", plural(backups, "kept backup", "kept backups"), if backups == 1 { "holds" } else { "hold" }));
+    dep("automations_devices", C::Automations, "devices", auto_dev, "reset.dep.automations_devices");
+    dep("automations_rooms", C::Automations, "rooms", auto_area, "reset.dep.automations_rooms");
+    dep("dashboards_devices", C::Dashboards, "devices", dash_dev, "reset.dep.dashboards_devices");
+    dep("devices_integrations", C::Devices, "integrations", dev_from_int, "reset.dep.devices_integrations");
+    dep("integrations_devices", C::Integrations, "devices", entries.len(), "reset.dep.integrations_devices");
+    dep("devices_rooms", C::Devices, "rooms", in_rooms, "reset.dep.devices_rooms");
+    dep("energy_history", C::Energy, "history", usize::from(energy_cfg) * stats as usize, "reset.dep.energy_history");
+    dep("voice_integrations", C::Voice, "integrations", voice_int, "reset.dep.voice_integrations");
+    dep("voice_ai", C::Voice, "ai", voice_ai, "reset.dep.voice_ai");
+    dep("learning_devices", C::Learning, "devices", if dev_ids.is_empty() { 0 } else { learning_keys }, "reset.dep.learning_devices");
+    dep("sessions_accounts", C::Sessions, "accounts", others_tokens, "reset.dep.sessions_accounts");
+    dep("chats_accounts", C::Chats, "accounts", others_chats, "reset.dep.chats_accounts");
+    dep("backups_any", C::Backups, "*", backups, "reset.dep.backups_any");
 
     let categories: Vec<Value> = Category::ALL
         .iter()
         .map(|c| {
             let (count, text) = summary(*c);
-            json!({ "id": c.id(), "label": c.label(), "description": c.description(), "count": count, "summary": text, "bytes": bytes.get(c).copied().unwrap_or(0) })
+            let (label, description) = (Msg::new(c.label_key()), Msg::new(c.description_key()));
+            json!({
+                "id": c.id(), "label": label.en(), "description": description.en(), "count": count, "summary": text.en(),
+                "bytes": bytes.get(c).copied().unwrap_or(0),
+                "i18n": crate::i18n::fields(&[("label", &label), ("description", &description), ("summary", &text)]),
+            })
         })
         .collect();
     Ok(json!({
@@ -854,9 +860,11 @@ pub fn plan_view(hub: &Hub, users: &[PlanUser], me: &str) -> Result<Value> {
 
 /// Check a requested reset against the hub before staging it. `owner` = the user asking.
 pub fn check_request(erase: &BTreeSet<Category>, keep_users: &[String], all_users: &[String], owner: &str, backup_first: bool) -> Result<()> {
-    ensure!(!erase.is_empty(), "tick at least one thing to erase");
+    if erase.is_empty() {
+        return Err(crate::i18n::error(Msg::new("reset.error.nothing")));
+    }
     if backup_first && erase.contains(&C::Backups) {
-        bail!("a backup made now would be erased with the other backups: untick Backups or don't make one");
+        return Err(crate::i18n::error(Msg::new("reset.error.backup_erased")));
     }
     if !erase.contains(&C::Accounts) {
         return Ok(());
@@ -865,7 +873,7 @@ pub fn check_request(erase: &BTreeSet<Category>, keep_users: &[String], all_user
         ensure!(all_users.contains(u), "no account with id {u}");
     }
     if !keep_users.is_empty() && !keep_users.iter().any(|u| u == owner) {
-        bail!("to keep other people's accounts, keep yours too (a hub always has an owner)");
+        return Err(crate::i18n::error(Msg::new("reset.error.keep_yourself")));
     }
     Ok(())
 }

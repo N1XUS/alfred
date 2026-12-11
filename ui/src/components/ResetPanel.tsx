@@ -37,7 +37,7 @@ import {
   type Blocker,
   type ResetSelection,
 } from "../lib/reset.ts";
-import { t, tOr } from "../lib/i18n.ts";
+import { hubText, t, tOr } from "../lib/i18n.ts";
 import { FIELD, Panel } from "./common.tsx";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -65,9 +65,9 @@ function blockerText(code: Blocker, hubName: string): string {
 function CategoryRow(props: { cat: ResetCategory; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <li class="flex items-start justify-between gap-3 py-2.5">
-      <Checkbox variant={FIELD} isSelected={() => props.checked} onChange={(v: boolean) => props.onChange(v)} label={props.cat.label} description={props.cat.description} />
+      <Checkbox variant={FIELD} isSelected={() => props.checked} onChange={(v: boolean) => props.onChange(v)} label={hubText(props.cat, "label")} description={hubText(props.cat, "description")} />
       <span class="w-28 shrink-0 pt-0.5 text-end text-xs text-muted tabular-nums sm:w-40">
-        {props.cat.summary}
+        {hubText(props.cat, "summary")}
         {props.cat.bytes > 0 && <span class="block">{bytes(props.cat.bytes)}</span>}
       </span>
     </li>
@@ -244,10 +244,10 @@ export function ResetPanel() {
                               isSelected={() => accountsState(sel(), p) === "all"}
                               isIndeterminate={() => accountsState(sel(), p) === "some"}
                               onChange={(v: boolean) => sel.set(toggleAccounts(sel(), p, v))}
-                              label={c.label}
-                              description={c.description}
+                              label={hubText(c, "label")}
+                              description={hubText(c, "description")}
                             />
-                            <span class="shrink-0 pt-0.5 text-xs text-muted tabular-nums">{c.summary}</span>
+                            <span class="shrink-0 pt-0.5 text-xs text-muted tabular-nums">{hubText(c, "summary")}</span>
                           </div>
                           <ul class="mt-1 ps-7">
                             {p.users.map((u) => (
@@ -269,7 +269,7 @@ export function ResetPanel() {
                       <Alert.Description>
                         <ul class="mt-1 list-disc ps-4">
                           {warnings().map((w) => (
-                            <li>{w.message}</li>
+                            <li>{hubText(w, "message")}</li>
                           ))}
                         </ul>
                       </Alert.Description>

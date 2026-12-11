@@ -2,7 +2,8 @@
 //! name): `GET /api/reset/plan`, `POST /api/reset`. The plan is staged and applied on
 //! the restart that follows (`core::reset`, docs/reset.md).
 
-use super::{ApiError, AppState, Owner, ReqCtx};
+use super::{ApiError, AppState, MsgApiError, Owner, ReqCtx};
+use crate::i18n::Msg;
 use crate::auth::audit::{kind, Outcome};
 use crate::core::{backups, reset};
 use axum::extract::State;
@@ -22,6 +23,11 @@ pub fn routes() -> Router<AppState> {
 
 fn err(status: StatusCode, msg: impl Into<String>) -> Response {
     ApiError(status, msg.into()).into_response()
+}
+
+/// An error with a hub message (English + key for the UI).
+fn err_msg(status: StatusCode, m: Msg) -> Response {
+    MsgApiError::msg(status, m).into_response()
 }
 
 async fn plan(State(s): State<AppState>, Owner(u): Owner, req: ReqCtx) -> Result<Json<Value>, ApiError> {
@@ -60,7 +66,7 @@ struct ResetReq {
 async fn start(State(s): State<AppState>, Owner(u): Owner, req: ReqCtx, Json(r): Json<ResetReq>) -> Response {
     if req.relay {
         s.auth.audit.record(req.entry(kind::RESET, Outcome::Denied).user(&u).reason("refused through remote access"));
-        return err(StatusCode::FORBIDDEN, "Resetting works only from your home network, not through remote access.");
+        return err_msg(StatusCode::FORBIDDEN, Msg::new("reset.error.remote"));
     }
     // A fresh password / authenticator code, even at home.
     if req.token.as_deref().is_none_or(|t| !s.auth.step_up_fresh(t)) {
@@ -73,7 +79,7 @@ async fn start(State(s): State<AppState>, Owner(u): Owner, req: ReqCtx, Json(r):
     };
     let name = s.hub.core_config().location_name;
     if !r.confirm_name.trim().eq_ignore_ascii_case(name.trim()) {
-        return err(StatusCode::UNPROCESSABLE_ENTITY, format!("Type the hub's name, {name}, to confirm."));
+        return err_msg(StatusCode::UNPROCESSABLE_ENTITY, Msg::new("reset.error.confirm_name").p("name", name));
     }
     let all: Vec<String> = s.auth.users().into_iter().map(|x| x.id).collect();
     let keep_users: Vec<String> = if erase.contains(&reset::Category::Accounts) {
@@ -85,10 +91,10 @@ async fn start(State(s): State<AppState>, Owner(u): Owner, req: ReqCtx, Json(r):
         vec![]
     };
     if let Err(e) = reset::check_request(&erase, &keep_users, &all, &u.id, r.backup_first) {
-        return err(StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}"));
+        return MsgApiError(StatusCode::UNPROCESSABLE_ENTITY, e).into_response();
     }
     if reset::is_staged(&s.hub.config_dir) {
-        return err(StatusCode::CONFLICT, "A reset is already waiting for the restart.");
+        return err_msg(StatusCode::CONFLICT, Msg::new("reset.error.staged"));
     }
     let mut plan = reset::Plan::new(erase.clone());
     plan.by = Some(reset::Actor { id: u.id.clone(), name: u.display_name() });
@@ -104,11 +110,11 @@ async fn start(State(s): State<AppState>, Owner(u): Owner, req: ReqCtx, Json(r):
     if r.backup_first {
         match backups::run(&s.hub, false).await {
             Ok(info) => plan.backup = Some(info.name),
-            Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, format!("The backup failed, so nothing was erased: {e:#}")),
+            Err(e) => return err_msg(StatusCode::INTERNAL_SERVER_ERROR, Msg::new("reset.error.backup_failed").p("error", format!("{e:#}"))),
         }
     }
     if let Err(e) = reset::stage(&s.hub.config_dir, &plan) {
-        return err(StatusCode::INTERNAL_SERVER_ERROR, format!("Could not stage the reset: {e:#}"));
+        return err_msg(StatusCode::INTERNAL_SERVER_ERROR, Msg::new("reset.error.stage_failed").p("error", format!("{e:#}")));
     }
     tracing::warn!("reset staged by {} ({}); restarting", u.username, plan.summary());
     let hub = s.hub.clone();

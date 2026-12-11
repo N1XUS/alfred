@@ -827,6 +827,8 @@ export interface SystemInfo {
 
 export interface SafeMode {
   reason: string;
+  /** Message key of `reason` (render with `hubText`). */
+  i18n?: HubI18n;
   failed_starts: number;
   forced: boolean;
   /** Crash note with the last log lines (admins only). */
@@ -884,8 +886,13 @@ export interface HaImportRequest {
 }
 export interface HaImportSection {
   imported: string[];
-  skipped: { id: string; alias: string; reason: string }[];
-  errors: { index: number; alias: string; error: string }[];
+  skipped: { id: string; alias: string; reason: string; i18n?: HubI18n }[];
+  errors: { index: number; alias: string; error: string; i18n?: HubI18n }[];
+}
+/** A hub text in a list: English `text` + its message key (render with `hubText(x, "text")`). */
+export interface HubText {
+  text: string;
+  i18n?: HubI18n;
 }
 export interface HaImportResult {
   blueprints?: HaImportSection;
@@ -893,6 +900,8 @@ export interface HaImportResult {
   scripts: HaImportSection;
   scenes: HaImportSection;
   warnings: string[];
+  /** The same warnings with message keys (newer hubs). */
+  warning_items?: HubText[];
 }
 
 // ---------- Statistics / energy ----------
@@ -1045,7 +1054,7 @@ export interface UpdateStatus {
   helper_installed: boolean;
   staged: boolean;
   version: string;
-  last: { state: "installing" | "installed" | "unchanged" | "rejected" | "rolled_back" | "failed"; message: string; at: string; sha256: string } | null;
+  last: { state: "installing" | "installed" | "unchanged" | "rejected" | "rolled_back" | "failed"; message: string; at: string; sha256: string; i18n?: HubI18n } | null;
   /** Signed release feed (one-tap updates). */
   release: {
     configured: boolean;
@@ -1055,6 +1064,8 @@ export interface UpdateStatus {
       at: string;
       available: { version: string; published: string | null; notes: string | null; size: number } | null;
       error: string | null;
+      /** Message key of `error`. */
+      i18n?: HubI18n;
     } | null;
   };
   /** Set by POST system/update/install: the version being installed. */
@@ -1185,6 +1196,8 @@ export interface ResetCategory {
   count: number;
   summary: string;
   bytes: number;
+  /** Message keys of label / description / summary (render with `hubText`). */
+  i18n?: HubI18n;
 }
 
 export interface ResetUser {
@@ -1202,6 +1215,7 @@ export interface ResetDependency {
   erase: string;
   count: number;
   message: string;
+  i18n?: HubI18n;
 }
 
 export interface ResetOutcome {

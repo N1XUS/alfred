@@ -197,6 +197,35 @@ pub fn fields(pairs: &[(&str, &Msg)]) -> Value {
     Value::Object(o)
 }
 
+/// `{ "text": <English>, "i18n": { "text": <key>, "params": … } }`: one translatable entry of a
+/// list (the UI renders `hubText(item, "text")`).
+pub fn item(m: &Msg) -> Value {
+    serde_json::json!({ "text": m.en(), "i18n": fields(&[("text", m)]) })
+}
+
+/// An error whose text is a hub message: displays the English text, and API handlers that know
+/// it (see [`msg_of`]) send the key next to it.
+#[derive(Debug, Clone)]
+pub struct MsgError(pub Msg);
+
+impl std::fmt::Display for MsgError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0.en())
+    }
+}
+
+impl std::error::Error for MsgError {}
+
+/// `anyhow::Error` carrying a hub message (`bail!`-style: `return Err(i18n::error(msg))`).
+pub fn error(m: Msg) -> anyhow::Error {
+    anyhow::Error::new(MsgError(m))
+}
+
+/// The hub message of an error, when it (or a context added to it) is a [`MsgError`].
+pub fn msg_of(e: &anyhow::Error) -> Option<&Msg> {
+    e.downcast_ref::<MsgError>().map(|m| &m.0).or_else(|| e.chain().find_map(|c| c.downcast_ref::<MsgError>()).map(|m| &m.0))
+}
+
 /// "5 minutes ago" for an ISO time (English; the UI formats it in the reader's language).
 fn ago_en(iso: &str) -> String {
     let Ok(t) = chrono::DateTime::parse_from_rfc3339(iso) else { return iso.to_owned() };
@@ -438,5 +467,45 @@ mod tests {
         let mut ours: Vec<String> = LOCALES.iter().map(|l| l.code.to_owned()).collect();
         ours.sort();
         assert_eq!(ui, ours);
+    }
+
+    #[test]
+    fn msg_errors_and_list_items() {
+        let e = error(Msg::new("reset.error.staged"));
+        assert_eq!(e.to_string(), "A reset is already waiting for the restart.");
+        assert_eq!(msg_of(&e).map(|m| m.key), Some("reset.error.staged"));
+        // Found under added context too, and absent from plain errors.
+        let e = e.context("staging");
+        assert_eq!(format!("{e:#}"), "staging: A reset is already waiting for the restart.");
+        assert_eq!(msg_of(&e).map(|m| m.key), Some("reset.error.staged"));
+        let e = anyhow::Error::from(std::io::Error::other("disk")).context(MsgError(Msg::new("update.error.unreachable").p("url", "https://x")));
+        assert_eq!(format!("{e:#}"), "cannot reach https://x: disk");
+        assert_eq!(msg_of(&e).map(|m| m.key), Some("update.error.unreachable"));
+        assert!(msg_of(&anyhow::anyhow!("plain")).is_none());
+        let i = item(&Msg::new("voice.reason.modest"));
+        assert_eq!(i, json!({ "text": "modest hardware: start with local commands, add a speech server later", "i18n": { "text": "voice.reason.modest" } }));
+    }
+
+    #[test]
+    fn system_texts_render_english() {
+        let m = |k: &'static str, v: Value| {
+            let mut x = Msg::new(k);
+            x.params = v.as_object().cloned().unwrap_or_default();
+            x.en()
+        };
+        assert_eq!(m("reset.summary.sessions", json!({"tokens": 1, "links": 0, "clients": 2})), "1 sign-in or token, 2 assistant apps");
+        assert_eq!(m("reset.summary.learning", json!({"n": 0})), "Nothing learned yet");
+        assert_eq!(m("reset.summary.network", json!({"state": "remote"})), "Remote access paired");
+        assert_eq!(m("reset.dep.integrations_devices", json!({"n": 1})), "Your 1 integration will add its devices again after the restart, with default names and no rooms.");
+        assert_eq!(m("reset.dep.devices_rooms", json!({"n": 3})), "3 devices and entities will lose their room.");
+        let logins = "Alfred is slowing these attempts down. If it wasn't you, check that your passwords are strong and turn on two-factor sign-in. You can clear the block in Settings → Security.";
+        assert_eq!(m("auth.logins.description", json!({"ips": "10.0.0.5", "has_ips": "yes", "mfa": "yes"})), format!("Repeated failed sign-ins from 10.0.0.5, two-factor codes. {logins}"));
+        assert_eq!(m("auth.logins.description", json!({"ips": "", "has_ips": "no", "mfa": "yes"})), format!("Repeated failed sign-ins from two-factor codes. {logins}"));
+        assert_eq!(m("auth.logins.description", json!({"ips": "10.0.0.5", "has_ips": "yes", "mfa": "no"})), format!("Repeated failed sign-ins from 10.0.0.5. {logins}"));
+        assert_eq!(m("import_ha.warn.service", json!({"kind": "script", "name": "Morning", "service": "x.y"})), "script 'Morning': service x.y does not exist here");
+        assert_eq!(
+            m("system.safe_mode.repair", json!({"forced": "yes", "n": 0})),
+            "Started in safe mode on request (ALFRED_SAFE_MODE). Devices, automations and plugins are off until then."
+        );
     }
 }

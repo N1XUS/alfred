@@ -13,8 +13,9 @@ import { attempt } from "../../api/store.ts";
 import { voiceApi, type BenchReport, type Pipeline, type PresetId, type Recommendation, type VoiceDiscovered, type VoicePreset } from "../../api/voice.ts";
 import { LoadError, Loading, Panel, SectionTitle } from "../../components/common.tsx";
 import { bytes } from "../../lib/format.ts";
-import { t } from "../../lib/i18n.ts";
+import { hubText, t } from "../../lib/i18n.ts";
 import { playTts } from "../../lib/voice.ts";
+import type { HubText } from "../../api/types.ts";
 import { BenchReportView } from "./Bench.tsx";
 import { quoted } from "./shared.ts";
 
@@ -70,7 +71,7 @@ export function SetupWizard(props: { onChanged: () => Promise<void> }) {
     running.set(preset.id);
     report.set(null);
     steps.set([]);
-    pushStep({ id: "create", label: t("voice.wizard.step_create", { title: preset.title }), status: "running" });
+    pushStep({ id: "create", label: t("voice.wizard.step_create", { title: hubText(preset, "title") }), status: "running" });
     let pipeline: Pipeline;
     try {
       pipeline = await voiceApi.setup({ preset: preset.id });
@@ -206,11 +207,16 @@ export function SetupWizard(props: { onChanged: () => Promise<void> }) {
   );
 }
 
+/** A list the hub sends with message keys (`*_items`), else its English texts. */
+function texts(items: HubText[] | undefined, english: string[]): string[] {
+  return items ? items.map((x) => hubText(x, "text")) : english;
+}
+
 function PresetCard(props: { preset: VoicePreset; running: PresetId | null; onChoose: () => void }) {
   return (
     <div class={["flex flex-col gap-3 rounded-2xl border p-4", props.preset.recommended ? "border-accent/60 bg-accent-soft/30" : "border-separator"]}>
       <div class="flex items-start justify-between gap-2">
-        <p class="font-semibold">{props.preset.title}</p>
+        <p class="font-semibold">{hubText(props.preset, "title")}</p>
         {props.preset.recommended && (
           <Chip size="sm" variant="soft" color="accent">
             <Icon icon={Sparkles} size={12} />
@@ -218,17 +224,17 @@ function PresetCard(props: { preset: VoicePreset; running: PresetId | null; onCh
           </Chip>
         )}
       </div>
-      <p class="text-sm text-muted">{props.preset.summary}</p>
+      <p class="text-sm text-muted">{hubText(props.preset, "summary")}</p>
       {props.preset.requirements.length > 0 && (
         <ul class="list-disc space-y-0.5 ps-5 text-xs">
-          {props.preset.requirements.map((r) => (
+          {texts(props.preset.requirement_items, props.preset.requirements).map((r) => (
             <li>{r}</li>
           ))}
         </ul>
       )}
       {props.preset.recommended && props.preset.reasons.length > 0 && (
         <ul class="space-y-0.5 text-xs text-accent">
-          {props.preset.reasons.map((r) => (
+          {texts(props.preset.reason_items, props.preset.reasons).map((r) => (
             <li>{r}</li>
           ))}
         </ul>
@@ -239,7 +245,7 @@ function PresetCard(props: { preset: VoicePreset; running: PresetId | null; onCh
           {t("voice.wizard.ready")}
         </p>
       ) : props.preset.missing.length ? (
-        <p class="text-xs text-warning">{t("voice.wizard.missing", { list: props.preset.missing.join(", ") })}</p>
+        <p class="text-xs text-warning">{t("voice.wizard.missing", { list: texts(props.preset.missing_items, props.preset.missing).join(", ") })}</p>
       ) : null}
       <p class="flex items-center gap-1.5 text-xs text-muted">
         <Icon icon={BookOpen} size={13} />

@@ -229,7 +229,7 @@ pub fn disk_space(_path: &std::path::Path) -> Option<(u64, u64)> {
 
 fn system_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
     if let Some(sm) = crate::keepalive::safe_mode() {
-        out.push(Issue::msg("system:safe_mode", Severity::Error, Msg::new("repairs.safe_mode.title"), Msg::new("repairs.safe_mode.description").p("reason", sm.reason)).fix(link("#/settings/system", "repairs.fix.open")));
+        out.push(Issue::msg("system:safe_mode", Severity::Error, Msg::new("repairs.safe_mode.title"), Msg::new("system.safe_mode.repair").p("forced", if sm.forced { "yes" } else { "no" }).p("n", sm.failed_starts)).fix(link("#/settings/system", "repairs.fix.open")));
     }
     if let Some(o) = crate::core::reset::last_outcome(&hub.config_dir) {
         if !o.ok {
@@ -287,13 +287,20 @@ fn automation_issues(engine: &Engine, now: DateTime<Utc>, out: &mut Vec<Issue>) 
 
 /// Login sources currently backed off after repeated failed sign-ins.
 fn login_issues(auth: &Auth, out: &mut Vec<Issue>) {
-    let mut sources: Vec<String> = auth.blocked().into_iter().filter(|b| b.retry_in > 0).map(|b| if b.key.starts_with("mfa|") { "two-factor codes".to_owned() } else { b.key.split('|').next().unwrap_or_default().to_owned() }).collect();
-    sources.sort();
-    sources.dedup();
-    if sources.is_empty() {
+    let blocked: Vec<_> = auth.blocked().into_iter().filter(|b| b.retry_in > 0).collect();
+    // Two-factor code attempts are named by the message ("two-factor codes"); the rest by address.
+    let mfa = blocked.iter().any(|b| b.key.starts_with("mfa|"));
+    let mut ips: Vec<String> = blocked.iter().filter(|b| !b.key.starts_with("mfa|")).map(|b| b.key.split('|').next().unwrap_or_default().to_owned()).collect();
+    ips.sort();
+    ips.dedup();
+    if ips.is_empty() && !mfa {
         return;
     }
-    let desc = Msg::new("repairs.logins.description").p("sources", sources.join(", "));
+    let mut sources = ips.clone();
+    if mfa {
+        sources.push("two-factor codes".into());
+    }
+    let desc = Msg::new("auth.logins.description").p("ips", ips.join(", ")).p("has_ips", if ips.is_empty() { "no" } else { "yes" }).p("mfa", if mfa { "yes" } else { "no" });
     out.push(Issue::msg(format!("security:logins:{}", sources.join(",")), Severity::Warning, Msg::new("repairs.logins.title"), desc).fix(link("#/settings/security", "repairs.fix.review")));
 }
 

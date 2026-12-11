@@ -153,7 +153,7 @@ impl WsVoice {
                     let timed = tokio::time::timeout(Duration::from_secs(secs + 60), pipeline::run(voice, req, etx.clone())).await;
                     if timed.is_err() {
                         let ts = chrono::Utc::now().to_rfc3339();
-                        let _ = etx.send(pipeline::PipelineEvent { kind: "error".into(), data: json!({ "code": "timeout", "message": "voice run timed out" }), timestamp: ts.clone() });
+                        let _ = etx.send(pipeline::PipelineEvent { kind: "error".into(), data: json!({ "code": "timeout", "message": crate::i18n::Msg::new("voice.run.timeout").en(), "i18n": { "message": "voice.run.timeout" } }), timestamp: ts.clone() });
                         let _ = etx.send(pipeline::PipelineEvent { kind: "run-end".into(), data: Value::Null, timestamp: ts });
                     }
                     drop(etx);

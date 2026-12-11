@@ -11,6 +11,7 @@
 //! reordering, dropping or truncating chunks fails authentication.
 
 use super::Hub;
+use crate::i18n::Msg;
 use anyhow::{bail, ensure, Context as _, Result};
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
@@ -187,10 +188,14 @@ pub fn update_config(hub: &Hub, patch: &Value) -> Result<Config> {
         c.copy_to = None;
     }
     if let Some(f) = &c.copy_to {
-        ensure!(Path::new(f).is_absolute(), "copy_to must be an absolute folder path");
+        if !Path::new(f).is_absolute() {
+            return Err(crate::i18n::error(Msg::new("backups.error.folder_absolute")));
+        }
     }
     if let Some(w) = &c.webdav {
-        ensure!(w.url.starts_with("http://") || w.url.starts_with("https://"), "WebDAV URL must start with http:// or https://");
+        if !(w.url.starts_with("http://") || w.url.starts_with("https://")) {
+            return Err(crate::i18n::error(Msg::new("backups.error.webdav_url")));
+        }
     }
     if c.enabled && (!old.enabled || old.at != c.at || old.every != c.every || old.weekday != c.weekday) {
         c.since = Some(Utc::now());
@@ -399,15 +404,22 @@ pub fn decrypt(mut src: impl Read, mut dst: impl Write, password: &str) -> Resul
         // The last chunk is the one that authenticates with the last flag set.
         if let Ok(pt) = cipher.decrypt(&nonce(&prefix, counter, true), ct.as_slice()) {
             dst.write_all(&pt)?;
-            ensure!(fill(&mut src, &mut [0u8; 1])? == 0, "backup is corrupt");
+            if fill(&mut src, &mut [0u8; 1])? != 0 {
+                return Err(corrupt());
+            }
             break;
         }
-        let pt = cipher.decrypt(&nonce(&prefix, counter, false), ct.as_slice()).map_err(|_| anyhow::anyhow!(if counter == 0 { "wrong password or corrupt backup" } else { "backup is corrupt" }))?;
+        let pt = cipher.decrypt(&nonce(&prefix, counter, false), ct.as_slice()).map_err(|_| if counter == 0 { crate::i18n::error(Msg::new("backups.error.wrong_password")) } else { corrupt() })?;
         dst.write_all(&pt)?;
-        counter = counter.checked_add(1).context("backup is corrupt")?;
+        counter = counter.checked_add(1).ok_or_else(corrupt)?;
     }
     dst.flush()?;
     Ok(())
+}
+
+/// "backup is corrupt" (translatable).
+fn corrupt() -> anyhow::Error {
+    crate::i18n::error(Msg::new("backups.error.corrupt"))
 }
 
 pub fn is_encrypted(path: &Path) -> bool {
@@ -419,7 +431,7 @@ pub fn is_encrypted(path: &Path) -> bool {
 /// holds an `alfred.redb`.
 pub fn prepare_restore(archive: &Path, password: Option<&str>, out: &Path) -> Result<()> {
     if is_encrypted(archive) {
-        let Some(pw) = password.filter(|p| !p.is_empty()) else { bail!("this backup is encrypted; a password is needed") };
+        let Some(pw) = password.filter(|p| !p.is_empty()) else { return Err(crate::i18n::error(Msg::new("backups.error.password_needed"))) };
         let src = std::io::BufReader::new(std::fs::File::open(archive)?);
         let dst = std::io::BufWriter::new(std::fs::File::create(out)?);
         if let Err(e) = decrypt(src, dst, pw) {
@@ -441,7 +453,7 @@ pub fn prepare_restore(archive: &Path, password: Option<&str>, out: &Path) -> Re
     })();
     if !matches!(ok, Ok(true)) {
         let _ = std::fs::remove_file(out);
-        bail!("not an Alfred backup (no alfred.redb inside)");
+        return Err(crate::i18n::error(Msg::new("backups.error.not_alfred")));
     }
     Ok(())
 }
@@ -456,7 +468,9 @@ pub async fn stage_restore(hub: &Arc<Hub>, name: &str, password: Option<String>)
 /// Save an uploaded archive into `.backups/` and return its name.
 pub fn save_upload(hub: &Hub, bytes: &[u8]) -> Result<String> {
     let enc = bytes.starts_with(MAGIC);
-    ensure!(enc || bytes.starts_with(&[0x1f, 0x8b]), "not an Alfred backup (expected .tar.gz or .tar.gz.enc)");
+    if !(enc || bytes.starts_with(&[0x1f, 0x8b])) {
+        return Err(crate::i18n::error(Msg::new("backups.error.not_archive")));
+    }
     let d = dir(hub);
     std::fs::create_dir_all(&d)?;
     let name = format!("alfred-backup-{}-uploaded.tar.gz{}", Utc::now().format("%Y%m%d-%H%M%S"), if enc { ".enc" } else { "" });

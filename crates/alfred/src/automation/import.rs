@@ -12,7 +12,8 @@ use crate::core::{slugify, Hub};
 use anyhow::{anyhow, bail, Context as _, Result};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
-use std::collections::BTreeSet;
+use crate::i18n::Msg;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -30,10 +31,25 @@ pub struct Report {
     pub scripts: Section,
     pub scenes: Section,
     pub warnings: Vec<String>,
+    /// The same warnings with message keys (`{ text, i18n }`, see [`crate::i18n::item`]).
+    pub warning_items: Vec<Value>,
+}
+
+/// Warnings by English text (sorted, no duplicates) with their message.
+type Warnings = BTreeMap<String, Msg>;
+
+fn warn(w: &mut Warnings, m: Msg) {
+    w.insert(m.en(), m);
+}
+
+/// A skipped item: `reason` in English plus its key.
+fn skipped(id: &str, alias: &str, kind: &str) -> Value {
+    let m = Msg::new("import_ha.skip.exists").p("kind", kind);
+    json!({ "id": id, "alias": alias, "reason": m.en(), "i18n": crate::i18n::fields(&[("reason", &m)]) })
 }
 
 /// YAML → JSON, replacing HA tags with their plain value and recording a warning.
-fn yaml_to_json(v: serde_yaml::Value, warnings: &mut BTreeSet<String>) -> Value {
+fn yaml_to_json(v: serde_yaml::Value, warnings: &mut Warnings) -> Value {
     use serde_yaml::Value as Y;
     match v {
         Y::Null => Value::Null,
@@ -55,13 +71,13 @@ fn yaml_to_json(v: serde_yaml::Value, warnings: &mut BTreeSet<String>) -> Value 
         Y::Tagged(t) => {
             let tag = t.tag.to_string();
             let inner = yaml_to_json(t.value, warnings);
-            warnings.insert(format!("{tag} {} is not supported; used the literal value — review it", inner.as_str().unwrap_or("")));
+            warn(warnings, Msg::new("import_ha.warn.tag").p("tag", tag).p("value", inner.as_str().unwrap_or("")));
             inner
         }
     }
 }
 
-fn parse(text: &str, warnings: &mut BTreeSet<String>) -> Result<Value> {
+fn parse(text: &str, warnings: &mut Warnings) -> Result<Value> {
     if text.trim().is_empty() {
         return Ok(Value::Null);
     }
@@ -104,19 +120,20 @@ fn refs(v: &Value, services: &mut BTreeSet<String>, entities: &mut BTreeSet<Stri
     }
 }
 
-fn check_refs(hub: &Hub, what: &str, v: &Value, warnings: &mut BTreeSet<String>) {
+/// `kind`: automation / script / scene; `name`: its alias.
+fn check_refs(hub: &Hub, kind: &str, name: &str, v: &Value, warnings: &mut Warnings) {
     let (mut s, mut e) = (BTreeSet::new(), BTreeSet::new());
     refs(v, &mut s, &mut e);
     for svc in s {
         let (d, n) = svc.split_once('.').unwrap_or((&svc, ""));
         // Entity services (light.turn_on, …) route by owner; only flag unknown non-entity services.
         if !hub.services.has(d, n) && !crate::core::services::ENTITY_SERVICES.iter().any(|(dom, s, _, _)| *dom == d && *s == n) && d != "homeassistant" {
-            warnings.insert(format!("{what}: service {svc} does not exist here"));
+            warn(warnings, Msg::new("import_ha.warn.service").p("kind", kind).p("name", name).p("service", svc.clone()));
         }
     }
     for ent in e {
         if hub.states.get(&ent).is_none() {
-            warnings.insert(format!("{what}: entity {ent} does not exist here"));
+            warn(warnings, Msg::new("import_ha.warn.entity").p("kind", kind).p("name", name).p("entity", ent.clone()));
         }
     }
 }
@@ -136,7 +153,8 @@ pub fn import_blueprints(engine: &Arc<Engine>, files: &[BlueprintFile], dry_run:
         let bp = match blueprint::parse(&f.yaml, &f.path) {
             Ok(bp) if bp.domain == f.domain => bp,
             Ok(bp) => {
-                section.errors.push(json!({ "index": i, "alias": label, "error": format!("blueprint domain is {}, but it is stored under {}", bp.domain, f.domain) }));
+                let m = Msg::new("import_ha.error.blueprint_domain").p("domain", bp.domain.clone()).p("folder", f.domain.clone());
+                section.errors.push(json!({ "index": i, "alias": label, "error": m.en(), "i18n": crate::i18n::fields(&[("error", &m)]) }));
                 continue;
             }
             Err(e) => {
@@ -145,7 +163,7 @@ pub fn import_blueprints(engine: &Arc<Engine>, files: &[BlueprintFile], dry_run:
             }
         };
         if engine.blueprints.get(&bp.domain, &bp.path).is_some() {
-            section.skipped.push(json!({ "id": label, "alias": bp.name, "reason": "a blueprint with this path already exists" }));
+            section.skipped.push(skipped(&label, &bp.name, "blueprint"));
             continue;
         }
         if !dry_run {
@@ -217,13 +235,13 @@ pub fn import_config_dir(engine: &Arc<Engine>, hub: &Hub, dir: &Path, dry_run: b
 
 pub fn import(engine: &Arc<Engine>, hub: &Hub, blueprints: &[BlueprintFile], automations: Option<&str>, scripts: Option<&str>, scenes: Option<&str>, dry_run: bool) -> Result<Report> {
     let mut r = Report::default();
-    let mut warnings = BTreeSet::new();
+    let mut warnings = Warnings::new();
     import_blueprints(engine, blueprints, dry_run, &mut r.blueprints);
     if dry_run && !blueprints.is_empty() {
         // Blueprint automations of a dry run can only resolve against already stored blueprints.
         let new: Vec<&str> = r.blueprints.imported.iter().map(String::as_str).collect();
         if !new.is_empty() {
-            warnings.insert(format!("dry run: automations using the new blueprints ({}) are validated only after a real import", new.join(", ")));
+            warn(&mut warnings, Msg::new("import_ha.warn.dry_run_blueprints").p("list", new.join(", ")));
         }
     }
 
@@ -252,7 +270,7 @@ pub fn import(engine: &Arc<Engine>, hub: &Hub, blueprints: &[BlueprintFile], aut
                 a.id = slugify(if a.alias.is_empty() { "automation" } else { &a.alias });
             }
             if engine.get(&a.id).is_some() {
-                r.automations.skipped.push(json!({ "id": a.id, "alias": alias, "reason": "an automation with this id already exists" }));
+                r.automations.skipped.push(skipped(&a.id, &alias, "automation"));
                 continue;
             }
             // Blueprint instances: validated (and checked for refs) in their instantiated form.
@@ -264,7 +282,7 @@ pub fn import(engine: &Arc<Engine>, hub: &Hub, blueprints: &[BlueprintFile], aut
                 }
             };
             let checked = if a.use_blueprint.is_some() { serde_json::to_value(&resolved).unwrap_or_default() } else { item.clone() };
-            check_refs(hub, &format!("automation '{}'", a.alias), &checked, &mut warnings);
+            check_refs(hub, "automation", &a.alias, &checked, &mut warnings);
             if !dry_run {
                 match engine.save(a) {
                     Ok(saved) => r.automations.imported.push(saved.id),
@@ -297,14 +315,14 @@ pub fn import(engine: &Arc<Engine>, hub: &Hub, blueprints: &[BlueprintFile], aut
                 }
             };
             if engine.scripts().iter().any(|x| x.id == id) {
-                r.scripts.skipped.push(json!({ "id": id, "alias": alias, "reason": "a script with this id already exists" }));
+                r.scripts.skipped.push(skipped(&id, &alias, "script"));
                 continue;
             }
             if let Err(e) = engine.resolve_script(&s).and_then(|x| validate_actions(&x.sequence, "step")) {
                 r.scripts.errors.push(json!({ "index": i, "alias": alias, "error": format!("{e:#}") }));
                 continue;
             }
-            check_refs(hub, &format!("script '{alias}'"), &body, &mut warnings);
+            check_refs(hub, "script", &alias, &body, &mut warnings);
             if dry_run {
                 r.scripts.imported.push(id);
             } else {
@@ -334,7 +352,8 @@ pub fn import(engine: &Arc<Engine>, hub: &Hub, blueprints: &[BlueprintFile], aut
             let s: Scene = match serde_json::from_value::<Scene>(item.clone()) {
                 Ok(s) if !s.name.is_empty() && !s.entities.is_empty() => s,
                 Ok(_) => {
-                    r.scenes.errors.push(json!({ "index": i, "alias": name, "error": "scene needs a name and entities" }));
+                    let m = Msg::new("import_ha.error.scene_incomplete");
+                    r.scenes.errors.push(json!({ "index": i, "alias": name, "error": m.en(), "i18n": crate::i18n::fields(&[("error", &m)]) }));
                     continue;
                 }
                 Err(e) => {
@@ -343,10 +362,10 @@ pub fn import(engine: &Arc<Engine>, hub: &Hub, blueprints: &[BlueprintFile], aut
                 }
             };
             if engine.scenes().iter().any(|x| x.id == s.id) {
-                r.scenes.skipped.push(json!({ "id": s.id, "alias": name, "reason": "a scene with this id already exists" }));
+                r.scenes.skipped.push(skipped(&s.id, &name, "scene"));
                 continue;
             }
-            check_refs(hub, &format!("scene '{name}'"), &json!({ "entity_id": s.entities.keys().collect::<Vec<_>>() }), &mut warnings);
+            check_refs(hub, "scene", &name, &json!({ "entity_id": s.entities.keys().collect::<Vec<_>>() }), &mut warnings);
             if dry_run {
                 r.scenes.imported.push(s.id);
             } else {
@@ -358,7 +377,8 @@ pub fn import(engine: &Arc<Engine>, hub: &Hub, blueprints: &[BlueprintFile], aut
         }
     }
 
-    r.warnings = warnings.into_iter().collect();
+    r.warning_items = warnings.values().map(crate::i18n::item).collect();
+    r.warnings = warnings.into_keys().collect();
     Ok(r)
 }
 
@@ -431,6 +451,12 @@ mod tests {
         assert!(r.warnings.iter().any(|w| w.contains("!secret")), "{:?}", r.warnings);
         assert!(r.warnings.iter().any(|w| w.contains("light.hall")), "{:?}", r.warnings);
         assert!(r.warnings.iter().any(|w| w.contains("notify.mobile_app_phone")), "{:?}", r.warnings);
+        // Same warnings with message keys, in the same order; English unchanged.
+        assert_eq!(r.warning_items.len(), r.warnings.len());
+        assert!(r.warnings.contains(&"automation 'Hallway motion light': entity light.hall does not exist here".to_owned()), "{:?}", r.warnings);
+        let w = r.warning_items.iter().find(|w| w["text"] == "automation 'Hallway motion light': entity light.hall does not exist here").unwrap();
+        assert_eq!(w["i18n"]["text"], "import_ha.warn.entity");
+        assert_eq!((w["i18n"]["params"]["kind"].as_str(), w["i18n"]["params"]["entity"].as_str()), (Some("automation"), Some("light.hall")));
         assert!(eng.list().is_empty(), "dry run saves nothing");
 
         let r = import(
@@ -453,6 +479,9 @@ mod tests {
         let again = import(&eng, &hub, &[], Some(AUTOMATIONS), None, None, false).unwrap();
         assert!(again.automations.imported.is_empty());
         assert!(again.automations.skipped.len() >= 2);
+        let s = &again.automations.skipped[0];
+        assert_eq!(s["reason"], "an automation with this id already exists");
+        assert_eq!((s["i18n"]["reason"].as_str(), s["i18n"]["params"]["kind"].as_str()), (Some("import_ha.skip.exists"), Some("automation")));
     }
 
     #[tokio::test]

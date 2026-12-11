@@ -20,7 +20,7 @@ import { UpdatePanel } from "../../components/UpdatePanel.tsx";
 import { BackupsPanel } from "../../components/BackupsPanel.tsx";
 import { RepairsPanel } from "../../components/RepairsPanel.tsx";
 import { bytes, count, duration, timeOnly } from "../../lib/format.ts";
-import { t } from "../../lib/i18n.ts";
+import { hubText, t } from "../../lib/i18n.ts";
 
 interface LogLine {
   time?: string;
@@ -58,7 +58,7 @@ function SafeModePanel(props: {
       <Alert.Content>
         <Alert.Title>{t("admin.system.safe_mode.title")}</Alert.Title>
         <Alert.Description>
-          <p>{m.reason}</p>
+          <p>{hubText(m, "reason")}</p>
           <p class="mt-1">{t("admin.system.safe_mode.body")}</p>
           {m.crash && (
             <details class="mt-2">

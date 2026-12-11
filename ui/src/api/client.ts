@@ -1,5 +1,6 @@
 // Typed REST client. Every path is relative (`api/...`), so the UI works at `/` and behind the relay at `/h/<hub_id>/`.
 import { signal } from "@rivetjs/reactivity";
+import { hubText, type HubI18n } from "../lib/i18n.ts";
 import type {
   BackupConfigPatch,
   I18nInfo,
@@ -180,6 +181,7 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
           message?: string;
           error?: string | { message?: string; code?: string };
           code?: string;
+          i18n?: HubI18n;
         };
         if (typeof body.error === "object" && body.error) {
           message = body.error.message ?? message;
@@ -188,6 +190,8 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
           message = body.message ?? (typeof body.error === "string" ? body.error : message);
           code = body.code;
         }
+        // Hub message key next to the English text: show it in the reader's language.
+        if (body.i18n && typeof body.message === "string") message = hubText(body, "message");
       } catch {
         message = text.slice(0, 300);
       }

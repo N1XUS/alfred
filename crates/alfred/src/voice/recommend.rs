@@ -3,6 +3,7 @@
 //! another machine (Wyoming whisper + piper) or both (local first, whisper
 //! fallback). A small rules table, unit-tested below.
 
+use crate::i18n::Msg;
 use serde::Serialize;
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -34,7 +35,10 @@ pub enum Preset {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Recommendation {
     pub preset: Preset,
+    /// English (API clients, the AI); `reason_msgs` holds the same texts as hub messages.
     pub reasons: Vec<String>,
+    #[serde(skip)]
+    pub reason_msgs: Vec<Msg>,
 }
 
 fn low_power(hw: &Hardware) -> bool {
@@ -47,26 +51,27 @@ fn strong(hw: &Hardware) -> bool {
 
 /// The rules table.
 pub fn recommend(hw: &Hardware, s: &Services) -> Recommendation {
-    let mut reasons = vec![];
+    let mut reasons: Vec<Msg> = vec![];
+    let hw_msg = |key: &'static str| Msg::new(key).p("arch", hw.arch.clone()).p("ram", hw.ram_mb);
     let lp = low_power(hw);
     let preset = if lp && (s.remote_stt || s.remote_tts) {
-        reasons.push(format!("{} with {} MB RAM: run closed-vocabulary STT (vosk) on the hub for instant commands", hw.arch, hw.ram_mb));
-        reasons.push("a Wyoming speech server was found on the LAN: use it as fallback for free-form speech".into());
+        reasons.push(hw_msg("voice.reason.hub_commands"));
+        reasons.push(Msg::new("voice.reason.lan_fallback"));
         Preset::Both
     } else if lp {
-        reasons.push(format!("{} with {} MB RAM is too weak for Whisper; vosk in sentence mode handles device commands locally", hw.arch, hw.ram_mb));
+        reasons.push(hw_msg("voice.reason.too_weak"));
         Preset::Local
     } else if s.remote_stt || s.remote_tts {
-        reasons.push("a Wyoming speech server was found on the LAN".into());
+        reasons.push(Msg::new("voice.reason.lan_found"));
         Preset::Remote
     } else if strong(hw) {
-        reasons.push(format!("{} with {} MB RAM can run wyoming-faster-whisper + wyoming-piper itself (or on another machine)", hw.arch, hw.ram_mb));
+        reasons.push(hw_msg("voice.reason.strong"));
         Preset::Remote
     } else {
-        reasons.push("modest hardware: start with local commands, add a speech server later".into());
+        reasons.push(Msg::new("voice.reason.modest"));
         Preset::Local
     };
-    Recommendation { preset, reasons }
+    Recommendation { preset, reasons: reasons.iter().map(Msg::en).collect(), reason_msgs: reasons }
 }
 
 /// Detect the hub hardware (/proc on Linux, sysctl on macOS, std fallback).
@@ -148,6 +153,18 @@ mod tests {
         assert_eq!(recommend(&hw("aarch64", 1024), &none).preset, Preset::Local, "Pi 3 1 GB");
         assert_eq!(recommend(&hw("aarch64", 8192), &none).preset, Preset::Remote, "Pi 5 8 GB");
         assert_eq!(recommend(&hw("aarch64", 8192), &lan).preset, Preset::Remote);
+    }
+
+    #[test]
+    fn reasons_are_hub_messages() {
+        let r = recommend(&hw("armv7", 1024), &Services::default());
+        assert_eq!(r.reasons, vec!["armv7 with 1024 MB RAM is too weak for Whisper; vosk in sentence mode handles device commands locally"]);
+        assert_eq!(r.reason_msgs[0].key, "voice.reason.too_weak");
+        assert_eq!((r.reason_msgs[0].params["arch"].as_str(), r.reason_msgs[0].params["ram"].as_u64()), (Some("armv7"), Some(1024)));
+        let lan = Services { remote_stt: true, remote_tts: true, local_closed_stt: false };
+        let r = recommend(&hw("armv7", 1024), &lan);
+        assert_eq!(r.reason_msgs.iter().map(|m| m.key).collect::<Vec<_>>(), vec!["voice.reason.hub_commands", "voice.reason.lan_fallback"]);
+        assert_eq!(r.reasons[1], "a Wyoming speech server was found on the LAN: use it as fallback for free-form speech");
     }
 
     #[test]

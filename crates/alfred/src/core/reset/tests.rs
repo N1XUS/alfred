@@ -171,6 +171,7 @@ fn every_seeded_key_has_the_expected_category() {
     for c in Category::ALL {
         assert_eq!(Category::parse(c.id()), Some(c));
         assert!(!c.label().is_empty() && !c.description().is_empty());
+        assert!(c.label_key().starts_with("reset.category.") && c.description_key().ends_with(".description"));
     }
 }
 
@@ -428,6 +429,16 @@ async fn plan_lists_categories_and_dependencies() {
     assert_eq!(cat("automations")["count"], 4, "{}", cat("automations"));
     assert_eq!(cat("integrations")["count"], 1);
     assert_eq!(cat("ai")["summary"], "Set up (anthropic)");
+    // Every box carries its message keys; the English stays the exact erase description.
+    let ai = cat("ai");
+    assert_eq!(ai["i18n"]["label"], "reset.category.ai.label");
+    assert_eq!(ai["i18n"]["description"], "reset.category.ai.description");
+    assert_eq!(ai["i18n"]["summary"], "reset.summary.ai");
+    assert_eq!(ai["i18n"]["params"]["provider"], "anthropic");
+    assert_eq!(ai["description"], "The AI provider, model and API key the assistant uses.");
+    assert_eq!(cat("history")["label"], "History and statistics");
+    assert_eq!(cat("automations")["summary"], "2 automations, 1 script, 0 scenes, 1 blueprint", "{}", cat("automations"));
+    assert_eq!(cat("automations")["i18n"]["params"]["automations"], 2);
     assert_eq!(cat("backups")["count"], 2);
     assert_eq!(cat("history")["count"], 3);
     assert!(cat("media")["bytes"].as_u64().unwrap() > 0);
@@ -445,11 +456,15 @@ async fn plan_lists_categories_and_dependencies() {
             erase: Box::leak(d["erase"].as_str().unwrap().to_owned().into_boxed_str()),
             count: d["count"].as_u64().unwrap() as usize,
             message: d["message"].as_str().unwrap().to_owned(),
+            i18n: Some(d["i18n"].clone()),
         })
         .collect();
     let by = |id: &str| deps.iter().find(|d| d.id == id).unwrap_or_else(|| panic!("{id} in {deps:?}"));
     assert_eq!(by("automations_devices").count, 1);
     assert!(by("automations_devices").message.starts_with("1 automation, script or scene uses devices you're erasing"));
+    assert_eq!(by("backups_any").message, "2 kept backups still hold the data you're erasing; restoring one brings it back.");
+    let i = by("backups_any").i18n.clone().unwrap();
+    assert_eq!((i["message"].as_str(), i["params"]["n"].as_u64()), (Some("reset.dep.backups_any"), Some(2)));
     assert_eq!(by("automations_rooms").count, 1);
     assert_eq!(by("dashboards_devices").count, 1);
     assert_eq!(by("devices_integrations").count, 1);

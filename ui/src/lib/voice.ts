@@ -3,7 +3,7 @@
 // binary frames over a dedicated `assist_pipeline/run` WebSocket, plus TTS playback. Used by the Assistant mic
 // button and the Settings → Voice test panel. Browser-only: call from handlers / clientEffect.
 import { token } from "../api/client.ts";
-import { t } from "./i18n.ts";
+import { hubText, t, type HubI18n } from "./i18n.ts";
 
 export type Stage = "stt" | "intent" | "tts";
 
@@ -365,10 +365,13 @@ export async function startVoiceRun(opts: VoiceRunOptions = {}): Promise<VoiceRu
       case "tts-end":
         if (d.tts_output) result.tts = d.tts_output as TtsOutput;
         break;
-      case "error":
-        result.error = { code: d.code ?? "error", message: d.message ?? t("chat.voice.pipeline_error") };
+      case "error": {
+        // Hub message key next to the English text (`voice.run.*`): shown in the reader's language.
+        const e: { message: unknown; i18n?: HubI18n } = { message: d.message, i18n: d.i18n as HubI18n | undefined };
+        result.error = { code: d.code ?? "error", message: d.message ? hubText(e, "message") : t("chat.voice.pipeline_error") };
         endAudio(false);
         break;
+      }
     }
     opts.onEvent?.(ev);
     if (ev.type === "run-end") finish();

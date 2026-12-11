@@ -14,7 +14,7 @@ import { Eye, FileUp, Import } from "lucide";
 import { api } from "../api/client.ts";
 import type { HaImportResult, HaImportSection } from "../api/types.ts";
 import { Panel, SectionTitle, FIELD } from "../components/common.tsx";
-import { t } from "../lib/i18n.ts";
+import { hubText, t } from "../lib/i18n.ts";
 import { href } from "../router.ts";
 import { attempt } from "../api/store.ts";
 
@@ -71,7 +71,7 @@ function rowsOf(kind: RowKind, s: HaImportSection | undefined): Row[] {
       name: x.alias || x.id,
       id: x.id || null,
       status: "skipped",
-      detail: x.reason,
+      detail: hubText(x, "reason"),
     })),
     ...(s.errors ?? []).map((x, i): Row => ({
       key: `${kind}-err-${i}`,
@@ -79,7 +79,7 @@ function rowsOf(kind: RowKind, s: HaImportSection | undefined): Row[] {
       name: x.alias || t("admin.import.item_n", { n: x.index + 1 }),
       id: null,
       status: "error",
-      detail: x.error,
+      detail: hubText(x, "error"),
     })),
   ];
 }
@@ -324,7 +324,7 @@ export function ImportSection() {
                   <Alert.Title>{t("admin.import.warnings")}</Alert.Title>
                   <Alert.Description>
                     <ul class="list-disc ps-4">
-                      {r.warnings.map((w) => (
+                      {(r.warning_items ? r.warning_items.map((w) => hubText(w, "text")) : r.warnings).map((w) => (
                         <li>{w}</li>
                       ))}
                     </ul>

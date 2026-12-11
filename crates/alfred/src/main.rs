@@ -364,14 +364,15 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     if auth.take_review_notice() {
         // Upgrade to roles kept members' lock / alarm / cover control (design decision Q2): ask the owner to review.
         let owner = auth.owner().map(|o| vec![o.id]);
+        let (title, message) = (alfred::i18n::Msg::new("system.roles_review.title"), alfred::i18n::Msg::new("system.roles_review.message"));
         hub.notify_with(alfred::core::notifications::NewNotification {
             id: Some("user_roles_review".into()),
-            title: "Review what household members can unlock".into(),
-            message: "Users now have roles. Household members kept control of locks, alarm panels and covers (garage doors) so nothing stopped working after the update. Check Settings → Users and change anyone who shouldn't have it.".into(),
+            title: title.en(),
+            message: message.en(),
             source: "hub".into(),
             link: Some("#/settings/users".into()),
             audience: owner.map_or(alfred::core::notifications::Audience::Admins, alfred::core::notifications::Audience::Users),
-            i18n: None,
+            i18n: Some(alfred::i18n::fields(&[("title", &title), ("message", &message)])),
         });
     }
     if let Some(code) = auth.onboarding_setup_code() {
