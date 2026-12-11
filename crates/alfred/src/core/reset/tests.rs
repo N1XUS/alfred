@@ -53,6 +53,7 @@ fn seed() -> Seeded {
     set("blueprints/automation/x.yaml", json!({}));
     set("automation_runs/r1", json!({}));
     set("dashboards/d1", json!({ "id": "d1", "cards": [{ "entity": "light.kitchen" }] }));
+    set("dashboard_resources/list", json!([{ "id": "r1", "name": "X card", "enabled": true }]));
     set("energy/config", json!({ "grid": "sensor.grid" }));
     set("savings/days", json!([]));
     set("heating/config", json!({}));
@@ -86,6 +87,7 @@ fn seed() -> Seeded {
         ("voice/sentences/en.yaml", "x"),
         ("blueprints/automation/x.yaml", "x"),
         ("logs/alfred.log", "x"),
+        ("www/cards/r1.js", "customElements.define('x-card', class extends HTMLElement {});"),
         ("alfred.toml", "[http]\n"),
         ("update/staged", "x"),
     ] {
@@ -138,6 +140,7 @@ fn every_seeded_key_has_the_expected_category() {
         ("core/initialized", None),
         ("ai/api_key", Some(C::Ai)),
         ("ai/conv/1", Some(C::Chats)),
+        ("dashboard_resources/list", Some(C::Dashboards)),
         ("ai/audit/1", Some(C::AccessLog)),
         ("access/audit/1", Some(C::AccessLog)),
         ("config_entries/e", Some(C::Integrations)),
