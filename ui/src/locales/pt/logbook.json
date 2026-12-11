@@ -1,1 +1,27 @@
-{}
+{
+  "title": "Registo e histórico",
+  "subtitle": "O que mudou em casa e como os valores evoluíram.",
+  "tabs_label": "Registo ou histórico",
+  "tab.logbook": "Registo",
+  "tab.history": "Histórico",
+  "prev_day": "Dia anterior",
+  "next_day": "Dia seguinte",
+  "day": "Dia",
+  "entity_optional": "Entidade (opcional)",
+  "all_entities": "Todas as entidades",
+  "clear_filter": "Limpar filtro",
+  "loading": "A carregar registo…",
+  "empty_title": "Nada registado",
+  "empty_hint": "Sem eventos para este dia e filtro.",
+  "by_user": "pelo utilizador",
+  "history.add_entity": "Adicionar entidade",
+  "history.range": "Intervalo",
+  "history.range_h": "{n} h",
+  "history.range_d": "{n} d",
+  "history.range_y": "{n} a",
+  "history.empty_title": "Escolha entidades para o gráfico",
+  "history.empty_hint": "Adicione uma ou mais entidades acima para ver o respetivo histórico.",
+  "history.remove": "Remover",
+  "history.remove_entity": "Remover {id}",
+  "history.stats_hint": "Estatísticas de longo prazo por {period, select, hour {hora} day {dia} other {semana}}: as linhas tracejadas mostram o mínimo e o máximo, a linha contínua a média (os totais mostram a variação por {period, select, hour {hora} day {dia} other {semana}})."
+}
