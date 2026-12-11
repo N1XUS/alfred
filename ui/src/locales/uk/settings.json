@@ -127,6 +127,6 @@
   "appearance.custom_hint": "JSON: назва теми → змінні кольорів для світлої / темної (див. docs/themes.md). Приймаються лише кольори й довжини.",
   "appearance.json_invalid": "Некоректний JSON: {error}",
   "appearance.save_themes": "Зберегти теми",
-  "section.zones": "Зони",
+  "section.zones": "Геозони",
   "section.zones_hint": "Місця на мапі, мапа вулиць"
 }

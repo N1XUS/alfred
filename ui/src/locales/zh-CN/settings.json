@@ -127,6 +127,6 @@
   "appearance.custom_hint": "JSON：主题名 → 浅色 / 深色颜色变量（见 docs/themes.md）。只接受颜色和长度。",
   "appearance.json_invalid": "JSON 无效：{error}",
   "appearance.save_themes": "保存主题",
-  "section.zones": "区域",
+  "section.zones": "地理围栏",
   "section.zones_hint": "地图上的地点、街道地图"
 }

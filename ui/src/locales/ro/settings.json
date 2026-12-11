@@ -127,6 +127,6 @@
   "appearance.custom_hint": "JSON: numele temei → variabile de culoare luminoase / întunecate (vezi docs/themes.md). Sunt acceptate doar culori și lungimi.",
   "appearance.json_invalid": "JSON invalid: {error}",
   "appearance.save_themes": "Salvează temele",
-  "section.zones": "Zone",
+  "section.zones": "Geozone",
   "section.zones_hint": "Locuri pe hartă, hartă stradală"
 }
