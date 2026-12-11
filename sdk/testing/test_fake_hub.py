@@ -81,6 +81,37 @@ async def token(call):
 p.run()
 '''
 
+WIZARD_PLUGIN = '''
+from alfred_plugin import Flow, Plugin
+
+p = Plugin()
+
+@p.flow_step("user")
+async def user(flow, data):
+    return Flow.menu("user", [{"id": "manual", "label": "Enter address"}], title="How", total_steps=3)
+
+@p.flow_step("manual")
+async def manual(flow, data):
+    if data is None:
+        return Flow.form("manual", {"type": "object", "properties": {"host": {"type": "string"}}}, title="Address", total_steps=3)
+    flow.context["host"] = data["host"]
+    return Flow.form("creds", {"type": "object", "properties": {"user": {"type": "string"}, "password": {"type": "string", "format": "password"}}},
+                     last_step=True, title="Sign in", total_steps=3)
+
+@p.flow_step("creds")
+async def creds(flow, data):
+    if data.get("password") != "pw":
+        return Flow.form("creds", {"type": "object", "properties": {"user": {"type": "string"}, "password": {"type": "string", "format": "password"}}},
+                         errors={"password": "wrong"}, last_step=True)
+    return Flow.create_entry("Box", {"host": flow.context["host"], "password": data["password"]})
+
+@p.on_setup_entry
+async def setup(entry):
+    pass
+
+p.run()
+'''
+
 
 def make_plugin(root: Path, plugin_id: str, source: str, oauth2: bool) -> Path:
     d = root / plugin_id
@@ -200,6 +231,37 @@ class FakeHubV2Test(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((entry["state"], entry["options"]["password"]), ("loaded", "good"))
         self.assertEqual(list(hub.entries), ["entry1"])
         self.assertEqual(hub.states["sensor.status"]["state"], "ok")
+        self.assertFalse(hub.failed)
+
+    async def test_multi_step_flow_menu_back_and_errors(self) -> None:
+        hub = await self.start("wizard", WIZARD_PLUGIN, oauth2=False)
+        self.assertTrue(await hub.run_command("flow"))
+        menu = hub.flow["shown"]
+        self.assertEqual((menu["type"], menu["options"][0]["id"], menu["title"], menu["total_steps"]), ("menu", "manual", "How", 3))
+        self.assertTrue(await hub.run_command("flow-step manual"))
+        self.assertEqual(hub.flow["shown"]["step_id"], "manual")
+        self.assertTrue(await hub.run_command('flow-step manual {"host": "10.0.0.5"}'))
+        creds = hub.flow["shown"]
+        self.assertEqual((creds["step_id"], creds["last_step"], creds["title"]), ("creds", True, "Sign in"))
+        # A rejected password re-shows the step: nothing new to go back to.
+        self.assertTrue(await hub.run_command('flow-step creds {"user": "ann", "password": "x"}'))
+        self.assertEqual(hub.flow["shown"]["errors"], {"password": "wrong"})
+        self.assertEqual(len(hub.flow["history"]), 2)
+        # Back: the address form with what was typed, then the menu.
+        self.assertTrue(await hub.run_command("flow-back"))
+        back = hub.flow["shown"]
+        self.assertEqual((back["step_id"], back["schema"]["properties"]["host"]["default"]), ("manual", "10.0.0.5"))
+        self.assertTrue(await hub.run_command("flow-back"))
+        self.assertEqual(hub.flow["shown"]["type"], "menu")
+        self.assertFalse(hub.failed)
+        self.assertTrue(await hub.run_command("flow-back"))
+        self.assertTrue(hub.failed, "nothing left to go back to")
+        hub.failed = False
+        # Forward again to the end.
+        self.assertTrue(await hub.run_command('flow-step manual {"host": "10.0.0.6"}'))
+        self.assertTrue(await hub.run_command('flow-step creds {"password": "pw"}'))
+        self.assertIsNone(hub.flow)
+        self.assertEqual(hub.entries["entry1"]["options"], {"host": "10.0.0.6", "password": "pw"})
         self.assertFalse(hub.failed)
 
 

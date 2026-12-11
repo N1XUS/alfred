@@ -217,6 +217,7 @@ Calls to services nobody owns are emulated: `switch|light|fan|input_boolean.turn
 - Duplicate check: `if flow.configured("host", host): return Flow.abort("already_configured")`.
 - Fake hub: `-e 'flow' -e 'flow-step user {"host": "10.0.0.2"}' -e 'diag'`; `-c '{…}'` becomes the first entry.
 - Fake hub, OAuth2 / reauth: `[oauth2]` plugins get fake tokens (`flow` signs in first); `-e 'revoke entry1' -e 'call demo.refresh' -e 'entries'` shows `reauth_required`; `-e 'reauth entry1'` reconnects (new token, setup again) or, without `[oauth2]`, starts your `reauth` flow (finish with `flow-step reauth {…}`).
+- Multi-step flows: see § Multi-step setup flows below.
 - Entry flows: list the ones you answer in `entry_flows = ["reconfigure"]`; the first step id = the source; finish with `create_entry` (data merged into the entry's options, same entry id). Not listed → hub defaults: Reconnect = form of your `password` fields, Options = form of `option_keys`.
 - Cloud accounts: add `[oauth2]` (authorize/token URLs, scopes) — the hub asks the user for the OAuth app credentials, runs the sign-in, keeps and refreshes tokens; you call `oauth2_token` before each API call (`force_refresh` after a 401). A revoked sign-in → Reconnect runs the sign-in again. Never store tokens in options.
 
@@ -227,6 +228,20 @@ Behaviour shared by all SDKs:
 - `@p.service` in a standard entity domain (`light`, `switch`, `climate`, …) is **not** announced to the hub — calls for entities you own are routed to you anyway. Other domains (`hello.greet`) are announced in the `initialize` result. Override with `register=True/False`. `service="*"` matches any service of that domain.
 - Subscriptions are bound before the `subscribe_events` reply is handed to you — no events lost in between.
 - `shutdown`, stdin EOF and SIGTERM all run shutdown hooks (≤ 4 s each) then exit.
+
+### Multi-step setup flows
+
+- One handler per step id; a step answers with the next step (`form` / `menu` / `progress` / `external`) or finishes (`create_entry` / `abort`). First step `user` (entry flows: the source).
+- Data of earlier steps: keep it in `flow.context` (Python dict / Node object / Rust `f.context`); it lives in the plugin until the flow ends or is aborted (`flow_abort`).
+- Hints for the UI: `last_step` (submit finishes: Add instead of Next), `title` (step header), `total_steps` ("Step 2 of 3").
+  - Python: `Flow.form("creds", schema, last_step=True, title="Sign in", total_steps=2)`, `Flow.menu("user", [{"id": "manual", "label": "Enter address"}], title="How")`
+  - Node: `Flow.form('creds', schema, { lastStep: true, title: 'Sign in', totalSteps: 2 })`, `Flow.menu('user', [{ id: 'manual', label: 'Enter address' }])`
+  - Rust: `FlowResult::form("creds", schema).last_step().title("Sign in").total_steps(2)`, `FlowResult::menu("user", [("manual", "Enter address")])`
+- Menu: options `["a"]`, `[{id, label}]` or `{a: "Label"}` (the object form is shown sorted by id); ids = a-z 0-9 `_` `-`; the pick is the next step id, called with no input (`data is None`).
+- Errors: return the same form with `errors={"field": "msg"}` (`base` = whole form); the hub keeps the values typed (not secrets).
+- Back (hub): the UI's Back re-shows the previous form / menu with the values entered; the plugin is not called and is asked for that step again on submit, so handle every step id at any time (overwrite `context` keys, don't append). No Back past `progress` / `external` steps.
+- Fake hub: `-e 'flow' -e 'flow-step manual' -e 'flow-step manual {"host": "h"}' -e 'flow-back'` (menu pick = `flow-step <option>`; `flow-back` behaves like the hub's Back).
+- Built-in examples: Hue (address → link button), Shelly (address → password only when needed), Jellyfin (server + key → user picked from a list).
 
 ## Rules
 

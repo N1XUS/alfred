@@ -91,14 +91,15 @@ Config entries (`multi_entry = true`):
 Setup flows (built-ins and plugins share one engine, `crate::flows`):
 - Hub → plugin `flow_start { flow_id, source: "user"|"discovery"|…, context, discovery: {prefill}, entries: [{entry_id,title,options}] }`; `flow_step { flow_id, step_id, input: {…}|null, entries }`; notification `flow_abort { flow_id }`.
 - Plugin answers a `FlowResult` (`type` tag):
-  - `form { step_id, schema, errors?: {field|"base": msg}, description?, placeholders?, last_step? }`
-  - `menu { step_id, options: ["id"] | {id: label} | [{id,label}], description? }` → pick = next `step_id`
+  - `form { step_id, schema, errors?: {field|"base": msg}, description?, placeholders?, last_step?, title?, total_steps? }`
+  - `menu { step_id, options: ["id"] | {id: label} (sorted by id) | [{id,label}], description?, title?, total_steps? }` → pick = next `step_id` (input null)
   - `progress { step_id, progress_action, description? }` → hub re-runs the step (input null) every 1 s, ≤ 10 min
   - `external { step_id, url (http/https), description? }` → user visits, submit continues
   - `create_entry { title, data, options? }` → hub creates + sets up the entry (merged `data`+`options`, schema-validated)
   - `abort { reason, description? }` (`already_configured`, `no_devices_found`, …)
 - Without `config_flow`: hub's default flow = one form from `config_schema` (step `user`).
 - Invalid result / plugin error → `abort flow_error`. Flows expire after 30 min idle; max 32 in progress.
+- Back is hub-side: the previous form / menu is shown again from the hub's history (values entered as defaults); the plugin is not told and gets that `step_id` again on submit. `title` ≤ 200 chars, `total_steps` 1-50.
 
 Entry flows (bound to an existing entry; same `entry_id`, entities, devices kept):
 - Sources `reauth` | `reconfigure` | `options`; `flow_start` adds `step_id` (= source; `user` for new entries) and `entry { entry_id, title, options }`; `entries` excludes the flow's own entry.

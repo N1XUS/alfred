@@ -151,7 +151,7 @@ async fn v2_plugin_entries_flows_entities_diagnostics() {
 
     // Setup flow from the plugin: form → field error → menu → create.
     let fm = FlowManager::new(crate::integrations::IntegrationManager::new(hub.clone()), mgr.clone());
-    let input = |v: Value| StepInput { input: Some(obj(v)), next_step_id: None };
+    let input = |v: Value| StepInput { input: Some(obj(v)), next_step_id: None, back: false };
     let v = fm.start("acme_dev", "discovery", obj(json!({"host": "h2"}))).await.unwrap();
     let FlowResult::Form { schema, .. } = &v.result else { panic!("{v:?}") };
     assert_eq!(schema["properties"]["host"]["default"], "h2");
@@ -163,8 +163,8 @@ async fn v2_plugin_entries_flows_entities_diagnostics() {
     let v = fm.start("acme", "user", Map::new()).await.unwrap(); // plugin id works as handler too
     let menu = fm.step(&v.flow_id, input(json!({"host": "h2"}))).await.unwrap();
     assert!(matches!(&menu.result, FlowResult::Menu { options, .. } if options.len() == 2), "{menu:?}");
-    assert!(fm.step(&v.flow_id, StepInput { input: None, next_step_id: Some("nope".into()) }).await.is_err());
-    let done = fm.step(&v.flow_id, StepInput { input: None, next_step_id: Some("now".into()) }).await.unwrap();
+    assert!(fm.step(&v.flow_id, StepInput { input: None, next_step_id: Some("nope".into()), back: false }).await.is_err());
+    let done = fm.step(&v.flow_id, StepInput { input: None, next_step_id: Some("now".into()), back: false }).await.unwrap();
     let st = done.entry.clone().unwrap_or_else(|| panic!("{done:?}"));
     assert_eq!((st.state, st.entry.domain.as_str(), st.entry.title.as_str()), ("loaded", "acme_dev", "Acme h2"));
     let e2 = st.entry.entry_id.clone();
@@ -173,7 +173,7 @@ async fn v2_plugin_entries_flows_entities_diagnostics() {
     // Progress step: re-run by the hub until it creates the entry.
     let v = fm.start("acme_dev", "user", Map::new()).await.unwrap();
     fm.step(&v.flow_id, input(json!({"host": "h3"}))).await.unwrap();
-    let p = fm.step(&v.flow_id, StepInput { input: None, next_step_id: Some("wait".into()) }).await.unwrap();
+    let p = fm.step(&v.flow_id, StepInput { input: None, next_step_id: Some("wait".into()), back: false }).await.unwrap();
     assert!(matches!(&p.result, FlowResult::Progress { progress_action, .. } if progress_action == "pairing"), "{p:?}");
     let mut last = p;
     for _ in 0..100 {
@@ -265,7 +265,7 @@ async fn openweather_example_runs_on_sdk_v2() {
     assert_eq!(weather[0].state, "partlycloudy");
 
     let fm = FlowManager::new(crate::integrations::IntegrationManager::new(hub.clone()), mgr.clone());
-    let input = |v: Value| StepInput { input: Some(obj(v)), next_step_id: None };
+    let input = |v: Value| StepInput { input: Some(obj(v)), next_step_id: None, back: false };
     let v = fm.start("openweather", "user", Map::new()).await.unwrap();
     assert!(matches!(&v.result, FlowResult::Form { last_step: Some(true), .. }), "{v:?}");
     let bad = fm.step(&v.flow_id, input(json!({"name": "Cabin", "latitude": 123, "longitude": 10}))).await.unwrap();
@@ -439,7 +439,7 @@ async fn oauth2_plugin_signs_in_through_the_hub() {
     let im = crate::integrations::IntegrationManager::new(hub.clone());
     let fm = FlowManager::new(im.clone(), mgr.clone());
     assert_eq!(fm.capabilities("cloudy"), json!({"reauth": true, "reconfigure": false, "options": true}));
-    let input = |v: Value| StepInput { input: Some(obj(v)), next_step_id: None };
+    let input = |v: Value| StepInput { input: Some(obj(v)), next_step_id: None, back: false };
     let redirect = "http://127.0.0.1:8123/api/oauth2/callback".to_owned();
     let spec_of = |fm: &Arc<FlowManager>| {
         let fm = fm.clone();
@@ -574,7 +574,7 @@ async fn node_sdk_v2_plugin_runs_on_the_hub() {
     until("plugin running", || mgr.info("tank").is_some_and(|i| i.status == Status::Running), logs).await;
     let fm = FlowManager::new(crate::integrations::IntegrationManager::new(hub.clone()), mgr.clone());
     assert_eq!(fm.capabilities("tank"), json!({"reauth": true, "reconfigure": true, "options": false}));
-    let input = |v: Value| StepInput { input: Some(obj(v)), next_step_id: None };
+    let input = |v: Value| StepInput { input: Some(obj(v)), next_step_id: None, back: false };
 
     let v = fm.start("tank", "user", Map::new()).await.unwrap();
     let st = fm.step(&v.flow_id, input(json!({"key": "old"}))).await.unwrap().entry.unwrap_or_else(|| panic!("{}", logs()));

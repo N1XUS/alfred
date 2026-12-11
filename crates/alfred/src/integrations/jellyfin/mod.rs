@@ -23,6 +23,8 @@ mod tests;
 
 use super::media_source::{self, BrowseMedia, Provider, Resolved};
 use super::{Integration, Meta, SetupCtx};
+use crate::flows::{schema_with_defaults, sub_schema, FlowCtx, FlowResult};
+use crate::i18n::Msg;
 use crate::core::features::media_player as mf;
 use crate::core::registry::Device;
 use crate::core::{slugify, Attributes, Context, EntityOwner, Hub, ServiceCall, STATE_UNKNOWN};
@@ -211,6 +213,67 @@ pub fn pick_user(users: &Value, wanted: Option<&str>) -> Result<(String, String)
     };
     let id = found["Id"].as_str().ok_or_else(|| anyhow!("user without id"))?;
     Ok((id.to_owned(), found["Name"].as_str().unwrap_or("").to_owned()))
+}
+
+/// Why the setup flow could not talk to the server.
+enum Probe {
+    KeyRejected,
+    Failed(String),
+}
+
+/// `/System/Info` and `/Users` with `api_key` (setup flow).
+async fn probe(url: &str, api_key: &str) -> std::result::Result<(Value, Value), Probe> {
+    let http = shared::http_client(false);
+    let auth = auth_header(api_key, "alfred-setup");
+    let mut out = Vec::new();
+    for path in ["/System/Info", "/Users"] {
+        let r = http.get(format!("{url}{path}")).header("Authorization", &auth).header("Accept", "application/json").send().await.map_err(|e| Probe::Failed(shared::http_error(&e)))?;
+        match r.status().as_u16() {
+            401 | 403 => return Err(Probe::KeyRejected),
+            s if !(200..300).contains(&s) => return Err(Probe::Failed(format!("HTTP {s}"))),
+            _ => out.push(r.json::<Value>().await.map_err(|_| Probe::Failed("invalid JSON from Jellyfin".into()))?),
+        }
+    }
+    let users = out.pop().unwrap_or_default();
+    Ok((out.pop().unwrap_or_default(), users))
+}
+
+/// Setup flow, step `user`: server address and API key.
+fn server_form(ctx: &FlowCtx, values: &Map<String, Value>) -> FlowResult {
+    let schema = sub_schema(&Jellyfin.config_schema(), &["url".into(), "api_key".into(), "name".into()]);
+    let mut prefill = ctx.discovery.clone();
+    prefill.extend(values.iter().filter(|(k, _)| *k != "api_key").map(|(k, v)| (k.clone(), v.clone())));
+    prefill.retain(|k, _| k == "url" || k == "name");
+    FlowResult::form("user", schema_with_defaults(&schema, &prefill)).steps(2).with_title_msg(Msg::new("flows.step.server"))
+}
+
+/// Setup flow, step `account`: whose libraries to browse (servers with more than one user).
+fn account_form(ctx: &FlowCtx) -> FlowResult {
+    let users = ctx.context.get("users").and_then(Value::as_array).cloned().unwrap_or_default();
+    let ids: Vec<Value> = users.iter().map(|u| u["id"].clone()).collect();
+    let names: Vec<Value> = users.iter().map(|u| u["name"].clone()).collect();
+    let default = users.iter().find(|u| u["admin"] == true).or(users.first()).map(|u| u["id"].clone()).unwrap_or(Value::Null);
+    let schema = json!({ "type": "object", "required": ["user"], "properties": {
+        "user": { "type": "string", "title": "User", "enum": ids, "enumNames": names, "default": default } } });
+    FlowResult::form("account", schema)
+        .last_step()
+        .steps(2)
+        .with_title_msg(Msg::new("flows.jellyfin.pick_user"))
+        .with_msg(Msg::new("flows.jellyfin.pick_user_hint").p("server", ctx.ctx_str("server").unwrap_or_default()))
+}
+
+/// The entry from the flow's context (+ the picked user).
+fn jellyfin_entry(ctx: &FlowCtx, user: Option<String>) -> FlowResult {
+    let mut data = Map::new();
+    for k in ["url", "api_key", "name"] {
+        if let Some(v) = ctx.ctx_str(k) {
+            data.insert(k.into(), json!(v));
+        }
+    }
+    if let Some(u) = user {
+        data.insert("user".into(), json!(u));
+    }
+    FlowResult::create(ctx.ctx_str("name").or_else(|| ctx.ctx_str("server")).unwrap_or_else(|| "Jellyfin".into()), data)
 }
 
 impl Server {
@@ -573,6 +636,62 @@ impl Integration for Jellyfin {
     fn meta(&self) -> &Meta {
         &META
     }
+    fn config_flow(&self) -> bool {
+        true
+    }
+
+    async fn flow_step(&self, ctx: &mut FlowCtx, step_id: &str, input: Option<Map<String, Value>>) -> Result<FlowResult> {
+        match (step_id, input) {
+            ("user", None) => Ok(server_form(ctx, &Map::new())),
+            ("user", Some(input)) => {
+                let s = |k: &str| input.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned);
+                let Ok(url) = shared::clean_url(&s("url").unwrap_or_default()) else {
+                    return Ok(server_form(ctx, &input).with_error_msg("url", Msg::new("flows.jellyfin.url_invalid")));
+                };
+                let Some(api_key) = s("api_key") else {
+                    return Ok(server_form(ctx, &input).with_error_msg("api_key", Msg::new("flows.error.required").p("field", "api_key")));
+                };
+                if ctx.existing.iter().any(|e| e.options.get("url").and_then(Value::as_str).is_some_and(|u| u.trim_end_matches('/').eq_ignore_ascii_case(&url))) {
+                    return Ok(FlowResult::abort("already_configured").with_msg(Msg::new("flows.jellyfin.already_configured").p("url", url)));
+                }
+                let (info, users) = match probe(&url, &api_key).await {
+                    Ok(r) => r,
+                    Err(Probe::KeyRejected) => return Ok(server_form(ctx, &input).with_error_msg("api_key", Msg::new("flows.jellyfin.key_rejected"))),
+                    Err(Probe::Failed(e)) => return Ok(server_form(ctx, &input).with_error_msg("base", Msg::new("flows.jellyfin.unreachable").p("url", url).p("error", e))),
+                };
+                let list: Vec<Value> = users
+                    .as_array()
+                    .map(|a| a.iter().filter_map(|u| Some(json!({ "id": u["Id"].as_str()?, "name": u["Name"].as_str().unwrap_or("?"), "admin": u["Policy"]["IsAdministrator"].as_bool() == Some(true) }))).collect())
+                    .unwrap_or_default();
+                if list.is_empty() {
+                    return Ok(server_form(ctx, &input).with_error_msg("base", Msg::new("flows.jellyfin.no_users")));
+                }
+                ctx.context.insert("url".into(), json!(url));
+                ctx.context.insert("api_key".into(), json!(api_key));
+                ctx.context.insert("server".into(), json!(info["ServerName"].as_str().unwrap_or("Jellyfin")));
+                match s("name") {
+                    Some(n) => ctx.context.insert("name".into(), json!(n)),
+                    None => ctx.context.remove("name"),
+                };
+                if list.len() == 1 {
+                    return Ok(jellyfin_entry(ctx, list[0]["id"].as_str().map(str::to_owned)));
+                }
+                ctx.context.insert("users".into(), Value::Array(list));
+                Ok(account_form(ctx))
+            }
+            ("account", None) => Ok(account_form(ctx)),
+            ("account", Some(input)) => {
+                let picked = input.get("user").and_then(Value::as_str).unwrap_or_default();
+                let known = ctx.context.get("users").and_then(Value::as_array).is_some_and(|l| l.iter().any(|u| u["id"] == picked));
+                if !known {
+                    return Ok(account_form(ctx).with_error_msg("user", Msg::new("flows.jellyfin.pick_user_missing")));
+                }
+                Ok(jellyfin_entry(ctx, Some(picked.to_owned())))
+            }
+            (s, _) => bail!("unknown step '{s}'"),
+        }
+    }
+
     fn config_schema(&self) -> Value {
         json!({
             "type": "object",

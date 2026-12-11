@@ -324,7 +324,7 @@ Blueprint = { "domain": "automation"|"script", "path", "name", "description", "a
 |---|---|---|---|
 | POST | `/api/flows` | `{ "handler": domain, "source"?: "user"\|"discovery"\|"reauth"\|"reconfigure"\|"options", "prefill"?: {}, "entry_id"?, "redirect_uri"? }` | `FlowView` |
 | GET | `/api/flows/:flow_id` | – | `FlowView` (poll while `progress`; finished flows stay readable briefly) |
-| POST | `/api/flows/:flow_id` | `{ "input"?: {}, "next_step_id"? }` (menu pick = `next_step_id`) | `FlowView` |
+| POST | `/api/flows/:flow_id` | `{ "input"?: {}, "next_step_id"?, "back"?: true }` (menu pick = `next_step_id`; `back` = previous step again) | `FlowView` |
 | DELETE | `/api/flows/:flow_id` | – | `{ "aborted": bool }`; then 404 |
 | PUT | `/api/plugin_entries/:entry_id` | `{ "title"?, "options"?, "enabled"? }` (`********` keeps secrets) | `ConfigEntry` (reloaded) |
 | DELETE | `/api/plugin_entries/:entry_id` | – | `{}`; entities + devices removed |
@@ -334,9 +334,11 @@ Blueprint = { "domain": "automation"|"script", "path", "name", "description", "a
 | GET | `/api/diagnostics/config_entry/:entry_id` | – | admin; attachment `alfred-diagnostics-config_entry-<domain>-<id>-<date>.json`: entry bundle + `logs` (plugin entry: + `entry`, `devices`, `entities`, `hub_logs`); 404 unknown |
 | GET | `/api/diagnostics/device/:device_id` | – | admin; attachment `alfred-diagnostics-device-<id>-<date>.json`: device, area, config_entry summary, entities (state, attributes, `history_24h`), used_by, logbook_24h, logs; 404 unknown |
 
-- `FlowView` = `{ "flow_id","handler","source","type", …step fields, "entry"?: ConfigEntry }`; `type`: `form { step_id, schema, errors?, description?, placeholders?, last_step? }` · `menu { step_id, options:[{id,label}] }` · `progress { step_id, progress_action }` · `external { step_id, url }` · `create_entry { title, data }` (+ `entry` with `state`/`error`, secrets redacted) · `abort { reason, description? }`.
+- `FlowView` = `{ "flow_id","handler","source","step"?,"can_go_back"?,"type", …step fields, "entry"?: ConfigEntry }`; `type`: `form { step_id, schema, errors?, description?, placeholders?, last_step?, title?, total_steps? }` · `menu { step_id, options:[{id,label}], description?, title?, total_steps? }` · `progress { step_id, progress_action }` · `external { step_id, url }` · `create_entry { title, data }` (+ `entry` with `state`/`error`, secrets redacted) · `abort { reason, description? }`.
+- Multi-step: `step` = 1-based number of the step shown (flows in progress); `total_steps` (handler hint) → "Step 2 of 3"; `last_step` → submit label Add/Save instead of Next; `i18n.title` / `i18n.options.<id>` = hub keys of built-in step titles / menu labels. Context of earlier steps kept in the hub.
+- Back (`{"back": true}`, only when `can_go_back`): previous form / menu shown again, values entered there as `default`s (secrets empty), context rolled back; 4xx on the first step. No Back past `progress` / `external` / OAuth steps (side effects). Same form re-shown with `errors` keeps the values typed (non-secret) as `default`s.
 - Start aborts at once: `single_instance_allowed`, `use_oauth_connect` (OAuth2 integrations: use `/api/oauth2/*`), `plugin_not_ready`. Unknown handler → 404.
-- `config_flow: true` integrations (Hue: address → press link button → entry; SDK v2 plugins) should be added through flows; the others also accept a flow (one form from `config_schema`) besides `POST /api/integrations/:domain/entries`.
+- `config_flow: true` integrations (Hue: address → press link button → entry; Shelly: address → password only when the device has one; Jellyfin: server + API key → library user picked from the server's users; SDK v2 plugins) should be added through flows; the others also accept a flow (one form from `config_schema`) besides `POST /api/integrations/:domain/entries`.
 - Plugin status `incompatible` (+ `last_error`): API version / `min_hub` / built-in domain mismatch; never started.
 - Entry flows (`reauth` / `reconfigure` / `options`): need `entry_id` (handler taken from the entry); result merged into the entry's options, entry reloaded, same id / entities; 4xx when the domain has no such flow (`flows` caps in `/api/integrations`: `{ reauth, reconfigure, options }`).
 - Hub defaults: reauth = form of the schema's password fields, or OAuth sign-in again; options = form of declared option keys. Hue: reauth (link button), reconfigure (new bridge address).

@@ -1082,7 +1082,7 @@ mod tests {
         let hub = Hub::new(s, d.path().to_owned()).unwrap();
         let im = crate::integrations::IntegrationManager::new(hub.clone());
         let fm = FlowManager::new(im.clone(), crate::plugins::PluginManager::new(hub.clone()));
-        let input = |v: Value| StepInput { input: Some(obj(v)), next_step_id: None };
+        let input = |v: Value| StepInput { input: Some(obj(v)), next_step_id: None, back: false };
 
         let v = fm.start("hue", "discovery", obj(json!({"host": addr.to_string()}))).await.unwrap();
         let FlowResult::Form { step_id, schema, .. } = &v.result else { panic!("{v:?}") };
@@ -1121,7 +1121,7 @@ mod tests {
         let hub = Hub::new(s, d.path().to_owned()).unwrap();
         let im = crate::integrations::IntegrationManager::new(hub.clone());
         let fm = FlowManager::new(im.clone(), crate::plugins::PluginManager::new(hub.clone()));
-        let input = |v: Value| StepInput { input: Some(obj(v)), next_step_id: None };
+        let input = |v: Value| StepInput { input: Some(obj(v)), next_step_id: None, back: false };
         assert_eq!(fm.capabilities("hue"), json!({"reauth": true, "reconfigure": true, "options": false}));
 
         // The bridge does not know this key: setup waits for the user.

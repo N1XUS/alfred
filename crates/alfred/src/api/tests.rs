@@ -712,6 +712,59 @@ async fn setup_flows_api() {
     assert!(st.is_client_error());
 }
 
+/// Multi-step flow over the API (Shelly: address → password, Gen1 basic auth on a local mock):
+/// step numbers, Back with the values typed, field error kept on the same step, entry created.
+#[tokio::test]
+async fn multi_step_flow_over_the_api() {
+    use axum::http::HeaderMap;
+    use axum::routing::get;
+    let app = axum::Router::new()
+        .route("/shelly", get(|| async { axum::Json(json!({"type": "SHSW-1", "mac": "AABBCC00FF11", "auth": true, "fw": "1.14"})) }))
+        .route(
+            "/status",
+            get(|h: HeaderMap| async move {
+                // Basic admin:pw
+                if h.get("authorization").and_then(|v| v.to_str().ok()) == Some("Basic YWRtaW46cHc=") {
+                    (StatusCode::OK, axum::Json(json!({"relays": [{"ison": true}]})))
+                } else {
+                    (StatusCode::UNAUTHORIZED, axum::Json(json!({})))
+                }
+            }),
+        );
+    let host = crate::testkit::serve(app).await.to_string();
+    let t = setup();
+    let (st, v) = call(&t, "POST", "/api/flows", Some(&t.admin), Some(json!({"handler": "shelly"})), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!((v["step_id"].as_str(), v["step"].as_u64(), v.get("can_go_back")), (Some("user"), Some(1), None));
+    assert_eq!(v["i18n"]["title"], "flows.step.address");
+    let id = v["flow_id"].as_str().unwrap().to_owned();
+    let url = format!("/api/flows/{id}");
+    let (_, v) = call(&t, "POST", &url, Some(&t.admin), Some(json!({"input": {"host": host, "name": "Porch"}})), None).await;
+    assert_eq!((v["step_id"].as_str(), v["step"].as_u64(), v["can_go_back"].as_bool(), v["last_step"].as_bool()), (Some("credentials"), Some(2), Some(true), Some(true)), "{v}");
+    assert_eq!(v["schema"]["properties"]["username"]["default"], "admin", "Gen1 asks for a user name");
+    // Back: the address form again, with what was typed.
+    let (st, v) = call(&t, "POST", &url, Some(&t.admin), Some(json!({"back": true})), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!((v["step_id"].as_str(), v["step"].as_u64()), (Some("user"), Some(1)));
+    assert_eq!((v["schema"]["properties"]["host"]["default"].as_str(), v["schema"]["properties"]["name"]["default"].as_str()), (Some(host.as_str()), Some("Porch")));
+    let (st, _) = call(&t, "POST", &url, Some(&t.admin), Some(json!({"back": true})), None).await;
+    assert!(st.is_client_error(), "first step: nothing to go back to");
+    call(&t, "POST", &url, Some(&t.admin), Some(json!({"input": {"host": host, "name": "Porch"}})), None).await;
+    // Wrong password: same step, error on the field.
+    let (_, v) = call(&t, "POST", &url, Some(&t.admin), Some(json!({"input": {"username": "admin", "password": "nope"}})), None).await;
+    assert_eq!((v["step_id"].as_str(), v["step"].as_u64(), v["i18n"]["errors"]["password"].as_str()), (Some("credentials"), Some(2), Some("flows.shelly.auth_failed")), "{v}");
+    let (_, v) = call(&t, "POST", &url, Some(&t.admin), Some(json!({"input": {"username": "admin", "password": "pw"}})), None).await;
+    assert_eq!(v["type"], "create_entry", "{v}");
+    assert!(v.get("step").is_none());
+    assert_eq!((v["entry"]["title"].as_str(), v["entry"]["options"]["host"].as_str()), (Some("Porch"), Some(host.as_str())));
+    assert_ne!(v["entry"]["options"]["password"], "pw", "secrets redacted");
+    assert_eq!(v["entry"]["state"], "loaded", "{v}");
+    // The same device again: aborted.
+    let (_, v) = call(&t, "POST", "/api/flows", Some(&t.admin), Some(json!({"handler": "shelly"})), None).await;
+    let (_, v) = call(&t, "POST", &format!("/api/flows/{}", v["flow_id"].as_str().unwrap()), Some(&t.admin), Some(json!({"input": {"host": host}})), None).await;
+    assert_eq!((v["type"].as_str(), v["reason"].as_str()), (Some("abort"), Some("already_configured")));
+}
+
 #[tokio::test]
 async fn entry_diagnostics_are_redacted() {
     let t = setup();

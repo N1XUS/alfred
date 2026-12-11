@@ -274,3 +274,53 @@ async fn setup_errors_are_clear() {
     crate::api::redact_options(&mut o, Some(&schema));
     assert_ne!(o["api_key"], "secret");
 }
+
+/// Setup flow: server + API key (checked against the fake server), then the library user
+/// picked from the server's users; Back keeps the address but not the key.
+#[tokio::test]
+async fn setup_flow_checks_the_key_then_picks_a_user() {
+    use crate::flows::{FlowManager, FlowResult, StepInput};
+    let (url, _fake) = fake_server().await;
+    let (hub, _d) = new_hub();
+    let im = crate::integrations::IntegrationManager::new(hub.clone());
+    let fm = FlowManager::new(im.clone(), crate::plugins::PluginManager::new(hub.clone()));
+    let step = |v: Value| StepInput { input: Some(v.as_object().cloned().unwrap()), next_step_id: None, back: false };
+
+    let v = fm.start(DOMAIN, "user", Map::new()).await.unwrap();
+    let FlowResult::Form { step_id, schema, total_steps, .. } = &v.result else { panic!("{v:?}") };
+    assert_eq!((step_id.as_str(), *total_steps), ("user", Some(2)));
+    assert!(schema["properties"].get("user").is_none(), "the user is picked in step 2");
+    let bad = fm.step(&v.flow_id, step(json!({"url": "ftp://x", "api_key": "KEY"}))).await.unwrap();
+    assert!(matches!(&bad.result, FlowResult::Form { errors, .. } if errors.contains_key("url")), "{bad:?}");
+    let bad = fm.step(&v.flow_id, step(json!({"url": url, "api_key": "WRONG"}))).await.unwrap();
+    let FlowResult::Form { errors, schema, .. } = &bad.result else { panic!("{bad:?}") };
+    assert_eq!(errors["api_key"], "The server rejected this API key");
+    assert_eq!(schema["properties"]["url"]["default"], json!(url));
+    assert!(schema["properties"]["api_key"].get("default").is_none());
+
+    let acc = fm.step(&v.flow_id, step(json!({"url": url, "api_key": "KEY"}))).await.unwrap();
+    assert_eq!((acc.step, acc.can_go_back), (Some(2), true));
+    let FlowResult::Form { step_id, schema, last_step, description, .. } = &acc.result else { panic!("{acc:?}") };
+    assert_eq!((step_id.as_str(), *last_step), ("account", Some(true)));
+    let user = &schema["properties"]["user"];
+    assert_eq!((user["enum"].as_array().unwrap().len(), user["default"].as_str()), (2, Some("bbbb1111bbbb1111bbbb1111bbbb1111")), "the admin is the default");
+    assert_eq!(user["enumNames"], json!(["kids", "Admin"]));
+    assert!(description.as_deref().is_some_and(|d| d.starts_with("Connected to ")), "{description:?}");
+    let nobody = fm.step(&v.flow_id, step(json!({"user": "ghost"}))).await.unwrap();
+    assert!(matches!(&nobody.result, FlowResult::Form { errors, .. } if errors.contains_key("user")), "{nobody:?}");
+
+    let back = fm.step(&v.flow_id, StepInput { input: None, next_step_id: None, back: true }).await.unwrap();
+    let FlowResult::Form { step_id, schema, .. } = &back.result else { panic!("{back:?}") };
+    assert_eq!((step_id.as_str(), &schema["properties"]["url"]["default"]), ("user", &json!(url)));
+    assert!(schema["properties"]["api_key"].get("default").is_none(), "the key is typed again");
+    fm.step(&v.flow_id, step(json!({"url": url, "api_key": "KEY", "name": "Media Box"}))).await.unwrap();
+    let done = fm.step(&v.flow_id, step(json!({"user": "aaaa0000aaaa0000aaaa0000aaaa0000"}))).await.unwrap();
+    let e = done.entry.expect("entry").entry;
+    assert_eq!((e.title.as_str(), e.options["user"].as_str(), e.options["url"].as_str()), ("Media Box", Some("aaaa0000aaaa0000aaaa0000aaaa0000"), Some(url.as_str())));
+    assert_eq!(im.entry_status(&im.entry(&e.entry_id).unwrap()).state, "loaded");
+
+    // The same server again: aborted before contacting it.
+    let again = fm.start(DOMAIN, "user", Map::new()).await.unwrap();
+    let dup = fm.step(&again.flow_id, step(json!({"url": format!("{url}/"), "api_key": "KEY"}))).await.unwrap();
+    assert!(matches!(&dup.result, FlowResult::Abort { reason, .. } if reason == "already_configured"), "{dup:?}");
+}
