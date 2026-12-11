@@ -143,6 +143,15 @@ export function wallDay(value: string | number, tz: string | undefined): string 
   return wallClock(value, tz).slice(0, 10);
 }
 
+/** In progress at `now`: a date-only event by house day (end date exclusive), a timed one by instant. */
+export function inProgress(start: string, end: string, now: number, tz: string | undefined): boolean {
+  if (isDateOnly(start)) {
+    const today = wallDay(now, tz);
+    return start <= today && today < end;
+  }
+  return Date.parse(start) <= now && Date.parse(end) > now;
+}
+
 // ------------------------------------------------------------------ colours
 
 /** Automatic calendar colours (distinct hues, readable on light and dark surfaces). */

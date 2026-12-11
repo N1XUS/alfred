@@ -6,6 +6,7 @@ import type { CalendarInfo } from "../api/types.ts";
 import { setTimeZoneSource } from "./format.ts";
 import { locale, setCatalog } from "./i18n.ts";
 import {
+  inProgress,
   addDays,
   addMonths,
   agendaGroups,
@@ -214,5 +215,20 @@ describe("event form", () => {
     assert.deepEqual(parseHidden('["calendar.a", 3]'), ["calendar.a"]);
     assert.deepEqual(parseHidden("{"), []);
     assert.deepEqual(parseHidden(null), []);
+  });
+});
+
+describe("inProgress", () => {
+  it("all-day events follow the house day, not the browser's midnight", () => {
+    // 23:30 on 1 Mar in Los Angeles is already 2 Mar in UTC.
+    const now = Date.parse("2026-03-02T07:30:00Z");
+    assert.equal(inProgress("2026-03-01", "2026-03-02", now, "America/Los_Angeles"), true);
+    assert.equal(inProgress("2026-03-02", "2026-03-03", now, "America/Los_Angeles"), false);
+    assert.equal(inProgress("2026-03-02", "2026-03-03", now, "Europe/Kyiv"), true);
+  });
+  it("timed events compare instants", () => {
+    const now = Date.parse("2026-03-02T10:00:00Z");
+    assert.equal(inProgress("2026-03-02T09:00:00Z", "2026-03-02T11:00:00Z", now, "UTC"), true);
+    assert.equal(inProgress("2026-03-02T10:00:00Z", "2026-03-02T10:00:00Z", now, "UTC"), false);
   });
 });

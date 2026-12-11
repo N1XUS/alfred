@@ -5,7 +5,8 @@ import { computed, signal } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
 import { api } from "../../api/client.ts";
 import { entity } from "../../api/ws.ts";
-import { dayLabel, houseDay, timeOnly } from "../../lib/format.ts";
+import { dayLabel, houseDay, houseTimeZone, timeOnly } from "../../lib/format.ts";
+import { inProgress } from "../../lib/calendar.ts";
 import { EntityTitle, WidgetFrame } from "../parts.tsx";
 import type { WidgetProps } from "../types.ts";
 import { t } from "../../lib/i18n.ts";
@@ -20,8 +21,6 @@ interface CalendarEvent {
 }
 
 const isDate = (s: string) => s.length === 10;
-/** Local Date of a wire value (dates are local midnight). */
-const toDate = (s: string) => (isDate(s) ? new Date(`${s}T00:00:00`) : new Date(s));
 /** `YYYY-MM-DD` the event belongs to: all-day dates as given, timed events in the house time zone. */
 const dayOf = (s: string) => (isDate(s) ? s : houseDay(s));
 
@@ -55,10 +54,7 @@ export function Agenda(props: { entityId: string; preview?: boolean; maxHeight?:
     }
     return out;
   });
-  const live = (ev: CalendarEvent) => {
-    const now = new Date();
-    return toDate(ev.start) <= now && toDate(ev.end) > now;
-  };
+  const live = (ev: CalendarEvent) => inProgress(ev.start, ev.end, Date.now(), houseTimeZone());
   return (
     <div class={["min-h-0 flex-1 overflow-y-auto", props.maxHeight]}>
       {() =>
