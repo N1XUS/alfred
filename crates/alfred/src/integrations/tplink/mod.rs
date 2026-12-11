@@ -1,9 +1,11 @@
-//! TP-Link Kasa / Tapo plugs, power strips, bulbs, light strips and dimmers
-//! over the local network (python-kasa / HA `tplink` equivalent).
+//! TP-Link Kasa / Tapo plugs, power strips, bulbs, light strips, dimmers
+//! and Tapo hubs with their sub-GHz children (`hub.rs`) over the local
+//! network (python-kasa / HA `tplink` equivalent).
 //!
 //! Transports (see `protocol.rs`): legacy Kasa XOR on TCP 9999, KLAP v1/v2
 //! and Tapo AES securePassthrough over HTTP. Payloads: Kasa IOT JSON or
-//! Tapo SMART JSON (`device.rs`). Polled every `scan_interval` s (10).
+//! Tapo SMART JSON (`device.rs`). Polled every `scan_interval` s (10; hubs 5,
+//! button trigger logs every 1.5 s while a button is paired).
 //!
 //! Options: `host` (IP, or `ip:port` = HTTP port for KLAP/AES — then XOR is
 //! skipped in auto mode unless `port` is set), `port` (XOR TCP port, 9999),
@@ -12,6 +14,7 @@
 //! `scan_interval`.
 
 mod device;
+mod hub;
 mod protocol;
 mod rsa;
 #[cfg(test)]
@@ -24,7 +27,7 @@ use crate::core::registry::Device;
 use crate::core::{EntityOwner, Hub, ServiceCall};
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
-use device::{Family, Info, Target};
+use device::{Family, Info, Reading, Target};
 use parking_lot::Mutex;
 use protocol::{Proto, Transport};
 use serde_json::{json, Value};
@@ -33,29 +36,125 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+/// Button (S200B / S200D) trigger-log poll interval.
+const BUTTON_POLL: Duration = Duration::from_millis(1500);
+
 struct Dev {
     t: Transport,
     family: Family,
     name: String,
+    entry_id: String,
+    /// Normalised MAC (unique-id base).
+    mac: String,
+    /// Registry id of the device itself (hub children point at it via `via_device`).
+    device_id: String,
     info: Mutex<Option<Info>>,
     /// reading key → entity id.
     keys: Mutex<HashMap<String, String>>,
     /// entity id → command target.
     targets: Mutex<HashMap<String, Target>>,
+    /// Entities registered after setup (hub children paired later).
+    dynamic: Mutex<Vec<String>>,
+    /// Hub child id → firmware last written to the registry.
+    child_fw: Mutex<HashMap<String, Option<String>>>,
+    /// Button child id → last trigger-log id seen.
+    button_pos: Mutex<HashMap<String, Option<i64>>>,
     avail: Availability,
 }
 
 impl Dev {
     fn publish(&self, hub: &Arc<Hub>, info: &Info) {
         let keys = self.keys.lock().clone();
-        for r in device::readings(info, &self.name) {
-            if let Some(id) = keys.get(&r.key) {
-                set_keep_name(hub, id, &r.state, r.attrs, &r.name);
+        let rs = device::readings(info, &self.name);
+        for r in &rs {
+            let Some(id) = keys.get(&r.key) else { continue };
+            if r.domain == "event" && r.state != crate::core::STATE_UNAVAILABLE {
+                // Event state = last event's time: only (re)set when it has none yet.
+                let cur = hub.states.get(id);
+                if cur.as_ref().is_some_and(|s| s.state != crate::core::STATE_UNAVAILABLE) {
+                    continue;
+                }
+            }
+            let (mut state, mut attrs) = (r.state.clone(), r.attrs.clone());
+            if r.domain == "update" {
+                crate::core::firmware::apply_skip(hub, id, &mut state, &mut attrs);
+            }
+            set_keep_name(hub, id, &state, attrs, &r.name);
+        }
+        if info.hub.is_some() {
+            // Children no longer paired to the hub: unavailable (kept in the registry).
+            let gone: Vec<String> = keys.iter().filter(|(k, _)| k.starts_with("hc_") && !rs.iter().any(|r| &r.key == *k)).map(|(_, id)| id.clone()).collect();
+            wifi_common::mark_unavailable(hub, &gone);
+        }
+    }
+
+    /// Registry device a reading belongs to (the device itself, or a hub child).
+    fn device_for(&self, info: &Info, r: &Reading, own: &Device) -> Device {
+        let Some(cid) = &r.child else { return own.clone() };
+        let c = info.hub.as_ref().and_then(|h| h.children.iter().find(|c| c["device_id"].as_str() == Some(cid)));
+        let c = c.cloned().unwrap_or(Value::Null);
+        let model = c["model"].as_str().unwrap_or("Tapo").to_owned();
+        Device {
+            id: format!("tplink_{}", crate::core::slugify(cid)),
+            name: hub::child_name(&c),
+            manufacturer: Some("TP-Link".into()),
+            model: Some(match c["hw_ver"].as_str() {
+                Some(hw) if !hw.is_empty() => format!("{model} (hw {hw})"),
+                _ => model,
+            }),
+            sw_version: hub::child_fw(&c),
+            identifiers: vec![cid.clone()],
+            via_device: Some(self.device_id.clone()),
+            ..Default::default()
+        }
+    }
+
+    /// Register one reading's entity (idempotent: re-attaches by unique id).
+    fn register(self: &Arc<Self>, hub: &Arc<Hub>, info: &Info, r: &Reading, own: &Device) -> String {
+        let uid = if r.key == "main" { self.mac.clone() } else { format!("{}_{}", self.mac, r.key) };
+        let device = self.device_for(info, r, own);
+        if let Some(cid) = &r.child {
+            self.child_fw.lock().insert(cid.clone(), device.sw_version.clone());
+        }
+        let dev_id = hub.registry.upsert_device(Device { platform: "tplink".into(), ..device }).id;
+        let owner: Option<Arc<dyn EntityOwner>> = r.target.is_some().then(|| Arc::new(Owner(self.clone())) as Arc<dyn EntityOwner>);
+        let id = hub.register_entity("tplink", Some(&format!("{}:{uid}", self.entry_id)), r.domain, &r.name, Some(dev_id), None, owner);
+        if let Some(t) = &r.target {
+            self.targets.lock().insert(id.clone(), t.clone());
+        }
+        self.keys.lock().insert(r.key.clone(), id.clone());
+        id
+    }
+
+    /// Register entities of hub children paired since setup; keep child firmware current.
+    fn sync_children(self: &Arc<Self>, hub: &Arc<Hub>, info: &Info) {
+        let Some(h) = &info.hub else { return };
+        let own = hub.registry.device(&self.device_id).unwrap_or_default();
+        let new: Vec<Reading> = {
+            let keys = self.keys.lock();
+            device::readings(info, &self.name).into_iter().filter(|r| !keys.contains_key(&r.key)).collect()
+        };
+        for r in new {
+            tracing::info!("tplink {}: new hub child entity {}", self.t.addr, r.name);
+            let id = self.register(hub, info, &r, &own);
+            self.dynamic.lock().push(id);
+        }
+        for c in &h.children {
+            let (cid, fw) = (hub::child_id(c), hub::child_fw(c));
+            let mut seen = self.child_fw.lock();
+            if seen.get(&cid).is_some_and(|old| *old != fw) && fw.is_some() {
+                hub.registry.update_device(&format!("tplink_{}", crate::core::slugify(&cid)), |d| d.sw_version = fw.clone());
+                seen.insert(cid, fw);
+            }
+        }
+        if let Some(fw) = &info.fw {
+            if own.sw_version.as_ref() != Some(fw) {
+                hub.registry.update_device(&self.device_id, |d| d.sw_version = Some(fw.clone()));
             }
         }
     }
 
-    async fn refresh(&self, hub: &Arc<Hub>) -> Result<()> {
+    async fn refresh(self: &Arc<Self>, hub: &Arc<Hub>) -> Result<()> {
         let prev = self.info.lock().clone();
         match device::fetch(&self.t, self.family, prev.as_ref()).await {
             Ok(mut info) => {
@@ -64,6 +163,7 @@ impl Dev {
                     info.has_emeter |= p.has_emeter;
                 }
                 self.avail.ok();
+                self.sync_children(hub, &info);
                 self.publish(hub, &info);
                 *self.info.lock() = Some(info);
                 Ok(())
@@ -75,9 +175,87 @@ impl Dev {
             }
         }
     }
+
+    /// Poll every online button child's trigger log; fire `event` entities for new presses.
+    async fn poll_buttons(&self, hub: &Arc<Hub>) {
+        let buttons: Vec<String> = {
+            let info = self.info.lock();
+            let Some(h) = info.as_ref().and_then(|i| i.hub.as_ref()) else { return };
+            h.children.iter().filter(|c| hub::kind(c) == hub::Kind::Button && hub::child_online(c)).map(hub::child_id).collect()
+        };
+        for cid in buttons {
+            let logs = match self.t.query(&hub::trigger_logs_req(&cid)).await.and_then(|r| hub::parse_trigger_logs(&r)) {
+                Ok(l) => l,
+                Err(e) => {
+                    tracing::debug!("tplink {}: trigger logs of {cid}: {e:#}", self.t.addr);
+                    continue;
+                }
+            };
+            let last = self.button_pos.lock().get(&cid).copied().flatten();
+            let (new, pos) = hub::new_events(last, logs);
+            self.button_pos.lock().insert(cid.clone(), pos);
+            let Some(id) = self.keys.lock().get(&format!("{}button", hub::child_prefix(&cid))).cloned() else { continue };
+            for ev in new {
+                fire_event(hub, &id, &ev);
+            }
+        }
+    }
+}
+
+/// Set an `event` entity to a new event (state = event time, strictly increasing).
+fn fire_event(hub: &Arc<Hub>, id: &str, ev: &hub::ButtonEvent) {
+    let cur = hub.states.get(id);
+    let mut at = chrono::Utc::now();
+    if let Some(prev) = cur.as_ref().and_then(|s| chrono::DateTime::parse_from_rfc3339(&s.state).ok()) {
+        let floor = prev.with_timezone(&chrono::Utc) + chrono::Duration::milliseconds(1);
+        at = at.max(floor);
+    }
+    let mut attrs = cur.map(|s| s.attributes).unwrap_or_default();
+    attrs.insert("event_type".into(), json!(ev.event_type));
+    attrs.insert("event_types".into(), json!(hub::BUTTON_EVENTS));
+    attrs.insert("device_class".into(), json!("button"));
+    match ev.rotate_deg {
+        Some(d) => attrs.insert("rotate_deg".into(), json!(d)),
+        None => attrs.remove("rotate_deg"),
+    };
+    hub.set_state(id, &at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true), attrs, crate::core::Context::new());
+}
+
+/// Dropped with the entry's tasks: entities added after setup go unavailable
+/// and lose their owner (setup-time ones are handled by the entry manager).
+struct DynGuard(Arc<Hub>, Arc<Dev>);
+
+impl Drop for DynGuard {
+    fn drop(&mut self) {
+        let ids = self.1.dynamic.lock().clone();
+        for id in &ids {
+            self.0.services.remove_owner(id);
+        }
+        wifi_common::mark_unavailable(&self.0, &ids);
+    }
 }
 
 struct Owner(Arc<Dev>);
+
+impl Owner {
+    /// `update.*` on the hub firmware entity.
+    async fn firmware(&self, hub: &Arc<Hub>, id: &str, call: &ServiceCall) -> Result<()> {
+        if crate::core::firmware::skip(hub, id, &call.service, &call.context)? {
+            return Ok(());
+        }
+        if call.service != "install" {
+            bail!("update.{} is not supported by TP-Link hubs", call.service);
+        }
+        crate::core::firmware::check_install(hub, id, &call.data)?;
+        let dev = &self.0;
+        hub::smart_check(&dev.t.query(&device::smart_req("fw_download", Value::Null)).await?)?;
+        if let Some(h) = dev.info.lock().as_mut().and_then(|i| i.hub.as_mut()) {
+            h.fw.installing_since = Some(std::time::Instant::now());
+        }
+        crate::core::firmware::mark_installing(hub, id, &call.context);
+        Ok(())
+    }
+}
 
 #[async_trait]
 impl EntityOwner for Owner {
@@ -88,16 +266,16 @@ impl EntityOwner for Owner {
         let dev = &self.0;
         for id in &call.entity_ids {
             let Some(target) = dev.targets.lock().get(id).cloned() else { continue };
+            if target == Target::Firmware {
+                self.firmware(&hub, id, &call).await?;
+                continue;
+            }
             let Some(mut info) = dev.info.lock().clone() else { bail!("{}: no state yet", dev.name) };
             let req = device::command(&mut info, &target, &call.service, &call.data)?;
             let resp = dev.t.query(&req).await?;
             match dev.family {
                 Family::Iot => device::iot_check(&resp)?,
-                Family::Smart => {
-                    if let Some(c) = resp["error_code"].as_i64().filter(|c| *c != 0) {
-                        bail!("{}: device error {c}", dev.name);
-                    }
-                }
+                Family::Smart => hub::smart_check(&resp).map_err(|e| anyhow!("{}: {e:#}", dev.name))?,
             }
             dev.publish(&hub, &info);
             *dev.info.lock() = Some(info);
@@ -109,7 +287,7 @@ impl EntityOwner for Owner {
 
 pub struct Tplink;
 
-const META: Meta = Meta::new("tplink", "TP-Link Kasa / Tapo", "TP-Link Kasa and Tapo plugs, power strips, bulbs, light strips and dimmers over the local network (no cloud)").scan();
+const META: Meta = Meta::new("tplink", "TP-Link Kasa / Tapo", "TP-Link Kasa and Tapo plugs, power strips, bulbs, light strips, dimmers and Tapo hubs (sensors, buttons, radiator valves) over the local network (no cloud)").scan();
 
 #[async_trait]
 impl Integration for Tplink {
@@ -127,7 +305,7 @@ impl Integration for Tplink {
                 "protocol": {"type": "string", "title": "Protocol", "enum": ["auto", "xor", "klap", "aes"], "default": "auto"},
                 "name": {"type": "string", "title": "Device name (default: from the device)"},
                 "port": {"type": "integer", "title": "Legacy Kasa TCP port", "default": 9999},
-                "scan_interval": {"type": "number", "title": "Poll interval (seconds)", "default": 10, "minimum": 0.1}
+                "scan_interval": {"type": "number", "title": "Poll interval (seconds)", "minimum": 0.1}
             }
         })
     }
@@ -173,22 +351,35 @@ impl Integration for Tplink {
             identifiers: vec![mac.clone()],
             ..Default::default()
         };
-        let interval = ctx.opt_secs("scan_interval", 10.0, 0.1, 86_400.0);
-        let dev = Arc::new(Dev { t, family, name: name.clone(), info: Mutex::new(None), keys: Default::default(), targets: Default::default(), avail: Availability::new(format!("tplink {host}")) });
-        let owner: Arc<dyn EntityOwner> = Arc::new(Owner(dev.clone()));
+        let is_hub = info.hub.is_some();
+        let interval = ctx.opt_secs("scan_interval", if is_hub { 5.0 } else { 10.0 }, 0.1, 86_400.0);
+        let device_id = device.id.clone();
+        let dev = Arc::new(Dev {
+            t,
+            family,
+            name: name.clone(),
+            entry_id: ctx.entry.entry_id.clone(),
+            mac: mac.clone(),
+            device_id,
+            info: Mutex::new(None),
+            keys: Default::default(),
+            targets: Default::default(),
+            dynamic: Default::default(),
+            child_fw: Default::default(),
+            button_pos: Default::default(),
+            avail: Availability::new(format!("tplink {host}")),
+        });
         for r in device::readings(&info, &name) {
-            let uid = if r.key == "main" { mac.clone() } else { format!("{mac}_{}", r.key) };
-            let id = ctx.add_entity(&uid, r.domain, &r.name, Some(device.clone()), None, r.target.is_some().then(|| owner.clone()));
-            if let Some(t) = r.target {
-                dev.targets.lock().insert(id.clone(), t);
-            }
-            dev.keys.lock().insert(r.key, id);
+            let id = dev.register(&ctx.hub, &info, &r, &device);
+            ctx.track_entity(&id);
         }
         dev.publish(&ctx.hub, &info);
         tracing::info!("tplink {host}: {} {} over {} ({:?}), {} entities", info.model, name, dev.t.proto.as_str(), family, dev.keys.lock().len());
         *dev.info.lock() = Some(info);
         let hub = ctx.hub.clone();
+        let (d2, h2) = (dev.clone(), hub.clone());
         ctx.spawn(async move {
+            let _guard = DynGuard(hub.clone(), dev.clone());
             let mut backoff = Backoff::default();
             loop {
                 let delay = if dev.avail.is_failing() { backoff.next_delay().max(interval) } else { interval };
@@ -198,6 +389,19 @@ impl Integration for Tplink {
                 }
             }
         });
+        if is_hub {
+            // Buttons: trigger logs on a short interval (only queried while a button is paired).
+            let every = interval.min(BUTTON_POLL);
+            ctx.spawn(async move {
+                d2.poll_buttons(&h2).await; // remember the log positions (fires nothing)
+                loop {
+                    tokio::time::sleep(every).await;
+                    if !d2.avail.is_failing() {
+                        d2.poll_buttons(&h2).await;
+                    }
+                }
+            });
+        }
         Ok(())
     }
 }

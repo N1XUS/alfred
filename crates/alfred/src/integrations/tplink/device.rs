@@ -61,6 +61,8 @@ pub struct Info {
     pub has_emeter: bool,
     pub emeter: Option<Emeter>,
     pub children: Vec<Child>,
+    /// Some for Tapo hubs (H100 / H200 / H500): siren, firmware, sub-GHz children.
+    pub hub: Option<super::hub::HubInfo>,
 }
 
 fn s(v: &Value, k: &str) -> Option<String> {
@@ -157,6 +159,7 @@ pub fn parse_iot(sys: &Value) -> Info {
         has_emeter: s(sys, "feature").is_some_and(|f| f.contains("ENE")),
         emeter: None,
         children,
+        hub: None,
         model,
         mac,
     }
@@ -220,6 +223,7 @@ pub fn parse_smart(i: &Value) -> Info {
         has_emeter: false,
         emeter: None,
         children: vec![],
+        hub: super::hub::is_hub(i).then(Default::default),
         model,
     }
 }
@@ -297,7 +301,13 @@ pub async fn fetch(t: &Transport, family: Family, prev: Option<&Info>) -> Result
             Ok(info)
         }
         Family::Smart => {
+            if prev.is_some_and(|p| p.hub.is_some()) {
+                return super::hub::fetch(t, prev).await;
+            }
             let mut info = parse_smart(&smart(t, "get_device_info", Value::Null).await?);
+            if info.hub.is_some() {
+                return super::hub::fetch(t, None).await;
+            }
             let probe = prev.is_none();
             if probe || prev.is_some_and(|p| p.has_emeter) {
                 match smart(t, "get_energy_usage", Value::Null).await {
@@ -330,10 +340,20 @@ pub enum Target {
     Main,
     Led,
     Child(String),
+    /// Hub siren (`play_alarm` / `stop_alarm`).
+    Siren,
+    /// Hub firmware `update` entity.
+    Firmware,
+    /// A hub's sub-GHz child (device id).
+    HubChild(String, super::hub::ChildCmd),
 }
 
 /// Build the request for a service call, and apply it optimistically to `info`.
 pub fn command(info: &mut Info, target: &Target, service: &str, data: &Map<String, Value>) -> Result<Value> {
+    if matches!(target, Target::Siren | Target::HubChild(..)) {
+        let h = info.hub.as_mut().ok_or_else(|| anyhow::anyhow!("not a hub"))?;
+        return super::hub::command(h, target, service, data);
+    }
     let on = match service {
         "turn_on" => true,
         "turn_off" => false,
@@ -341,6 +361,7 @@ pub fn command(info: &mut Info, target: &Target, service: &str, data: &Map<Strin
     };
     let iot = info.family == Family::Iot;
     match target {
+        Target::Siren | Target::HubChild(..) | Target::Firmware => bail!("not supported"),
         Target::Led => {
             if !iot {
                 bail!("LED control is not supported on this device");
@@ -425,6 +446,8 @@ pub struct Reading {
     pub state: String,
     pub attrs: Attributes,
     pub target: Option<Target>,
+    /// Hub child device id this entity belongs to (None = the device itself).
+    pub child: Option<String>,
 }
 
 fn onoff(b: bool) -> String {
@@ -435,32 +458,35 @@ fn energy_readings(out: &mut Vec<Reading>, prefix: &str, name: &str, e: &Emeter)
     let items = [("power", "Current consumption", e.power, "power", 1), ("today", "Today's consumption", e.today, "energy", 3), ("total", "Total consumption", e.total, "energy", 3), ("voltage", "Voltage", e.voltage, "voltage", 1), ("current", "Current", e.current, "current", 2)];
     for (key, label, v, kind, digits) in items {
         if let Some(v) = v {
-            out.push(Reading { key: format!("{prefix}{key}"), domain: "sensor", name: format!("{name} {label}"), state: num_str(v, digits), attrs: sensor_attrs(kind), target: None });
+            out.push(Reading { key: format!("{prefix}{key}"), domain: "sensor", name: format!("{name} {label}"), state: num_str(v, digits), attrs: sensor_attrs(kind), target: None, child: None });
         }
     }
 }
 
 pub fn readings(info: &Info, dev_name: &str) -> Vec<Reading> {
+    if let Some(h) = &info.hub {
+        return super::hub::readings(info, h, dev_name);
+    }
     let mut out = vec![];
     if info.children.is_empty() {
         let (domain, attrs) = match &info.caps {
             Some(c) => ("light", light_attrs(c, &LightState { on: info.on, ..info.light.clone() })),
             None => ("switch", Attributes::new()),
         };
-        out.push(Reading { key: "main".into(), domain, name: dev_name.into(), state: onoff(info.on), attrs, target: Some(Target::Main) });
+        out.push(Reading { key: "main".into(), domain, name: dev_name.into(), state: onoff(info.on), attrs, target: Some(Target::Main), child: None });
     }
     if let Some(led) = info.led {
         let mut a = Attributes::new();
         a.insert("entity_category".into(), json!("config"));
         a.insert("icon".into(), json!("mdi:led-outline"));
-        out.push(Reading { key: "led".into(), domain: "switch", name: format!("{dev_name} LED"), state: onoff(led), attrs: a, target: Some(Target::Led) });
+        out.push(Reading { key: "led".into(), domain: "switch", name: format!("{dev_name} LED"), state: onoff(led), attrs: a, target: Some(Target::Led), child: None });
     }
     if let Some(e) = &info.emeter {
         energy_readings(&mut out, "", dev_name, e);
     }
     for c in &info.children {
         let key = format!("child_{}", c.suffix);
-        out.push(Reading { key: key.clone(), domain: "switch", name: c.name.clone(), state: onoff(c.on), attrs: Attributes::new(), target: Some(Target::Child(c.id.clone())) });
+        out.push(Reading { key: key.clone(), domain: "switch", name: c.name.clone(), state: onoff(c.on), attrs: Attributes::new(), target: Some(Target::Child(c.id.clone())), child: None });
         if let Some(e) = &c.emeter {
             energy_readings(&mut out, &format!("{key}_"), &c.name, e);
         }
