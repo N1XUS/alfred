@@ -207,7 +207,10 @@ pub fn suggest_mapping(hub: &Hub, area: Option<&str>) -> Value {
         let domain = st.domain().to_owned();
         match domain.as_str() {
             "climate" => {
-                let kind = if lname.contains("floor") || lname.contains("mat") { "floor_thermostat" } else if lname.contains("trv") || lname.contains("valve") || lname.contains("radiator") || st.attributes.contains_key("pi_heating_demand") || st.attributes.contains_key("valve_position") { "trv" } else if lname.contains("boiler") { "boiler" } else { "thermostat" };
+                // Device model too: TRVs are often named after the room (e.g. Tapo KE100 "Bedroom").
+                let model = reg.as_ref().and_then(|r| r.device_id.clone()).and_then(|d| hub.registry.device(&d)).and_then(|d| d.model).unwrap_or_default().to_lowercase();
+                let trv_model = ["ke100", "trv", "radiator", "thermostatic"].iter().any(|k| model.contains(k));
+                let kind = if lname.contains("floor") || lname.contains("mat") { "floor_thermostat" } else if trv_model || lname.contains("trv") || lname.contains("valve") || lname.contains("radiator") || st.attributes.contains_key("pi_heating_demand") || st.attributes.contains_key("valve_position") { "trv" } else if lname.contains("boiler") { "boiler" } else { "thermostat" };
                 push(kind, item);
             }
             "switch" | "input_boolean" if lname.contains("mix") && (lname.contains("open") || lname.contains("close")) => push("mixing_valve_relay", item),

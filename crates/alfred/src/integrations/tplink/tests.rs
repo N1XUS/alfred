@@ -371,6 +371,8 @@ struct KlapDev {
     session: Option<KlapSession>,
     bulb: Value,
     log: Vec<Value>,
+    /// Some = act as a Tapo H100 hub (see `hub_reply`).
+    hub: Option<Value>,
 }
 
 type Klap = Arc<Mutex<KlapDev>>;
@@ -405,6 +407,12 @@ async fn klap_req(AxState(st): AxState<Klap>, Query(q): Query<HashMap<String, St
     }
     let req: Value = serde_json::from_slice(&s.decrypt(&body).map_err(|_| StatusCode::BAD_REQUEST)?).unwrap();
     d.log.push(req.clone());
+    if let Some(mut hub) = d.hub.take() {
+        let resp = hub_reply(&mut hub, &req);
+        d.hub = Some(hub);
+        s.seq = seq - 1;
+        return Ok(s.encrypt(resp.to_string().as_bytes()).0);
+    }
     let resp = match req["method"].as_str().unwrap_or("") {
         "get_device_info" => json!({"error_code": 0, "result": d.bulb}),
         "set_device_info" => {
@@ -549,4 +557,364 @@ async fn scan_finds_local_fakes() {
     assert_eq!(b.len(), 1);
     assert_eq!((b[0].options["host"].as_str(), b[0].options["protocol"].as_str(), b[0].model.as_deref()), (Some("127.0.0.1:8080"), Some("klap"), Some("P110(EU)")));
     assert_eq!(b[0].options["mac"], "5c:a6:e6:00:11:22");
+}
+
+// ---------------------------------------------------------------- Tapo hub (H100) + children
+
+fn nick(n: &str) -> Value {
+    json!(b64(n.as_bytes()))
+}
+
+fn h100() -> Value {
+    json!({"device_id": "HUB0", "fw_ver": "1.5.5 Build 240105 Rel.192438", "hw_ver": "1.0", "type": "SMART.TAPOHUB", "model": "H100", "mac": "3C-52-A1-00-11-22",
+        "nickname": nick("Hall hub"), "in_alarm": false, "in_alarm_source": "", "rssi": -40, "signal_level": 3, "ip": "127.0.0.1"})
+}
+
+fn child(id: &str, model: &str, name: &str, extra: Value) -> Value {
+    let mut c = json!({"device_id": id, "model": model, "nickname": nick(name), "fw_ver": "1.12.0 Build 230512 Rel.103011", "hw_ver": "1.0", "status": "online",
+        "at_low_battery": false, "rssi": -60, "signal_level": 2, "type": "SMART.TAPOSENSOR", "parent_device_id": "HUB0"});
+    for (k, v) in extra.as_object().unwrap() {
+        c[k] = v.clone();
+    }
+    c
+}
+
+fn hub_children() -> Vec<Value> {
+    vec![
+        child("C100", "T100", "Hall motion", json!({"detected": false})),
+        child("C110", "T110", "Front door", json!({"open": false})),
+        child("C300", "T300", "Kitchen leak", json!({"in_alarm": false, "water_leak_status": "normal"})),
+        child("C315", "T315", "Bedroom climate", json!({"current_temp": 21.4, "current_humidity": 48, "temp_unit": "celsius"})),
+        child("C200", "S200B", "Desk button", json!({})),
+        child("CE10", "KE100", "Living radiator", json!({"type": "SMART.KASAENERGY", "target_temp": 20.0, "current_temp": 19.5, "frost_protection_on": false, "child_protection": false,
+            "trv_states": ["heating"], "min_control_temp": 5, "max_control_temp": 30, "battery_percentage": 80, "temp_unit": "celsius"})),
+    ]
+}
+
+/// Fake H100 state: `info`, `children`, `logs` (child id → log list), `latest`, `alarms` (play/stop log), `page`.
+fn hub_state() -> Value {
+    json!({"info": h100(), "children": hub_children(), "logs": {"C200": [{"id": 2, "event": "singleClick", "eventId": "a", "timestamp": 1}]},
+        "latest": {"need_to_upgrade": false, "fw_ver": "1.5.5 Build 240105 Rel.192438", "release_note": "", "type": 0}, "alarms": [], "page": 2,
+        "dl": {"status": 0, "download_progress": 0}, "child_sets": []})
+}
+
+fn hub_one(st: &mut Value, method: &str, p: &Value) -> Value {
+    let ok = |r: Value| json!({"error_code": 0, "result": r});
+    match method {
+        "get_device_info" => ok(st["info"].clone()),
+        "get_child_device_list" => {
+            let start = p["start_index"].as_u64().unwrap_or(0) as usize;
+            let all = st["children"].as_array().unwrap().clone();
+            let page = st["page"].as_u64().unwrap() as usize;
+            let items: Vec<Value> = all.iter().skip(start).take(page).cloned().collect();
+            ok(json!({"child_device_list": items, "start_index": start, "sum": all.len()}))
+        }
+        "get_support_alarm_type_list" => ok(json!({"alarm_type_list": ["Doorbell Ring 1", "Alarm 1", "Siren"]})),
+        "get_latest_firmware" => ok(st["latest"].clone()),
+        "get_fw_download_state" => ok(st["dl"].clone()),
+        "fw_download" => {
+            st["dl"] = json!({"status": 2, "download_progress": 30});
+            ok(json!({}))
+        }
+        "play_alarm" => {
+            st["info"]["in_alarm"] = json!(true);
+            st["alarms"].as_array_mut().unwrap().push(json!({"play": p}));
+            ok(json!({}))
+        }
+        "stop_alarm" => {
+            st["info"]["in_alarm"] = json!(false);
+            st["alarms"].as_array_mut().unwrap().push(json!("stop"));
+            ok(json!({}))
+        }
+        "control_child" => {
+            let id = p["device_id"].as_str().unwrap().to_owned();
+            let rd = &p["requestData"];
+            assert_eq!(rd["method"], "multipleRequest", "child requests are wrapped in multipleRequest");
+            let mut out = vec![];
+            for r in rd["params"]["requests"].as_array().unwrap() {
+                let m = r["method"].as_str().unwrap();
+                let res = match m {
+                    "set_device_info" => {
+                        st["child_sets"].as_array_mut().unwrap().push(json!({"id": id, "params": r["params"]}));
+                        let c = st["children"].as_array_mut().unwrap().iter_mut().find(|c| c["device_id"] == id.as_str()).unwrap();
+                        for (k, v) in r["params"].as_object().unwrap() {
+                            c[k] = v.clone();
+                        }
+                        json!({})
+                    }
+                    "get_trigger_logs" => {
+                        let mut logs = st["logs"][&id].as_array().cloned().unwrap_or_default();
+                        logs.sort_by_key(|l| std::cmp::Reverse(l["id"].as_i64().unwrap()));
+                        logs.truncate(r["params"]["page_size"].as_u64().unwrap() as usize);
+                        json!({"start_id": 0, "logs": logs, "sum": logs.len()})
+                    }
+                    _ => json!(null),
+                };
+                out.push(json!({"method": m, "result": res, "error_code": if res.is_null() { -1 } else { 0 }}));
+            }
+            ok(json!({"responseData": {"error_code": 0, "result": {"responses": out}}}))
+        }
+        _ => json!({"error_code": -1}),
+    }
+}
+
+fn hub_reply(st: &mut Value, req: &Value) -> Value {
+    let method = req["method"].as_str().unwrap_or("");
+    if method == "multipleRequest" {
+        let resps: Vec<Value> = req["params"]["requests"].as_array().unwrap().iter().map(|r| {
+            let m = r["method"].as_str().unwrap();
+            let mut x = hub_one(st, m, &r["params"]);
+            x["method"] = json!(m);
+            x
+        }).collect();
+        return json!({"error_code": 0, "result": {"responses": resps}});
+    }
+    hub_one(st, method, &req["params"])
+}
+
+#[test]
+fn hub_child_parsing_and_commands() {
+    let cs = hub_children();
+    let kinds: Vec<hub::Kind> = cs.iter().map(hub::kind).collect();
+    use hub::Kind::*;
+    assert_eq!(kinds, [Motion, Contact, Leak, Climate, Button, Trv]);
+    assert_eq!(hub::kind(&json!({"model": "S220", "device_on": true})), Switch);
+    assert!(hub::is_hub(&h100()) && !hub::is_hub(&p110()));
+    let mut out = vec![];
+    for c in &cs {
+        hub::child_readings(c, &mut out);
+    }
+    let get = |k: &str| out.iter().find(|r| r.key == k).unwrap_or_else(|| panic!("{k}"));
+    assert_eq!((get("hc_C100_motion").domain, get("hc_C100_motion").attrs["device_class"].as_str()), ("binary_sensor", Some("motion")));
+    assert_eq!(get("hc_C110_contact").attrs["device_class"], "door");
+    assert_eq!(get("hc_C300_leak").attrs["device_class"], "moisture");
+    assert_eq!((get("hc_C315_temperature").state.as_str(), get("hc_C315_humidity").state.as_str()), ("21.4", "48"));
+    assert_eq!(get("hc_C200_button").domain, "event");
+    let cl = get("hc_CE10_climate");
+    assert_eq!((cl.state.as_str(), cl.name.as_str(), cl.attrs["hvac_action"].as_str(), cl.attrs["temperature"].as_f64()), ("heat", "Living radiator", Some("heating"), Some(20.0)));
+    assert_eq!(get("hc_CE10_battery").state, "80");
+    assert_eq!(get("hc_C110_battery_low").attrs["entity_category"], "diagnostic");
+    assert_eq!(get("hc_C100_rssi").attrs["device_class"], "signal_strength");
+    // Offline child → every entity unavailable.
+    let mut off = cs[0].clone();
+    off["status"] = json!("offline");
+    let mut o = vec![];
+    hub::child_readings(&off, &mut o);
+    assert!(o.iter().all(|r| r.state == "unavailable"));
+
+    let mut h = hub::HubInfo { children: cs, siren: true, tones: vec!["Siren".into()], ..Default::default() };
+    let r = hub::command(&mut h, &Target::HubChild("CE10".into(), hub::ChildCmd::Trv), "set_temperature", &d(json!({"temperature": 21.3}))).unwrap();
+    assert_eq!(r["method"], "control_child");
+    assert_eq!(r["params"], json!({"device_id": "CE10", "requestData": {"method": "multipleRequest", "params": {"requests": [{"method": "set_device_info", "params": {"target_temp": 21.5, "frost_protection_on": false}}]}}}));
+    let r = hub::command(&mut h, &Target::HubChild("CE10".into(), hub::ChildCmd::Trv), "set_temperature", &d(json!({"temperature": 50}))).unwrap();
+    assert_eq!(r["params"]["requestData"]["params"]["requests"][0]["params"]["target_temp"], 30.0);
+    let r = hub::command(&mut h, &Target::HubChild("CE10".into(), hub::ChildCmd::Trv), "set_hvac_mode", &d(json!({"hvac_mode": "off"}))).unwrap();
+    assert_eq!(r["params"]["requestData"]["params"]["requests"][0]["params"], json!({"frost_protection_on": true}));
+    assert!(hub::command(&mut h, &Target::HubChild("CE10".into(), hub::ChildCmd::Trv), "set_hvac_mode", &d(json!({"hvac_mode": "cool"}))).is_err());
+    let r = hub::command(&mut h, &Target::Siren, "turn_on", &d(json!({"tone": "Siren", "volume_level": 0.2, "duration": 10}))).unwrap();
+    assert_eq!((r["method"].as_str(), &r["params"]), (Some("play_alarm"), &json!({"alarm_type": "Siren", "alarm_volume": "low", "alarm_duration": 10})));
+    assert!(h.in_alarm);
+    assert!(hub::command(&mut h, &Target::Siren, "turn_on", &d(json!({"tone": "Nope"}))).is_err());
+    assert_eq!(hub::command(&mut h, &Target::Siren, "turn_off", &Map::new()).unwrap()["method"], "stop_alarm");
+    h.children[0]["status"] = json!("offline");
+    assert!(hub::command(&mut h, &Target::HubChild("C100".into(), hub::ChildCmd::Switch), "turn_on", &Map::new()).is_err());
+
+    // Nested error codes are surfaced.
+    assert!(hub::smart_check(&json!({"error_code": 0, "result": {"responseData": {"error_code": 0, "result": {"responses": [{"method": "set_device_info", "error_code": -1001}]}}}})).is_err());
+    assert!(hub::smart_check(&json!({"error_code": 0, "result": {"responseData": {"error_code": 0, "result": {"responses": [{"method": "set_device_info", "error_code": 0}]}}}})).is_ok());
+}
+
+#[test]
+fn button_log_dedup_and_order() {
+    let wrap = |logs: Value| json!({"error_code": 0, "result": {"responseData": {"error_code": 0, "result": {"responses": [{"method": "get_trigger_logs", "error_code": 0, "result": {"logs": logs}}]}}}});
+    let l = hub::parse_trigger_logs(&wrap(json!([{"id": 7, "event": "rotation", "params": {"rotate_deg": -30}}, {"id": 6, "event": "doubleClick"}, {"id": 5, "event": "singleClick"}, {"id": 4, "event": "mystery"}]))).unwrap();
+    assert_eq!(l.iter().map(|e| (e.id, e.event_type)).collect::<Vec<_>>(), [(5, "single_click"), (6, "double_click"), (7, "rotate_left")]);
+    assert_eq!(l[2].rotate_deg, Some(-30));
+    // First look: nothing fires.
+    let (n, pos) = hub::new_events(None, l.clone());
+    assert!(n.is_empty());
+    assert_eq!(pos, Some(7));
+    let (n, pos) = hub::new_events(Some(5), l.clone());
+    assert_eq!(n.iter().map(|e| e.id).collect::<Vec<_>>(), [6, 7]);
+    let (n, _) = hub::new_events(pos, l.clone());
+    assert!(n.is_empty(), "no duplicates");
+    // Log reset (ids restart) → re-anchor, fire nothing.
+    let (n, pos) = hub::new_events(Some(100), l);
+    assert!(n.is_empty());
+    assert_eq!(pos, Some(7));
+    assert_eq!(hub::new_events(None, vec![]).1, Some(0), "empty log: later id 1 fires");
+}
+
+fn state_of(h: &Arc<Hub>, domain: &str, name: &str) -> crate::core::State {
+    h.states.domain(domain).into_iter().find(|s| s.attributes["friendly_name"] == name).unwrap_or_else(|| panic!("no {domain} {name}"))
+}
+
+#[tokio::test]
+async fn tapo_hub_end_to_end() {
+    // Fake credentials only: never the user's real TP-Link account.
+    let creds = Creds { user: "hub-test@example.invalid".into(), pass: "fake-pw".into() };
+    let st: Klap = Arc::new(Mutex::new(KlapDev { auth: klap_auth_hash(true, &creds), hub: Some(hub_state()), ..Default::default() }));
+    let app = Router::new().route("/app/handshake1", post(hs1)).route("/app/handshake2", post(hs2)).route("/app/request", post(klap_req)).with_state(st.clone());
+    let addr = crate::testkit::serve(app).await;
+    let (h, _d) = hub();
+    let mut bus = h.bus.subscribe();
+    setup(&h, json!({"host": addr.to_string(), "username": creds.user, "password": creds.pass, "scan_interval": 0.2})).await.unwrap();
+    let hs = |f: &mut dyn FnMut(&mut Value)| f(st.lock().hub.as_mut().unwrap());
+
+    // Entities of the hub and every child.
+    assert!(h.states.domain("switch").iter().all(|s| s.attributes["friendly_name"] != "Hall hub"), "a hub has no on/off switch");
+    assert_eq!(state_of(&h, "binary_sensor", "Hall motion Motion").state, "off");
+    assert_eq!(state_of(&h, "binary_sensor", "Front door Door").state, "off");
+    assert_eq!(state_of(&h, "binary_sensor", "Kitchen leak Leak").state, "off");
+    assert_eq!(state_of(&h, "sensor", "Bedroom climate Temperature").state, "21.4");
+    assert_eq!(state_of(&h, "sensor", "Bedroom climate Humidity").state, "48");
+    assert_eq!(state_of(&h, "event", "Desk button Button").state, "unknown");
+    let siren = state_of(&h, "siren", "Hall hub Siren");
+    assert_eq!((siren.state.as_str(), &siren.attributes["available_tones"]), ("off", &json!(["Doorbell Ring 1", "Alarm 1", "Siren"])));
+    let fw = state_of(&h, "update", "Hall hub Firmware");
+    assert_eq!((fw.state.as_str(), fw.attributes["installed_version"].as_str()), ("off", Some("1.5.5 Build 240105 Rel.192438")));
+    let trv = state_of(&h, "climate", "Living radiator");
+    assert_eq!((trv.state.as_str(), trv.attributes["current_temperature"].as_f64(), trv.attributes["hvac_action"].as_str()), ("heat", Some(19.5), Some("heating")));
+
+    // Registry: children are their own devices via the hub.
+    let hub_dev = h.registry.device("tplink_3c_52_a1_00_11_22").expect("hub device");
+    assert_eq!(hub_dev.model.as_deref(), Some("H100 (hw 1.0)"));
+    let trv_dev = h.registry.device("tplink_ce10").expect("KE100 device");
+    assert_eq!((trv_dev.via_device.as_deref(), trv_dev.model.as_deref(), trv_dev.sw_version.as_deref(), trv_dev.name.as_str()), (Some(hub_dev.id.as_str()), Some("KE100 (hw 1.0)"), Some("1.12.0 Build 230512 Rel.103011"), "Living radiator"));
+    let trv_reg = h.registry.entity(&trv.entity_id).unwrap();
+    assert_eq!(trv_reg.device_id.as_deref(), Some("tplink_ce10"));
+    // Heating's mapping assistant offers the KE100 as a TRV (by device model).
+    let sug = crate::integrations::heating::services::suggest_mapping(&h, None);
+    assert!(sug["candidates"]["trv"].as_array().unwrap().iter().any(|c| c["entity_id"] == trv.entity_id.as_str()), "{sug}");
+
+    // Batching: polls are one multipleRequest (device info + child list page 0), plus pages 2 and 4.
+    assert!(wait_for(|| st.lock().log.iter().filter(|r| r["method"] == "multipleRequest").count() >= 3).await);
+    {
+        let d = st.lock();
+        let standalone_info = d.log.iter().filter(|r| r["method"] == "get_device_info").count();
+        assert_eq!(standalone_info, 1, "only the setup detection asks get_device_info on its own");
+        let mr = d.log.iter().filter(|r| r["method"] == "multipleRequest").nth(1).unwrap();
+        let methods: Vec<&str> = mr["params"]["requests"].as_array().unwrap().iter().map(|r| r["method"].as_str().unwrap()).collect();
+        assert_eq!(&methods[..2], ["get_device_info", "get_child_device_list"]);
+        assert!(!methods.contains(&"get_support_alarm_type_list"), "tones probed once");
+        let pages: Vec<u64> = d.log.iter().filter(|r| r["method"] == "get_child_device_list").filter_map(|r| r["params"]["start_index"].as_u64()).collect();
+        assert!(pages.contains(&2) && pages.contains(&4), "{pages:?}");
+        assert!(!d.log.iter().any(|r| r["method"] == "control_child" && r["params"]["requestData"]["params"]["requests"][0]["method"] == "get_device_info"), "no per-child state queries");
+    }
+
+    // Sensor changes picked up by the poll.
+    hs(&mut |s| {
+        s["children"][0]["detected"] = json!(true);
+        s["children"][1]["at_low_battery"] = json!(true);
+        s["children"][2]["in_alarm"] = json!(true);
+        s["children"][2]["water_leak_status"] = json!("water_leak");
+    });
+    assert!(wait_for(|| state_of(&h, "binary_sensor", "Hall motion Motion").state == "on").await);
+    assert_eq!(state_of(&h, "binary_sensor", "Front door Battery low").state, "on");
+    assert_eq!(state_of(&h, "binary_sensor", "Kitchen leak Leak").state, "on");
+
+    // Siren.
+    let sid = siren.entity_id.clone();
+    call(&h, "siren", "turn_on", &sid, json!({"tone": "Alarm 1", "volume_level": 1.0, "duration": 5})).await;
+    assert_eq!(st.lock().hub.as_ref().unwrap()["alarms"][0], json!({"play": {"alarm_type": "Alarm 1", "alarm_volume": "high", "alarm_duration": 5}}));
+    assert_eq!(h.states.get(&sid).unwrap().state, "on");
+    call(&h, "siren", "turn_off", &sid, json!({})).await;
+    assert_eq!(st.lock().hub.as_ref().unwrap()["alarms"][1], "stop");
+    assert_eq!(h.states.get(&sid).unwrap().state, "off");
+
+    // KE100: setpoint and mode.
+    let tid = trv.entity_id.clone();
+    call(&h, "climate", "set_temperature", &tid, json!({"temperature": 22.5})).await;
+    assert_eq!(st.lock().hub.as_ref().unwrap()["child_sets"][0], json!({"id": "CE10", "params": {"target_temp": 22.5, "frost_protection_on": false}}));
+    assert_eq!(h.states.get(&tid).unwrap().attributes["temperature"], 22.5);
+    call(&h, "climate", "set_hvac_mode", &tid, json!({"hvac_mode": "off"})).await;
+    assert_eq!(st.lock().hub.as_ref().unwrap()["child_sets"][1]["params"], json!({"frost_protection_on": true}));
+    let t = h.states.get(&tid).unwrap();
+    assert_eq!((t.state.as_str(), t.attributes["hvac_action"].as_str()), ("off", Some("off")));
+    call(&h, "climate", "turn_on", &tid, json!({})).await;
+    assert_eq!(h.states.get(&tid).unwrap().state, "heat");
+    let lock = state_of(&h, "switch", "Living radiator Child lock").entity_id;
+    call(&h, "switch", "turn_on", &lock, json!({})).await;
+    assert_eq!(st.lock().hub.as_ref().unwrap()["children"][5]["child_protection"], true);
+
+    // Button: old log entry (id 2) never fires; new ones fire once each, in id order.
+    let eid = state_of(&h, "event", "Desk button Button").entity_id;
+    assert!(wait_for(|| st.lock().log.iter().filter(|r| r["params"]["requestData"]["params"]["requests"][0]["method"] == "get_trigger_logs").count() >= 2).await);
+    while bus.try_recv().is_ok() {}
+    hs(&mut |s| {
+        let logs = s["logs"]["C200"].as_array_mut().unwrap();
+        logs.push(json!({"id": 4, "event": "doubleClick", "eventId": "c", "timestamp": 3}));
+        logs.push(json!({"id": 3, "event": "singleClick", "eventId": "b", "timestamp": 2}));
+        logs.push(json!({"id": 5, "event": "rotation", "params": {"rotate_deg": 45}, "eventId": "d", "timestamp": 4}));
+    });
+    assert!(wait_for(|| h.states.get(&eid).unwrap().attributes.get("event_type") == Some(&json!("rotate_right"))).await);
+    // A few more polls: no duplicates.
+    let polls = st.lock().log.len();
+    assert!(wait_for(|| st.lock().log.len() > polls + 6).await);
+    let mut fired = vec![];
+    while let Ok(e) = bus.try_recv() {
+        if let Some(ch) = e.state_change() {
+            if ch.entity_id == eid {
+                fired.push(ch.new_state.unwrap().attributes["event_type"].as_str().unwrap().to_owned());
+            }
+        }
+    }
+    assert_eq!(fired, ["single_click", "double_click", "rotate_right"]);
+    assert_eq!(h.states.get(&eid).unwrap().attributes["rotate_deg"], 45);
+
+    // Child offline → its entities unavailable; back online → available.
+    hs(&mut |s| s["children"][0]["status"] = json!("offline"));
+    assert!(wait_for(|| state_of(&h, "binary_sensor", "Hall motion Motion").state == "unavailable").await);
+    assert_eq!(state_of(&h, "binary_sensor", "Front door Door").state, "off", "other children unaffected");
+    hs(&mut |s| s["children"][0]["status"] = json!("online"));
+    assert!(wait_for(|| state_of(&h, "binary_sensor", "Hall motion Motion").state == "on").await);
+
+    // A child paired later appears on the next poll; an unpaired one goes unavailable.
+    hs(&mut |s| s["children"].as_array_mut().unwrap().push(child("C310", "T310", "Attic", json!({"current_temp": 12.0, "current_humidity": 70, "temp_unit": "celsius"}))));
+    assert!(wait_for(|| h.states.domain("sensor").iter().any(|s| s.attributes["friendly_name"] == "Attic Temperature" && s.state == "12")).await);
+    assert_eq!(h.registry.device("tplink_c310").unwrap().via_device.as_deref(), Some("tplink_3c_52_a1_00_11_22"));
+    hs(&mut |s| {
+        s["children"].as_array_mut().unwrap().retain(|c| c["device_id"] != "C110");
+    });
+    assert!(wait_for(|| state_of(&h, "binary_sensor", "Front door Door").state == "unavailable").await);
+
+    // Hub unreachable → hub and children unavailable.
+    st.lock().session = None;
+    let saved = st.lock().auth.clone();
+    st.lock().auth = vec![0; 32];
+    assert!(wait_for(|| state_of(&h, "binary_sensor", "Kitchen leak Leak").state == "unavailable").await);
+    assert_eq!(h.states.get(&sid).unwrap().state, "unavailable");
+    st.lock().auth = saved;
+    assert!(wait_for(|| state_of(&h, "binary_sensor", "Kitchen leak Leak").state == "on").await);
+}
+
+#[tokio::test]
+async fn tapo_hub_firmware_update() {
+    let creds = Creds { user: "hub-test@example.invalid".into(), pass: "fake-pw".into() };
+    let mut s = hub_state();
+    s["latest"] = json!({"need_to_upgrade": true, "fw_ver": "1.5.10 Build 241010 Rel.100000", "release_note": "Improves stability.", "type": 1});
+    let st: Klap = Arc::new(Mutex::new(KlapDev { auth: klap_auth_hash(true, &creds), hub: Some(s), ..Default::default() }));
+    let app = Router::new().route("/app/handshake1", post(hs1)).route("/app/handshake2", post(hs2)).route("/app/request", post(klap_req)).with_state(st.clone());
+    let addr = crate::testkit::serve(app).await;
+    let (h, _d) = hub();
+    setup(&h, json!({"host": addr.to_string(), "username": creds.user, "password": creds.pass, "scan_interval": 0.2})).await.unwrap();
+    let fw = state_of(&h, "update", "Hall hub Firmware");
+    assert_eq!((fw.state.as_str(), fw.attributes["latest_version"].as_str(), fw.attributes["release_summary"].as_str()), ("on", Some("1.5.10 Build 241010 Rel.100000"), Some("Improves stability.")));
+    assert_eq!(fw.attributes["entity_category"], "config");
+    call(&h, "update", "install", &fw.entity_id, json!({})).await;
+    assert!(st.lock().log.iter().any(|r| r["method"] == "fw_download"));
+    assert!(wait_for(|| h.states.get(&fw.entity_id).unwrap().attributes.get("update_percentage") == Some(&json!(30.0))).await);
+    assert_eq!(h.states.get(&fw.entity_id).unwrap().attributes["in_progress"], true);
+    // Hub reboots on the new version → installed, no longer offered.
+    {
+        let mut d = st.lock();
+        let hb = d.hub.as_mut().unwrap();
+        hb["info"]["fw_ver"] = json!("1.5.10 Build 241010 Rel.100000");
+        hb["latest"] = json!({"need_to_upgrade": false, "fw_ver": "1.5.10 Build 241010 Rel.100000"});
+        hb["dl"] = json!({"status": 0, "download_progress": 0});
+    }
+    assert!(wait_for(|| h.states.get(&fw.entity_id).unwrap().state == "off").await);
+    let s = h.states.get(&fw.entity_id).unwrap();
+    assert_eq!((s.attributes["installed_version"].as_str(), s.attributes["in_progress"].as_bool()), (Some("1.5.10 Build 241010 Rel.100000"), Some(false)));
+    assert_eq!(h.registry.device("tplink_3c_52_a1_00_11_22").unwrap().sw_version.as_deref(), Some("1.5.10 Build 241010 Rel.100000"));
 }
