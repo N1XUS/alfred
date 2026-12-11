@@ -1,5 +1,5 @@
 // i18n: strict
-// Settings › System: hub info, logs, safe mode, repairs, updates, HTTPS, backups and restart.
+// Settings › System: hub info, logs, safe mode, repairs, updates, device firmware, HTTPS, backups and restart.
 import { Icon } from "@rivetjs/kit/icon";
 import { Tip } from "../../components/Tip.tsx";
 import { computed, signal } from "@rivetjs/reactivity";
@@ -18,6 +18,7 @@ import { Loading, Panel, Loaded, SETTINGS_GRID, useLoad } from "../../components
 import { confirm } from "../../components/confirm.tsx";
 import { HttpsPanel } from "../../components/HttpsPanel.tsx";
 import { UpdatePanel } from "../../components/UpdatePanel.tsx";
+import { FirmwarePanel } from "../../components/FirmwarePanel.tsx";
 import { BackupsPanel } from "../../components/BackupsPanel.tsx";
 import { DashboardResourcesPanel } from "../../components/DashboardResourcesPanel.tsx";
 import { RepairsPanel } from "../../components/RepairsPanel.tsx";
@@ -287,6 +288,7 @@ export function SystemSection() {
         <HttpsPanel />
         {isAdmin() && <div id="settings-resources" class="scroll-mt-4"><DashboardResourcesPanel /></div>}
         {isAdmin() && <div id="settings-update" class="scroll-mt-4"><UpdatePanel /></div>}
+        <div id="settings-firmware" class="scroll-mt-4"><FirmwarePanel /></div>
         {isOwner() && <div id="settings-reset" class="scroll-mt-4"><ResetPanel /></div>}
       </div>
       <Panel>

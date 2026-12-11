@@ -639,5 +639,6 @@
   "zwave.param_set": "{name} set",
   "zwave.param_default": "default {value}",
   "zwave.set": "Set",
-  "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 or 3497-011-2332"
+  "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 or 3497-011-2332",
+  "device.firmware_update": "{installed} → {latest} available"
 }
