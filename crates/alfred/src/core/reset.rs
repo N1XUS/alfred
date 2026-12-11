@@ -227,6 +227,7 @@ const PREFIXES: &[(&str, Option<Category>)] = &[
     ("climate_schedule/", Some(C::Automations)),
     ("automation_runs/", Some(C::History)),
     ("dashboards/", Some(C::Dashboards)),
+    ("dashboard_resources/", Some(C::Dashboards)),
     ("energy/", Some(C::Energy)),
     ("savings/", Some(C::Energy)),
     ("moves/", Some(C::Energy)),
@@ -271,6 +272,8 @@ pub const FILES: &[(&str, Category)] = &[
     ("voice", C::Voice),
     ("blueprints", C::Automations),
     ("logs", C::AccessLog),
+    // Uploaded custom card modules (`www/cards`, docs/custom-cards.md).
+    ("www", C::Dashboards),
 ];
 
 /// Who asked for the reset (for its access-log entry).
