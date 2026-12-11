@@ -2,7 +2,7 @@
 // KPI card math (pure; unit-tested in kpi.test.ts): this period so far vs the same stretch of the previous one.
 // Captions (`dashboards.kpi.*`) are picked in DashboardCards.tsx.
 // Counters (statistics with `change`, e.g. kWh, litres) compare the amount added; measurements compare the mean.
-import type { StatPeriod, StatRow } from "../../api/types.ts";
+import type { StatGranularity, StatPeriod, StatRow } from "../../api/types.ts";
 
 /** Start of the period containing `t` (local time; weeks start on Monday), `back` periods earlier. */
 export function periodStart(t: number, period: StatPeriod, back = 0): number {
@@ -22,9 +22,12 @@ export function periodStart(t: number, period: StatPeriod, back = 0): number {
   return d.getTime();
 }
 
-/** Statistics granularity to fetch for a comparison period. */
-export function kpiGranularity(period: StatPeriod): StatPeriod {
-  return period === "month" ? "day" : "hour";
+/**
+ * Statistics granularity to fetch for a comparison period. Hour / day compares read the 5-minute tier (kept ~10 days),
+ * so "the same stretch of the previous period" is cut to 5 minutes instead of a whole hour.
+ */
+export function kpiGranularity(period: StatPeriod): StatGranularity {
+  return period === "month" ? "day" : period === "week" ? "hour" : "5minute";
 }
 
 export interface KpiWindows {
@@ -41,8 +44,7 @@ export interface KpiWindows {
 export function kpiWindows(now: number, period: StatPeriod): KpiWindows {
   const curStart = periodStart(now, period);
   const prevStart = periodStart(now, period, 1);
-  // Hour compare: the whole previous hour (hourly rows cannot be cut finer).
-  const prevEnd = period === "hour" ? curStart : Math.min(curStart, prevStart + (now - curStart));
+  const prevEnd = Math.min(curStart, prevStart + (now - curStart));
   return { start: prevStart, end: now, curStart, prevStart, prevEnd };
 }
 

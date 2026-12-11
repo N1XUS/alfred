@@ -164,7 +164,7 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> R
             for id in &ids {
                 check_visible(t, grant, id)?;
             }
-            let period = crate::core::statistics::Period::parse(s("period").as_deref().unwrap_or("hour")).ok_or_else(|| anyhow!("period must be hour, day, week or month"))?;
+            let period = crate::core::statistics::Period::parse(s("period").as_deref().unwrap_or("hour")).ok_or_else(|| anyhow!("period must be {}", crate::core::statistics::PERIODS))?;
             let days = args.get("days").and_then(Value::as_f64).unwrap_or(7.0).clamp(0.1, 400.0);
             let end = Utc::now();
             let start = end - chrono::Duration::minutes((days * 1440.0) as i64);

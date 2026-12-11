@@ -75,6 +75,8 @@ pub struct RecorderFileConfig {
     pub keep_days: u32,
     pub flush_interval_secs: u64,
     pub exclude: Vec<String>,
+    /// Days of 5-minute (short-term) statistics to keep; hourly statistics are kept forever.
+    pub short_term_keep_days: u32,
 }
 
 impl Default for FileConfig {
@@ -91,7 +93,7 @@ impl Default for HttpConfig {
 
 impl Default for RecorderFileConfig {
     fn default() -> Self {
-        Self { keep_days: 10, flush_interval_secs: 5, exclude: vec!["sensor.time".into(), "sensor.date".into()] }
+        Self { keep_days: 10, flush_interval_secs: 5, exclude: vec!["sensor.time".into(), "sensor.date".into()], short_term_keep_days: 10 }
     }
 }
 
@@ -113,6 +115,8 @@ keep_days = 10
 # Seconds between history writes (batching spares SD cards).
 flush_interval_secs = 5
 exclude = ["sensor.time", "sensor.date"]
+# Days of 5-minute statistics to keep (hourly statistics are kept forever).
+short_term_keep_days = 10
 
 [discovery]
 # Find devices on the LAN and list them under Integrations → Discovered.
@@ -145,6 +149,7 @@ mod tests {
         let c: super::FileConfig = toml::from_str(super::DEFAULT_TOML).unwrap();
         assert_eq!(c.http.port, 8123);
         assert_eq!(c.recorder.keep_days, 10);
+        assert_eq!(c.recorder.short_term_keep_days, 10);
         assert_eq!(c.discovery, crate::discovery::DiscoveryConfig::default());
     }
 }

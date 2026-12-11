@@ -27,7 +27,9 @@ describe("periodStart", () => {
     assert.equal(periodStart(local(2026, 1, 15), "month", 1), local(2025, 12, 1));
   });
   it("granularity", () => {
-    assert.equal(kpiGranularity("day"), "hour");
+    assert.equal(kpiGranularity("hour"), "5minute");
+    assert.equal(kpiGranularity("day"), "5minute");
+    assert.equal(kpiGranularity("week"), "hour");
     assert.equal(kpiGranularity("month"), "day");
   });
 });
@@ -82,6 +84,18 @@ describe("kpiFigures", () => {
     assert.equal(zero.previous, 0);
     assert.equal(zero.delta, null);
     assert.deepEqual(kpiFigures([], w), { kind: "mean", current: null, previous: null, delta: null });
+  });
+  it("hour compare: same elapsed minutes of the previous hour (5-minute rows)", () => {
+    const at = local(2026, 12, 10, 14, 20);
+    const hw = kpiWindows(at, "hour");
+    assert.equal(hw.prevStart, local(2026, 12, 10, 13));
+    assert.equal(hw.prevEnd, local(2026, 12, 10, 13, 20));
+    const rows: StatRow[] = [0, 5, 10, 15, 30, 45].map((m) => ({ start: iso(local(2026, 12, 10, 13, m)), change: 1 }));
+    rows.push({ start: iso(local(2026, 12, 10, 14, 0)), change: 2 }, { start: iso(local(2026, 12, 10, 14, 15)), change: 2 });
+    const f = kpiFigures(rows, hw);
+    assert.equal(f.previous, 4);
+    assert.equal(f.current, 4);
+    assert.equal(f.delta, 0);
   });
   it("trendOf", () => {
     assert.equal(trendOf(null), "neutral");

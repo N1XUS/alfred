@@ -1569,7 +1569,7 @@ fn stats_window(q: &StatsQ, default_days: i64) -> ApiResult<(DateTime<Utc>, Date
     if start >= end {
         return Err(ApiError(StatusCode::BAD_REQUEST, "start must be before end".into()));
     }
-    let period = crate::core::statistics::Period::parse(q.period.as_deref().unwrap_or("hour")).ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "period must be hour, day, week or month".into()))?;
+    let period = crate::core::statistics::Period::parse(q.period.as_deref().unwrap_or("hour")).ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, format!("period must be {}", crate::core::statistics::PERIODS)))?;
     Ok((start, end, period))
 }
 

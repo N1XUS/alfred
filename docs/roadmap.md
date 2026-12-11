@@ -21,7 +21,7 @@ Open: personal-grade vs product for other households (decides depth of image/doc
 Order of work: P1 history/stats + device page → P2 domains → P3 OAuth flows + cloud → P4 router presence → P5 Pi image. Each item = backend + AI/MCP tools + ≤1 glance card (product direction below).
 
 Tier 1 — switching blockers
-- ✅ P1 Long-term statistics: hourly rollups (mean/min/max for measurements, sum/change for meters), kept forever (`core/statistics.rs`); ☐ 5-min short-term tier
+- ✅ P1 Long-term statistics: hourly rollups (mean/min/max for measurements, sum/change for meters), kept forever (`core/statistics.rs`); ✅ 5-min short-term tier (`statistics_short_term`, `period=5minute`, retention `recorder.short_term_keep_days`, docs/statistics.md)
 - ✅ P1 History + statistics API (`/api/history`, `/api/statistics`), AI tools `get_history` / `get_statistics`
 - ✅ P1 Device page: `GET /api/devices/{id}/related` + AI `get_device` (entities, automations/scripts/scenes using it, 24 h activity); device sheet in the entity dialog (readings w/ 24 h charts, entities, used by, activity); ✅ diagnostics download (docs/diagnostics.md)
 - ✅ P1 Helpers: statistics, trend, filter, history_stats (`integrations/helpers_ext/`, HA option names; AI creates them via the helper tools)

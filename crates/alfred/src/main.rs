@@ -293,7 +293,7 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
         recorder::RecorderConfig { keep_days: cfg.recorder.keep_days, flush_interval: std::time::Duration::from_secs(cfg.recorder.flush_interval_secs.max(1)), exclude: cfg.recorder.exclude.clone() },
     );
 
-    alfred::core::statistics::spawn(hub.clone());
+    alfred::core::statistics::spawn(hub.clone(), cfg.recorder.short_term_keep_days);
     alfred::core::backups::spawn(hub.clone());
 
     let integrations = alfred::integrations::IntegrationManager::new(hub.clone());

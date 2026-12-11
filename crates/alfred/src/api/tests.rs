@@ -1071,3 +1071,35 @@ mod reset;
 mod security;
 /// Languages and hub message keys.
 mod i18n;
+
+#[tokio::test]
+async fn statistics_period_param() {
+    use chrono::{Duration, SecondsFormat, Utc};
+    let t = setup();
+    let hub = &t.state.hub;
+    hub.set_state("sensor.temp", "20", json!({"state_class": "measurement", "unit_of_measurement": "°C"}).as_object().cloned().unwrap(), crate::core::Context::new());
+    let now = Utc::now();
+    let t0 = crate::core::statistics::floor_hour(now) - Duration::hours(1);
+    for i in 0..12 {
+        let p = crate::core::storage::HistoryPoint { state: (20 + i).to_string(), attributes: Default::default(), last_changed: t0 + Duration::minutes(i * 5 + 1) };
+        hub.storage.history_append(&[("sensor.temp".into(), p)]).unwrap();
+    }
+    crate::core::statistics::compile_pending(hub, now).unwrap();
+    crate::core::statistics::compile_short_pending(hub, now, &mut crate::core::statistics::ShortTerm::new(10)).unwrap();
+    let start = t0.to_rfc3339_opts(SecondsFormat::Secs, true);
+    let end = (t0 + Duration::hours(1)).to_rfc3339_opts(SecondsFormat::Secs, true);
+    let q = |p: &str| format!("/api/statistics?entity_id=sensor.temp&start={start}&end={end}&period={p}");
+    let (st, v) = call(&t, "GET", &q("5minute"), Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let rows = v["sensor.temp"].as_array().unwrap();
+    assert_eq!(rows.len(), 12, "{v}");
+    assert_eq!(rows[1]["min"], 20.0);
+    assert_eq!(rows[1]["max"], 21.0);
+    let (st, v) = call(&t, "GET", &q("hour"), Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["sensor.temp"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v["sensor.temp"][0]["max"], 31.0);
+    let (st, v) = call(&t, "GET", &q("minute"), Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(v.to_string().contains("5minute"), "{v}");
+}

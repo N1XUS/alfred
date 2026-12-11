@@ -2353,7 +2353,7 @@ function statMeta() {
   }
   return out;
 }
-const PERIOD_MS = { hour: HOUR, day: 24 * HOUR, week: 7 * 24 * HOUR, month: 30 * 24 * HOUR };
+const PERIOD_MS = { "5minute": HOUR / 12, hour: HOUR, day: 24 * HOUR, week: 7 * 24 * HOUR, month: 30 * 24 * HOUR };
 /** Deterministic pseudo-random in [0,1). */
 const rnd = (n) => {
   const x = Math.sin(n * 12.9898) * 43758.5453;
@@ -2362,12 +2362,14 @@ const rnd = (n) => {
 function bucketStarts(start, end, period) {
   const out = [];
   const d = new Date(start);
-  if (period !== "hour") d.setHours(0, 0, 0, 0);
+  if (period === "5minute") d.setMinutes(d.getMinutes() - (d.getMinutes() % 5), 0, 0);
+  else if (period !== "hour") d.setHours(0, 0, 0, 0);
   else d.setMinutes(0, 0, 0);
   if (period === "month") d.setDate(1);
   while (d.getTime() < end) {
     out.push(d.getTime());
-    if (period === "hour") d.setHours(d.getHours() + 1);
+    if (period === "5minute") d.setMinutes(d.getMinutes() + 5);
+    else if (period === "hour") d.setHours(d.getHours() + 1);
     else if (period === "day") d.setDate(d.getDate() + 1);
     else if (period === "week") d.setDate(d.getDate() + 7);
     else d.setMonth(d.getMonth() + 1);
@@ -2405,8 +2407,8 @@ function statistics(q) {
       }
       const base = numState(id);
       const amp = Math.abs(base) * 0.08 + 0.8;
-      const mean = base + Math.sin((t / HOUR / 24) * 2 * Math.PI) * amp * (period === "hour" ? 1 : 0.3) + (rnd(i + base) - 0.5) * amp * 0.4;
-      const spread = period === "hour" ? amp * 0.15 : amp * (0.6 + rnd(i) * 0.5);
+      const mean = base + Math.sin((t / HOUR / 24) * 2 * Math.PI) * amp * (len <= HOUR ? 1 : 0.3) + (rnd(i + base) - 0.5) * amp * 0.4;
+      const spread = len <= HOUR ? amp * (len / HOUR) * 0.15 : amp * (0.6 + rnd(i) * 0.5);
       return { start: new Date(t).toISOString(), mean: +mean.toFixed(2), min: +(mean - spread).toFixed(2), max: +(mean + spread).toFixed(2) };
     });
   }

@@ -11,7 +11,7 @@ import type {
   EnergySummary,
   PluginRegistryResponse,
   StatMeta,
-  StatPeriod,
+  StatGranularity,
   StatisticsResponse,
   HaImportRequest,
   HaImportResult,
@@ -450,7 +450,7 @@ export const api = {
 
   // statistics / energy
   statisticsMeta: () => request<StatMeta[]>("statistics/meta"),
-  statistics: (ids: string[], start: string, end: string, period: StatPeriod) =>
+  statistics: (ids: string[], start: string, end: string, period: StatGranularity) =>
     request<StatisticsResponse>("statistics", {
       query: { entity_id: ids.join(","), start, end, period },
     }),

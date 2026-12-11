@@ -133,6 +133,8 @@ AI SSE stream errors: `event: error`, data `{ "message" }`.
 | POST | `/api/events/:event_type` (admin; users: `tag_scanned` only) | data object | `{}`; 403 otherwise (forged `state_changed` etc.) |
 | GET | `/api/history?entity_id=a,b&start=ISO&end=ISO` | – | `{ "<entity_id>": [ { "state","attributes","last_changed" } ] }` |
 | GET | `/api/logbook?start=ISO&end=ISO&entity_id=` | – | `[{ "when","entity_id","name","message","domain","context_user_id" }]` |
+| GET | `/api/statistics?entity_id=a,b&start=ISO&end=ISO&period=` | – | `period`: `5minute` (short-term tier, last `short_term_keep_days`) \| `hour` (default) \| `day` \| `week` \| `month`; `{ "<entity_id>": [ { "start","mean","min","max","state" } \| { "start","change","state","sum" } ] }` (docs/statistics.md) |
+| GET | `/api/statistics/meta` | – | `[{ "entity_id","name","unit","state_class","device_class","has_mean","has_sum" }]` |
 | POST | `/api/template` | `{ "template","variables"? }` | `{ "result": string }`; limits: 2 M instructions (fuel), 256 KiB output, 5 s |
 | GET/POST | `/api/areas` | `{ "name","icon"?,"floor"? }` | `[Area]` / `Area` |
 | PATCH/DELETE | `/api/areas/:id` | partial | `Area` / `{}` |

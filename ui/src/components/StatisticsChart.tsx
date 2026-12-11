@@ -1,13 +1,14 @@
 // i18n: strict
 // Long-term statistics chart (GET /api/statistics): mean line inside a dashed min/max envelope for measurements,
 // bars of the per-period change for totals (energy, gas, water meters). Charts draw left→right in every language.
+// Hourly measurement charts over ≤ 48 h read the 5-minute tier (chartGranularity).
 import { computed, signal } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
 import { BarChart } from "@rivetjs/ui/chart";
 import { ComposedChart } from "@rivetjs/ui/composed-chart";
 import { Skeleton } from "@rivetjs/ui/skeleton";
 import { api, errorMessage } from "../api/client.ts";
-import type { StatMeta, StatPeriod, StatRow } from "../api/types.ts";
+import type { StatGranularity, StatMeta, StatPeriod, StatRow } from "../api/types.ts";
 import { formatInstant, formatNumber } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 
@@ -39,6 +40,17 @@ export function defaultRange(period: StatPeriod): {
   return { start: end - days * 86400_000, end };
 }
 
+/** Ranges up to this long read the 5-minute tier for hourly measurement charts (kept ~10 days on the hub). */
+const SHORT_RANGE_MS = 48 * 3600_000;
+
+/**
+ * Granularity to fetch: an hourly chart of a measurement over a short range uses the 5-minute tier (finer line, same
+ * envelope). Counters keep hourly bars (a 5-minute bar is too small to read); longer ranges keep their period.
+ */
+export function chartGranularity(period: StatPeriod, start: number, end: number, meta: StatMeta | undefined): StatGranularity {
+  return period === "hour" && end - start <= SHORT_RANGE_MS && meta?.has_mean === true ? "5minute" : period;
+}
+
 function niceMin(values: number[]): number {
   if (!values.length) return 0;
   const min = Math.min(...values);
@@ -58,8 +70,12 @@ export function StatisticsChart(props: { entityId: string; start: number; end: n
     const period = props.period;
     rows.set(null);
     error.set("");
-    api
-      .statistics([id], new Date(start).toISOString(), new Date(end).toISOString(), period)
+    statisticsMeta()
+      .catch(() => [] as StatMeta[])
+      .then((meta) => {
+        const g = chartGranularity(period, start, end, meta.find((m) => m.entity_id === id));
+        return api.statistics([id], new Date(start).toISOString(), new Date(end).toISOString(), g);
+      })
       .then((res) => rows.set(res[id] ?? []))
       .catch((err) => {
         error.set(errorMessage(err));
