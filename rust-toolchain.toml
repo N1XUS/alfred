@@ -1,0 +1,5 @@
+[toolchain]
+# Pinned so local runs and CI lint and build with the same compiler. Bump on purpose.
+channel = "1.97.0"
+components = ["clippy", "rustfmt"]
+targets = ["armv7-unknown-linux-musleabihf"]

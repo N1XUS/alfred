@@ -53,8 +53,8 @@ impl Rls {
             return err;
         }
         let k: Vec<f64> = pphi.iter().map(|v| v / denom).collect();
-        for i in 0..n {
-            self.theta[i] += k[i] * err;
+        for (theta, ki) in self.theta.iter_mut().zip(&k) {
+            *theta += ki * err;
         }
         let mut np = vec![0.0; n * n];
         for i in 0..n {

@@ -353,6 +353,7 @@ pub fn run(h: &House, init: &HState, hz: &Horizon, vars: &[Var], slots: &[Vec<bo
                     rec.source_stages[s] = rec.source_stages[s].max(f.source_stages[s]);
                 }
                 rec.direct_kw += f.direct_kw * w;
+                #[expect(clippy::needless_range_loop, reason = "i indexes four per-emitter vectors in step")]
                 for i in 0..h.emitters.len() {
                     rec.emitter_kw[i] += f.emitter_kw[i] * w;
                     rec.emitter_u[i] += u[i] * w;
