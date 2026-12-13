@@ -52,7 +52,7 @@ async fn save(t: &Arc<Toolbox>, grant: &Grant, args: &Value) -> Result<Value> {
     let (lat, lon) = match (num(args, "latitude"), num(args, "longitude"), str_arg(args, "address")) {
         (Some(a), Some(b), _) => (a, b),
         (None, None, Some(addr)) => {
-            let p = search(t, &addr, args).await?.into_iter().next().ok_or_else(|| anyhow!("no place found for \"{addr}\""))?;
+            let p = search(t, &addr, args).await?.into_iter().next().ok_or_else(|| crate::i18n::error(crate::i18n::Msg::new("geocode.error.no_results").p("query", addr.clone())))?;
             found = Some(p.clone());
             (p.lat, p.lon)
         }

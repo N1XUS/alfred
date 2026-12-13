@@ -153,7 +153,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 ## Stage 5 — frontend
 - ◐ Dashboards: ✅ visibility conditions, badges, heading / activity / KPI / map cards; ✅ HA-style history-graph / logbook / glance / picture-elements / media-control / iframe cards (docs/dashboard-cards.md); ✅ sections / panel views, vertical / horizontal stack + grid cards, raw YAML config editor (docs/dashboards.md)
 - ◐ Custom cards API (web components): ✅ hub-served resources (upload / plugin), `custom:` card host + HA-compatible `hass`, picker, safe mode (docs/custom-cards.md); ☐ store
-- ◐ Panels: ✅ calendar, map + zone editor (private by default, optional street tiles); ☐ todo (media browser: bottom sheet from the media widget)
+- ◐ Panels: ✅ calendar, map + zone editor (private by default, optional street tiles; find place: paste coordinates / map links offline, opt-in Nominatim address search, AI `find_place` / `save_zone`, docs/map.md); ☐ todo (media browser: bottom sheet from the media widget)
 - ◐ Developer tools: ✅ states editor, action caller w/ response, live template preview, events listener; ☐ statistics fixer
 - ✅ Device page: ✅ entities, automations/scripts/scenes using it, 24 h activity + charts (device sheet); ✅ diagnostics download
 - ◐ ✅ Global search, notifications inbox; ☐ quick bars
