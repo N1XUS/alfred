@@ -1042,5 +1042,17 @@
   "mobile.pair.not_manageable": "Doar proprietarul poate adăuga un telefon pentru proprietar sau un administrator.",
   "mobile.pair.short_invalid": "Acest cod nu este valid sau a expirat. Verifică-l sau afișează un cod nou în Setări › Telefoane.",
   "mobile.pair.short_wait": "Prea multe coduri greșite de pe acest dispozitiv. Încearcă din nou peste {seconds} secunde.",
-  "mobile.pair.short_locked": "Pe acest hub s-au încercat prea multe coduri greșite, așa că toate codurile scurte au fost anulate. Încearcă din nou peste {minutes} minute sau scanează codul QR."
+  "mobile.pair.short_locked": "Pe acest hub s-au încercat prea multe coduri greșite, așa că toate codurile scurte au fost anulate. Încearcă din nou peste {minutes} minute sau scanează codul QR.",
+  "script.step_not_allowed": "Oprit la {service}: nu ai permisiunea să faci asta.",
+  "script.event_not_allowed": "Oprit: doar administratorii pot declanșa evenimentul {event}.",
+  "template.limit.work": "Șablonul face prea multă muncă (limita de bucle a fost atinsă).",
+  "template.limit.output": "Rezultatul șablonului depășește {kib} KiB.",
+  "template.limit.memory": "Șablonul construiește prea multe date (peste {kib} KiB în total).",
+  "template.limit.value": "O valoare din șablon este prea mare (peste {kib} KiB).",
+  "template.limit.items": "O listă din șablon este prea lungă (peste {n} elemente).",
+  "template.limit.recursion": "Macrourile șablonului se apelează reciproc prea adânc (peste {n} niveluri).",
+  "template.limit.source": "Șablonul depășește {kib} KiB.",
+  "template.limit.busy": "Prea multe șabloane sunt randate în același timp. Încearcă din nou.",
+  "template.limit.timeout": "Randarea șablonului a durat prea mult.",
+  "template.limit.nesting": "O valoare din șablon este imbricată prea adânc (peste {n} niveluri)."
 }

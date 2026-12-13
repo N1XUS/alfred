@@ -1057,6 +1057,9 @@ async fn ws_enforces_roles_and_hides_call_service_events() {
     let kid = roles_home(&t);
     let addr = crate::testkit::serve(t.app.clone()).await;
     let mut bob = open(addr, &t.user).await;
+    // Template limit errors (#45) carry their hub message.
+    let r = ask(&mut bob, json!({ "id": 90, "type": "render_template", "template": "{% for i in range(10**9) %}{% endfor %}" })).await;
+    assert_eq!((r["success"].as_bool(), r["error"]["i18n"]["message"].as_str()), (Some(false), Some("template.limit.items")), "{r}");
     let r = ask(&mut bob, json!({ "id": 1, "type": "call_service", "domain": "lock", "service": "unlock", "target": { "entity_id": "lock.front" } })).await;
     assert_eq!((r["success"].as_bool(), r["error"]["code"].as_str()), (Some(false), Some("unauthorized")), "{r}");
     assert_eq!(t.state.hub.states.get("lock.front").unwrap().state, "locked");
@@ -1148,6 +1151,8 @@ mod themes;
 mod zones;
 /// Security / permission revision: regressions for each finding.
 mod hardening;
+/// Scripts / scenes / manual automation runs act with the caller's rights (#44).
+mod caller_runs;
 /// Phone app: pairing, webhook, push, location privacy.
 mod mobile;
 
@@ -1200,4 +1205,10 @@ async fn template_help_and_error_position() {
     assert_eq!(st, StatusCode::BAD_REQUEST, "{r}");
     assert_eq!(r["line"], 2, "{r}");
     assert!(r["start"].as_u64().is_some() && r["message"].as_str().unwrap().starts_with("template syntax"), "{r}");
+    // Limit errors (#45) name a translatable message, also over the WebSocket.
+    let (st, r) = call(&t, "POST", "/api/template", Some(&t.user), Some(json!({ "template": "{% set n = 10 %}{{ 'x' * n ** 9 }}" })), None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{r}");
+    assert_eq!(r["i18n"]["message"], "template.limit.value", "{r}");
+    assert_eq!(r["i18n"]["params"]["kib"], 1024, "{r}");
+    assert!(r["message"].as_str().unwrap().contains("too large"), "{r}");
 }

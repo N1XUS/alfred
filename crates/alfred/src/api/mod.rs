@@ -221,7 +221,7 @@ impl From<ApiError> for MsgApiError {
 
 /// The status an error maps to when a handler passes it on with `?`.
 fn status_of(e: &anyhow::Error, msg: &str) -> StatusCode {
-    if e.downcast_ref::<crate::auth::Forbidden>().is_some() || e.downcast_ref::<crate::auth::perm::Deny>().is_some() {
+    if e.downcast_ref::<crate::auth::Forbidden>().is_some() || crate::auth::actor::deny_of(e).is_some() {
         StatusCode::FORBIDDEN
     } else if msg.contains("not found") {
         StatusCode::NOT_FOUND

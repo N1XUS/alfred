@@ -8,8 +8,28 @@ Jinja templates, Home Assistant flavour, rendered by the hub (`crates/alfred/src
 - Globals: `states` (callable + `states.<domain>.<id>`), `trigger` (automations only).
 - Values: state objects (`state`, `attributes`, `entity_id`, `last_changed`, `last_updated`), datetimes (`year` … `time`, `strftime()`, `isoformat()`, `timestamp()`).
 - Not supported (vs HA): `area_id`, `floor_*`, `device_*`, `label_*`, `distance`, `closest`, `relative_time`, regex filters.
-- Limits for user-supplied templates (REST, WS, AI): 2 M instructions (fuel), 256 KiB output, 5 s. Non-admins see only entities they may view (hidden = `unknown`).
-- Errors carry a position: `TemplateError { message, line, range }`; REST / WS add `line`, `start`, `end` (UTF-8 byte offsets in the template).
+- Non-admins see only entities they may view (hidden = `unknown`).
+- Errors carry a position: `TemplateError { message, line, range, msg }`; REST / WS add `line`, `start`, `end` (UTF-8 byte offsets in the template); limit errors add `i18n` (`template.limit.*`).
+
+## Limits (`template/limits.rs`, #45)
+
+| Limit | User-supplied (REST, WS, AI) | Hub (automations, scripts, scenes, dashboards) |
+|---|---|---|
+| Instructions (fuel) | 2 M | 2 M |
+| Result | 256 KiB | 256 KiB |
+| One string (incl. `{% set %}` captures) | 1 MiB | 4 MiB |
+| One list / map, `range()` | 100 000 items | 100 000 items |
+| Built in all (strings, list slots ×8 B, emitted text; counted when made) | 16 MiB | 64 MiB |
+| Size / nesting checks (items visited) | 2 M | 8 M |
+| Value nesting stored in a namespace | 64 levels | 64 levels |
+| Macro / `loop()` recursion (minijinja depth, ~5 per macro call) | 150 | 150 |
+| Source / concurrent renders / wall clock | 32 KiB / 2 / 5 s | — |
+
+- How: the hub compiles each template itself and rewrites the bytecode: `*`, `+`, `~` check result size first (strings, repeated / joined lists; lazy list views copied out); raw text goes through the size-counting formatter; `{% set x %}` captures size-checked; `ns.x = …` stored values: lists copied out, nesting ≤64
+- Literal-only operations (`'x' * 10**8`, `[0] * 10**8`) are folded by minijinja while compiling → sizes estimated from the syntax tree first
+- Growing builtin filters estimated before they run: `join`, `replace`, `indent`, `format` (every number in the format string counts as a width), `tojson` (indent ≤64), `pprint`, `string`, `escape`, `batch` / `slice` (count), `split` / `lines` (pieces); every builtin filter's result checked (string length, list length)
+- Hook names start with `alfred:` (not a valid identifier); variables with that prefix are dropped
+- Error keys: `template.limit.work` (fuel, checks) · `output` · `memory` · `value` · `items` · `nesting` · `recursion` · `source` · `busy` (HTTP 429) · `timeout`
 
 ## Reference endpoint
 

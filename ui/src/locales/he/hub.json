@@ -1042,5 +1042,17 @@
   "mobile.pair.not_manageable": "רק הבעלים יכול להוסיף טלפון עבור הבעלים או מנהל.",
   "mobile.pair.short_invalid": "הקוד אינו תקף או שתוקפו פג. בדוק אותו, או הצג קוד חדש בהגדרות › טלפונים.",
   "mobile.pair.short_wait": "יותר מדי קודים שגויים מהמכשיר הזה. נסה שוב בעוד {seconds} שניות.",
-  "mobile.pair.short_locked": "נוסו יותר מדי קודים שגויים ברכזת הזו, ולכן כל הקודים הקצרים בוטלו. נסה שוב בעוד {minutes} דקות, או סרוק את קוד ה-QR."
+  "mobile.pair.short_locked": "נוסו יותר מדי קודים שגויים ברכזת הזו, ולכן כל הקודים הקצרים בוטלו. נסה שוב בעוד {minutes} דקות, או סרוק את קוד ה-QR.",
+  "script.step_not_allowed": "נעצר ב-{service}: אין לך הרשאה לעשות זאת.",
+  "script.event_not_allowed": "נעצר: רק מנהלים יכולים להפעיל את האירוע {event}.",
+  "template.limit.work": "התבנית מבצעת יותר מדי עבודה (הושגה מגבלת הלולאות).",
+  "template.limit.output": "התוצאה של התבנית גדולה מ-{kib} KiB.",
+  "template.limit.memory": "התבנית בונה יותר מדי נתונים (יותר מ-{kib} KiB בסך הכול).",
+  "template.limit.value": "ערך בתבנית גדול מדי (יותר מ-{kib} KiB).",
+  "template.limit.items": "רשימה בתבנית ארוכה מדי (יותר מ-{n} פריטים).",
+  "template.limit.recursion": "פקודות המאקרו של התבנית קוראות זו לזו לעומק רב מדי (יותר מ-{n} רמות).",
+  "template.limit.source": "התבנית ארוכה מ-{kib} KiB.",
+  "template.limit.busy": "יותר מדי תבניות מעובדות בו-זמנית. נסה שוב.",
+  "template.limit.timeout": "עיבוד התבנית נמשך זמן רב מדי.",
+  "template.limit.nesting": "ערך בתבנית מקונן לעומק רב מדי (יותר מ-{n} רמות)."
 }

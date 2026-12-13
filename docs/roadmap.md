@@ -171,7 +171,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 
 ## Stage 7 — security + cloud
 - ◐ Auth: ✅ MFA/TOTP, trusted networks, per-area/entity permissions (roles); ☐ local-only users, IP ban list
-- ◐ Security revision (2026-12-13, docs/security.md): ✅ deny-by-default services (`ServiceDesc.access`), admin-only entities, AI/MCP target checks, read filtering, owner-only backups, template limits, security headers; ☐ open issues on GitHub
+- ◐ Security revision (2026-12-13, docs/security.md): ✅ deny-by-default services (`ServiceDesc.access`), admin-only entities, AI/MCP target checks, read filtering, owner-only backups, template limits (memory / nesting / recursion, #45), runs as the caller (#44), security headers; ☐ open issues on GitHub
 - ◐ Exposure: ✅ HomeKit bridge; ☐ Matter bridge; Alexa / Google Home skipped (no such speakers in this home)
 - ◐ Climate cloud: ✅ Netatmo, ✅ Tado; ☐ Ecobee, Daikin, Nest thermostat
 - ✅ Weather: built-in met.no (`met`, default entry, coordinates rounded), `weather.get_forecasts` daily/hourly

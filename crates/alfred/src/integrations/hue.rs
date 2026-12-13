@@ -759,7 +759,7 @@ async fn set_gradient(hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
     }
     for id in &call.entity_ids {
         let owner = hub.services.owner(id).filter(|o| o.owner_name().starts_with("hue:")).ok_or_else(|| anyhow!("{id} is not a Hue light"))?;
-        let c = ServiceCall { domain: "hue".into(), service: "set_gradient".into(), entity_ids: vec![id.clone()], data: call.data.clone(), context: call.context.clone() };
+        let c = ServiceCall { domain: "hue".into(), service: "set_gradient".into(), entity_ids: vec![id.clone()], data: call.data.clone(), context: call.context.clone(), actor: None };
         owner.handle_service(hub.clone(), c).await?;
     }
     Ok(Value::Null)

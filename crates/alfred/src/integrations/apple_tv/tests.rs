@@ -82,7 +82,7 @@ async fn setup_registers_an_unavailable_unsupported_player() {
     assert_eq!(dev.model.as_deref(), Some("Apple TV 4K (2nd generation)"));
     assert!(dev.identifiers.contains(&"mac:aa:bb:cc:dd:ee:ff".to_owned()));
     let owner = hub.services.owner("media_player.living_room").expect("owner");
-    let call = ServiceCall { domain: "media_player".into(), service: "media_play".into(), entity_ids: vec!["media_player.living_room".into()], data: Map::new(), context: Context::new() };
+    let call = ServiceCall { domain: "media_player".into(), service: "media_play".into(), entity_ids: vec!["media_player.living_room".into()], data: Map::new(), context: Context::new(), actor: None };
     assert!(owner.handle_service(hub.clone(), call).await.unwrap_err().to_string().contains("not supported yet"));
 }
 

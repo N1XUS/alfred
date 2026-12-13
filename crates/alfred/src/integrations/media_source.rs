@@ -478,7 +478,7 @@ pub async fn browse(hub: &Arc<Hub>, entity_id: Option<&str>, id: Option<&str>, c
     }
     let own = match owner.filter(|_| features & crate::core::features::media_player::BROWSE_MEDIA != 0) {
         Some(o) => {
-            let call = ServiceCall { domain: "media_player".into(), service: "browse_media".into(), entity_ids: vec![entity_id.to_owned()], data, context: Context::new() };
+            let call = ServiceCall { domain: "media_player".into(), service: "browse_media".into(), entity_ids: vec![entity_id.to_owned()], data, context: Context::new(), actor: None };
             let v = o.handle_service(hub.clone(), call).await?;
             let v = v.get(entity_id).filter(|x| x.is_object() && v.get("title").is_none()).cloned().unwrap_or(v);
             Some(serde_json::from_value::<BrowseMedia>(v).map_err(|e| anyhow!("bad browse response: {e}"))?)

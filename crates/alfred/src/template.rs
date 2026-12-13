@@ -6,6 +6,7 @@
 //! `bool`, plus all minijinja builtins.
 
 use crate::auth::Principal;
+use crate::i18n::Msg;
 use crate::core::{Hub, State as EntityState};
 use anyhow::{anyhow, Result};
 use chrono::{DateTime, Datelike, Timelike, Utc};
@@ -17,13 +18,16 @@ use std::fmt;
 use std::sync::Arc;
 
 pub mod help;
+pub mod limits;
+
+pub use limits::Limits;
 
 static ENV: Lazy<Environment<'static>> = Lazy::new(build_env);
 
 /// Instruction budget per render (minijinja fuel): bounds CPU of runaway loops.
 pub const FUEL: u64 = 2_000_000;
 /// Max rendered output.
-pub const MAX_OUTPUT: usize = 256 * 1024;
+pub const MAX_OUTPUT: usize = limits::UNTRUSTED.output;
 /// Wall-clock limit for renders of user-supplied templates (API / WS / AI).
 pub const UNTRUSTED_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 /// Longest user-supplied template source.
@@ -34,24 +38,8 @@ pub const MAX_UNTRUSTED_SOURCE: usize = 32 * 1024;
 const UNTRUSTED_CONCURRENCY: usize = 2;
 static UNTRUSTED_SLOTS: Lazy<Arc<tokio::sync::Semaphore>> = Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(UNTRUSTED_CONCURRENCY)));
 
-/// `io::Write` sink that fails once `MAX_OUTPUT` would be exceeded.
-struct CappedWriter(Vec<u8>);
-
-impl std::io::Write for CappedWriter {
-    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
-        if self.0.len() + b.len() > MAX_OUTPUT {
-            return Err(std::io::Error::other("template output too large"));
-        }
-        self.0.extend_from_slice(b);
-        Ok(b.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 /// Render `template` with extra variables (`trigger`, automation variables...).
-/// Bounded by [`FUEL`] and [`MAX_OUTPUT`].
+/// Bounded by [`FUEL`] and the [`limits::HUB`] limits.
 pub fn render(hub: &Arc<Hub>, template: &str, vars: &Map<String, serde_json::Value>) -> Result<String> {
     render_as(hub, template, vars, None)
 }
@@ -59,18 +47,47 @@ pub fn render(hub: &Arc<Hub>, template: &str, vars: &Map<String, serde_json::Val
 /// [`render`] seeing only the entities `viewer` may view (`None`: everything, for
 /// automations / system). Hidden entities behave like missing ones (`unknown`).
 pub fn render_as(hub: &Arc<Hub>, template: &str, vars: &Map<String, serde_json::Value>, viewer: Option<Arc<Principal>>) -> Result<String> {
+    render_limited(hub, template, vars, viewer, limits::HUB)
+}
+
+/// [`render_as`] within `lim` (see [`limits`]).
+pub fn render_limited(hub: &Arc<Hub>, template: &str, vars: &Map<String, serde_json::Value>, viewer: Option<Arc<Principal>>, lim: Limits) -> Result<String> {
+    use minijinja::machinery::{parse, CodeGenerator, Vm, WhitespaceConfig};
     if !template.contains("{{") && !template.contains("{%") {
         return Ok(template.to_owned());
     }
-    let mut ctx: std::collections::BTreeMap<String, Value> = vars.iter().map(|(k, v)| (k.clone(), Value::from_serialize(v))).collect();
+    // `alfred:` names are the limit hooks; a variable may not shadow them.
+    let mut ctx: std::collections::BTreeMap<String, Value> = vars.iter().filter(|(k, _)| !k.starts_with(limits::RESERVED)).map(|(k, v)| (k.clone(), Value::from_serialize(v))).collect();
     ctx.insert("states".into(), Value::from_object(StatesObj(hub.clone(), viewer)));
-    let tmpl = ENV.template_from_str(template).map_err(|e| TemplateError::of(format!("template syntax: {e}"), &e))?;
-    let mut out = CappedWriter(Vec::new());
-    match tmpl.render_captured_to(Value::from(ctx), &mut out) {
-        Ok(_) => Ok(String::from_utf8_lossy(&out.0).into_owned()),
-        Err(e) if e.kind() == ErrorKind::WriteFailure => Err(anyhow!("template error: output exceeds {} KiB", MAX_OUTPUT / 1024)),
-        Err(e) if e.kind() == ErrorKind::OutOfFuel => Err(anyhow!("template error: too much work (loop limit reached)")),
-        Err(e) => Err(TemplateError::of(format!("template error: {e}"), &e)),
+    let name = "<string>";
+    let ast = parse(template, name, Default::default(), WhitespaceConfig::default()).map_err(|e| TemplateError::of(format!("template syntax: {e}"), &e))?;
+    if let Err(m) = limits::check_constants(&ast, &lim) {
+        return Err(TemplateError::limit(m, None));
+    }
+    let mut g = CodeGenerator::new(name, template);
+    g.compile_stmt(&ast);
+    let (code, blocks) = g.finish();
+    let code = limits::rewrite(&code);
+    let blocks = blocks.iter().map(|(k, b)| (*k, limits::rewrite(b))).collect();
+    let guard = limits::Guard::new(lim);
+    let mut out = String::new();
+    let r = Vm::new(&ENV).eval(&code, Value::from(ctx), &blocks, &mut minijinja::machinery::make_string_output(&mut out), minijinja::AutoEscape::None);
+    let hit = guard.hit();
+    drop(guard);
+    match r {
+        Ok(_) if out.len() > lim.output => Err(TemplateError::limit(limits::kib("template.limit.output", lim.output), None)),
+        Ok(_) => Ok(out),
+        Err(e) => {
+            let msg = hit.or_else(|| match e.kind() {
+                ErrorKind::OutOfFuel => Some(Msg::new("template.limit.work")),
+                _ if e.to_string().contains("recursion limit exceeded") => Some(Msg::new("template.limit.recursion").p("n", limits::RECURSION as u64)),
+                _ => None,
+            });
+            match msg {
+                Some(m) => Err(TemplateError::limit(m, Some(&e))),
+                None => Err(TemplateError::of(format!("template error: {e}"), &e)),
+            }
+        }
     }
 }
 
@@ -81,11 +98,23 @@ pub struct TemplateError {
     pub message: String,
     pub line: Option<usize>,
     pub range: Option<(usize, usize)>,
+    /// A limit that stopped the render (`template.limit.*`): the UI shows it translated.
+    pub msg: Option<Msg>,
 }
 
 impl TemplateError {
     fn of(message: String, e: &Error) -> anyhow::Error {
-        anyhow::Error::new(TemplateError { message, line: e.line(), range: e.range().map(|r| (r.start, r.end)) })
+        anyhow::Error::new(TemplateError { message, line: e.line(), range: e.range().map(|r| (r.start, r.end)), msg: None })
+    }
+
+    /// A limit error (`template.limit.*`), at `e`'s position when known.
+    pub fn limit(msg: Msg, e: Option<&Error>) -> anyhow::Error {
+        anyhow::Error::new(TemplateError { message: msg.en(), line: e.and_then(Error::line), range: e.and_then(Error::range).map(|r| (r.start, r.end)), msg: Some(msg) })
+    }
+
+    /// The `i18n` object for API error bodies (limit errors only).
+    pub fn i18n(&self) -> Option<serde_json::Value> {
+        self.msg.as_ref().map(|m| crate::i18n::fields(&[("message", m)]))
     }
 
     /// `{line, start, end}` (only the known ones) for API error bodies.
@@ -115,20 +144,20 @@ impl std::error::Error for TemplateError {}
 /// `viewer`: the caller (non-admins see only their entities).
 pub async fn render_untrusted(hub: &Arc<Hub>, template: String, vars: Map<String, serde_json::Value>, viewer: Option<Principal>) -> Result<String> {
     if template.len() > MAX_UNTRUSTED_SOURCE {
-        return Err(anyhow!("template error: template longer than {} KiB", MAX_UNTRUSTED_SOURCE / 1024));
+        return Err(TemplateError::limit(limits::kib("template.limit.source", MAX_UNTRUSTED_SOURCE), None));
     }
     let hub = hub.clone();
     // Admins too: they see every entity, but not the coordinates of someone who chose "only me".
     let viewer = viewer.map(Arc::new);
     let deadline = tokio::time::Instant::now() + UNTRUSTED_TIMEOUT;
-    let slot = tokio::time::timeout_at(deadline, UNTRUSTED_SLOTS.clone().acquire_owned()).await.map_err(|_| anyhow!("template error: too many templates rendering, try again"))?.map_err(|e| anyhow!("template: {e}"))?;
+    let slot = tokio::time::timeout_at(deadline, UNTRUSTED_SLOTS.clone().acquire_owned()).await.map_err(|_| TemplateError::limit(Msg::new("template.limit.busy"), None))?.map_err(|e| anyhow!("template: {e}"))?;
     let task = tokio::task::spawn_blocking(move || {
         let _slot = slot;
-        render_as(&hub, &template, &vars, viewer)
+        render_limited(&hub, &template, &vars, viewer, limits::UNTRUSTED)
     });
     match tokio::time::timeout_at(deadline, task).await {
         Ok(r) => r.map_err(|e| anyhow!("template task failed: {e}"))?,
-        Err(_) => Err(anyhow!("template error: rendering timed out")),
+        Err(_) => Err(TemplateError::limit(Msg::new("template.limit.timeout"), None)),
     }
 }
 
@@ -186,7 +215,7 @@ pub fn referenced_entities(template: &str) -> Vec<String> {
 /// Names of every global function the engine knows (hub + minijinja builtins).
 #[cfg(test)]
 pub(crate) fn env_globals() -> Vec<String> {
-    ENV.globals().map(|(k, _)| k.to_owned()).collect()
+    ENV.globals().map(|(k, _)| k.to_owned()).filter(|k| !k.starts_with(limits::RESERVED)).collect()
 }
 
 fn states_of(state: &State) -> Result<Arc<StatesObj>, Error> {
@@ -310,6 +339,7 @@ fn build_env() -> Environment<'static> {
     let mut env = Environment::new();
     env.set_undefined_behavior(minijinja::UndefinedBehavior::Lenient);
     env.set_fuel(Some(FUEL));
+    limits::install(&mut env);
 
     env.add_function("state_attr", |state: &State, id: String, attr: String| -> Result<Value, Error> {
         Ok(get_state(state, &id)?.and_then(|s| s.attributes.get(&attr).cloned()).map(|v| Value::from_serialize(&v)).unwrap_or(Value::from(())))
@@ -461,7 +491,7 @@ mod tests {
         assert!(e.to_string().contains("too much work"), "{e}");
         // Memory: output is capped.
         let e = render(&h, "{% for i in range(2000) %}{{ 'x' * 1000 }}{% endfor %}", &v).unwrap_err();
-        assert!(e.to_string().contains("exceeds"), "{e}");
+        assert!(e.to_string().contains("larger than 256 KiB"), "{e}");
         // Normal templates still work.
         assert_eq!(render_untrusted(&h, "{{ 1 + 1 }}".into(), v.clone(), None).await.unwrap(), "2");
         // Oversized sources are refused before parsing.
@@ -471,6 +501,76 @@ mod tests {
         for _ in 0..(UNTRUSTED_CONCURRENCY * 3) {
             assert_eq!(render_untrusted(&h, "{{ 2 }}".into(), v.clone(), None).await.unwrap(), "2");
         }
+    }
+
+    /// Hostile user templates (#45): each fails fast with a translatable limit error
+    /// instead of allocating hundreds of MiB (or overflowing the stack).
+    #[tokio::test]
+    async fn hostile_templates_fail_fast_with_a_hub_message() {
+        let (h, _d) = hub();
+        let cases = [
+            "{% for i in range(10**9) %}{% endfor %}",
+            "{{ 'x' * 10**9 }}",
+            "{{ ('x' * 10**8) | length }}",
+            "{{ ([0] * 10**8) | list | length }}",
+            "{{ ([0] * 10**6) | list | length }}",
+            "{% set a = 'x' * 10**6 %}{% set b = a ~ a %}{% set c = b ~ b %}{{ c | length }}",
+            "{% set a = 'x' * 10**6 %}{{ (a + a + a) | length }}",
+            "{% set ns = namespace(s='x' * 1000) %}{% for i in range(40) %}{% set ns.s = ns.s ~ ns.s %}{% endfor %}{{ ns.s | length }}",
+            "{% set ns = namespace(l=[]) %}{% for i in range(100000) %}{% set ns.l = ns.l + [('y' * 1000) ~ i] %}{% endfor %}{{ ns.l | length }}",
+            "{% set ns = namespace(l=[]) %}{% for i in range(1000) %}{% for j in range(1000) %}{% set ns.l = ns.l + [i * j] %}{% endfor %}{% endfor %}{{ ns.l | length }}",
+            "{{ (['x' * 10**5] * 100000) | join }}",
+            "{{ (['x' * 10**5] * 100000) | map('upper') | list | length }}",
+            "{{ ('ab' * 10**5) | replace('a', 'x' * 10**5) | length }}",
+            "{{ 'x' | indent(10**8, true) }}",
+            "{{ '%999999999s' | format('x') }}",
+            "{{ [1] | batch(10**8, 0) | list | length }}",
+            "{{ [1] | slice(10**8) | list | length }}",
+            "{{ (['x' * 10**5] * 100000) | tojson | length }}",
+            "{{ (['x' * 10**5] * 100000) | string | length }}",
+            "{% set x %}{% for i in range(100000) %}0123456789012345678901234567890123456789012345678901234567890123456789{% endfor %}{% endset %}{{ x | length }}",
+            "{% macro f(n) %}{{ f(n + 1) }}{% endmacro %}{{ f(0) }}",
+            "{{ ('x' * 10**6 ~ 'x' * 10**6) | length }}",
+            "{{ (('x' * 10**5) * 11) | length }}",
+            "{% set ns = namespace(n=none) %}{% for i in range(100000) %}{% set ns.n = namespace(p=ns.n) %}{% endfor %}x",
+            "{% set ns = namespace(d={}) %}{% for i in range(100000) %}{% set ns.d = {'a': ns.d} %}{% endfor %}x",
+            "{% set ns = namespace(d=1) %}{% for i in range(60) %}{% set ns.d = dict(a=ns.d, b=ns.d) %}{% endfor %}x",
+            "{% set ns = namespace(l=[]) %}{% for i in range(100000) %}{% set ns.l = [ns.l] %}{% endfor %}{{ ns.l | length }}",
+        ];
+        for t in cases {
+            let start = std::time::Instant::now();
+            let e = render_untrusted(&h, t.into(), Map::new(), None).await.expect_err(t);
+            let te = e.downcast_ref::<TemplateError>().unwrap_or_else(|| panic!("{t}: untyped error {e:#}"));
+            assert!(te.msg.as_ref().is_some_and(|m| m.key.starts_with("template.limit.")), "{t}: {e:#}");
+            assert!(start.elapsed() < std::time::Duration::from_secs(2), "{t}: took {:?}", start.elapsed());
+        }
+    }
+
+    /// Ordinary templates (incl. the docs' examples) are well inside the limits.
+    #[tokio::test]
+    async fn real_templates_stay_inside_the_limits() {
+        let (h, _d) = hub();
+        for i in 0..300 {
+            h.states.set(&format!("light.l{i}"), if i % 3 == 0 { "on" } else { "off" }, Default::default(), false, Context::new());
+        }
+        let v = Map::new();
+        let ok = |t: &str| render_untrusted(&h, t.to_owned(), v.clone(), None);
+        assert_eq!(ok("{{ states.light | selectattr('state', 'eq', 'on') | list | length }}").await.unwrap(), "100");
+        assert_eq!(ok("{% set ns = namespace(out='') %}{% for s in states.light %}{% set ns.out = ns.out ~ s.entity_id ~ ',' %}{% endfor %}{{ ns.out | length }}").await.unwrap(), "3190");
+        assert_eq!(ok("{{ range(1000) | map('string') | join(',') | length }}").await.unwrap(), "3889");
+        assert_eq!(ok("{{ ((range(10) | list) * 3) | length }}").await.unwrap(), "30");
+        assert_eq!(ok("{{ [1, 2] + [3] }}|{{ 'a' ~ 1 }}|{{ 'ab' * 3 }}|{{ 2 * 3 }}|{{ 1.5 + 2 }}|{{ 7 // 2 }}").await.unwrap(), "[1, 2, 3]|a1|ababab|6|3.5|3");
+        assert_eq!(ok("{% macro f(n) %}{% if n > 0 %}{{ n }}{{ f(n - 1) }}{% endif %}{% endmacro %}{{ f(10) }}").await.unwrap(), "10987654321");
+        assert_eq!(ok("{{ {'a': [1, {'b': 2}]} | tojson }}").await.unwrap(), r#"{"a":[1,{"b":2}]}"#);
+        assert_eq!(ok("{% set x %}{% for i in range(3) %}-{{ i }}{% endfor %}{% endset %}{{ x }}").await.unwrap(), "-0-1-2");
+        assert_eq!(ok("{{ ('x' * 1000) | length }}").await.unwrap(), "1000");
+        assert_eq!(ok("{{ '%5s|%.2f' | format('a', 1.234) }}").await.unwrap(), "    a|1.23");
+        // Views of views are flattened when stored, so long chains neither nest nor fail.
+        assert_eq!(ok("{% set ns = namespace(l=[1, 2]) %}{% for i in range(20000) %}{% set ns.l = ns.l | reverse %}{% set ns.l = ns.l * 1 %}{% endfor %}{{ ns.l | list }}").await.unwrap(), "[1, 2]");
+        // Names starting with `alfred:` are reserved for the limit hooks.
+        let mut vars = Map::new();
+        vars.insert("alfred:mul".into(), json!(1));
+        assert_eq!(render_untrusted(&h, "{{ 2 * 3 }}".into(), vars, None).await.unwrap(), "6");
     }
 
     #[tokio::test]

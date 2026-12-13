@@ -1042,5 +1042,17 @@
   "mobile.pair.not_manageable": "Tylko właściciel może dodać telefon dla właściciela lub administratora.",
   "mobile.pair.short_invalid": "Ten kod jest nieprawidłowy lub wygasł. Sprawdź go albo pokaż nowy kod w Ustawienia › Telefony.",
   "mobile.pair.short_wait": "Zbyt wiele błędnych kodów z tego urządzenia. Spróbuj ponownie za {seconds} s.",
-  "mobile.pair.short_locked": "Na tym hubie wpisano zbyt wiele błędnych kodów, więc wszystkie krótkie kody zostały anulowane. Spróbuj ponownie za {minutes} min albo zeskanuj kod QR."
+  "mobile.pair.short_locked": "Na tym hubie wpisano zbyt wiele błędnych kodów, więc wszystkie krótkie kody zostały anulowane. Spróbuj ponownie za {minutes} min albo zeskanuj kod QR.",
+  "script.step_not_allowed": "Zatrzymano na {service}: nie masz uprawnień, aby to zrobić.",
+  "script.event_not_allowed": "Zatrzymano: tylko administratorzy mogą wywołać zdarzenie {event}.",
+  "template.limit.work": "Szablon wykonuje zbyt dużo pracy (osiągnięto limit pętli).",
+  "template.limit.output": "Wynik szablonu przekracza {kib} KiB.",
+  "template.limit.memory": "Szablon tworzy zbyt dużo danych (łącznie ponad {kib} KiB).",
+  "template.limit.value": "Wartość w szablonie jest zbyt duża (ponad {kib} KiB).",
+  "template.limit.items": "Lista w szablonie jest zbyt długa (ponad {n} elementów).",
+  "template.limit.recursion": "Makra szablonu wywołują się nawzajem zbyt głęboko (ponad {n} poziomów).",
+  "template.limit.source": "Szablon jest dłuższy niż {kib} KiB.",
+  "template.limit.busy": "Zbyt wiele szablonów jest renderowanych jednocześnie. Spróbuj ponownie.",
+  "template.limit.timeout": "Renderowanie szablonu trwało zbyt długo.",
+  "template.limit.nesting": "Wartość w szablonie jest zagnieżdżona zbyt głęboko (ponad {n} poziomów)."
 }

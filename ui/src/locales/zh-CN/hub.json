@@ -1042,5 +1042,17 @@
   "mobile.pair.not_manageable": "只有所有者可以为所有者或管理员添加手机。",
   "mobile.pair.short_invalid": "此代码无效或已过期。请检查，或在 设置 › 手机 中显示新代码。",
   "mobile.pair.short_wait": "此设备输入错误代码次数过多。请在 {seconds} 秒后重试。",
-  "mobile.pair.short_locked": "此中枢上尝试的错误代码过多，所有短代码已被取消。请在 {minutes} 分钟后重试，或扫描二维码。"
+  "mobile.pair.short_locked": "此中枢上尝试的错误代码过多，所有短代码已被取消。请在 {minutes} 分钟后重试，或扫描二维码。",
+  "script.step_not_allowed": "已在 {service} 处停止：你无权执行此操作。",
+  "script.event_not_allowed": "已停止：只有管理员可以触发事件 {event}。",
+  "template.limit.work": "模板的工作量过大（已达到循环上限）。",
+  "template.limit.output": "模板结果超过 {kib} KiB。",
+  "template.limit.memory": "模板生成的数据过多（总计超过 {kib} KiB）。",
+  "template.limit.value": "模板中的某个值过大（超过 {kib} KiB）。",
+  "template.limit.items": "模板中的某个列表过长（超过 {n} 项）。",
+  "template.limit.recursion": "模板的宏相互调用层级过深（超过 {n} 层）。",
+  "template.limit.source": "模板超过 {kib} KiB。",
+  "template.limit.busy": "同时渲染的模板过多，请重试。",
+  "template.limit.timeout": "模板渲染耗时过长。",
+  "template.limit.nesting": "模板中的某个值嵌套过深（超过 {n} 层）。"
 }

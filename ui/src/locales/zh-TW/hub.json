@@ -1042,5 +1042,17 @@
   "mobile.pair.not_manageable": "只有擁有者可以為擁有者或管理員新增手機。",
   "mobile.pair.short_invalid": "此代碼無效或已過期。請檢查，或在 設定 › 手機 中顯示新代碼。",
   "mobile.pair.short_wait": "此裝置輸入錯誤代碼次數過多。請在 {seconds} 秒後重試。",
-  "mobile.pair.short_locked": "此中樞上嘗試的錯誤代碼過多，所有短代碼已被取消。請在 {minutes} 分鐘後重試，或掃描 QR 碼。"
+  "mobile.pair.short_locked": "此中樞上嘗試的錯誤代碼過多，所有短代碼已被取消。請在 {minutes} 分鐘後重試，或掃描 QR 碼。",
+  "script.step_not_allowed": "已在 {service} 處停止：你無權執行此操作。",
+  "script.event_not_allowed": "已停止：只有管理員可以觸發事件 {event}。",
+  "template.limit.work": "範本的工作量過大（已達到迴圈上限）。",
+  "template.limit.output": "範本結果超過 {kib} KiB。",
+  "template.limit.memory": "範本產生的資料過多（總計超過 {kib} KiB）。",
+  "template.limit.value": "範本中的某個值過大（超過 {kib} KiB）。",
+  "template.limit.items": "範本中的某個清單過長（超過 {n} 項）。",
+  "template.limit.recursion": "範本的巨集相互呼叫層級過深（超過 {n} 層）。",
+  "template.limit.source": "範本超過 {kib} KiB。",
+  "template.limit.busy": "同時轉譯的範本過多，請重試。",
+  "template.limit.timeout": "範本轉譯耗時過長。",
+  "template.limit.nesting": "範本中的某個值巢狀過深（超過 {n} 層）。"
 }

@@ -392,12 +392,29 @@ impl Engine {
 
     /// Run an automation. `skip_conditions` for manual triggers.
     pub fn trigger(&self, id: &str, trigger: Value, ctx: Context, skip_conditions: bool) {
-        self.trigger_with(id, trigger, ctx, skip_conditions, None);
+        self.trigger_with(id, trigger, ctx, skip_conditions, None, None);
+    }
+
+    /// A manual run started by a person / token: its actions are authorized as `actor`
+    /// (`None`: as the hub, like [`Self::trigger`]). From away without a fresh step-up, an
+    /// automation whose actions unlock / disarm / open an entry is refused up front
+    /// ([`crate::auth::actor::StepUpRequired`]).
+    pub fn trigger_by(&self, id: &str, trigger: Value, ctx: Context, skip_conditions: bool, actor: Option<Arc<crate::auth::Actor>>) -> Result<()> {
+        if let Some(a) = &actor {
+            if a.step_up.is_some() {
+                let actions = self.get(id).and_then(|d| self.resolve(&d).ok()).map(|d| d.actions).unwrap_or_default();
+                if let Some(action) = self.first_step_up(&actions) {
+                    a.require_step_up(&action)?;
+                }
+            }
+        }
+        self.trigger_with(id, trigger, ctx, skip_conditions, None, actor);
+        Ok(())
     }
 
     /// [`Self::trigger`]; `done` gets the run's trace when it ends (dropped
     /// unsent when the run is skipped, e.g. single mode already running).
-    fn trigger_with(&self, id: &str, trigger: Value, ctx: Context, skip_conditions: bool, done: Option<tokio::sync::oneshot::Sender<SharedTrace>>) {
+    fn trigger_with(&self, id: &str, trigger: Value, ctx: Context, skip_conditions: bool, done: Option<tokio::sync::oneshot::Sender<SharedTrace>>, actor: Option<Arc<crate::auth::Actor>>) {
         let eng = self.arc();
         let (def, queue) = {
             let autos = self.autos.lock();
@@ -431,7 +448,7 @@ impl Engine {
         let st2 = st.clone();
         let handle = tokio::spawn(async move {
             let _guard = if def.mode == Mode::Queued { Some(queue.lock().await) } else { None };
-            let trace = eng.execute(&id2, def, trigger, ctx, skip_conditions, st2, None).await;
+            let trace = eng.execute(&id2, def, trigger, ctx, skip_conditions, st2, None, actor).await;
             if let Some(tx) = done {
                 let _ = tx.send(trace);
             }
@@ -478,7 +495,7 @@ impl Engine {
             .into_iter()
             .map(|(id, v)| {
                 let (tx, rx) = tokio::sync::oneshot::channel();
-                self.trigger_with(&id, v, ctx.child(), false, Some(tx));
+                self.trigger_with(&id, v, ctx.child(), false, Some(tx), None);
                 rx
             })
             .collect();
@@ -507,7 +524,7 @@ impl Engine {
             sleep_until(saved.resume_at).await;
             guard.finish();
             let trigger = saved.trigger.clone();
-            eng.execute(&def.id.clone(), def, trigger, Context::new(), true, st2, Some(saved)).await;
+            eng.execute(&def.id.clone(), def, trigger, Context::new(), true, st2, Some(saved), None).await;
         });
         if let Some(rt) = self.autos.lock().get_mut(&id) {
             rt.runs.push((handle, st));
@@ -534,12 +551,12 @@ impl Engine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn execute(&self, id: &str, def: Automation, trigger: Value, ctx: Context, skip_conditions: bool, retry_state: Arc<RetryState>, resume: Option<SavedRun>) -> SharedTrace {
+    async fn execute(&self, id: &str, def: Automation, trigger: Value, ctx: Context, skip_conditions: bool, retry_state: Arc<RetryState>, resume: Option<SavedRun>, actor: Option<Arc<crate::auth::Actor>>) -> SharedTrace {
         let hub = self.hub.clone();
         let trace = Arc::new(Mutex::new(Trace::new(trigger.clone())));
         if let Some(r) = resume {
             trace.lock().steps.push(super::actions::TraceStep { path: "resume".into(), at: Utc::now(), result: json!({ "resumed_at_action": r.index, "was_due": r.resume_at }), error: None, changed: None });
-            self.run_actions(id, def, trigger, ctx, retry_state, trace.clone(), r.vars, r.index).await;
+            self.run_actions(id, def, trigger, ctx, retry_state, trace.clone(), r.vars, r.index, None).await;
             return trace;
         }
         let mut vars: Map<String, Value> = Map::new();
@@ -572,13 +589,13 @@ impl Engine {
                 }
             }
         }
-        self.run_actions(id, def, trigger, ctx, retry_state, trace.clone(), vars, 0).await;
+        self.run_actions(id, def, trigger, ctx, retry_state, trace.clone(), vars, 0, actor).await;
         trace
     }
 
     /// Run the actions from `start` (0, or after a resumed delay) and record the outcome.
     #[allow(clippy::too_many_arguments)]
-    async fn run_actions(&self, id: &str, def: Automation, trigger: Value, ctx: Context, retry_state: Arc<RetryState>, trace: SharedTrace, mut vars: Map<String, Value>, start: usize) {
+    async fn run_actions(&self, id: &str, def: Automation, trigger: Value, ctx: Context, retry_state: Arc<RetryState>, trace: SharedTrace, mut vars: Map<String, Value>, start: usize, actor: Option<Arc<crate::auth::Actor>>) {
         let hub = self.hub.clone();
         // Mark triggered.
         let now = Utc::now();
@@ -606,14 +623,15 @@ impl Engine {
         // A caught-up trigger is late: its calls yield to newer commands.
         let stale_since = trigger.get("catch_up").and_then(Value::as_bool).filter(|c| *c).and_then(|_| serde_json::from_value::<DateTime<Utc>>(trigger["scheduled"].clone()).ok());
         let run_id = trace.lock().run_id.clone();
-        let checkpoint = (def.recovery.resume_within_min > 0).then(|| {
+        // A caller's run is not saved for resuming: after a restart it would go on as the hub.
+        let checkpoint = (def.recovery.resume_within_min > 0 && actor.is_none()).then(|| {
             let mut base = Map::new();
             base.insert("automation".into(), json!(id));
             base.insert("actions".into(), json!(serde_json::to_string(&def.actions).unwrap_or_default()));
             base.insert("trigger".into(), trigger.clone());
             Checkpoint { key: format!("{K_RUNS}{run_id}"), base }
         });
-        let runner = Runner { retry: def.recovery.retry(), retry_state, stale_since, checkpoint, ..Runner::new(hub.clone(), trace.clone(), run_ctx) };
+        let runner = Runner { retry: def.recovery.retry(), retry_state, stale_since, checkpoint, actor, ..Runner::new(hub.clone(), trace.clone(), run_ctx) };
         let result = runner.run_from(&def.actions, &mut vars, "action", start).await;
         {
             let mut t = trace.lock();
@@ -707,7 +725,7 @@ impl Engine {
                 let sid = sid.clone();
                 Box::pin(async move {
                     let eng = me.upgrade().ok_or_else(|| anyhow!("engine gone"))?;
-                    eng.run_script(&sid, call.data, call.context, true).await
+                    eng.run_script_by(&sid, call.data, call.context, true, call.actor).await
                 })
             }),
         );
@@ -723,6 +741,20 @@ impl Engine {
     /// single mode or `max` is logged (at `max_exceeded`) and returns null; a run
     /// stopped by restart mode or `script.turn_off` returns null to a waiting caller.
     pub async fn run_script(&self, id: &str, vars_in: Map<String, Value>, ctx: Context, wait: bool) -> Result<Value> {
+        self.run_script_by(id, vars_in, ctx, wait, None).await
+    }
+
+    /// [`Self::run_script`] started by a person / token: every step is authorized as
+    /// `actor` (nested scripts and scenes too); a refused step stops the run with its
+    /// error. From away without a fresh step-up, a script that unlocks / disarms / opens
+    /// an entry is refused before it starts.
+    pub async fn run_script_by(&self, id: &str, vars_in: Map<String, Value>, ctx: Context, wait: bool, actor: Option<Arc<crate::auth::Actor>>) -> Result<Value> {
+        if let Some(a) = actor.as_ref().filter(|a| a.step_up.is_some()) {
+            let seq = self.scripts.lock().get(id).map(|r| r.def.clone()).and_then(|d| self.resolve_script(&d).ok()).map(|d| d.sequence).unwrap_or_default();
+            if let Some(action) = self.first_step_up(&seq) {
+                a.require_step_up(&action)?;
+            }
+        }
         let eng = self.arc();
         let (tx, rx) = tokio::sync::oneshot::channel();
         let handle = {
@@ -745,7 +777,7 @@ impl Engine {
             let id2 = id.to_owned();
             let h = tokio::spawn(async move {
                 let _turn = if s.mode == Mode::Queued { Some(queue.lock().await) } else { None };
-                let r = eng.execute_script(&id2, s, vars_in, ctx, active).await;
+                let r = eng.execute_script(&id2, s, vars_in, ctx, active, actor).await;
                 if !wait {
                     if let Err(e) = &r {
                         tracing::warn!("script {id2} failed: {e:#}");
@@ -765,7 +797,7 @@ impl Engine {
     }
 
     /// One script run (past its queue turn).
-    async fn execute_script(&self, id: &str, s: Script, vars_in: Map<String, Value>, ctx: Context, active: Arc<AtomicUsize>) -> Result<Value> {
+    async fn execute_script(&self, id: &str, s: Script, vars_in: Map<String, Value>, ctx: Context, active: Arc<AtomicUsize>, actor: Option<Arc<crate::auth::Actor>>) -> Result<Value> {
         let hub = self.hub.clone();
         let entity_id = format!("script.{id}");
         let _running = ScriptRunning::start(hub.clone(), entity_id.clone(), ctx.clone(), active);
@@ -773,7 +805,7 @@ impl Engine {
         self.store_trace(&entity_id, trace.clone(), false);
         trace.lock().variables = vars_in.clone();
         let mut vars = vars_in;
-        let runner = Runner::new(hub, trace.clone(), ctx.child());
+        let runner = Runner { actor, ..Runner::new(hub, trace.clone(), ctx.child()) };
         let r = runner.run(&s.sequence, &mut vars, "sequence").await;
         {
             let mut t = trace.lock();
@@ -827,8 +859,17 @@ impl Engine {
     }
 
     pub async fn activate_scene(&self, id: &str, ctx: Context) -> Result<()> {
+        self.activate_scene_by(id, ctx, None).await
+    }
+
+    /// [`Self::activate_scene`] for a caller: the whole scene is checked first (every
+    /// entity's call, step-up from away), so a refused entity applies nothing.
+    pub async fn activate_scene_by(&self, id: &str, ctx: Context, actor: Option<Arc<crate::auth::Actor>>) -> Result<()> {
         let s = self.scenes.lock().get(id).cloned().ok_or_else(|| anyhow!("scene {id} not found"))?;
-        apply_scene_states(&self.hub, &s.entities, ctx.clone()).await;
+        if let Some(a) = &actor {
+            check_scene_calls(&self.hub, &s.entities, a)?;
+        }
+        apply_scene_states_by(&self.hub, &s.entities, ctx.clone(), actor).await;
         let eid = format!("scene.{id}");
         if let Some(st) = self.hub.states.get(&eid) {
             self.hub.set_state(&eid, &Utc::now().to_rfc3339(), st.attributes, ctx);
@@ -884,7 +925,10 @@ impl Engine {
                 let _ = &me;
                 Box::pin(async move {
                     let ents = call.data.get("entities").and_then(Value::as_object).cloned().ok_or_else(|| anyhow!("entities required"))?;
-                    apply_scene_states(&hub, &ents, call.context).await;
+                    if let Some(a) = &call.actor {
+                        check_scene_calls(&hub, &ents, a)?;
+                    }
+                    apply_scene_states_by(&hub, &ents, call.context, call.actor).await;
                     Ok(Value::Null)
                 })
             }),
@@ -892,72 +936,100 @@ impl Engine {
     }
 }
 
-/// Translate desired states into service calls.
-pub async fn apply_scene_states(hub: &Arc<Hub>, entities: &Map<String, Value>, ctx: Context) {
-    let futs = entities.iter().map(|(eid, desired)| {
-        let hub = hub.clone();
-        let ctx = ctx.clone();
-        async move {
-            let (state, mut data) = match desired {
-                Value::Object(o) => {
-                    let mut d = o.clone();
-                    let st = d.remove("state").map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string()));
-                    (st, d)
-                }
-                Value::String(s) => (Some(s.clone()), Map::new()),
-                Value::Bool(b) => (Some(if *b { "on" } else { "off" }.into()), Map::new()),
-                other => (Some(other.to_string()), Map::new()),
-            };
-            let Some((domain, _)) = crate::core::split_entity_id(eid) else { return };
-            let st = state.unwrap_or_default();
-            if domain == "media_player" && st == "playing" && data.get("media_content_id").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) {
-                apply_media_scene(&hub, eid, &data, ctx).await;
-                return;
+/// One service call of a scene: `(domain, service, entity, data)`.
+pub type SceneCall = (String, String, String, Map<String, Value>);
+
+/// The service calls that bring `eid` to `desired` (a state string / bool, or
+/// `{state, ...attributes}`), in order. Empty: nothing to do for it.
+pub fn scene_entity_calls(hub: &Hub, eid: &str, desired: &Value) -> Vec<SceneCall> {
+    let (state, mut data) = match desired {
+        Value::Object(o) => {
+            let mut d = o.clone();
+            let st = d.remove("state").map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string()));
+            (st, d)
+        }
+        Value::String(s) => (Some(s.clone()), Map::new()),
+        Value::Bool(b) => (Some(if *b { "on" } else { "off" }.into()), Map::new()),
+        other => (Some(other.to_string()), Map::new()),
+    };
+    let Some((domain, _)) = crate::core::split_entity_id(eid) else { return vec![] };
+    let call = |service: &str, d: Map<String, Value>| (domain.to_owned(), service.to_owned(), eid.to_owned(), d);
+    let st = state.unwrap_or_default();
+    if domain == "media_player" && st == "playing" && data.get("media_content_id").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) {
+        return media_scene_calls(eid, &data);
+    }
+    let svc: Option<(&str, Map<String, Value>)> = match (domain, st.as_str()) {
+        ("cover", "open") if data.contains_key("current_position") => {
+            let mut d = Map::new();
+            d.insert("position".into(), data.remove("current_position").unwrap_or(json!(100)));
+            Some(("set_cover_position", d))
+        }
+        ("cover", "open") => Some(("open_cover", Map::new())),
+        ("cover", "closed") => Some(("close_cover", Map::new())),
+        ("lock", "locked") => Some(("lock", Map::new())),
+        ("lock", "unlocked") => Some(("unlock", Map::new())),
+        ("climate", mode) => {
+            let mut d = Map::new();
+            d.insert("hvac_mode".into(), json!(mode));
+            if let Some(t) = data.remove("temperature") {
+                d.insert("temperature".into(), t);
+                Some(("set_temperature", d))
+            } else {
+                Some(("set_hvac_mode", d))
             }
-            let svc: Option<(&str, Map<String, Value>)> = match (domain, st.as_str()) {
-                ("cover", "open") if data.contains_key("current_position") => {
-                    let mut d = Map::new();
-                    d.insert("position".into(), data.remove("current_position").unwrap_or(json!(100)));
-                    Some(("set_cover_position", d))
-                }
-                ("cover", "open") => Some(("open_cover", Map::new())),
-                ("cover", "closed") => Some(("close_cover", Map::new())),
-                ("lock", "locked") => Some(("lock", Map::new())),
-                ("lock", "unlocked") => Some(("unlock", Map::new())),
-                ("climate", mode) => {
-                    let mut d = Map::new();
-                    d.insert("hvac_mode".into(), json!(mode));
-                    if let Some(t) = data.remove("temperature") {
-                        d.insert("temperature".into(), t);
-                        Some(("set_temperature", d))
-                    } else {
-                        Some(("set_hvac_mode", d))
-                    }
-                }
-                ("input_number" | "number", v) => Some(("set_value", Map::from_iter([("value".to_owned(), json!(v.parse::<f64>().unwrap_or(0.0)))]))),
-                ("input_select" | "select", v) => Some(("select_option", Map::from_iter([("option".to_owned(), json!(v))]))),
-                ("input_text", v) => Some(("set_value", Map::from_iter([("value".to_owned(), json!(v))]))),
-                ("media_player", "playing") => Some(("media_play", data.clone())),
-                ("media_player", "paused") => Some(("media_pause", Map::new())),
-                ("light", "on") if gradient_capable(&hub, eid) && data.get("gradient").and_then(Value::as_array).is_some_and(|g| g.len() >= 2) => {
-                    apply_gradient_scene(&hub, eid, data, ctx).await;
-                    return;
-                }
-                (_, "on") => {
-                    data.retain(|k, _| matches!(k.as_str(), "brightness" | "color_temp_kelvin" | "rgb_color" | "percentage" | "brightness_pct" | "transition" | "effect"));
-                    Some(("turn_on", data))
-                }
-                (_, "off") => Some(("turn_off", Map::new())),
-                _ => None,
-            };
-            if let Some((service, d)) = svc {
-                if let Err(e) = hub.call_service(domain, service, Target::entities([eid.clone()]), d, ctx).await {
-                    tracing::warn!("scene: {eid} → {service}: {e:#}");
+        }
+        ("input_number" | "number", v) => Some(("set_value", Map::from_iter([("value".to_owned(), json!(v.parse::<f64>().unwrap_or(0.0)))]))),
+        ("input_select" | "select", v) => Some(("select_option", Map::from_iter([("option".to_owned(), json!(v))]))),
+        ("input_text", v) => Some(("set_value", Map::from_iter([("value".to_owned(), json!(v))]))),
+        ("media_player", "playing") => Some(("media_play", data.clone())),
+        ("media_player", "paused") => Some(("media_pause", Map::new())),
+        ("light", "on") if gradient_capable(hub, eid) && data.get("gradient").and_then(Value::as_array).is_some_and(|g| g.len() >= 2) => {
+            return gradient_scene_calls(hub, eid, data);
+        }
+        (_, "on") => {
+            data.retain(|k, _| matches!(k.as_str(), "brightness" | "color_temp_kelvin" | "rgb_color" | "percentage" | "brightness_pct" | "transition" | "effect"));
+            Some(("turn_on", data))
+        }
+        (_, "off") => Some(("turn_off", Map::new())),
+        _ => None,
+    };
+    svc.map(|(service, d)| vec![call(service, d)]).unwrap_or_default()
+}
+
+/// Every call a scene makes ([`scene_entity_calls`] per entity).
+pub fn scene_calls(hub: &Hub, entities: &Map<String, Value>) -> Vec<SceneCall> {
+    entities.iter().flat_map(|(eid, desired)| scene_entity_calls(hub, eid, desired)).collect()
+}
+
+/// Translate desired states into service calls (as the hub).
+pub async fn apply_scene_states(hub: &Arc<Hub>, entities: &Map<String, Value>, ctx: Context) {
+    apply_scene_states_by(hub, entities, ctx, None).await
+}
+
+/// [`apply_scene_states`] for a caller: every call is authorized as `actor`
+/// (callers check the whole scene first with [`check_scene_calls`], so nothing applies
+/// partly). Entities run concurrently, an entity's calls in order; failures are logged.
+pub async fn apply_scene_states_by(hub: &Arc<Hub>, entities: &Map<String, Value>, ctx: Context, actor: Option<Arc<crate::auth::Actor>>) {
+    let futs = entities.iter().map(|(eid, desired)| {
+        let (hub, ctx, actor) = (hub.clone(), ctx.clone(), actor.clone());
+        let calls = scene_entity_calls(&hub, eid, desired);
+        async move {
+            for (domain, service, eid, d) in calls {
+                if let Err(e) = hub.call_service_by(actor.as_ref(), &domain, &service, Target::entities([eid.clone()]), d, ctx.clone()).await {
+                    tracing::warn!("scene: {eid} → {domain}.{service}: {e:#}");
                 }
             }
         }
     });
     futures::future::join_all(futs).await;
+}
+
+/// May `actor` apply every call of this scene? The first refusal / step-up need.
+pub fn check_scene_calls(hub: &Hub, entities: &Map<String, Value>, actor: &crate::auth::Actor) -> Result<()> {
+    for (domain, service, eid, d) in scene_calls(hub, entities) {
+        actor.authorize(hub, &domain, &service, &Target::entities([eid]), &d)?;
+    }
+    Ok(())
 }
 
 /// Light that can show a gradient (Hue gradient strips: `gradient_points_capable` ≥ 2
@@ -969,28 +1041,23 @@ fn gradient_capable(hub: &Hub, eid: &str) -> bool {
 /// A scene's gradient light: `light.turn_on` (brightness, transition; no single
 /// colour, which the gradient replaces), then `hue.set_gradient` with its colours
 /// (trimmed to what the light can show) and mode.
-async fn apply_gradient_scene(hub: &Arc<Hub>, eid: &str, mut data: Map<String, Value>, ctx: Context) {
+fn gradient_scene_calls(hub: &Hub, eid: &str, mut data: Map<String, Value>) -> Vec<SceneCall> {
     let mut colors = data.remove("gradient").and_then(|g| g.as_array().cloned()).unwrap_or_default();
     let cap = hub.states.get(eid).and_then(|s| s.attributes.get("gradient_points_capable").and_then(Value::as_u64)).unwrap_or(0) as usize;
     colors.truncate(cap.max(2));
     let mode = data.remove("gradient_mode").filter(Value::is_string);
     data.retain(|k, _| matches!(k.as_str(), "brightness" | "brightness_pct" | "transition"));
-    if let Err(e) = hub.call_service("light", "turn_on", Target::entities([eid.to_owned()]), data, ctx.clone()).await {
-        tracing::warn!("scene: {eid} → turn_on: {e:#}");
-    }
     let mut d = Map::from_iter([("colors".to_owned(), Value::Array(colors))]);
     if let Some(m) = mode {
         d.insert("mode".into(), m);
     }
-    if let Err(e) = hub.call_service("hue", "set_gradient", Target::entities([eid.to_owned()]), d, ctx).await {
-        tracing::warn!("scene: {eid} → hue.set_gradient: {e:#}");
-    }
+    vec![("light".into(), "turn_on".into(), eid.to_owned(), data), ("hue".into(), "set_gradient".into(), eid.to_owned(), d)]
 }
 
 /// A scene's playing media player with `media_content_id`: source (e.g. the
 /// Spotify Connect speaker), then volume, then play_media; so a mood scene
 /// starts its music on the right speaker at a low volume.
-async fn apply_media_scene(hub: &Arc<Hub>, eid: &str, data: &Map<String, Value>, ctx: Context) {
+fn media_scene_calls(eid: &str, data: &Map<String, Value>) -> Vec<SceneCall> {
     let one = |k: &str, v: &Value| Map::from_iter([(k.to_owned(), v.clone())]);
     let mut steps: Vec<(&str, Map<String, Value>)> = vec![];
     if let Some(src) = data.get("source").filter(|v| v.is_string()) {
@@ -1002,11 +1069,7 @@ async fn apply_media_scene(hub: &Arc<Hub>, eid: &str, data: &Map<String, Value>,
     let mut play = one("media_content_id", &data["media_content_id"]);
     play.insert("media_content_type".into(), data.get("media_content_type").cloned().unwrap_or_else(|| json!("music")));
     steps.push(("play_media", play));
-    for (service, d) in steps {
-        if let Err(e) = hub.call_service("media_player", service, Target::entities([eid.to_owned()]), d, ctx.clone()).await {
-            tracing::warn!("scene: {eid} → {service}: {e:#}");
-        }
-    }
+    steps.into_iter().map(|(service, d)| ("media_player".to_owned(), service.to_owned(), eid.to_owned(), d)).collect()
 }
 
 // ------------------------------------------------------------------ owners
@@ -1032,7 +1095,7 @@ impl EntityOwner for AutoOwner {
                 }
                 "trigger" => {
                     let skip = !call.data.get("skip_condition").and_then(Value::as_bool).unwrap_or(true);
-                    eng.trigger(&id, json!({ "platform": null, "description": "manual" }), call.context.clone(), !skip);
+                    eng.trigger_by(&id, json!({ "platform": null, "description": "manual" }), call.context.clone(), !skip, call.actor.clone())?;
                 }
                 other => bail!("automation.{other} not supported"),
             }
@@ -1055,7 +1118,7 @@ impl EntityOwner for ScriptOwner {
             match call.service.as_str() {
                 "turn_on" => {
                     let vars = call.data.get("variables").and_then(Value::as_object).cloned().unwrap_or_default();
-                    eng.run_script(id, vars, call.context.clone(), false).await?;
+                    eng.run_script_by(id, vars, call.context.clone(), false, call.actor.clone()).await?;
                 }
                 "turn_off" => {
                     if let Some(rt) = eng.scripts.lock().get_mut(id) {
@@ -1085,7 +1148,7 @@ impl EntityOwner for SceneOwner {
             bail!("scene.{} not supported", call.service);
         }
         for eid in &call.entity_ids {
-            eng.activate_scene(eid.trim_start_matches("scene."), call.context.clone()).await?;
+            eng.activate_scene_by(eid.trim_start_matches("scene."), call.context.clone(), call.actor.clone()).await?;
         }
         Ok(Value::Null)
     }

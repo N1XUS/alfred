@@ -1042,5 +1042,17 @@
   "mobile.pair.not_manageable": "Solo el propietario puede añadir un teléfono para el propietario o un administrador.",
   "mobile.pair.short_invalid": "Este código no es válido o ha caducado. Revísalo o muestra un código nuevo en Ajustes › Teléfonos.",
   "mobile.pair.short_wait": "Demasiados códigos incorrectos desde este dispositivo. Inténtalo de nuevo dentro de {seconds} segundos.",
-  "mobile.pair.short_locked": "Se probaron demasiados códigos incorrectos en este hub, así que se cancelaron todos los códigos cortos. Inténtalo de nuevo dentro de {minutes} minutos o escanea el código QR."
+  "mobile.pair.short_locked": "Se probaron demasiados códigos incorrectos en este hub, así que se cancelaron todos los códigos cortos. Inténtalo de nuevo dentro de {minutes} minutos o escanea el código QR.",
+  "script.step_not_allowed": "Detenido en {service}: no tienes permiso para hacer esto.",
+  "script.event_not_allowed": "Detenido: solo los administradores pueden lanzar el evento {event}.",
+  "template.limit.work": "La plantilla hace demasiado trabajo (se alcanzó el límite de bucles).",
+  "template.limit.output": "El resultado de la plantilla supera los {kib} KiB.",
+  "template.limit.memory": "La plantilla genera demasiados datos (más de {kib} KiB en total).",
+  "template.limit.value": "Un valor de la plantilla es demasiado grande (más de {kib} KiB).",
+  "template.limit.items": "Una lista de la plantilla es demasiado larga (más de {n} elementos).",
+  "template.limit.recursion": "Las macros de la plantilla se llaman entre sí con demasiada profundidad (más de {n} niveles).",
+  "template.limit.source": "La plantilla supera los {kib} KiB.",
+  "template.limit.busy": "Se están procesando demasiadas plantillas a la vez. Inténtalo de nuevo.",
+  "template.limit.timeout": "La plantilla tardó demasiado en procesarse.",
+  "template.limit.nesting": "Un valor de la plantilla está anidado demasiado profundamente (más de {n} niveles)."
 }

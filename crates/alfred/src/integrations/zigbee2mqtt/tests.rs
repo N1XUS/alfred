@@ -20,7 +20,7 @@ fn bridge(hub: &Arc<Hub>, timeout: Duration) -> (Arc<Bridge>, mpsc::UnboundedRec
 }
 
 fn call(service: &str, data: Value) -> ServiceCall {
-    ServiceCall { domain: DOMAIN.into(), service: service.into(), entity_ids: vec![], data: data.as_object().cloned().unwrap_or_default(), context: Context::new() }
+    ServiceCall { domain: DOMAIN.into(), service: service.into(), entity_ids: vec![], data: data.as_object().cloned().unwrap_or_default(), context: Context::new(), actor: None }
 }
 
 fn respond(b: &Bridge, path: &str, txn: &Value, status: &str, data: Value) {

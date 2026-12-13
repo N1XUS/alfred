@@ -188,6 +188,10 @@ pub struct ServiceCall {
     pub data: Map<String, Value>,
     #[serde(default)]
     pub context: Context,
+    /// Who started this call when a person / token did (scripts, scenes and manual
+    /// automation runs then authorize their steps as them); `None`: the hub itself.
+    #[serde(skip)]
+    pub actor: Option<std::sync::Arc<crate::auth::Actor>>,
 }
 
 impl ServiceCall {

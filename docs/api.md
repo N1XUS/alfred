@@ -138,7 +138,7 @@ AI SSE stream errors: `event: error`, data `{ "message" }`.
 | GET | `/api/logbook?start=ISO&end=ISO&entity_id=` | – | `[{ "when","entity_id","name","message","domain","context_user_id" }]` |
 | GET | `/api/statistics?entity_id=a,b&start=ISO&end=ISO&period=` | – | `period`: `5minute` (short-term tier, last `short_term_keep_days`) \| `hour` (default) \| `day` \| `week` \| `month`; `{ "<entity_id>": [ { "start","mean","min","max","state" } \| { "start","change","state","sum" } ] }` (docs/statistics.md) |
 | GET | `/api/statistics/meta` | – | `[{ "entity_id","name","unit","state_class","device_class","has_mean","has_sum" }]` |
-| POST | `/api/template` | `{ "template","variables"? }` | `{ "result": string }`; limits: 2 M instructions (fuel), 256 KiB output, 5 s; errors add `line`, `start`, `end` (byte offsets) when known |
+| POST | `/api/template` | `{ "template","variables"? }` | `{ "result": string }`; limits (docs/templates.md "Limits"): 2 M instructions, 256 KiB output, 1 MiB per string, 100 k items, 16 MiB built, 5 s; errors add `line`, `start`, `end` (byte offsets) when known; limit errors add `i18n.message` (`template.limit.*`); busy → 429 |
 | GET | `/api/template/help` | — | template reference for editors: `{ entries: [{ kind, name, signature, example, returns, hub, alias_of?, description, i18n }] }` (any signed-in user; docs/templates.md) |
 | GET/POST | `/api/areas` | `{ "name","icon"?,"floor"? }` | `[Area]` / `Area` |
 | PATCH/DELETE | `/api/areas/:id` | partial | `Area` / `{}` |
@@ -236,7 +236,7 @@ Recovery (Alfred extension, all off by default; UI: automation editor → Recove
 | GET | `/api/automations` | – | `[Automation]` |
 | POST | `/api/automations` | `Automation` (id optional) | `Automation` |
 | GET/PUT/DELETE | `/api/automations/:id` | `Automation` | `Automation` / `{}` |
-| POST | `/api/automations/:id/trigger` | – | `{}` |
+| POST | `/api/automations/:id/trigger` | – | `{}`; actions run as the caller (docs/security.md "Runs as the caller") |
 
 Saving (POST / PUT automations and scripts) checks the steps against the home; 400 with every problem in `message` (max 8), e.g. `action 1: climate.bathroom_radiator has no presets to pick from (climate.set_preset_mode will not work); action 3: there is no service climate.open_valve`:
 - every service exists (`homeassistant.turn_on/off/toggle` and `<domain>.toggle` count); entities, devices, areas, zones and scenes exist and are not disabled (near miss → "did you mean …?")
@@ -246,7 +246,7 @@ Saving (POST / PUT automations and scripts) checks the steps against the home; 4
 - not applied to HA imports, undo or built-in planners (an imported automation may name devices not added yet)
 | GET | `/api/automations/:id/traces` | – | `[{ "run_id","started","finished","trigger","steps":[{"path","result","error"}],"error" }]` |
 | GET/POST/PUT/DELETE | `/api/scripts[/:id]` | `{ "id","alias","icon","mode"?,"max"?,"max_exceeded"?,"sequence":[actions],"fields"? }` | same pattern |
-| POST | `/api/scripts/:id/run` | variables | `{response}` |
+| POST | `/api/scripts/:id/run` | variables | `{response}`; steps run as the caller: 403 `i18n.message: script.step_not_allowed` at a step the caller may not do, 401 `step_up_required` for a sensitive step from away |
 
 Script `mode` / `max` / `max_exceeded`: same rules as automations for every way a script starts (`script.turn_on`, `script.<id>`, run from UI / AI): `single` ignores a call while running (logged at `max_exceeded`, default warning), `restart` stops the running call, `queued` runs calls one at a time in order, `queued` / `parallel` ignore calls past `max` (default 10). An ignored or stopped call returns `null`. `script.turn_off` stops every run (running and queued). Entity is `on` while any run is.
 | GET/POST/PUT/DELETE | `/api/scenes[/:id]` | `{ "id","name","icon","entities": { "light.x": { "state":"on","brightness":100 } } }` | same pattern |
@@ -560,6 +560,7 @@ Unlocking (`lock.*` except `lock.lock`), disarming (`alarm_control_panel.*` exce
 | POST | `/api/auth/step_up` | `{ "password" }` or `{ "code" }` (6-digit authenticator code; recovery codes not accepted) | `{ "fresh_until" }`; 400 wrong password / code (never 401: the app stays signed in); 429 backoff (as sign-in) |
 
 - Without a fresh step-up, REST `POST /api/services/…` → 401 `{ "error": "step_up_required", "code": "step_up_required", "message", "step_up": { "action": "lock.unlock", "window_minutes", "methods" } }`; WS `call_service` → error code `step_up_required` with the same `step_up` object. Nothing runs. Retry after `POST /api/auth/step_up`.
+- Scripts, scenes and manual automation runs (`/api/scripts/:id/run`, `script.*` / `scene.*` / `automation.trigger` services, AI / MCP tools): checked before the first step — any sensitive step inside (also in called scripts / scenes) → same 401, nothing runs.
 - Bound to the session token, kept in memory (a hub restart asks again).
 - Assistant / MCP: such an action requested from away (in-app chat through the relay, or an MCP client through the relay) is always held for approval, even for tokens allowed to act without confirmation; the `confirm_action` echo token and MCP elicitation are refused for it (result `approve_in_app: true`). Approving it in the app from away (`POST /api/mcp/confirmations/{id}/approve`) needs a fresh step-up (401 `step_up_required`; the item stays pending).
 

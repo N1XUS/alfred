@@ -10,6 +10,18 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Admin-only entities: `update.*` (firmware), Zigbee2MQTT permit-join switch (`AdminOnlyOwner`) — non-admins cannot operate them via any path
 - Same check everywhere: REST, WS, AI / MCP tools (`call_service`, `svc_*` listing), voice, scripts started by users
 
+## Runs as the caller (scripts, scenes, automations; #44)
+- A run started by a person / token / AI / MCP carries an `auth::Actor` (principal + token allowlist + step-up need) on every `ServiceCall` (`hub.call_service_by`); nested scripts, scenes, `script.turn_on`, `automation.trigger`, `scene.apply`, `homeassistant.*` fan-out inherit it
+- Every step checked as that caller: service access level, scope / visibility, token allowlist, sensitive targets (step-up), `local_only` / guest (refused via relay before the run starts)
+- Refused step → run stops there: 403 `i18n.message = script.step_not_allowed` (`{service}`), trace step error; no later step runs; no retries; earlier steps stay done
+- Sensitive steps from away (lock unlock, alarm disarm, opening entry covers / valves): checked before the first step (`automation/stepup.rs` walks steps, called scripts, scenes, device actions) → 401 `step_up_required` with the sensitive action; scenes checked whole before anything applies
+- AI / MCP: same walker drives the confirmation / in-app approval gate for `run_script`, `activate_scene`, `trigger_automation`, `call_service`
+- Event steps: admins only, except `tag_scanned` (`script.event_not_allowed`)
+- Reads inside a run (templates, conditions) still see the whole home; only effects are checked
+- Triggered, scheduled and system runs stay hub runs (no actor); a caller's runs are not resumed after a restart
+- Saving automations / scripts / scenes: admin only (REST, WS, AI) — unchanged, covered by tests
+- Not yet threaded (start runs as the hub): offline voice intents, plugin JSON-RPC calls (#47), phone webhooks
+
 ## Assistant / MCP
 - `run_script` / `call_service` on scripts: entities in variables count as targets (allowlist + scope)
 - Learned context (house state, occupied rooms, next arrival) only for callers who may see `sensor.learned_house_state`; anomalies / suggestions admin only
@@ -43,6 +55,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 
 ## Templates
 - User-supplied (`/api/template`, WS, AI): source ≤32 KiB, ≤2 concurrent renders (slot held until a timed-out render really ends), 5 s timeout, fuel + 256 KiB output cap
+- Memory / stack (#45): bytecode rewritten so `*` `+` `~`, captures, namespace stores and growing filters are size-checked; 1 MiB per string, 100 k items, 16 MiB built per render, nesting ≤64, recursion 150 (hub templates: 4 MiB / 64 MiB); literal-only operations checked before minijinja folds them; table in docs/templates.md
 - Rendered as the caller: hidden entities = missing; location privacy applied (admins too); automations render as the hub
 - Editor help / completion: static reference + the client's own (already filtered) states; hints built with `textContent`
 - Raw dashboard YAML: admin only; serde_yaml refuses alias bombs / deep nesting (regression test)
@@ -73,6 +86,5 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - No cookies: auth is bearer tokens only → no CSRF / cross-site WebSocket hijack
 
 ## Open items (GitHub, label `bug`)
-- P1: #44 scripts / scenes / automations vs sensitive grants + step-up · #45 template memory DoS
 - P2: #46 webhooks · #47 plugin JSON-RPC scope · #48 HomeKit default exposure · #49 SSRF in admin-configured fetchers (also tunnel self-test, geocoding URL) · #50 OAuth client eviction · #51 admin → owner via unsigned update upload (also tunnel `binary_path`) · #52 in-memory uploads · #53 members' critical pushes to every phone · #54 `CF-Connecting-IP` from any loopback peer
 - #6: move the legacy tables in `auth/perm.rs` into registrations

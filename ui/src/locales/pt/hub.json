@@ -1042,5 +1042,17 @@
   "mobile.pair.not_manageable": "Só o proprietário pode adicionar um telemóvel para o proprietário ou um administrador.",
   "mobile.pair.short_invalid": "Este código não é válido ou expirou. Verifique-o ou mostre um código novo em Definições › Telemóveis.",
   "mobile.pair.short_wait": "Demasiados códigos errados a partir deste dispositivo. Tente novamente dentro de {seconds} segundos.",
-  "mobile.pair.short_locked": "Foram tentados demasiados códigos errados neste hub, por isso todos os códigos curtos foram cancelados. Tente novamente dentro de {minutes} minutos ou leia o código QR."
+  "mobile.pair.short_locked": "Foram tentados demasiados códigos errados neste hub, por isso todos os códigos curtos foram cancelados. Tente novamente dentro de {minutes} minutos ou leia o código QR.",
+  "script.step_not_allowed": "Parado em {service}: você não tem permissão para fazer isto.",
+  "script.event_not_allowed": "Parado: só administradores podem disparar o evento {event}.",
+  "template.limit.work": "O modelo faz trabalho demais (limite de repetições atingido).",
+  "template.limit.output": "O resultado do modelo é maior que {kib} KiB.",
+  "template.limit.memory": "O modelo gera dados demais (mais de {kib} KiB no total).",
+  "template.limit.value": "Um valor no modelo é grande demais (mais de {kib} KiB).",
+  "template.limit.items": "Uma lista no modelo é longa demais (mais de {n} itens).",
+  "template.limit.recursion": "As macros do modelo chamam umas às outras com profundidade demais (mais de {n} níveis).",
+  "template.limit.source": "O modelo tem mais de {kib} KiB.",
+  "template.limit.busy": "Há modelos demais sendo renderizados ao mesmo tempo. Tente de novo.",
+  "template.limit.timeout": "A renderização do modelo demorou demais.",
+  "template.limit.nesting": "Um valor no modelo está aninhado com profundidade demais (mais de {n} níveis)."
 }

@@ -696,7 +696,7 @@ fn register_services(hub: &Arc<Hub>) {
                 let mut merged = Map::new();
                 for id in targets {
                     let owner = hub.services.owner(&id).ok_or_else(|| anyhow!("{id} is not loaded"))?;
-                    let sub = ServiceCall { domain: DOMAIN.into(), service: service.into(), entity_ids: vec![id.clone()], data: data.clone(), context: call.context.clone() };
+                    let sub = ServiceCall { domain: DOMAIN.into(), service: service.into(), entity_ids: vec![id.clone()], data: data.clone(), context: call.context.clone(), actor: None };
                     if let Value::Object(o) = owner.handle_service(hub.clone(), sub).await? {
                         merged.extend(o);
                     }

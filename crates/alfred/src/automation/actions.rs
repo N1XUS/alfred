@@ -74,6 +74,9 @@ pub struct Runner {
     pub own: Mutex<std::collections::HashSet<String>>,
     /// Save the run at top-level delays so it can continue after a restart.
     pub checkpoint: Option<Checkpoint>,
+    /// Who started the run (a person / token): every step is authorized as them,
+    /// nested scripts and scenes inherit it. `None`: the hub (triggers, schedules).
+    pub actor: Option<Arc<crate::auth::Actor>>,
 }
 
 /// Where a resumable run is saved (`storage key`) and what identifies it.
@@ -129,7 +132,7 @@ const CHECKPOINT_MIN: Duration = Duration::from_secs(30);
 
 impl Runner {
     pub fn new(hub: Arc<Hub>, trace: SharedTrace, context: Context) -> Self {
-        Self { hub, trace, context, retry: None, retry_state: Default::default(), stale_since: None, own: Default::default(), checkpoint: None }
+        Self { hub, trace, context, retry: None, retry_state: Default::default(), stale_since: None, own: Default::default(), checkpoint: None, actor: None }
     }
 }
 
@@ -224,7 +227,7 @@ impl Runner {
             }
             let ctx = self.context.child();
             self.own.lock().insert(ctx.id.clone());
-            match self.hub.call_service(domain, service, target.clone(), data.clone(), ctx.clone()).await {
+            match self.hub.call_service_by(self.actor.as_ref(), domain, service, target.clone(), data.clone(), ctx.clone()).await {
                 Ok(r) => {
                     if let Some(due) = self.stale_since {
                         for id in &ids {
@@ -233,6 +236,8 @@ impl Runner {
                     }
                     return Ok(Some(r));
                 }
+                // Not allowed for this caller: retrying will not change that.
+                Err(e) if crate::auth::actor::deny_of(&e).is_some() || crate::auth::actor::step_up_of(&e).is_some() => return Err(e),
                 Err(e) => {
                     let Some((retries, every)) = self.retry else { return Err(e) };
                     if attempt > retries {
@@ -407,6 +412,9 @@ impl Runner {
         }
 
         if let Some(ev) = o.get("event").and_then(Value::as_str) {
+            if let Some(a) = &self.actor {
+                a.may_fire(ev)?;
+            }
             let data = match o.get("event_data") {
                 Some(d) => template::render_json(hub, d, vars)?,
                 None => json!({}),
@@ -474,7 +482,7 @@ impl Runner {
         }
 
         if let Some(scene) = o.get("scene").and_then(Value::as_str) {
-            hub.call_service("scene", "turn_on", Target::entities([scene]), Map::new(), self.context.child()).await?;
+            hub.call_service_by(self.actor.as_ref(), "scene", "turn_on", Target::entities([scene]), Map::new(), self.context.child()).await?;
             self.step(p, json!({ "scene": scene }), None);
             return Ok(Flow::Continue);
         }
@@ -489,7 +497,7 @@ impl Runner {
             }
             let target = o.get("target").and_then(Value::as_str).unwrap_or("notify");
             if hub.services.has("notify", target) {
-                hub.call_service("notify", target, Target::default(), data, self.context.child()).await?;
+                hub.call_service_by(self.actor.as_ref(), "notify", target, Target::default(), data, self.context.child()).await?;
             } else {
                 hub.notify(title.as_deref().unwrap_or("Alfred"), &message);
             }
@@ -504,7 +512,7 @@ impl Runner {
             }
             let mut data = Map::new();
             data.insert("prompt".into(), json!(prompt));
-            let res = hub.call_service("ai", "ask", Target::default(), data, self.context.child()).await?;
+            let res = hub.call_service_by(self.actor.as_ref(), "ai", "ask", Target::default(), data, self.context.child()).await?;
             vars.insert("ai_response".into(), res.response.clone());
             self.step(p, res.response, None);
             return Ok(Flow::Continue);

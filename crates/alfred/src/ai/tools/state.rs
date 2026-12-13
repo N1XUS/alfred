@@ -259,13 +259,14 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> R
         "run_script" => {
             let id = s("id").unwrap_or_default();
             let id = id.strip_prefix("script.").unwrap_or(&id).to_owned();
-            let r = t.engine.run_script(&id, obj_arg(args, "variables"), grant.ctx(), true).await?;
+            // Its steps run as the caller (scope, allowlist).
+            let r = t.engine.run_script_by(&id, obj_arg(args, "variables"), grant.ctx(), true, grant.actor()).await?;
             Ok(json!({ "ok": true, "response": r }))
         }
         "activate_scene" => {
             let id = s("id").unwrap_or_default();
             let id = id.strip_prefix("scene.").unwrap_or(&id).to_owned();
-            t.engine.activate_scene(&id, grant.ctx()).await?;
+            t.engine.activate_scene_by(&id, grant.ctx(), grant.actor()).await?;
             Ok(json!({ "ok": true, "scene": id }))
         }
         other => bail!("unknown tool {other}"),
@@ -292,10 +293,8 @@ async fn call_service(t: &Arc<Toolbox>, grant: &Grant, args: &Value) -> Result<V
     }
     let (target, data) = call_target(args);
     let logged = t.ext().ok().map(|x| (x.auth.clone(), target.clone()));
-    let r = match &grant.who {
-        Some(p) => hub.call_service_as(p, &domain, &service, target, data, grant.ctx().child()).await,
-        None => hub.call_service(&domain, &service, target, data, grant.ctx().child()).await,
-    };
+    let actor = grant.actor();
+    let r = hub.call_service_by(actor.as_ref(), &domain, &service, target, data, grant.ctx().child()).await;
     // Sensitive device actions also go to the access log (one log for every surface).
     if let Some((auth, target)) = logged {
         let err = r.as_ref().err().map(|e| format!("{e:#}"));

@@ -95,17 +95,39 @@ impl IntoResponse for Gate {
 
 /// The step-up challenge for `user` (methods: password, plus the app code when enrolled).
 pub fn step_up_challenge(app: &App, user: &User, action: String) -> Gate {
-    let mut methods = vec!["password"];
-    if user.mfa {
-        methods.push("totp");
-    }
-    Gate::StepUp { action, minutes: app.auth.security().step_up_minutes, methods }
+    Gate::StepUp { action, minutes: app.auth.security().step_up_minutes, methods: step_up_methods(user) }
 }
 
 /// Step-up needed for this action from this request? (Setting on, request through the
 /// relay, the action is sensitive, and the session has no fresh step-up.)
 pub fn needs_step_up(app: &App, relay: bool, token: Option<&str>) -> bool {
     relay && app.auth.security().step_up && token.is_none_or(|t| !app.auth.step_up_fresh(t))
+}
+
+/// The request's caller as the actor of what it starts (scripts, scenes, manual
+/// automation runs): their permissions, and from away without a fresh step-up the
+/// challenge that step-up actions get ([`crate::auth::Actor`]).
+pub fn actor(app: &App, who: &Principal, user: &User, req: &ReqCtx) -> std::sync::Arc<crate::auth::Actor> {
+    let need = needs_step_up(app, req.relay, req.token.as_deref()).then(|| crate::auth::actor::StepUpNeed { minutes: app.auth.security().step_up_minutes, methods: step_up_methods(user) });
+    std::sync::Arc::new(crate::auth::Actor::new(who.clone().with_remote(req.relay)).with_step_up(need))
+}
+
+fn step_up_methods(user: &User) -> Vec<&'static str> {
+    let mut methods = vec!["password"];
+    if user.mfa {
+        methods.push("totp");
+    }
+    methods
+}
+
+/// A failed call / run: the step-up challenge when a step needs one (401
+/// `step_up_required`), else the error (403 for a refused step) with its hub message.
+pub fn run_failed(e: anyhow::Error) -> Response {
+    if let Some(s) = crate::auth::actor::step_up_of(&e) {
+        return Gate::StepUp { action: s.action.clone(), minutes: s.minutes, methods: s.methods.clone() }.into_response();
+    }
+    let msg = format!("{e:#}");
+    super::MsgApiError(super::status_of(&e, &msg), e).into_response()
 }
 
 /// Gate a service call (REST / WS): permission check (refusals logged, rate-limited),

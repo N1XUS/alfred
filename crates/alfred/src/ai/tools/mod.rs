@@ -163,6 +163,20 @@ impl Grant {
         self.allows(hub, entity_id) && self.who.as_ref().is_none_or(|p| p.can_control(hub, entity_id, service))
     }
 
+    /// The caller of what this grant starts (scripts, scenes, automation runs): the
+    /// user's permissions and the token's allowlist. Step-up from away is the
+    /// confirmation gate's job here (in-app approval, see `call_inner`). `None`: no
+    /// user and no allowlist (tests, system).
+    pub fn actor(&self) -> Option<Arc<crate::auth::Actor>> {
+        let allow = self.restricted().then(|| crate::auth::actor::Allowlist { entities: self.entities.clone(), areas: self.areas.clone() });
+        let who = match (&self.who, &allow) {
+            (Some(p), _) => p.clone(),
+            (None, Some(_)) => crate::auth::Principal::system("agent"),
+            (None, None) => return None,
+        };
+        Some(Arc::new(crate::auth::Actor::new(who).with_allowlist(allow)))
+    }
+
     pub fn ctx(&self) -> Context {
         self.call_ctx.clone().unwrap_or_else(|| self.user_id.clone().map(Context::user).unwrap_or_default())
     }
@@ -593,10 +607,7 @@ impl Toolbox {
         if let Some(summary) = sensitive {
             // Unlock / disarm / open an entry: from away it waits for an in-app approval
             // with step-up, even for tokens that may act without confirmation.
-            let step_up = name == "call_service" && {
-                let (target, _) = state::call_target(&args);
-                !crate::auth::perm::step_up_targets(&self.hub, args.get("domain").and_then(Value::as_str).unwrap_or_default(), args.get("service").and_then(Value::as_str).unwrap_or_default(), &target).is_empty()
-            };
+            let step_up = self.step_up_needed(&name, &args);
             let enabled = self.ext().ok().is_none_or(|x| x.auth.security().step_up);
             let app_only = step_up && enabled && grant.who.as_ref().is_some_and(|p| p.remote);
             if (!grant.allow_sensitive && !opts.confirmed) || app_only {
@@ -677,6 +688,30 @@ impl Toolbox {
             Ok(v) if hints::handles(name) => Outcome::Done(hints::attach(self, grant, name, args, v)),
             Ok(v) => Outcome::Done(v),
             Err(e) => Outcome::Failed(Status::Error, format!("{e:#}")),
+        }
+    }
+
+    /// The call unlocks / disarms / opens an entry, directly or through the steps of a
+    /// script, scene or automation it runs: from away it waits for an in-app approval
+    /// with step-up (the run's steps then act as the caller, see [`Grant::actor`]).
+    fn step_up_needed(&self, name: &str, args: &Value) -> bool {
+        let s = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
+        let e = &self.engine;
+        let script = |id: &str| e.scripts().into_iter().find(|x| x.id == id).and_then(|x| e.resolve_script(&x).ok()).map(|x| x.sequence).unwrap_or_default();
+        match name {
+            "call_service" => {
+                let (domain, service) = (s("domain"), s("service"));
+                let (target, data) = state::call_target(args);
+                let mut step = json!({ "action": format!("{domain}.{service}"), "target": target });
+                if let Some(d) = step.as_object_mut() {
+                    d.insert("data".into(), Value::Object(data));
+                }
+                e.first_step_up(&[step]).is_some()
+            }
+            "run_script" => e.first_step_up(&script(s("id").trim_start_matches("script."))).is_some(),
+            "activate_scene" => e.scene_step_up(&s("id")).is_some(),
+            "trigger_automation" => e.first_step_up(&e.get(&s("id")).and_then(|a| e.resolve(&a).ok()).map(|a| a.actions).unwrap_or_default()).is_some(),
+            _ => false,
         }
     }
 

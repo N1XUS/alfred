@@ -11,11 +11,13 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
+pub mod actor;
 pub mod audit;
 pub mod guest;
 pub mod perm;
 pub mod security;
 pub mod totp;
+pub use actor::Actor;
 pub use audit::{AccessEntry, AccessLog};
 pub use guest::{GuestLink, LinkSession, NewGuestLink};
 pub use perm::{Principal, Role, Scope, TempGrant, TempKind};

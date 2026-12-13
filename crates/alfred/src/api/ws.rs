@@ -253,15 +253,29 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
                 let app = s.clone();
                 let tx2 = tx.clone();
                 let (u2, req2) = (user.clone(), req.clone());
+                // Scripts / scenes / automations it starts run their steps as this caller.
+                let actor = super::security::actor(&s, &who, &user, &req);
                 // Don't block the read loop on slow services.
                 tokio::spawn(async move {
                     let _permit = permit;
-                    let r = app.hub.call_service(&domain, &service, target, data, Context::user(u2.id.clone())).await;
+                    let r = app.hub.call_service_by(Some(&actor), &domain, &service, target, data, Context::user(u2.id.clone())).await;
                     let failed = r.as_ref().err().map(|e| format!("{e:#}"));
                     super::security::audit_call(&app, &u2, &req2, "ws", &domain, &service, &audited, failed.as_deref());
                     let m = match r {
                         Ok(r) => json!({ "id": id, "type": "result", "success": true, "result": { "changed_states": r.changed_states, "response": r.response } }),
-                        Err(e) => json!({ "id": id, "type": "result", "success": false, "error": { "code": "service_error", "message": format!("{e:#}") } }),
+                        Err(e) => {
+                            let mut m = json!({ "id": id, "type": "result", "success": false, "error": { "code": "service_error", "message": format!("{e:#}") } });
+                            if let Some(su) = crate::auth::actor::step_up_of(&e) {
+                                m["error"]["code"] = json!("step_up_required");
+                                m["error"]["step_up"] = json!({ "action": su.action, "window_minutes": su.minutes, "methods": su.methods });
+                            } else if crate::auth::actor::deny_of(&e).is_some() {
+                                m["error"]["code"] = json!("unauthorized");
+                            }
+                            if let Some(msg) = crate::i18n::msg_of(&e) {
+                                m["error"]["i18n"] = crate::i18n::fields(&[("message", msg)]);
+                            }
+                            m
+                        }
                     };
                     let _ = tx2.send(m.to_string()).await;
                 });
@@ -284,6 +298,9 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
                         if let (Some(te), Some(o)) = (e.downcast_ref::<crate::template::TemplateError>(), m["error"].as_object_mut()) {
                             if let Value::Object(pos) = te.position() {
                                 o.extend(pos);
+                            }
+                            if let Some(i) = te.i18n() {
+                                o.insert("i18n".into(), i);
                             }
                         }
                         send(m).await

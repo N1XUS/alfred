@@ -1042,5 +1042,17 @@
   "mobile.pair.not_manageable": "オーナーまたは管理者のスマートフォンを追加できるのはオーナーだけです。",
   "mobile.pair.short_invalid": "このコードは無効か期限切れです。確認するか、設定 › スマートフォン で新しいコードを表示してください。",
   "mobile.pair.short_wait": "このデバイスからの誤ったコードが多すぎます。{seconds} 秒後にもう一度お試しください。",
-  "mobile.pair.short_locked": "このハブで誤ったコードが多数試されたため、すべての短いコードを取り消しました。{minutes} 分後にもう一度お試しいただくか、QR コードをスキャンしてください。"
+  "mobile.pair.short_locked": "このハブで誤ったコードが多数試されたため、すべての短いコードを取り消しました。{minutes} 分後にもう一度お試しいただくか、QR コードをスキャンしてください。",
+  "script.step_not_allowed": "{service} で停止しました：この操作は許可されていません。",
+  "script.event_not_allowed": "停止しました：イベント {event} を発生させられるのは管理者だけです。",
+  "template.limit.work": "テンプレートの処理量が多すぎます（ループの上限に達しました）。",
+  "template.limit.output": "テンプレートの結果が {kib} KiB を超えています。",
+  "template.limit.memory": "テンプレートが作るデータが多すぎます（合計 {kib} KiB 超）。",
+  "template.limit.value": "テンプレート内の値が大きすぎます（{kib} KiB 超）。",
+  "template.limit.items": "テンプレート内のリストが長すぎます（{n} 項目超）。",
+  "template.limit.recursion": "テンプレートのマクロの呼び出しが深すぎます（{n} 段階超）。",
+  "template.limit.source": "テンプレートが {kib} KiB を超えています。",
+  "template.limit.busy": "同時に処理中のテンプレートが多すぎます。もう一度お試しください。",
+  "template.limit.timeout": "テンプレートの処理に時間がかかりすぎました。",
+  "template.limit.nesting": "テンプレート内の値の入れ子が深すぎます（{n} 段階超）。"
 }

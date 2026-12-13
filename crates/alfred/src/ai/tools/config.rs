@@ -203,7 +203,7 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
         "trigger_automation" => {
             let id = s("id").unwrap_or_default();
             engine.get(&id).ok_or_else(|| anyhow!("automation not found"))?;
-            engine.trigger(&id, json!({ "platform": null, "description": "agent" }), ctx.clone(), b("check_conditions") != Some(true));
+            engine.trigger_by(&id, json!({ "platform": null, "description": "agent" }), ctx.clone(), b("check_conditions") != Some(true), grant.actor())?;
             Ok(json!({ "triggered": id }))
         }
         "automation_traces" => {

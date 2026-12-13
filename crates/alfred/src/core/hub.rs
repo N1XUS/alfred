@@ -451,21 +451,35 @@ impl Hub {
         data: Map<String, Value>,
         context: Context,
     ) -> futures::future::BoxFuture<'a, Result<CallResult>> {
-        Box::pin(async move { self.call_service_inner(domain, service, target, data, context).await })
+        Box::pin(async move { self.call_service_inner(domain, service, target, data, context, None).await })
     }
 
-    /// Call a service for a principal (users via REST / WS / assistant / MCP): the
-    /// single permission choke point. The target (merged with data's ids, expanded
-    /// through areas / devices) must be allowed as a whole, else nothing runs
-    /// (error downcasts to [`crate::auth::perm::Deny`]). What the service then does
-    /// (a script's steps, a scene's states) runs with the hub's rights.
-    pub async fn call_service_as(self: &Arc<Self>, who: &crate::auth::Principal, domain: &str, service: &str, mut target: Target, mut data: Map<String, Value>, context: Context) -> Result<CallResult> {
-        take_target(&mut target, &mut data);
-        who.check_call(self, domain, service, &target, &data).map_err(anyhow::Error::new)?;
-        self.call_service(domain, service, target, data, context).await
+    /// Call a service for a caller (users via REST / WS / assistant / MCP, and every step
+    /// of a run they started): the single permission choke point. The target (merged with
+    /// data's ids, expanded through areas / devices) must be allowed as a whole, else
+    /// nothing runs (errors: [`crate::auth::perm::Deny`], step-up
+    /// [`crate::auth::actor::StepUpRequired`]). The caller rides along in
+    /// [`ServiceCall::actor`], so what the service then does (a script's steps, a scene's
+    /// states, a manually triggered automation) is authorized as them too. `None`: the hub.
+    pub fn call_service_by<'a>(
+        self: &'a Arc<Self>,
+        actor: Option<&'a Arc<crate::auth::Actor>>,
+        domain: &'a str,
+        service: &'a str,
+        mut target: Target,
+        mut data: Map<String, Value>,
+        context: Context,
+    ) -> futures::future::BoxFuture<'a, Result<CallResult>> {
+        Box::pin(async move {
+            take_target(&mut target, &mut data);
+            if let Some(a) = actor {
+                a.authorize(self, domain, service, &target, &data)?;
+            }
+            self.call_service_inner(domain, service, target, data, context, actor.cloned()).await
+        })
     }
 
-    async fn call_service_inner(self: &Arc<Self>, domain: &str, service: &str, mut target: Target, mut data: Map<String, Value>, context: Context) -> Result<CallResult> {
+    async fn call_service_inner(self: &Arc<Self>, domain: &str, service: &str, mut target: Target, mut data: Map<String, Value>, context: Context, actor: Option<Arc<crate::auth::Actor>>) -> Result<CallResult> {
         take_target(&mut target, &mut data);
         let has_target = !target.is_empty();
         let entity_ids = self.resolve_target(&target);
@@ -477,7 +491,7 @@ impl Hub {
 
         // Explicit handler wins.
         if let Some(h) = self.services.handler(domain, service) {
-            let call = ServiceCall { domain: domain.into(), service: service.into(), entity_ids: entity_ids.clone(), data, context: context.clone() };
+            let call = ServiceCall { domain: domain.into(), service: service.into(), entity_ids: entity_ids.clone(), data, context: context.clone(), actor: actor.clone() };
             let response = h(self.clone(), call).await?;
             return Ok(self.result(domain, service, &entity_ids, &context, response));
         }
@@ -497,7 +511,7 @@ impl Hub {
                     "turn_off" => off,
                     _ => "toggle",
                 };
-                if let Err(e) = self.call_service(&d, svc, Target::entities(ids), data.clone(), context.child()).await {
+                if let Err(e) = self.call_service_by(actor.as_ref(), &d, svc, Target::entities(ids), data.clone(), context.child()).await {
                     tracing::warn!("homeassistant.{service} on {d}: {e:#}");
                 }
             }
@@ -524,21 +538,21 @@ impl Hub {
                     }
                 }
                 if !offs.is_empty() {
-                    self.route(domain, off, offs, data.clone(), context.clone()).await?;
+                    self.route(domain, off, offs, data.clone(), context.clone(), &actor).await?;
                 }
                 if !ons.is_empty() {
-                    self.route(domain, on, ons, data, context.clone()).await?;
+                    self.route(domain, on, ons, data, context.clone(), &actor).await?;
                 }
                 return Ok(self.result(domain, service, &entity_ids, &context, Value::Null));
             }
         }
 
-        let response = self.route(domain, service, entity_ids.clone(), data, context.clone()).await?;
+        let response = self.route(domain, service, entity_ids.clone(), data, context.clone(), &actor).await?;
         Ok(self.result(domain, service, &entity_ids, &context, response))
     }
 
     /// Route an entity service to the owners of the entities.
-    async fn route(self: &Arc<Self>, domain: &str, service: &str, entity_ids: Vec<String>, data: Map<String, Value>, context: Context) -> Result<Value> {
+    async fn route(self: &Arc<Self>, domain: &str, service: &str, entity_ids: Vec<String>, data: Map<String, Value>, context: Context, actor: &Option<Arc<crate::auth::Actor>>) -> Result<Value> {
         let mut groups: Vec<(Arc<dyn EntityOwner>, Vec<String>)> = Vec::new();
         let mut missing = Vec::new();
         for id in entity_ids {
@@ -564,7 +578,7 @@ impl Hub {
             tracing::warn!("{domain}.{service}: skipped {}", missing.join(", "));
         }
         let futs = groups.into_iter().map(|(owner, ids)| {
-            let call = ServiceCall { domain: domain.into(), service: service.into(), entity_ids: ids, data: data.clone(), context: context.clone() };
+            let call = ServiceCall { domain: domain.into(), service: service.into(), entity_ids: ids, data: data.clone(), context: context.clone(), actor: actor.clone() };
             let hub = self.clone();
             async move { owner.handle_service(hub, call).await }
         });

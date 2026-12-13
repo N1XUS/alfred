@@ -720,10 +720,12 @@ async fn call_service(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Pa
     crate::core::hub::take_target(&mut target, &mut data);
     let who = s.principal(&u.0).with_remote(req.relay);
     let audited = super::security::gate_call(&s, &who, &u.0, &req, "rest", &domain, &service, &target, &data).map_err(IntoResponse::into_response)?;
-    let r = s.hub.call_service(&domain, &service, target, data, ctx(&u)).await;
+    // Scripts / scenes / automations it starts run their steps as this caller.
+    let actor = super::security::actor(&s, &who, &u.0, &req);
+    let r = s.hub.call_service_by(Some(&actor), &domain, &service, target, data, ctx(&u)).await;
     let err = r.as_ref().err().map(|e| format!("{e:#}"));
     super::security::audit_call(&s, &u.0, &req, "rest", &domain, &service, &audited, err.as_deref());
-    let r = r.map_err(|e| ApiError::from(e).into_response())?;
+    let r = r.map_err(super::security::run_failed)?;
     Ok(Json(json!(r)))
 }
 
@@ -822,7 +824,14 @@ async fn render_template(State(s): State<AppState>, u: CurrentUser, Json(r): Jso
                 if let (Some(b), Value::Object(pos)) = (body.as_object_mut(), te.position()) {
                     b.extend(pos);
                 }
-                (super::status_of(&e, &te.message), Json(body)).into_response()
+                if let (Some(b), Some(i)) = (body.as_object_mut(), te.i18n()) {
+                    b.insert("i18n".into(), i);
+                }
+                let status = match te.msg.as_ref().map(|m| m.key) {
+                    Some("template.limit.busy") => StatusCode::TOO_MANY_REQUESTS,
+                    _ => super::status_of(&e, &te.message),
+                };
+                (status, Json(body)).into_response()
             }
             None => ApiError::from(e).into_response(),
         },
@@ -1131,18 +1140,19 @@ async fn delete_automation(State(s): State<AppState>, _a: Admin, Path(id): Path<
     Ok(Json(json!({})))
 }
 
-/// Manual trigger: needs `control` on the automation entity; its actions then run
-/// with the hub's rights (automations run as system).
-async fn trigger_automation(State(s): State<AppState>, u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+/// Manual trigger: needs `control` on the automation entity; its actions then run as
+/// the caller (each step authorized as them; trigger-fired runs act as the hub).
+async fn trigger_automation(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Path(id): Path<String>) -> Result<Json<Value>, Response> {
     let p = s.principal(&u.0);
     let eid = automation_eid(&id);
     if s.engine.get(&id).is_none() || !p.can_view(&eid) {
-        return Err(not_found("automation"));
+        return Err(not_found("automation").into_response());
     }
     if !p.can_control(&s.hub, &eid, "trigger") {
-        return Err(ApiError(StatusCode::FORBIDDEN, format!("not allowed to run {eid}")));
+        return Err(ApiError(StatusCode::FORBIDDEN, format!("not allowed to run {eid}")).into_response());
     }
-    s.engine.trigger(&id, json!({ "platform": null, "description": "manual" }), ctx(&u), true);
+    let actor = super::security::actor(&s, &p, &u.0, &req);
+    s.engine.trigger_by(&id, json!({ "platform": null, "description": "manual" }), ctx(&u), true, Some(actor)).map_err(super::security::run_failed)?;
     Ok(Json(json!({})))
 }
 
@@ -1186,11 +1196,15 @@ async fn delete_script(State(s): State<AppState>, _a: Admin, Path(id): Path<Stri
 
 /// Run a script: the caller needs `control` on `script.<id>` (and on entities named in
 /// its fields); its steps then run with the hub's rights.
-async fn run_script(State(s): State<AppState>, u: CurrentUser, Path(id): Path<String>, body: Option<Json<Map<String, Value>>>) -> ApiResult<Json<Value>> {
+/// Runs as the caller: every step is authorized as them (403 at a refused step, 401
+/// `step_up_required` from away for unlocking / disarming / opening an entry).
+async fn run_script(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Path(id): Path<String>, body: Option<Json<Map<String, Value>>>) -> Result<Json<Value>, Response> {
     let vars = body.map(|b| b.0).unwrap_or_default();
     let eid = format!("script.{}", id.trim_start_matches("script."));
-    s.principal(&u.0).check_call(&s.hub, "script", "turn_on", &Target::entities([eid]), &vars).map_err(|d| ApiError(StatusCode::FORBIDDEN, d.0))?;
-    let r = s.engine.run_script(&id, vars, ctx(&u), true).await?;
+    let p = s.principal(&u.0);
+    p.check_call(&s.hub, "script", "turn_on", &Target::entities([eid]), &vars).map_err(|d| ApiError(StatusCode::FORBIDDEN, d.0).into_response())?;
+    let actor = super::security::actor(&s, &p, &u.0, &req);
+    let r = s.engine.run_script_by(&id, vars, ctx(&u), true, Some(actor)).await.map_err(super::security::run_failed)?;
     Ok(Json(json!({ "response": r })))
 }
 

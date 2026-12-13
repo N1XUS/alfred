@@ -581,3 +581,23 @@ async fn zone_tools_find_place_opt_in_and_save_zone() {
     done(t.call(&g, "undo_change", json!({}), CallOpts::default()).await);
     assert_eq!(crate::integrations::zone::list(&t.hub).unwrap().iter().find(|z| z.id == "gym").unwrap().radius, 150.0);
 }
+
+/// A script's steps run as the caller (#44): an allowlisted token cannot reach an entity
+/// outside its allowlist through the steps of a script it may run.
+#[tokio::test]
+async fn script_steps_stay_inside_the_token_allowlist() {
+    let (t, _d) = toolbox();
+    t.hub.states.set("lock.front", "locked", Default::default(), false, Context::new());
+    t.hub.states.set("light.hall", "off", Default::default(), false, Context::new());
+    let unlock = json!({ "action": "lock.unlock", "target": { "entity_id": "lock.front" } });
+    t.engine.save_script(serde_json::from_value(json!({ "id": "goodnight", "alias": "Goodnight", "sequence": [unlock] })).unwrap()).unwrap();
+    let mut g = grant(Level::Control);
+    g.allow_sensitive = true;
+    g.entities = vec!["script.goodnight".into(), "light.*".into()];
+    let out = t.call(&g, "run_script", json!({ "id": "goodnight" }), CallOpts::default()).await;
+    assert!(matches!(&out, Outcome::Failed(_, m) if m.contains("lock.front is outside this token's allowlist")), "{out:?}");
+    // `script.turn_on` starts the run in the background: it stops at the same step.
+    let _ = t.call(&g, "call_service", json!({ "domain": "script", "service": "turn_on", "entity_id": "script.goodnight" }), CallOpts::default()).await;
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(t.hub.states.get("lock.front").unwrap().state, "locked");
+}

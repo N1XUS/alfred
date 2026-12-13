@@ -1042,5 +1042,17 @@
   "mobile.pair.not_manageable": "Only the owner can add a phone for the owner or an admin.",
   "mobile.pair.short_invalid": "This code is not valid or has expired. Check it, or show a new code in Settings › Phones.",
   "mobile.pair.short_wait": "Too many wrong codes from this device. Try again in {seconds} seconds.",
-  "mobile.pair.short_locked": "Too many wrong codes were tried on this hub, so all short codes were cancelled. Try again in {minutes} minutes, or scan the QR code."
+  "mobile.pair.short_locked": "Too many wrong codes were tried on this hub, so all short codes were cancelled. Try again in {minutes} minutes, or scan the QR code.",
+  "script.step_not_allowed": "Stopped at {service}: you are not allowed to do this.",
+  "script.event_not_allowed": "Stopped: only admins can fire the event {event}.",
+  "template.limit.work": "The template does too much work (loop limit reached).",
+  "template.limit.output": "The template's result is larger than {kib} KiB.",
+  "template.limit.memory": "The template builds too much data (more than {kib} KiB in all).",
+  "template.limit.value": "A value in the template is too large (more than {kib} KiB).",
+  "template.limit.items": "A list in the template is too long (more than {n} items).",
+  "template.limit.recursion": "The template's macros call each other too deeply (more than {n} levels).",
+  "template.limit.source": "The template is longer than {kib} KiB.",
+  "template.limit.busy": "Too many templates are rendering at once. Try again.",
+  "template.limit.timeout": "Rendering the template took too long.",
+  "template.limit.nesting": "A value in the template is nested too deeply (more than {n} levels)."
 }

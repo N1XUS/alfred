@@ -287,7 +287,7 @@ async fn wait_state(hub: &Arc<Hub>, id: &str, want: &str) -> crate::core::State 
 
 async fn call(hub: &Arc<Hub>, id: &str, service: &str, data: Value) -> Result<Value> {
     let owner = hub.services.owner(id).expect("owner");
-    owner.handle_service(hub.clone(), ServiceCall { domain: "media_player".into(), service: service.into(), entity_ids: vec![id.into()], data: data.as_object().cloned().unwrap_or_default(), context: Context::new() }).await
+    owner.handle_service(hub.clone(), ServiceCall { domain: "media_player".into(), service: service.into(), entity_ids: vec![id.into()], data: data.as_object().cloned().unwrap_or_default(), context: Context::new(), actor: None }).await
 }
 
 fn entry_options(hub: &Arc<Hub>, entry_id: &str) -> Map<String, Value> {
