@@ -438,6 +438,8 @@ export interface Config {
   home_radius?: number;
   /** Street-map tiles for the Map panel (off by default; docs/map.md). */
   map_tiles?: MapTiles;
+  /** Address search for zones (Nominatim; off by default; docs/map.md). */
+  geocoding?: Geocoding;
   version: string;
   components: string[];
 }
@@ -450,6 +452,23 @@ export interface MapTiles {
 }
 
 /** A zone added in Settings › Zones (`/api/zones`). */
+export interface Geocoding {
+  enabled: boolean;
+  /** Nominatim base URL (http/https; `/search` is appended by the hub). */
+  url: string;
+}
+
+/** One address search result (`GET /api/geocode`). */
+export interface GeoPlace {
+  name: string;
+  display_name: string;
+  lat: number;
+  lon: number;
+  kind?: string;
+  /** [south, west, north, east] */
+  bbox?: [number, number, number, number];
+}
+
 export interface ZoneCfg {
   id: string;
   name: string;

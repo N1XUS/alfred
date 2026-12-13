@@ -112,6 +112,8 @@ export function MapView(props: {
   onSelectCircle?: (id: string) => void;
   onChangeCircle?: (id: string, next: CircleChange) => void;
   onSelectMarker?: (id: string) => void;
+  /** Move the view here (a found place); a new `seq` moves again. */
+  focus?: { lat: number; lon: number; zoom: number; seq: number } | null;
 }) {
   const box = ref<HTMLDivElement>();
   const size = signal({ w: 0, h: 0 });
@@ -148,6 +150,15 @@ export function MapView(props: {
     if (!auto() || !size().w) return;
     const next = fit(items(), base(), 40);
     view.set(next);
+  });
+
+  clientEffect(() => {
+    const f = props.focus;
+    if (!f) return;
+    untrack(() => {
+      auto.set(false);
+      view.set({ center: { lat: f.lat, lon: f.lon }, zoom: Math.max(1, Math.min(f.zoom, maxZoom())) });
+    });
   });
 
   // Measure the box; fit once the first time it has a size.

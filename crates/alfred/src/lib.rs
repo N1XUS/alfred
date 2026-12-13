@@ -12,6 +12,7 @@ pub mod diagnostics;
 pub mod discovery;
 pub mod energy;
 pub mod flows;
+pub mod geocode;
 pub mod house;
 pub mod i18n;
 pub mod integrations;

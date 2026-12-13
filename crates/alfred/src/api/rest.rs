@@ -637,6 +637,7 @@ async fn patch_config(State(s): State<AppState>, _a: Admin, Json(patch): Json<Ma
     }
     cfg.map_tiles.url = cfg.map_tiles.url.trim().to_owned();
     cfg.map_tiles.validate().map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
+    cfg.geocoding.normalize().map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
     s.hub.set_core_config(cfg.clone())?;
     crate::integrations::zone::sync(&s.hub);
     Ok(Json(json!(cfg)))

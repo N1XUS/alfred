@@ -24,6 +24,7 @@ import type {
   UpdateStatus,
   Area,
   ZoneCfg,
+  GeoPlace,
   AuthResponse,
   BlockedLogin,
   MfaChallenge,
@@ -363,6 +364,8 @@ export const api = {
   createZone: (body: Omit<ZoneCfg, "id">) => request<ZoneCfg>("zones", { method: "POST", body }),
   updateZone: (id: string, body: Omit<ZoneCfg, "id">) => request<ZoneCfg>(`zones/${enc(id)}`, { method: "PUT", body }),
   deleteZone: (id: string) => request<Dict>(`zones/${enc(id)}`, { method: "DELETE" }),
+  /** Admin, opt-in (`config.geocoding`): address search through the hub (Nominatim). */
+  geocode: (q: string, lang: string, signal?: AbortSignal) => request<{ results: GeoPlace[] }>("geocode", { query: { q, lang }, signal }),
   devices: () => request<Device[]>("devices"),
   deviceRelated: (id: string) => request<DeviceRelated>(`devices/${enc(id)}/related`),
   deviceAutomations: (id: string) => request<DeviceAutomations>(`devices/${enc(id)}/automations`),

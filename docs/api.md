@@ -125,7 +125,7 @@ AI SSE stream errors: `event: error`, data `{ "message" }`.
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/api/config` | – | `{ "location_name","latitude","longitude","elevation","time_zone","unit_system":"metric"\|"imperial","language":"uk"?,"languages":["uk",...] (enabled besides en + hub language),"home_radius":100,"map_tiles":{"enabled":false,"url","attribution"} (docs/map.md),"version","components":[...] }` |
+| GET | `/api/config` | – | `{ "location_name","latitude","longitude","elevation","time_zone","unit_system":"metric"\|"imperial","language":"uk"?,"languages":["uk",...] (enabled besides en + hub language),"home_radius":100,"map_tiles":{"enabled":false,"url","attribution"} (docs/map.md),"geocoding":{"enabled":false,"url":"https://nominatim.openstreetmap.org"} (address search, docs/map.md),"version","components":[...] }` |
 | PATCH | `/api/config` (admin) | partial of above | config |
 | GET | `/api/states` | – | `[State]` |
 | GET | `/api/states/:entity_id` | – | `State` / 404 |
@@ -143,6 +143,7 @@ AI SSE stream errors: `event: error`, data `{ "message" }`.
 | PATCH/DELETE | `/api/areas/:id` | partial | `Area` / `{}` |
 | GET/POST | `/api/zones` (admin) | `{ "name","latitude","longitude","radius"? = 100,"icon"?,"passive"? }` | `[Zone + entity_id]` / `Zone` (docs/map.md) |
 | PUT/DELETE | `/api/zones/:id` (admin) | full zone | `Zone` / `{}` |
+| GET | `/api/geocode?q=…&lang=…` (admin) | – | `{ "results": [{ "name","display_name","lat","lon","kind"?,"bbox"?: [s,w,n,e] }] }`; opt-in (`geocoding.enabled`): off → 403 `geocode.error.disabled`, bad query 400, busy 429 + `Retry-After`, server failure 502 (all with `i18n`) |
 | GET | `/api/devices` | – | `[Device]` |
 | PATCH | `/api/devices/:id` | `{ "name"?,"area_id"? }` | `Device` |
 | GET | `/api/entities` | – | `[EntityEntry]` |
