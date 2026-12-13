@@ -66,7 +66,21 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 
 ## Address search
 - Off by default; admin only (REST + AI); query 3–200 chars, cache 100 × 24 h, 1 req/s with ≤2 s queue, 8 s timeout, 512 KiB body, no redirects; sends only the text + language
-- `geocoding.url` is admin-set and may point at the LAN (self-hosted Nominatim): no SSRF guard by design (#49)
+- `geocoding.url`: SSRF guard below (`geocoding.allow_local` for a self-hosted Nominatim)
+
+## Outbound fetchers: SSRF guard (#49, `crates/alfred/src/net_guard.rs`)
+- Covers admin-set URLs: calendar subscription (ICS), CalDAV, AI provider `base_url` (+ model list), WebDAV backup target, address search `geocoding.url`, plugin registries (index, `archive_url`, `repo`), tunnel "Test from outside"
+- Never: link-local 169.254/16 (cloud metadata) + fe80::/10, 0.0.0.0 / ::, multicast, broadcast (also inside 6to4 / IPv4-mapped)
+- Default (new settings): public addresses only (`is_public_ip`: no loopback, RFC 1918, CGNAT, ULA, documentation…)
+- Per fetcher "Allow local network addresses" (`allow_local`): LAN, CGNAT, ULA **and loopback** (Ollama / Nextcloud / Nominatim on the hub machine); decision: one switch, loopback included — an admin can enable it anyway, the guard is against mistakes / misuse of a URL field, not against a hostile admin
+  - ICS / CalDAV: entry option (form switch) · AI: `ai.allow_local` (Settings › AI, shown with a custom base URL) · WebDAV: `webdav.allow_local` (Backups) · address search: `geocoding.allow_local` (Settings › Zones)
+  - Built-in defaults need no switch: empty AI `base_url` (public APIs, Ollama default `127.0.0.1:11434`), public Nominatim
+  - Plugin registries: no switch; public only, except a registry on `localhost` / `127.0.0.1` / `[::1]` (local testing), whose entries may then use local addresses too. `git clone` of `repo`: literal IPs checked only (git resolves names itself)
+  - Tunnel self-test: public only (`http://localhost` public URL stays for testing)
+- Enforced on the URL literal, every DNS answer (custom resolver; reqwest connects only to the returned, checked addresses → no DNS rebinding), every redirect hop (≤ 5; CalDAV also checks server-supplied hrefs); env proxies ignored
+- Errors: `net.error.local_blocked` / `net.error.never` (hub.json), shown in setup errors, backup warnings, AI errors, address search
+- Migration (once, at start before integrations load; flag `migrations/net_guard_allow_local`): saved URLs that point local (private / loopback literal, `localhost`, name resolving to a non-public address, unresolvable name) get `allow_local = true`; nothing that worked breaks. Runs again after restoring an older backup
+- REST integration / `rest.call`, image entities, notify targets, blueprint import: own guards (unchanged)
 
 ## HTTP headers (every response)
 - `X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: frame-ancestors 'self'; object-src 'none'; base-uri 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`; handlers may set stricter ones
@@ -74,5 +88,5 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 
 ## Open items (GitHub, label `bug`)
 - P1: #44 scripts / scenes / automations vs sensitive grants + step-up · #45 template memory DoS
-- P2: #46 webhooks · #47 plugin JSON-RPC scope · #48 HomeKit default exposure · #49 SSRF in admin-configured fetchers (also tunnel self-test, geocoding URL) · #50 OAuth client eviction · #51 admin → owner via unsigned update upload (also tunnel `binary_path`) · #52 in-memory uploads · #53 members' critical pushes to every phone · #54 `CF-Connecting-IP` from any loopback peer
+- P2: #46 webhooks · #47 plugin JSON-RPC scope · #48 HomeKit default exposure · #50 OAuth client eviction · #51 admin → owner via unsigned update upload (also tunnel `binary_path`) · #52 in-memory uploads · #53 members' critical pushes to every phone · #54 `CF-Connecting-IP` from any loopback peer
 - #6: move the legacy tables in `auth/perm.rs` into registrations

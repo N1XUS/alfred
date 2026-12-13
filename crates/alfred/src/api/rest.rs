@@ -1415,12 +1415,13 @@ struct ModelsReq {
     provider: Option<String>,
     base_url: Option<String>,
     api_key: Option<String>,
+    allow_local: Option<bool>,
 }
 
 /// Models the provider offers (admin: may use the stored API key).
 async fn ai_models(State(s): State<AppState>, _a: Admin, body: Option<Json<ModelsReq>>) -> ApiResult<Json<Value>> {
     let r = body.map(|Json(r)| r).unwrap_or_default();
-    let models = s.ai.list_models(r.provider, r.base_url, r.api_key).await?;
+    let models = s.ai.list_models(r.provider, r.base_url, r.api_key, r.allow_local).await?;
     Ok(Json(json!({ "models": models })))
 }
 

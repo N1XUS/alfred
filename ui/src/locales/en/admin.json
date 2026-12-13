@@ -881,5 +881,9 @@
   "remote.cf.privacy": "Cloudflare decrypts traffic at its edge and could read it. Sign-ins and tokens still go through Alfred's own checks; phone location reports will be end-to-end encrypted.",
   "remote.cf.docs": "Setup guide and recommended Cloudflare settings",
   "remote.cf.pair_via": "Via Cloudflare: works anywhere",
-  "backups.owner_only": "Only the owner can change these settings, download, upload or restore a backup: an archive holds every account's password."
+  "backups.owner_only": "Only the owner can change these settings, download, upload or restore a backup: an archive holds every account's password.",
+  "ai.allow_local": "Allow local network addresses",
+  "ai.allow_local_hint": "The server is on your home network or on this hub (for example Ollama or LM Studio). Off: public internet addresses only.",
+  "backups.webdav_allow_local": "Allow local network addresses",
+  "backups.webdav_allow_local_hint": "The WebDAV server is on your home network or on this hub (NAS, Nextcloud). Off: public internet addresses only."
 }

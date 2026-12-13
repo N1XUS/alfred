@@ -95,5 +95,7 @@
   "geocode.url_hint": "Nominatim 伺服器位址（http:// 或 https://）。預設：OpenStreetMap 公用伺服器；若要完全隱私，請自行架設。",
   "geocode.save": "儲存地址搜尋",
   "geocode.saved": "地址搜尋設定已儲存",
-  "geocode.url_invalid": "伺服器位址必須以 http:// 或 https:// 開頭。"
+  "geocode.url_invalid": "伺服器位址必須以 http:// 或 https:// 開頭。",
+  "geocode.allow_local": "允許區域網路位址",
+  "geocode.allow_local_hint": "搜尋伺服器位於家用網路或本中樞上（自架 Nominatim）。關閉時僅允許公用網際網路位址。"
 }

@@ -1042,5 +1042,9 @@
   "mobile.pair.not_manageable": "Tylko właściciel może dodać telefon dla właściciela lub administratora.",
   "mobile.pair.short_invalid": "Ten kod jest nieprawidłowy lub wygasł. Sprawdź go albo pokaż nowy kod w Ustawienia › Telefony.",
   "mobile.pair.short_wait": "Zbyt wiele błędnych kodów z tego urządzenia. Spróbuj ponownie za {seconds} s.",
-  "mobile.pair.short_locked": "Na tym hubie wpisano zbyt wiele błędnych kodów, więc wszystkie krótkie kody zostały anulowane. Spróbuj ponownie za {minutes} min albo zeskanuj kod QR."
+  "mobile.pair.short_locked": "Na tym hubie wpisano zbyt wiele błędnych kodów, więc wszystkie krótkie kody zostały anulowane. Spróbuj ponownie za {minutes} min albo zeskanuj kod QR.",
+  "net.error.local_blocked": "{host} to adres sieci lokalnej. Włącz „Zezwalaj na adresy sieci lokalnej” dla tego połączenia, aby go użyć.",
+  "net.error.never": "{host} to adres link-local lub adres metadanych chmury; Alfred nigdy się z nim nie łączy.",
+  "flows.field.allow_local": "Zezwalaj na adresy sieci lokalnej",
+  "flows.field.allow_local_hint": "Potrzebne dla serwera w sieci domowej lub na tym hubie (NAS, Nextcloud, Radicale). Wyłączone: tylko publiczne adresy internetowe."
 }

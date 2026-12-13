@@ -881,5 +881,9 @@
   "remote.cf.privacy": "A Cloudflare desencripta o tráfego nos seus servidores e poderia lê-lo. Inícios de sessão e tokens continuam a passar pelas verificações do Alfred; os relatórios de localização do telemóvel serão encriptados ponto a ponto.",
   "remote.cf.docs": "Guia de configuração e definições recomendadas da Cloudflare",
   "remote.cf.pair_via": "Via Cloudflare: funciona em qualquer lugar",
-  "backups.owner_only": "Só o proprietário pode alterar estas definições, transferir, carregar ou restaurar uma cópia: um arquivo contém a palavra-passe de todas as contas."
+  "backups.owner_only": "Só o proprietário pode alterar estas definições, transferir, carregar ou restaurar uma cópia: um arquivo contém a palavra-passe de todas as contas.",
+  "ai.allow_local": "Permitir endereços da rede local",
+  "ai.allow_local_hint": "O servidor está na sua rede doméstica ou neste hub (por exemplo, Ollama ou LM Studio). Desativado: apenas endereços públicos da internet.",
+  "backups.webdav_allow_local": "Permitir endereços da rede local",
+  "backups.webdav_allow_local_hint": "O servidor WebDAV está na sua rede doméstica ou neste hub (NAS, Nextcloud). Desativado: apenas endereços públicos da internet."
 }

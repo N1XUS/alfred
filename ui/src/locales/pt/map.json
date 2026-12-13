@@ -95,5 +95,7 @@
   "geocode.url_hint": "Endereço de um servidor Nominatim (http:// ou https://). Predefinição: o servidor público do OpenStreetMap; use o seu próprio para privacidade total.",
   "geocode.save": "Guardar pesquisa de moradas",
   "geocode.saved": "Definições de pesquisa de moradas guardadas",
-  "geocode.url_invalid": "O endereço do servidor tem de começar por http:// ou https://."
+  "geocode.url_invalid": "O endereço do servidor tem de começar por http:// ou https://.",
+  "geocode.allow_local": "Permitir endereços da rede local",
+  "geocode.allow_local_hint": "O servidor de pesquisa está na sua rede doméstica ou neste hub (Nominatim próprio). Desativado: apenas endereços públicos da internet."
 }

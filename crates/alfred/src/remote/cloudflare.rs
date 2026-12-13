@@ -489,9 +489,13 @@ impl Cloudflared {
         let Some(base) = self.stored().public_url else {
             return Err(i18n::error(Msg::new("remote.cloudflare.error.no_public_url")));
         };
+        // SSRF guard (#49): the tunnel's hostname is public; only a loopback URL (allowed by
+        // `normalize_public_url` for testing) may reach this machine.
+        let loopback = url::Url::parse(&base).is_ok_and(|u| matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")));
+        crate::net_guard::check_str(&base, loopback)?;
         let nonce = hex::encode(rand::random::<[u8; 16]>());
         self.live.lock().nonce = Some((nonce.clone(), Instant::now()));
-        let client = reqwest::Client::builder().timeout(Duration::from_secs(15)).redirect(reqwest::redirect::Policy::none()).user_agent("alfred-hub-tunnel-check").build()?;
+        let client = crate::net_guard::builder(loopback).timeout(Duration::from_secs(15)).redirect(reqwest::redirect::Policy::none()).user_agent("alfred-hub-tunnel-check").build()?;
         let started = Instant::now();
         let res = client.get(format!("{base}/api/health?tunnel_nonce={nonce}")).send().await;
         self.live.lock().nonce = None;

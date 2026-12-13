@@ -95,5 +95,7 @@
   "geocode.url_hint": "Adresa unui server Nominatim (http:// sau https://). Implicit: serverul public OpenStreetMap; rulează-ți propriul server pentru confidențialitate deplină.",
   "geocode.save": "Salvează căutarea de adrese",
   "geocode.saved": "Setările căutării de adrese au fost salvate",
-  "geocode.url_invalid": "Adresa serverului trebuie să înceapă cu http:// sau https://."
+  "geocode.url_invalid": "Adresa serverului trebuie să înceapă cu http:// sau https://.",
+  "geocode.allow_local": "Permite adrese din rețeaua locală",
+  "geocode.allow_local_hint": "Serverul de căutare este în rețeaua de acasă sau pe acest hub (Nominatim propriu). Dezactivat: doar adrese publice de internet."
 }

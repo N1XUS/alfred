@@ -47,7 +47,8 @@ impl Integration for CalDav {
                 "username": { "type": "string", "title": "User name" },
                 "password": { "type": "string", "title": "Password", "format": "password", "description": "Use an app password where the service offers one (iCloud, Fastmail, Nextcloud)" },
                 "calendar": { "type": "string", "title": "Calendar name", "description": "Which of your calendars (default: the first one with events)" },
-                "refresh_minutes": { "type": "integer", "title": "Refresh every (minutes)", "default": 15, "minimum": 1, "maximum": 1440 }
+                "refresh_minutes": { "type": "integer", "title": "Refresh every (minutes)", "default": 15, "minimum": 1, "maximum": 1440 },
+                "allow_local": { "type": "boolean", "title": "Allow local network addresses", "default": false, "description": "Needed for a server on your home network or on this hub (NAS, Nextcloud, Radicale). Off: public internet addresses only." }
             }
         })
     }
@@ -62,7 +63,10 @@ impl Integration for CalDav {
         let pass = ctx.opt_str("password").ok_or_else(|| anyhow!("password is required"))?;
         let key = format!("caldav/{}", ctx.entry.entry_id);
         let cache: Cache = ctx.hub.storage.get(&key)?.unwrap_or_default();
-        let client = Client::new(user, pass)?;
+        // SSRF guard (#49): public addresses only unless the admin allowed local ones.
+        let allow_local = ctx.opt_bool("allow_local").unwrap_or(false);
+        crate::net_guard::check_url(&url, allow_local)?;
+        let client = Client::new(user, pass, allow_local)?;
         // Discovery inline: wrong credentials / address fail the setup with a clear message,
         // unless a cached copy (and collection) exists from an earlier run.
         let collection = match client.find_calendar(&url, ctx.opt_str("calendar").as_deref()).await {
@@ -111,6 +115,7 @@ struct Client {
     http: reqwest::Client,
     user: String,
     pass: String,
+    allow_local: bool,
 }
 
 const PROPFIND_DISCOVER: &str = r#"<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:resourcetype/><d:current-user-principal/><c:calendar-home-set/></d:prop></d:propfind>"#;
@@ -172,13 +177,15 @@ fn multistatus(body: &str) -> Result<Vec<DavResponse>> {
 }
 
 impl Client {
-    fn new(user: String, pass: String) -> Result<Self> {
-        let http = reqwest::Client::builder().timeout(Duration::from_secs(30)).redirect(reqwest::redirect::Policy::limited(5)).build()?;
-        Ok(Self { http, user, pass })
+    fn new(user: String, pass: String, allow_local: bool) -> Result<Self> {
+        let http = crate::net_guard::client(allow_local, Duration::from_secs(30));
+        Ok(Self { http, user, pass, allow_local })
     }
 
     async fn send(&self, method: &str, url: &url::Url, depth: Option<&str>, body: Option<(&str, String)>, headers: &[(&str, &str)]) -> Result<(StatusCode, HashMap<String, String>, String)> {
         let m = Method::from_bytes(method.as_bytes())?;
+        // Server-supplied hrefs may name another host: literal IPs skip the resolver guard.
+        crate::net_guard::check_url(url, self.allow_local)?;
         let mut req = self.http.request(m, url.clone()).basic_auth(&self.user, Some(&self.pass));
         if let Some(d) = depth {
             req = req.header("Depth", d);
@@ -189,7 +196,7 @@ impl Client {
         if let Some((ct, b)) = body {
             req = req.header("Content-Type", ct).body(b);
         }
-        let mut resp = req.send().await.map_err(|e| anyhow!("{}: {e}", url.host_str().unwrap_or("server")))?;
+        let mut resp = req.send().await.map_err(|e| anyhow!("{}: {}", url.host_str().unwrap_or("server"), crate::integrations::rest::error_chain(&e.without_url())))?;
         let status = resp.status();
         if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
             bail!("the server refused the user name or password ({status})");

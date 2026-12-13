@@ -456,6 +456,8 @@ export interface Geocoding {
   enabled: boolean;
   /** Nominatim base URL (http/https; `/search` is appended by the hub). */
   url: string;
+  /** `url` may be a local network address (self-hosted Nominatim). */
+  allow_local?: boolean;
 }
 
 /** One address search result (`GET /api/geocode`). */
@@ -847,6 +849,8 @@ export interface AiConfig {
   system_prompt_extra?: string;
   /** Anthropic `output_config.effort` (low … max); absent = model default. */
   effort?: string;
+  /** Admin-only: a custom `base_url` may be a local network address (LAN / this hub). */
+  allow_local?: boolean;
 }
 
 export interface AiModel {
@@ -1229,7 +1233,7 @@ interface BackupConfig {
   keep: number;
   encrypted: boolean;
   copy_to?: string | null;
-  webdav?: { url: string; username: string; has_password: boolean } | null;
+  webdav?: { url: string; username: string; has_password: boolean; allow_local?: boolean } | null;
   next?: string | null;
 }
 
@@ -1267,7 +1271,7 @@ export interface BackupConfigPatch {
   keep?: number;
   password?: string | null;
   copy_to?: string | null;
-  webdav?: { url: string; username: string; password?: string | null } | null;
+  webdav?: { url: string; username: string; password?: string | null; allow_local?: boolean } | null;
 }
 
 export interface RepairIssue {

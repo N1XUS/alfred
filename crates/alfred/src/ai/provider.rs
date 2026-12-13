@@ -37,10 +37,21 @@ pub struct ProviderCfg {
     pub base_url: String,
     pub api_key: Option<String>,
     pub effort: Option<String>,
+    /// SSRF guard (#49): a custom `base_url` may be a local address (LAN / this machine).
+    pub allow_local: bool,
 }
 
-fn http() -> reqwest::Client {
-    reqwest::Client::builder().timeout(Duration::from_secs(300)).build().unwrap_or_default()
+impl ProviderCfg {
+    /// The built-in defaults (public APIs, Ollama on this machine) need no opt-in.
+    fn allow_local(&self) -> bool {
+        self.allow_local || self.base_url.trim().is_empty()
+    }
+
+    /// Guarded client for this provider's base URL (checked here too: IP literals skip the resolver).
+    fn http(&self, base: &str, timeout: Duration) -> Result<reqwest::Client> {
+        crate::net_guard::check_str(base, self.allow_local())?;
+        Ok(crate::net_guard::client(self.allow_local(), timeout))
+    }
 }
 
 /// One chat completion round. `messages` is the provider-native history and
@@ -291,7 +302,8 @@ async fn anthropic(cfg: &ProviderCfg, system: &str, messages: &mut Vec<Value>, t
     if let Some(e) = &cfg.effort {
         body["output_config"] = json!({ "effort": e });
     }
-    let res = http()
+    let res = cfg
+        .http(base, Duration::from_secs(300))?
         .post(format!("{base}/v1/messages"))
         .header("x-api-key", key)
         .header("anthropic-version", "2026-10-21")
@@ -339,7 +351,7 @@ async fn openai(cfg: &ProviderCfg, system: &str, messages: &mut Vec<Value>, tool
     msgs.extend(messages.iter().cloned());
     let tools_json: Vec<Value> = tools.iter().map(|t| json!({ "type": "function", "function": { "name": t.name, "description": t.description, "parameters": t.schema } })).collect();
     let body = json!({ "model": cfg.model, "messages": msgs, "tools": tools_json });
-    let mut req = http().post(format!("{base}/chat/completions")).json(&body);
+    let mut req = cfg.http(base, Duration::from_secs(300))?.post(format!("{base}/chat/completions")).json(&body);
     if let Some(k) = &cfg.api_key {
         req = req.bearer_auth(k);
     }
@@ -423,11 +435,11 @@ pub fn parse_openai_models(v: &Value, openai_cloud: bool) -> Vec<ModelInfo> {
 
 /// Models the configured provider offers (newest first for Anthropic, as the API returns them).
 pub async fn list_models(cfg: &ProviderCfg) -> Result<Vec<ModelInfo>> {
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(20)).build()?;
     match cfg.kind.as_str() {
         "anthropic" => {
             let key = cfg.api_key.as_deref().ok_or_else(|| anyhow!("Anthropic API key not set"))?;
             let base = if cfg.base_url.is_empty() { "https://api.anthropic.com" } else { cfg.base_url.trim_end_matches('/') };
+            let client = cfg.http(base, Duration::from_secs(20))?;
             let mut out = vec![];
             let mut after: Option<String> = None;
             for _ in 0..10 {
@@ -455,6 +467,7 @@ pub async fn list_models(cfg: &ProviderCfg) -> Result<Vec<ModelInfo>> {
             } else {
                 cfg.base_url.trim_end_matches('/')
             };
+            let client = cfg.http(base, Duration::from_secs(20))?;
             let mut req = client.get(format!("{base}/models"));
             if let Some(k) = cfg.api_key.as_deref().filter(|k| !k.is_empty()) {
                 req = req.bearer_auth(k);
@@ -597,5 +610,33 @@ mod attachment_tests {
         assert_eq!(m[0]["content"][0]["type"], "text");
         assert_eq!(m[2]["content"][0]["type"], "image");
         assert_eq!(m[3]["content"][0]["type"], "image");
+    }
+}
+
+#[cfg(test)]
+mod guard_tests {
+    use super::*;
+
+    fn cfg(kind: &str, base_url: &str, allow_local: bool) -> ProviderCfg {
+        ProviderCfg { kind: kind.into(), model: "m".into(), base_url: base_url.into(), api_key: Some("k".into()), effort: None, allow_local }
+    }
+
+    /// SSRF guard (#49): a custom base URL reaches local addresses only when allowed.
+    #[tokio::test]
+    async fn base_url_guard() {
+        // Nothing listens on port 9: allowed requests fail to connect, blocked ones are refused first.
+        for kind in ["anthropic", "openai", "ollama"] {
+            let e = list_models(&cfg(kind, "http://127.0.0.1:9/v1", false)).await.unwrap_err();
+            assert_eq!(crate::i18n::msg_of(&e).map(|m| m.key), Some("net.error.local_blocked"), "{kind}: {e:#}");
+            let e = complete(&cfg(kind, "http://192.168.1.2:11434/v1", false), "s", &mut vec![], &[]).await.unwrap_err();
+            assert_eq!(crate::i18n::msg_of(&e).map(|m| m.key), Some("net.error.local_blocked"), "{kind}: {e:#}");
+            let e = list_models(&cfg(kind, "http://169.254.169.254/v1", true)).await.unwrap_err();
+            assert_eq!(crate::i18n::msg_of(&e).map(|m| m.key), Some("net.error.never"), "{kind}: {e:#}");
+            let e = list_models(&cfg(kind, "http://127.0.0.1:9/v1", true)).await.unwrap_err();
+            assert!(crate::i18n::msg_of(&e).is_none(), "allowed, then connection refused: {e:#}");
+        }
+        // The built-in Ollama default (this machine) needs no opt-in.
+        let e = list_models(&cfg("ollama", "", false)).await;
+        assert!(e.as_ref().err().is_none_or(|e| crate::i18n::msg_of(e).is_none()), "{e:?}");
     }
 }

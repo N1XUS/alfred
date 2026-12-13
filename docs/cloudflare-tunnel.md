@@ -42,7 +42,7 @@ sudo chmod +x /usr/local/bin/cloudflared
 2. Copy the token from the install command (the long `eyJ…` string). Pasting the whole command into Alfred also works.
 3. Public hostname: subdomain `home`, domain `example.com`, service **HTTP** `localhost:8123` (hub port).
 4. Alfred: Settings › Remote › Cloudflare Tunnel → token, public address `https://home.example.com`, Enable, Save → status `Connected (4 connections)`.
-5. "Test from outside": hub requests `https://home.example.com/api/health?tunnel_nonce=<random>` and checks its own nonce comes back (proves the hostname reaches this hub, not another server). Hairpin through Cloudflare; no third party involved.
+5. "Test from outside": hub requests `https://home.example.com/api/health?tunnel_nonce=<random>` and checks its own nonce comes back (proves the hostname reaches this hub, not another server). Hairpin through Cloudflare; no third party involved. Public addresses only (SSRF guard; `http://localhost` kept for testing).
 6. Pair the phone (Settings › Remote › Pair a phone): with the relay off and the tunnel on, the QR code uses the tunnel's public address.
 
 ## Recommended free settings

@@ -95,5 +95,7 @@
   "geocode.url_hint": "Nominatim サーバーのアドレス（http:// または https://）。既定: OpenStreetMap の公開サーバー。完全なプライバシーには自前のサーバーを使ってください。",
   "geocode.save": "住所検索を保存",
   "geocode.saved": "住所検索の設定を保存しました",
-  "geocode.url_invalid": "サーバーのアドレスは http:// または https:// で始めてください。"
+  "geocode.url_invalid": "サーバーのアドレスは http:// または https:// で始めてください。",
+  "geocode.allow_local": "ローカルネットワークのアドレスを許可",
+  "geocode.allow_local_hint": "検索サーバーが自宅のネットワークまたはこのハブ上にあります（自前の Nominatim）。オフ: 公開インターネットのアドレスのみ。"
 }

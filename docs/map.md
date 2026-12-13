@@ -40,7 +40,7 @@ Goal fit: "a home that runs itself, privately" → the map works without any map
 
 ## Address search (`geocoding` in core config, **off by default**)
 - Settings › Zones › Address search: switch + server URL (`#/settings/zones/address-search`). Separate from `map_tiles`: different data flow (hub → server vs browser → tile server), different privacy text.
-- `geocoding: {enabled: false, url: "https://nominatim.openstreetmap.org"}`; URL: http(s), host required, no credentials / query / fragment, ≤ 300 chars, trailing `/` trimmed. Self-hosted Nominatim (LAN http ok) works the same.
+- `geocoding: {enabled: false, url: "https://nominatim.openstreetmap.org"}`; URL: http(s), host required, no credentials / query / fragment, ≤ 300 chars, trailing `/` trimmed. Self-hosted Nominatim (LAN http ok) needs `allow_local: true` (switch "Allow local network addresses"; SSRF guard, docs/security.md); saved local URLs were migrated on.
 - Hub `GET /api/geocode?q=…&lang=…` (admin; `crates/alfred/src/geocode.rs`): proxies `GET <url>/search?q=&format=jsonv2&limit=5&accept-language=<lang>`; `lang` = UI locale (else the caller's resolved language).
 - Privacy: only the query text + language; User-Agent `Alfred-hub/<version>` (no contact, user, home info); no `viewbox` / home bias; no cookies / auth; no redirects followed.
 - Usage policy: ≤ 1 request/s per server (callers queue up to 2 s, else 429 + `Retry-After`); LRU cache 100 entries × 24 h keyed by (server, language, normalized query); 8 s timeout; query 3–200 chars; answer ≤ 512 KB.

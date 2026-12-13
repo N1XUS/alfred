@@ -881,5 +881,9 @@
   "remote.cf.privacy": "Cloudflare 会在其边缘服务器上解密流量，并可能读取。登录和令牌仍需通过 Alfred 自己的检查；手机位置报告将采用端到端加密。",
   "remote.cf.docs": "设置指南和推荐的 Cloudflare 设置",
   "remote.cf.pair_via": "通过 Cloudflare：随处可用",
-  "backups.owner_only": "只有所有者可以更改这些设置、下载、上传或恢复备份：备份文件包含所有账户的密码。"
+  "backups.owner_only": "只有所有者可以更改这些设置、下载、上传或恢复备份：备份文件包含所有账户的密码。",
+  "ai.allow_local": "允许本地网络地址",
+  "ai.allow_local_hint": "服务器位于家庭网络或本中枢上（例如 Ollama 或 LM Studio）。关闭时仅允许公网地址。",
+  "backups.webdav_allow_local": "允许本地网络地址",
+  "backups.webdav_allow_local_hint": "WebDAV 服务器位于家庭网络或本中枢上（NAS、Nextcloud）。关闭时仅允许公网地址。"
 }

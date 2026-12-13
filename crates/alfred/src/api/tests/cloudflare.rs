@@ -115,5 +115,13 @@ async fn test_from_outside_compares_nonce() {
     assert_eq!(v["reason"], "other_server");
     let (st, _) = call(&t, "POST", "/api/remote/cloudflare/test", Some(&t.user), None, None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
+    // SSRF guard (#49): the public address must be public (http://localhost / loopback stays for testing).
+    for lan in ["https://10.0.0.5", "https://169.254.169.254"] {
+        let (st, v) = call(&t, "PUT", "/api/remote/cloudflare", Some(&t.admin), Some(json!({ "public_url": lan })), None).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        let (st, v) = call(&t, "POST", "/api/remote/cloudflare/test", Some(&t.admin), None, None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{lan}: {v}");
+        assert!(v["i18n"]["message"].as_str().is_some_and(|k| k.starts_with("net.error.")), "{lan}: {v}");
+    }
     t.state.remote.cloudflare.stop();
 }

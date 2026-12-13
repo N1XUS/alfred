@@ -881,5 +881,9 @@
   "remote.cf.privacy": "Cloudflare はエッジで通信を復号するため、内容を読むことができます。サインインとトークンは引き続き Alfred 自身がチェックします。スマートフォンの位置情報はエンドツーエンドで暗号化されます。",
   "remote.cf.docs": "セットアップガイドと推奨の Cloudflare 設定",
   "remote.cf.pair_via": "Cloudflare 経由: どこからでも使えます",
-  "backups.owner_only": "これらの設定の変更、バックアップのダウンロード・アップロード・復元はオーナーのみ可能です。アーカイブには全アカウントのパスワードが含まれます。"
+  "backups.owner_only": "これらの設定の変更、バックアップのダウンロード・アップロード・復元はオーナーのみ可能です。アーカイブには全アカウントのパスワードが含まれます。",
+  "ai.allow_local": "ローカルネットワークのアドレスを許可",
+  "ai.allow_local_hint": "サーバーが自宅のネットワークまたはこのハブ上にあります（Ollama、LM Studio など）。オフ: 公開インターネットのアドレスのみ。",
+  "backups.webdav_allow_local": "ローカルネットワークのアドレスを許可",
+  "backups.webdav_allow_local_hint": "WebDAV サーバーが自宅のネットワークまたはこのハブ上にあります（NAS、Nextcloud）。オフ: 公開インターネットのアドレスのみ。"
 }

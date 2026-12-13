@@ -82,6 +82,7 @@ export function BackupsPanel() {
   const davUrl = signal("");
   const davUser = signal("");
   const davPw = signal("");
+  const davLocal = signal(false);
 
   const seed = (o: BackupsOverview) => {
     data.set(o);
@@ -97,6 +98,7 @@ export function BackupsPanel() {
     davUrl.set(c.webdav?.url ?? "");
     davUser.set(c.webdav?.username ?? "");
     davPw.set("");
+    davLocal.set(!!c.webdav?.allow_local);
   };
 
   const save = async () => {
@@ -111,6 +113,7 @@ export function BackupsPanel() {
         ? {
             url: davUrl().trim(),
             username: davUser().trim(),
+            allow_local: davLocal(),
             ...(davPw() ? { password: davPw() } : {}),
           }
         : null,
@@ -434,6 +437,10 @@ export function BackupsPanel() {
                             : ""
                         }
                       />
+                      <div class="flex flex-col gap-1 sm:col-span-3">
+                        <Switch isSelected={davLocal} label={t("admin.backups.webdav_allow_local")} />
+                        <p class="text-xs text-muted">{t("admin.backups.webdav_allow_local_hint")}</p>
+                      </div>
                     </div>
                   </Disclosure.Body>
                 </Disclosure.Content>

@@ -1042,5 +1042,9 @@
   "mobile.pair.not_manageable": "Só o proprietário pode adicionar um telemóvel para o proprietário ou um administrador.",
   "mobile.pair.short_invalid": "Este código não é válido ou expirou. Verifique-o ou mostre um código novo em Definições › Telemóveis.",
   "mobile.pair.short_wait": "Demasiados códigos errados a partir deste dispositivo. Tente novamente dentro de {seconds} segundos.",
-  "mobile.pair.short_locked": "Foram tentados demasiados códigos errados neste hub, por isso todos os códigos curtos foram cancelados. Tente novamente dentro de {minutes} minutos ou leia o código QR."
+  "mobile.pair.short_locked": "Foram tentados demasiados códigos errados neste hub, por isso todos os códigos curtos foram cancelados. Tente novamente dentro de {minutes} minutos ou leia o código QR.",
+  "net.error.local_blocked": "{host} é um endereço da rede local. Ative “Permitir endereços da rede local” nesta ligação para o usar.",
+  "net.error.never": "{host} é um endereço link-local ou de metadados da nuvem; o Alfred nunca se liga a ele.",
+  "flows.field.allow_local": "Permitir endereços da rede local",
+  "flows.field.allow_local_hint": "Necessário para um servidor na sua rede doméstica ou neste hub (NAS, Nextcloud, Radicale). Desativado: apenas endereços públicos da internet."
 }

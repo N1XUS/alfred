@@ -298,6 +298,8 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
 
     let integrations = alfred::integrations::IntegrationManager::new(hub.clone());
     // Safe mode: the UI, backups, updates and remote access only; nothing that talks to devices.
+    // Fetchers saved before the SSRF guard keep reaching their local servers (#49).
+    alfred::net_guard::migrate(&hub).await;
     if !safe {
         integrations.start(first_boot).await;
     }

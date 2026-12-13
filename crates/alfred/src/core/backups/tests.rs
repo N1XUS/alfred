@@ -184,7 +184,18 @@ async fn webdav_upload_and_retention() {
     let addr = crate::testkit::serve(app).await;
 
     let (h, _d) = hub();
-    update_config(&h, &json!({"keep": 1, "webdav": {"url": format!("http://{addr}/dav/"), "username": "alfred", "password": "pw"}})).unwrap();
+    // SSRF guard (#49): a local WebDAV address needs "Allow local network addresses".
+    let e = update_config(&h, &json!({"keep": 1, "webdav": {"url": format!("http://{addr}/dav/"), "username": "alfred", "password": "pw"}})).unwrap_err();
+    assert_eq!(crate::i18n::msg_of(&e).map(|m| m.key), Some("net.error.local_blocked"), "{e:#}");
+    update_config(&h, &json!({"keep": 1, "webdav": {"url": format!("http://localhost:{}/dav/", addr.port()), "username": "alfred", "password": "pw"}})).unwrap();
+    run(&h, false).await.unwrap();
+    assert!(status(&h).warnings.iter().any(|w| w.contains("local network")), "names resolving to loopback refused: {:?}", status(&h).warnings);
+    assert!(files.lock().is_empty());
+    let c = update_config(&h, &json!({"webdav": {"url": format!("http://{addr}/dav/"), "username": "alfred", "allow_local": true}})).unwrap();
+    assert_eq!(public_config(&h)["webdav"]["allow_local"], true);
+    assert_eq!(c.webdav.as_ref().unwrap().password, "pw", "password kept");
+    let c = update_config(&h, &json!({"webdav": {"url": format!("http://{addr}/dav/"), "username": "alfred"}})).unwrap();
+    assert!(c.webdav.as_ref().unwrap().allow_local, "absent keeps the setting");
     let a = run(&h, false).await.unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
     let b = run(&h, false).await.unwrap();
