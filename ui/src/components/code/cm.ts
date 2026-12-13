@@ -134,8 +134,9 @@ export async function createEditor(parent: HTMLElement, opts: EditorOptions): Pr
         closeBrackets(),
         autocompletion({ activateOnTyping: true, icons: false }),
         syntaxHighlighting(highlight),
-        // Escape, then Tab, moves focus out of the editor (Tab indents otherwise).
-        keymap.of([...closeBracketsKeymap, ...completionKeymap, { key: "Escape", run: temporarilySetTabFocusMode }, ...defaultKeymap, ...historyKeymap, indentWithTab]),
+        // Escape, then Tab, moves focus out of the editor (Tab indents otherwise). Escape stops
+        // propagating so a surrounding Modal does not close (and drop unsaved edits).
+        keymap.of([...closeBracketsKeymap, ...completionKeymap, { key: "Escape", run: temporarilySetTabFocusMode, stopPropagation: true }, ...defaultKeymap, ...historyKeymap, indentWithTab]),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of(attrs),
         theme,
