@@ -97,6 +97,9 @@ async fn registration(State(s): State<AppState>, PhoneToken(d): PhoneToken) -> J
     let mut v = d.public(s.auth.user(&d.user_id).map(|u| u.display_name()));
     v["hub_id"] = json!(m.hub_id);
     v["settings"] = json!({ "min_accuracy_m": m.settings().min_accuracy_m });
+    // Current remote address (tunnel or relay), so a phone paired before remote access was set up
+    // (or after it changed) picks it up without pairing again. `null` = no remote access.
+    v["remote_url"] = json!(s.remote.public_url().map(|u| u.trim_end_matches('/').to_string()));
     Json(v)
 }
 

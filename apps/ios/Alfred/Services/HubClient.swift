@@ -3,7 +3,7 @@ import Foundation
 
 /// Talks to the paired hub: address selection, encrypted webhook, phone-token REST calls.
 actor HubClient {
-    let credentials: Credentials
+    private(set) var credentials: Credentials
     private let codec: WebhookCodec
     private let counter: MessageCounter
     private let session: URLSession
@@ -79,8 +79,17 @@ actor HubClient {
     func registration() async throws -> RegistrationInfo {
         let (data, status) = try await rest("GET", "api/mobile/registration")
         guard status == 200 else { throw HubError.http(status: status, code: nil, message: nil) }
-        guard let r = try? JSONDecoder().decode(RegistrationInfo.self, from: data) else { throw HubError.badReply }
+        guard var r = try? JSONDecoder().decode(RegistrationInfo.self, from: data) else { throw HubError.badReply }
+        r.remote = RemoteUpdate.parse(data)
         return r
+    }
+
+    /// The hub's remote address changed (tunnel set up, moved or removed): use it from now on.
+    func updateRemoteURL(_ url: URL?) {
+        guard url != credentials.remoteURL else { return }
+        credentials.remoteURL = url
+        choice = nil // re-probe on the next request
+        log.add(url == nil ? "remote access removed on the hub" : "remote address updated")
     }
 
     /// Removes this phone on the hub (revokes the token and webhook).

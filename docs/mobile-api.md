@@ -59,7 +59,7 @@ Spec for Alfred's own phone app (iPhone first, Android later). Hub code: `crates
 - Cannot mint or reset credentials (403): `/api/auth/{password,mfa,tokens,revoke_all}`, `/api/oauth/`, `/api/mcp/tokens`, `/api/mobile/pair` — a stolen phone must not leave a credential behind that survives removing it.
 - Token gone (removed phone, "sign out everywhere", password reset, account deleted / expired) → the webhook is dead too (404).
 - Not listed under Settings › Account & tokens.
-- Phone-only: `GET /api/mobile/registration` → the phone's own record (no secrets) + `hub_id` + `settings.min_accuracy_m`; a browser session gets 403.
+- Phone-only: `GET /api/mobile/registration` → the phone's own record (no secrets) + `hub_id` + `settings.min_accuracy_m` + `remote_url` (current tunnel/relay https address, `null` = none; the app re-reads it on launch and foreground, so pairing before setting up remote access is fine); a browser session gets 403.
 
 ## Crypto
 

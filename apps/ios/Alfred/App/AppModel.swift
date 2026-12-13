@@ -144,6 +144,8 @@ final class AppModel {
         authorization = location.authorization
         guard isPaired else { return }
         await refreshConnection()
+        // Picks up hub-side changes, e.g. a tunnel set up after pairing (new remote address).
+        await refreshRegistration()
         sensors.check()
         if Date().timeIntervalSince(zonesFetchedAt) > Self.zonesForegroundRefresh { await refreshZones() }
         await flush()
@@ -169,6 +171,11 @@ final class AppModel {
             if let n = r.user_name { c.userName = n }
             if let t = r.device_tracker { c.deviceTracker = t }
             if let n = r.name { c.deviceName = n }
+            let remote = r.remote.applied(to: c.remoteURL)
+            if remote != c.remoteURL {
+                c.remoteURL = remote
+                await client.updateRemoteURL(remote)
+            }
             if c != credentials {
                 credentials = c
                 try? c.save(to: store)

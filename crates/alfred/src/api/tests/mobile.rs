@@ -166,6 +166,13 @@ async fn phone_token_scope_list_rename_revoke() {
     assert_eq!(st, StatusCode::OK, "{v}");
     assert_eq!(v["id"], ph.device_id);
     assert!(v.get("webhook_id").is_none() && v.get("phone_pub").is_none() && v.get("push_token").is_none(), "no secrets: {v}");
+    assert!(v["remote_url"].is_null(), "no remote access yet: {v}");
+    // Remote access set up after pairing: the phone learns the address from its registration.
+    let tunnel = json!({ "enabled": true, "token": "eyJhIjoiZmFrZWFjY291bnQiLCJ0IjoiZmFrZXR1bm5lbCIsInMiOiJmYWtlc2VjcmV0In0FAKE", "public_url": "https://home.example.test/", "binary_path": "/nonexistent/cloudflared" });
+    let (st, cf) = call(&t, "PUT", "/api/remote/cloudflare", Some(&t.admin), Some(tunnel), None).await;
+    assert_eq!(st, StatusCode::OK, "{cf}");
+    let (_, v) = call(&t, "GET", "/api/mobile/registration", Some(&ph.token), None, None).await;
+    assert_eq!(v["remote_url"], "https://home.example.test", "{v}");
     let (st, _) = call(&t, "GET", "/api/mobile/registration", Some(&t.user), None, None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
     // Not listed among Bob's access tokens (managed in Settings › Phones).

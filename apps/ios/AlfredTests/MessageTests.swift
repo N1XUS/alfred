@@ -113,4 +113,27 @@ final class MessageTests: XCTestCase {
         XCTAssertFalse(s.contains("52.370216"))
         XCTAssertTrue(s.contains("HTTP 404"))
     }
+
+    // MARK: remote address from the registration reply
+
+    func testRemoteUpdateFromRegistration() throws {
+        func parse(_ json: String) -> RemoteUpdate { RemoteUpdate.parse(Data(json.utf8)) }
+        let tunnel = try XCTUnwrap(URL(string: "https://home.example.test"))
+        XCTAssertEqual(parse(#"{"id":"d"}"#), .unchanged, "older hub without the field keeps the paired address")
+        XCTAssertEqual(parse(#"{"id":"d","remote_url":null}"#), .cleared)
+        XCTAssertEqual(parse(#"{"id":"d","remote_url":"https://home.example.test"}"#), .set(tunnel))
+        XCTAssertEqual(parse(#"{"id":"d","remote_url":"http://home.example.test"}"#), .unchanged, "http is never used for remote")
+        XCTAssertEqual(parse(#"{"id":"d","remote_url":"not a url"}"#), .unchanged)
+        let old = try XCTUnwrap(URL(string: "https://old.example.test"))
+        XCTAssertEqual(RemoteUpdate.unchanged.applied(to: old), old)
+        XCTAssertNil(RemoteUpdate.cleared.applied(to: old))
+        XCTAssertEqual(RemoteUpdate.set(tunnel).applied(to: nil), tunnel)
+    }
+
+    func testRegistrationInfoStillDecodesWithRemoteField() throws {
+        let data = Data(#"{"id":"d","name":"Phone","remote_url":"https://home.example.test","settings":{"min_accuracy_m":150}}"#.utf8)
+        let r = try JSONDecoder().decode(RegistrationInfo.self, from: data)
+        XCTAssertEqual(r.id, "d")
+        XCTAssertEqual(r.remote, .unchanged, "filled in by HubClient, not by Codable")
+    }
 }

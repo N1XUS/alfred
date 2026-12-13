@@ -15,9 +15,10 @@ struct OnboardingView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 24) {
-                    Image(systemName: "house.circle.fill")
-                        .font(.system(size: 72))
-                        .foregroundStyle(.tint)
+                    Image("Logo") // the Alfred logo (tools/render-logo.swift from ui/public/icon.svg)
+                        .resizable()
+                        .frame(width: 96, height: 96)
+                        .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
                         .accessibilityHidden(true)
                         .padding(.top, 32)
                     Text("Welcome to Alfred")

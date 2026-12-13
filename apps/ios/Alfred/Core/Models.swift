@@ -44,6 +44,36 @@ struct RegistrationInfo: Decodable, Sendable {
     let device_tracker: String?
     let hub_id: String?
     let settings: Settings?
+    /// Not decoded by Codable: see `RemoteUpdate.parse` (needs "missing" vs "null").
+    var remote: RemoteUpdate = .unchanged
+
+    private enum CodingKeys: String, CodingKey { case id, name, user_name, device_tracker, hub_id, settings }
+}
+
+/// What a registration reply says about the hub's remote address (tunnel or relay).
+enum RemoteUpdate: Equatable, Sendable {
+    /// Key missing (older hub) or not a usable https address: keep what pairing stored.
+    case unchanged
+    /// `null`: the hub has no remote access now.
+    case cleared
+    case set(URL)
+
+    static func parse(_ data: Data) -> RemoteUpdate {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let v = obj["remote_url"] else { return .unchanged }
+        if v is NSNull { return .cleared }
+        // Same rule as pairing: remote must be https (it crosses the internet).
+        guard let s = v as? String, let u = URL(string: s), u.scheme?.lowercased() == "https", u.host != nil else { return .unchanged }
+        return .set(u)
+    }
+
+    /// The remote address after applying this update to `current`.
+    func applied(to current: URL?) -> URL? {
+        switch self {
+        case .unchanged: current
+        case .cleared: nil
+        case .set(let u): u
+        }
+    }
 }
 
 struct Zone: Codable, Equatable, Sendable, Identifiable {
