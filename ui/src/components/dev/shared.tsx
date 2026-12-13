@@ -90,9 +90,10 @@ export function CodeResult(props: { code: string; language?: string; label: stri
 }
 
 /** Send a developer-tools result into a new chat ("the AI-first bridge"); hidden when chat is not allowed. */
-export function ExplainButton(props: { kind: ExplainKind; subject: () => string; payload: () => unknown; isDisabled?: boolean }) {
+export function ExplainButton(props: { kind: ExplainKind; subject: () => string; payload: () => unknown; isDisabled?: boolean; prompt?: () => string }) {
   const explain = () => {
-    const q = explainPrompt(props.kind, props.subject(), props.payload());
+    // A tab with its own question (Template: Alfred-specific context) passes `prompt`.
+    const q = props.prompt ? props.prompt() : explainPrompt(props.kind, props.subject(), props.payload());
     newChat();
     navigate("/");
     void ask(q);

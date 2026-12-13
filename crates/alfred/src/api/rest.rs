@@ -52,6 +52,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/history", get(history))
         .route("/api/logbook", get(logbook))
         .route("/api/template", post(render_template))
+        .route("/api/template/help", get(template_help))
         .route("/api/areas", get(areas).post(create_area))
         .route("/api/areas/{id}", axum::routing::patch(patch_area).delete(delete_area))
         .route("/api/devices", get(devices))
@@ -102,6 +103,9 @@ pub fn routes() -> Router<AppState> {
         .route("/api/ai/insights", post(ai_insights))
         .route("/api/remote", get(remote_info).put(put_remote))
         .route("/api/remote/pair", post(remote_pair))
+        .route("/api/remote/cloudflare", get(cloudflare_info).put(put_cloudflare))
+        .route("/api/remote/cloudflare/restart", post(cloudflare_restart))
+        .route("/api/remote/cloudflare/test", post(cloudflare_test))
         .route("/api/webhook/{id}", post(webhook).get(webhook_get))
         .route("/api/system", get(system))
         .route("/api/system/restart", post(restart))
@@ -119,15 +123,26 @@ fn ctx(u: &CurrentUser) -> Context {
 
 // ------------------------------------------------------------------ auth
 
-async fn health(State(s): State<AppState>) -> Json<Value> {
+async fn health(State(s): State<AppState>, Query(q): Query<HashMap<String, String>>, req: axum::extract::Request) -> Json<Value> {
+    let peer = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().map(|c| c.0.ip());
+    let headers = req.headers();
     // Not "ok" in safe mode, so the update helper rolls back a build that only starts that way.
     let status = if crate::keepalive::is_safe_mode() { "safe_mode" } else { "ok" };
-    Json(json!({ "status": status, "version": s.hub.version, "uptime_s": s.hub.started_at.elapsed().as_secs() }))
+    let mut v = json!({ "status": status, "version": s.hub.version, "uptime_s": s.hub.started_at.elapsed().as_secs() });
+    // Cloudflare "test from outside": echo the nonce only while that self-test runs.
+    let cf = &s.remote.cloudflare;
+    if let Some(n) = q.get("tunnel_nonce").filter(|n| cf.answer_nonce(n)) {
+        v["tunnel_nonce"] = json!(n);
+        v["via_cloudflare"] = json!(crate::remote::cloudflare::connecting_ip(headers, peer, cf.enabled()).is_some());
+    }
+    Json(v)
 }
 
-async fn onboarding_status(State(s): State<AppState>, ip: ClientIp) -> Json<Value> {
+async fn onboarding_status(State(s): State<AppState>, ip: ClientIp, headers: axum::http::HeaderMap) -> Json<Value> {
     let needs = s.auth.needs_onboarding();
-    Json(json!({ "needs_onboarding": needs, "setup_code_required": needs && !ip.is_loopback() }))
+    // A tunnel on this machine (relay, cloudflared) connects from loopback too: not local.
+    let local = ip.is_loopback() && !super::via_relay(&headers);
+    Json(json!({ "needs_onboarding": needs, "setup_code_required": needs && !local }))
 }
 
 #[derive(Deserialize)]
@@ -145,12 +160,12 @@ struct OnboardReq {
     unit_system: Option<String>,
 }
 
-async fn onboard(State(s): State<AppState>, ip: ClientIp, Json(r): Json<OnboardReq>) -> ApiResult<Json<Value>> {
+async fn onboard(State(s): State<AppState>, ip: ClientIp, headers: axum::http::HeaderMap, Json(r): Json<OnboardReq>) -> ApiResult<Json<Value>> {
     if !s.auth.needs_onboarding() {
         return Err(ApiError(StatusCode::FORBIDDEN, "already onboarded".into()));
     }
     let auth = s.auth.clone();
-    let local = ip.is_loopback();
+    let local = ip.is_loopback() && !super::via_relay(&headers);
     let (username, password, name, code) = (r.username.clone(), r.password.clone(), r.name.clone(), r.setup_code.clone());
     let u = tokio::task::spawn_blocking(move || auth.onboard(&username, &password, &name, code.as_deref(), local))
         .await
@@ -650,18 +665,22 @@ async fn patch_config(State(s): State<AppState>, _a: Admin, Json(patch): Json<Ma
     }
     cfg.map_tiles.url = cfg.map_tiles.url.trim().to_owned();
     cfg.map_tiles.validate().map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
+    cfg.geocoding.normalize().map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;
     s.hub.set_core_config(cfg.clone())?;
     crate::integrations::zone::sync(&s.hub);
     Ok(Json(json!(cfg)))
 }
 
 async fn states(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
-    Json(json!(s.principal(&u.0).filter_states(s.hub.states.all())))
+    let p = s.principal(&u.0);
+    Json(json!(s.hub.location_privacy.redact_all(&p, p.filter_states(s.hub.states.all()))))
 }
 
 async fn get_state(State(s): State<AppState>, u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    let st = s.hub.states.get(&id).filter(|_| s.principal(&u.0).can_view(&id));
-    Ok(Json(json!(st.ok_or_else(|| not_found("entity"))?)))
+    let p = s.principal(&u.0);
+    let mut st = s.hub.states.get(&id).filter(|_| p.can_view(&id)).ok_or_else(|| not_found("entity"))?;
+    s.hub.location_privacy.redact(&p, &mut st);
+    Ok(Json(json!(st)))
 }
 
 #[derive(Deserialize)]
@@ -741,11 +760,19 @@ async fn history(State(s): State<AppState>, u: CurrentUser, Query(q): Query<Rang
         return Err(ApiError(StatusCode::BAD_REQUEST, "entity_id required".into()));
     }
     let ids: Vec<String> = ids.into_iter().filter(|id| p.can_view(id)).collect();
+    // Coordinates of someone who keeps them private are stripped (docs/mobile-api.md).
+    let hidden: std::collections::HashSet<String> = ids.iter().filter(|id| !s.hub.location_privacy.allowed(Some(&p), id)).cloned().collect();
     let storage = s.hub.storage.clone();
     let out = tokio::task::spawn_blocking(move || -> anyhow::Result<Map<String, Value>> {
         let mut m = Map::new();
         for id in ids {
-            m.insert(id.clone(), json!(storage.history(&id, start, end, 20_000)?));
+            let mut points = storage.history(&id, start, end, 20_000)?;
+            if hidden.contains(&id) {
+                for pt in &mut points {
+                    crate::core::privacy::strip(&mut pt.attributes);
+                }
+            }
+            m.insert(id.clone(), json!(points));
         }
         Ok(m)
     })
@@ -785,8 +812,26 @@ struct TemplateReq {
     variables: Map<String, Value>,
 }
 
-async fn render_template(State(s): State<AppState>, u: CurrentUser, Json(r): Json<TemplateReq>) -> ApiResult<Json<Value>> {
-    Ok(Json(json!({ "result": crate::template::render_untrusted(&s.hub, r.template, r.variables, Some(s.principal(&u.0))).await? })))
+/// Errors with a source position add `line` / `start` / `end` (byte offsets) to the error body.
+async fn render_template(State(s): State<AppState>, u: CurrentUser, Json(r): Json<TemplateReq>) -> Response {
+    match crate::template::render_untrusted(&s.hub, r.template, r.variables, Some(s.principal(&u.0))).await {
+        Ok(out) => Json(json!({ "result": out })).into_response(),
+        Err(e) => match e.downcast_ref::<crate::template::TemplateError>() {
+            Some(te) => {
+                let mut body = json!({ "error": "invalid", "message": te.message });
+                if let (Some(b), Value::Object(pos)) = (body.as_object_mut(), te.position()) {
+                    b.extend(pos);
+                }
+                (super::status_of(&e, &te.message), Json(body)).into_response()
+            }
+            None => ApiError::from(e).into_response(),
+        },
+    }
+}
+
+/// The template reference (functions, filters, tests, globals) for editor completion / hints.
+async fn template_help(_u: CurrentUser) -> Json<Value> {
+    Json(crate::template::help::reference())
 }
 
 // ------------------------------------------------------------------ registry
@@ -1486,6 +1531,36 @@ struct RemoteReq {
 
 async fn put_remote(State(s): State<AppState>, _a: Admin, Json(r): Json<RemoteReq>) -> ApiResult<Json<Value>> {
     Ok(Json(s.remote.configure(r.enabled, r.relay_url, r.registration_token)?))
+}
+
+async fn cloudflare_info(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
+    Json(s.remote.cloudflare.info(u.0.role >= crate::auth::Role::Admin))
+}
+
+#[derive(Deserialize)]
+struct CloudflareReq {
+    enabled: Option<bool>,
+    /// Write-only: omit to keep, "" to clear. Never returned.
+    token: Option<String>,
+    /// `https://home.example.com` (omit to keep, "" to clear).
+    public_url: Option<String>,
+    /// Absolute path to cloudflared (omit to keep, "" = search PATH).
+    binary_path: Option<String>,
+}
+
+async fn put_cloudflare(State(s): State<AppState>, a: Admin, Json(r): Json<CloudflareReq>) -> Result<Json<Value>, super::MsgApiError> {
+    let v = s.remote.cloudflare.configure(r.enabled, r.token, r.public_url, r.binary_path).map_err(|e| super::MsgApiError(StatusCode::BAD_REQUEST, e))?;
+    tracing::info!("cloudflare tunnel: settings changed by {}", a.0.username);
+    Ok(Json(v))
+}
+
+async fn cloudflare_restart(State(s): State<AppState>, _a: Admin) -> Json<Value> {
+    s.remote.cloudflare.start();
+    Json(s.remote.cloudflare.info(true))
+}
+
+async fn cloudflare_test(State(s): State<AppState>, _a: Admin) -> Result<Json<Value>, super::MsgApiError> {
+    Ok(Json(s.remote.cloudflare.test_public().await.map_err(|e| super::MsgApiError(StatusCode::BAD_REQUEST, e))?))
 }
 
 #[derive(Deserialize, Default)]

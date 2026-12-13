@@ -1,6 +1,6 @@
 // i18n: strict
 // Settings sections (Settings page tabs and the search palette read the same list).
-import { FileInput, Globe, House, KeyRound, MapPin, MapPinned, Mic, Server, ShieldCheck, Sparkles, Users } from "lucide";
+import { FileInput, Globe, House, KeyRound, MapPin, MapPinned, Mic, Server, ShieldCheck, Smartphone, Sparkles, Users } from "lucide";
 import type { IconData } from "../../lib/icons.ts";
 import { t } from "../../lib/i18n.ts";
 
@@ -10,6 +10,7 @@ export type SectionId =
   | "zones"
   | "users"
   | "tokens"
+  | "phones"
   | "security"
   | "ai"
   | "voice"
@@ -80,6 +81,16 @@ export const GROUPS: {
           return t("settings.section.tokens_hint");
         },
         icon: KeyRound,
+      },
+      {
+        id: "phones",
+        get label() {
+          return t("settings.section.phones");
+        },
+        get hint() {
+          return t("settings.section.phones_hint");
+        },
+        icon: Smartphone,
       },
       {
         id: "security",

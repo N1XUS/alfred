@@ -22,6 +22,38 @@ const SETUP_CODE = process.env.MOCK_SETUP_CODE ?? "482913";
 if (needsOnboarding && SETUP_CODE) console.log(`[mock] onboarding setup code: ${SETUP_CODE}`);
 const now = () => new Date().toISOString();
 
+// ---------- templates (a tiny stand-in for the hub's minijinja engine) ----------
+
+// A few entries of the hub's template reference (GET /api/template/help, crates/alfred/src/template/help.rs).
+const helpEntry = (kind, name, signature, example, returns, description, hub = true) => ({ kind, name, signature, example, returns, hub, description, i18n: { description: `template.${kind === "function" || kind === "global" ? "fn" : kind === "property" ? "prop" : kind}.${name}` } });
+const TEMPLATE_HELP = [
+  helpEntry("global", "states", "states(entity_id) · states.<domain>.<object_id>", "{{ states('sun.sun') }}", "string", "Current state of an entity as text (unknown when missing); states.domain lists a domain's entities."),
+  helpEntry("function", "state_attr", "state_attr(entity_id, attribute)", "{{ state_attr('sun.sun', 'elevation') }}", "any", "Value of one attribute of an entity, or none when missing."),
+  helpEntry("function", "is_state", "is_state(entity_id, state | [states])", "{{ is_state('light.kitchen', 'on') }}", "boolean", "True when the entity's state equals the value (or any value of a list)."),
+  helpEntry("function", "now", "now()", "{{ now().strftime('%H:%M') }}", "datetime", "Current local date and time in the home's time zone."),
+  helpEntry("function", "area_entities", "area_entities(area_id | area_name)", "{{ area_entities('kitchen') | count }}", "list", "Entity ids in an area (by area id or name)."),
+  helpEntry("function", "expand", "expand(entity_id, …)", "{{ expand('light.kitchen') | count }}", "list", "Full state objects for entity ids (or lists of ids), to filter or count."),
+  helpEntry("filter", "float", "value | float(default)", "{{ states('sensor.x') | float(0) }}", "number", "Converts to a number; returns the default (or fails) when it isn't one."),
+  helpEntry("filter", "selectattr", "list | selectattr(attribute[, test[, arg]])", "{{ states.light | selectattr('state', 'eq', 'on') | list }}", "list", "Keeps the items whose attribute passes a test (for example state eq on).", false),
+  helpEntry("filter", "count", "value | count", "{{ states.light | list | count }}", "number", "Number of items in a list or characters in text.", false),
+  helpEntry("filter", "list", "value | list", "{{ states.light | list }}", "list", "Converts to a list (for example the entities of states.light).", false),
+  helpEntry("test", "defined", "value is defined", "{{ trigger is defined }}", "boolean", "True when the value exists.", false),
+  helpEntry("property", "state", "<state>.state", "{{ states.sun.sun.state }}", "string", "The entity's state as text."),
+  helpEntry("property", "hour", "<datetime>.hour", "{{ now().hour }}", "number", "Hour, 0 to 23."),
+  helpEntry("method", "strftime", "<datetime>.strftime(format)", "{{ now().strftime('%A %H:%M') }}", "string", "Formats the datetime with a strftime pattern such as %H:%M."),
+];
+
+/** Fake render: `states('id')` → state, other expressions → `…`; unbalanced tags / `+ }}` → an error with its position. */
+function mockRender(tpl) {
+  const bad = /\+\s*\}\}/.exec(tpl) ?? (tpl.split("{{").length !== tpl.split("}}").length ? { index: tpl.lastIndexOf("{{") } : null);
+  if (bad) {
+    const start = Buffer.byteLength(tpl.slice(0, bad.index));
+    const line = tpl.slice(0, bad.index).split("\n").length;
+    return { error: { message: `template syntax: syntax error: unexpected end of expression (in <string>:${line})`, line, start, end: start + 2 } };
+  }
+  return { result: tpl.replace(/\{#[\s\S]*?#\}/g, "").replace(/\{\{\s*states\('([^']+)'\)\s*\}\}/g, (_, id) => states.get(id)?.state ?? "unknown").replace(/\{\{[\s\S]*?\}\}/g, "…").replace(/\{%[\s\S]*?%\}/g, "") };
+}
+
 // ---------- data ----------
 
 const users = [
@@ -1761,8 +1793,11 @@ const server = createServer(async (req, res) => {
             .reverse(),
         );
       }
-      case "template":
-        return send(res, 200, { result: `rendered: ${body.template}` });
+      case "template": {
+        if (seg[1] === "help") return send(res, 200, { entries: TEMPLATE_HELP });
+        const r = mockRender(body.template ?? "");
+        return r.error ? send(res, 400, { error: "invalid", ...r.error }) : send(res, 200, { result: r.result });
+      }
       case "areas":
         if (!seg[1] && m === "GET") return send(res, 200, areas);
         if (!seg[1] && m === "POST") {
@@ -2313,6 +2348,11 @@ server.on("upgrade", (req, socket, head) => {
             reply({ type: "result", success: false, error: { code: "service_error", message: e.message } });
           }
           break;
+        case "render_template": {
+          const r = mockRender(msg.template ?? "");
+          reply(r.error ? { type: "result", success: false, error: { code: "template_error", ...r.error } } : { type: "result", success: true, result: r.result });
+          break;
+        }
         default:
           reply({ type: "result", success: true, result: null });
       }

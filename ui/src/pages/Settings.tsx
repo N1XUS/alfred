@@ -14,6 +14,7 @@ import { GeneralSection } from "./settings/General.tsx";
 import { AreasSection } from "./settings/Areas.tsx";
 import { UsersSection } from "./settings/Users.tsx";
 import { TokensSection } from "./settings/Tokens.tsx";
+import { PhonesSection } from "./settings/Phones.tsx";
 import { AiSection } from "./settings/Ai.tsx";
 import { RemoteSection } from "./settings/Remote.tsx";
 import { SystemSection } from "./settings/System.tsx";
@@ -167,6 +168,8 @@ export function Settings(props: { tab?: string }) {
                   return <UsersSection />;
                 case "tokens":
                   return <TokensSection />;
+                case "phones":
+                  return <PhonesSection />;
                 case "security":
                   return <SecuritySection />;
                 case "ai":

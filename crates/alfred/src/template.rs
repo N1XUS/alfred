@@ -16,6 +16,8 @@ use serde_json::Map;
 use std::fmt;
 use std::sync::Arc;
 
+pub mod help;
+
 static ENV: Lazy<Environment<'static>> = Lazy::new(build_env);
 
 /// Instruction budget per render (minijinja fuel): bounds CPU of runaway loops.
@@ -62,15 +64,51 @@ pub fn render_as(hub: &Arc<Hub>, template: &str, vars: &Map<String, serde_json::
     }
     let mut ctx: std::collections::BTreeMap<String, Value> = vars.iter().map(|(k, v)| (k.clone(), Value::from_serialize(v))).collect();
     ctx.insert("states".into(), Value::from_object(StatesObj(hub.clone(), viewer)));
-    let tmpl = ENV.template_from_str(template).map_err(|e| anyhow!("template syntax: {e}"))?;
+    let tmpl = ENV.template_from_str(template).map_err(|e| TemplateError::of(format!("template syntax: {e}"), &e))?;
     let mut out = CappedWriter(Vec::new());
     match tmpl.render_captured_to(Value::from(ctx), &mut out) {
         Ok(_) => Ok(String::from_utf8_lossy(&out.0).into_owned()),
         Err(e) if e.kind() == ErrorKind::WriteFailure => Err(anyhow!("template error: output exceeds {} KiB", MAX_OUTPUT / 1024)),
         Err(e) if e.kind() == ErrorKind::OutOfFuel => Err(anyhow!("template error: too much work (loop limit reached)")),
-        Err(e) => Err(anyhow!("template error: {e}")),
+        Err(e) => Err(TemplateError::of(format!("template error: {e}"), &e)),
     }
 }
+
+/// A template syntax / render error with where it happened in the source: `line` (1-based) and
+/// the byte range `start..end` (the editor marks it). Displays as its message.
+#[derive(Debug, Clone)]
+pub struct TemplateError {
+    pub message: String,
+    pub line: Option<usize>,
+    pub range: Option<(usize, usize)>,
+}
+
+impl TemplateError {
+    fn of(message: String, e: &Error) -> anyhow::Error {
+        anyhow::Error::new(TemplateError { message, line: e.line(), range: e.range().map(|r| (r.start, r.end)) })
+    }
+
+    /// `{line, start, end}` (only the known ones) for API error bodies.
+    pub fn position(&self) -> serde_json::Value {
+        let mut m = Map::new();
+        if let Some(l) = self.line {
+            m.insert("line".into(), l.into());
+        }
+        if let Some((s, e)) = self.range {
+            m.insert("start".into(), s.into());
+            m.insert("end".into(), e.into());
+        }
+        serde_json::Value::Object(m)
+    }
+}
+
+impl fmt::Display for TemplateError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for TemplateError {}
 
 /// Render a user-supplied template (REST `/api/template`, WS `render_template`, AI tool)
 /// off the async workers, with a wall-clock timeout on top of the fuel/output limits.
@@ -142,6 +180,12 @@ pub fn referenced_entities(template: &str) -> Vec<String> {
     v.sort();
     v.dedup();
     v
+}
+
+/// Names of every global function the engine knows (hub + minijinja builtins).
+#[cfg(test)]
+pub(crate) fn env_globals() -> Vec<String> {
+    ENV.globals().map(|(k, _)| k.to_owned()).collect()
 }
 
 fn states_of(state: &State) -> Result<Arc<StatesObj>, Error> {
@@ -412,6 +456,19 @@ mod tests {
         for _ in 0..(UNTRUSTED_CONCURRENCY * 3) {
             assert_eq!(render_untrusted(&h, "{{ 2 }}".into(), v.clone(), None).await.unwrap(), "2");
         }
+    }
+
+    #[tokio::test]
+    async fn errors_carry_their_position() {
+        let (h, _d) = hub();
+        let e = render(&h, "ok\n{{ 1 + }}", &Map::new()).unwrap_err();
+        let te = e.downcast_ref::<TemplateError>().expect("typed error");
+        assert_eq!(te.line, Some(2));
+        let (s, end) = te.range.expect("range");
+        assert!(s >= 3 && end >= s, "{s}..{end}");
+        assert!(e.to_string().starts_with("template syntax:"), "{e}");
+        let e = render(&h, "{{ 'x' | float }}", &Map::new()).unwrap_err();
+        assert_eq!(e.downcast_ref::<TemplateError>().and_then(|t| t.line), Some(1));
     }
 
     #[test]

@@ -544,3 +544,40 @@ async fn get_state_never_hands_camera_tokens_to_the_model() {
     assert!(!v.to_string().contains("abc123"), "{v}");
     assert_eq!(v["attributes"]["friendly_name"], "Door");
 }
+
+#[tokio::test]
+async fn zone_tools_find_place_opt_in_and_save_zone() {
+    let (t, _d) = toolbox();
+    let g = grant(Level::Admin);
+    // Admin only.
+    assert!(!t.list(&grant(Level::Control)).iter().any(|x| x.name == "find_place" || x.name == "save_zone"));
+    // Off by default: the error says how to turn it on; nothing is contacted.
+    match t.call(&g, "find_place", json!({ "query": "Bucharest" }), CallOpts::default()).await {
+        Outcome::Failed(_, e) => assert!(e.contains("Address search is off") && e.contains("Settings"), "{e}"),
+        o => panic!("{o:?}"),
+    }
+    // Coordinates work without address search.
+    let v = done(t.call(&g, "save_zone", json!({ "name": "Gym", "latitude": 44.7123456789, "longitude": 26.08, "radius": 150 }), CallOpts::default()).await);
+    assert_eq!(v["zone"]["id"], "gym");
+    assert_eq!(v["zone"]["latitude"], 44.712346);
+    assert!(t.hub.states.get("zone.gym").is_some());
+    // Address with search off: refused, no zone.
+    assert!(matches!(t.call(&g, "save_zone", json!({ "name": "School", "address": "Str. X 1" }), CallOpts::default()).await, Outcome::Failed(..)));
+    // Turn it on against a fake server; save_zone takes the first match and its short name.
+    let (url, seen) = crate::geocode::testing::fake(200, r#"[{"lat":"44.43","lon":"26.10","display_name":"Liceul 1, Bucharest, Romania","type":"school"}]"#, std::time::Duration::ZERO).await;
+    let mut cfg = t.hub.core_config();
+    cfg.geocoding = crate::geocode::Geocoding { enabled: true, url };
+    t.hub.set_core_config(cfg).unwrap();
+    let v = done(t.call(&g, "find_place", json!({ "query": "Liceul 1", "language": "ro" }), CallOpts::default()).await);
+    assert_eq!(v["results"][0]["name"], "Liceul 1");
+    let v = done(t.call(&g, "save_zone", json!({ "address": "Liceul 1", "language": "ro" }), CallOpts::default()).await);
+    assert_eq!(v["zone"]["name"], "Liceul 1");
+    assert_eq!(v["zone"]["latitude"], 44.43);
+    assert_eq!(seen.lock().len(), 1, "same search served from cache");
+    // Update by id keeps what is not given; undo restores it.
+    let v = done(t.call(&g, "save_zone", json!({ "id": "gym", "radius": 300 }), CallOpts::default()).await);
+    assert_eq!(v["zone"]["radius"], 300.0);
+    assert_eq!(v["zone"]["name"], "Gym");
+    done(t.call(&g, "undo_change", json!({}), CallOpts::default()).await);
+    assert_eq!(crate::integrations::zone::list(&t.hub).unwrap().iter().find(|z| z.id == "gym").unwrap().radius, 150.0);
+}

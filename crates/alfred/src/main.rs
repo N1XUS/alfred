@@ -382,6 +382,7 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     }
     let remote = alfred::remote::Remote::new(hub.clone(), cfg.http.port);
     remote.start();
+    remote.cloudflare.start();
     if first_boot {
         storage.set("core/initialized", &true)?;
     }
@@ -450,6 +451,7 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
         let _ = tokio::time::timeout(std::time::Duration::from_secs(5), rt.release_heat()).await;
     }
     remote.stop();
+    remote.cloudflare.stop();
     discovery.shutdown();
     plugins.shutdown().await;
     integrations.shutdown();

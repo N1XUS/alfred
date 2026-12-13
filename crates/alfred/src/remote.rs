@@ -11,6 +11,8 @@ use tokio::task::JoinHandle;
 
 pub use alfred_tunnel::TunnelStatus;
 
+pub mod cloudflare;
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct RemoteConfig {
     pub enabled: bool,
@@ -43,12 +45,15 @@ pub struct Remote {
     task: Mutex<Option<JoinHandle<()>>>,
     url_task: Mutex<Option<JoinHandle<()>>>,
     status: Mutex<watch::Receiver<TunnelStatus>>,
+    /// Cloudflare Tunnel (a locally installed cloudflared), independent of the relay.
+    pub cloudflare: Arc<cloudflare::Cloudflared>,
 }
 
 impl Remote {
     pub fn new(hub: Arc<Hub>, local_port: u16) -> Arc<Self> {
         let (_, rx) = watch::channel(TunnelStatus::Disabled);
-        Arc::new(Self { hub, local_base: format!("http://127.0.0.1:{local_port}"), task: Mutex::new(None), url_task: Mutex::new(None), status: Mutex::new(rx) })
+        let cloudflare = cloudflare::Cloudflared::new(hub.clone());
+        Arc::new(Self { cloudflare, hub, local_base: format!("http://127.0.0.1:{local_port}"), task: Mutex::new(None), url_task: Mutex::new(None), status: Mutex::new(rx) })
     }
 
     fn stored(&self) -> Stored {
@@ -92,8 +97,14 @@ impl Remote {
 
     /// Hub URL behind the relay: the relay-advertised one (own origin per hub when the
     /// relay has a domain), else the shared-origin path form.
+    /// With the relay off and Cloudflare Tunnel on, the tunnel's public hostname.
     pub fn public_url(&self) -> Option<String> {
         let s = self.stored();
+        if !s.enabled && self.cloudflare.enabled() {
+            if let Some(u) = self.cloudflare.public_url() {
+                return Some(u);
+            }
+        }
         if s.relay_url.is_empty() {
             return None;
         }
@@ -110,7 +121,7 @@ impl Remote {
             TunnelStatus::Disconnected { error } => ("disconnected", Some(error)),
         };
         let shared_origin = self.public_url().is_some_and(|u| u.contains("/h/"));
-        json!({ "enabled": s.enabled, "relay_url": s.relay_url, "hub_id": s.hub_id, "status": st, "public_url": self.public_url(), "shared_origin": shared_origin, "registration_token_set": s.registration_token.is_some(), "last_error": err })
+        json!({ "enabled": s.enabled, "relay_url": s.relay_url, "hub_id": s.hub_id, "status": st, "public_url": self.public_url(), "shared_origin": shared_origin, "registration_token_set": s.registration_token.is_some(), "last_error": err, "cloudflare": self.cloudflare.summary() })
     }
 
     pub fn configure(&self, enabled: bool, relay_url: String, registration_token: Option<String>) -> Result<Value> {

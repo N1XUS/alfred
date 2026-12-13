@@ -41,6 +41,9 @@ pub struct CoreConfig {
     /// Map panel street-map tiles: off by default (the tile server sees the viewed area).
     #[serde(default)]
     pub map_tiles: MapTiles,
+    /// Address search in the zone editor / for the assistant (Nominatim): off by default.
+    #[serde(default)]
+    pub geocoding: crate::geocode::Geocoding,
 }
 
 fn metric() -> String {
@@ -105,6 +108,7 @@ impl Default for CoreConfig {
             languages: Vec::new(),
             home_radius: home_radius(),
             map_tiles: MapTiles::default(),
+            geocoding: Default::default(),
         }
     }
 }
@@ -151,6 +155,8 @@ pub struct Hub {
     /// state snapshot every minute and on shutdown). `None` on first boot.
     /// The gap to now is the outage that automations may catch up on.
     pub previous_alive: Option<DateTime<Utc>>,
+    /// Who may see whose coordinates (phone app trackers and their persons).
+    pub location_privacy: super::privacy::LocationPrivacy,
     shutdown_tx: watch::Sender<bool>,
     /// Hub-owned attributes merged into an entity's state on every write:
     /// entity id → source (e.g. "climate_schedule") → attributes.
@@ -192,6 +198,7 @@ impl Hub {
             started_at: Instant::now(),
             version: env!("CARGO_PKG_VERSION"),
             previous_alive,
+            location_privacy: Default::default(),
             shutdown_tx,
             overlays: RwLock::new(Default::default()),
             commands: RwLock::new(Default::default()),

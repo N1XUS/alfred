@@ -1,5 +1,5 @@
 // i18n: strict
-// Settings › Remote access: relay, registration and the phone pairing QR.
+// Settings › Remote access: relay, Cloudflare Tunnel, registration and the phone pairing QR.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
@@ -21,6 +21,7 @@ import { LoadError, Loading, Panel, FIELD, SETTINGS_GRID } from "../../component
 import { navigate } from "../../router.ts";
 import { poll } from "../../components/live.tsx";
 import { AdminOnly } from "./AdminOnly.tsx";
+import { CloudflareTunnel } from "./CloudflareTunnel.tsx";
 import { t } from "../../lib/i18n.ts";
 
 const REMOTE_STATUS: Record<
@@ -46,8 +47,12 @@ export function RemoteSection() {
   const pairUrl = signal("");
   const pairOpen = signal(false);
   const pairLan = signal(false);
+  // Relay off + Cloudflare Tunnel on: the hub pairs against the tunnel's public URL.
+  const viaCloudflare = computed(
+    () => !status()?.enabled && status()?.cloudflare?.status === "connected" && !!status()?.cloudflare?.public_url,
+  );
   const relayConnected = computed(
-    () => status()?.status === "connected" && !!status()?.public_url,
+    () => (status()?.status === "connected" && !!status()?.public_url) || viaCloudflare(),
   );
 
   const load = async (init = false) => {
@@ -235,6 +240,7 @@ export function RemoteSection() {
                   </div>
                 </div>
               </Panel>
+              <CloudflareTunnel />
               <Panel>
                 <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
                   <h2 class="font-semibold">{t("admin.remote.pair.title")}</h2>
@@ -243,7 +249,9 @@ export function RemoteSection() {
                     variant="soft"
                     color={relayConnected() ? "success" : "warning"}
                   >
-                    {relayConnected()
+                    {viaCloudflare()
+                      ? t("admin.remote.cf.pair_via")
+                      : relayConnected()
                       ? t("admin.remote.pair.via_relay")
                       : t("admin.remote.pair.via_lan")}
                   </Chip>

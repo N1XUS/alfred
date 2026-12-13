@@ -322,6 +322,15 @@ fn login_issues(auth: &Auth, out: &mut Vec<Issue>) {
     out.push(Issue::msg(format!("security:logins:{}", sources.join(",")), Severity::Warning, Msg::new("repairs.logins.title"), desc).fix(link("#/settings/security", "repairs.fix.review")));
 }
 
+/// Cloudflare Tunnel enabled but not connected for a while.
+fn tunnel_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
+    let Some((status, err, since)) = crate::remote::cloudflare::down_for_long(hub, now) else { return };
+    let desc = Msg::new("repairs.tunnel.description").p("status", status.clone()).p("since", iso(since)).p("has_error", if err.is_some() { "yes" } else { "no" }).p("error", err.unwrap_or_default());
+    let mut i = Issue::msg(format!("remote:cloudflare:{status}"), Severity::Warning, Msg::new("repairs.tunnel.title"), desc).fix(link("#/settings/remote", "repairs.fix.remote_settings"));
+    i.entities = vec![crate::remote::cloudflare::ENTITY.to_owned()];
+    out.push(i);
+}
+
 /// Every current issue (most severe first), minus the ignored ones.
 pub fn collect(hub: &Hub, engine: Option<&Engine>, im: Option<&IntegrationManager>, auth: Option<&Auth>) -> Report {
     let now = Utc::now();
@@ -336,6 +345,7 @@ pub fn collect(hub: &Hub, engine: Option<&Engine>, im: Option<&IntegrationManage
     battery_issues(hub, &mut v);
     backup_issues(hub, now, &mut v);
     system_issues(hub, now, &mut v);
+    tunnel_issues(hub, now, &mut v);
     update_issues(&mut v);
     firmware_issues(hub, &mut v);
     if let Some(e) = engine {

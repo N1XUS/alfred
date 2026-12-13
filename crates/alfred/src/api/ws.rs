@@ -129,7 +129,10 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
         let err = |code: &str, message: String| json!({ "id": id, "type": "result", "success": false, "error": { "code": code, "message": message } });
         match ty {
             "ping" => send(json!({ "id": id, "type": "pong" })).await,
-            "get_states" => send(ok(json!(s.principal(&user).filter_states(s.hub.states.all())))).await,
+            "get_states" => {
+                let p = s.principal(&user);
+                send(ok(json!(s.hub.location_privacy.redact_all(&p, p.filter_states(s.hub.states.all()))))).await
+            }
             "get_config" => send(ok(json!(s.hub.core_config()))).await,
             "get_services" => send(ok(json!(s.hub.describe_services()))).await,
             "subscribe_events" | "subscribe_entities" if !subs.contains_key(&id) && subs.len() >= MAX_SUBSCRIPTIONS => {
@@ -143,6 +146,7 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
                 }
                 let mut brx = s.hub.bus.subscribe();
                 let tx2 = tx.clone();
+                let hub = s.hub.clone();
                 let mut viewer = Viewer::new(&s, &user);
                 send(ok(Value::Null)).await;
                 insert_sub(
@@ -151,7 +155,12 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
                     tokio::spawn(async move {
                         while let Some(ev) = recv(&mut brx).await {
                             if et.as_deref().is_none_or(|t| t == ev.event_type) {
-                                let Some(event) = visible_event(&ev, viewer.get()) else { continue };
+                                let Some(mut event) = visible_event(&ev, viewer.get()) else { continue };
+                                if ev.event_type == EVENT_STATE_CHANGED {
+                                    if let Some(d) = event.get_mut("data") {
+                                        hub.location_privacy.redact_event_data(viewer.get(), d);
+                                    }
+                                }
                                 let m = json!({ "id": id, "type": "event", "event": event }).to_string();
                                 // Drop events for clients that can't keep up instead of buffering unbounded.
                                 if tx2.try_send(m).is_err() && tx2.is_closed() {
@@ -165,7 +174,9 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
             "subscribe_entities" => {
                 let mut brx = s.hub.bus.subscribe();
                 let mut viewer = Viewer::new(&s, &user);
-                let initial: Map<String, Value> = viewer.get().filter_states(s.hub.states.all()).into_iter().map(|st| (st.entity_id.clone(), json!(st))).collect();
+                let vp = viewer.get().clone();
+                let initial: Map<String, Value> = s.hub.location_privacy.redact_all(&vp, vp.filter_states(s.hub.states.all())).into_iter().map(|st| (st.entity_id.clone(), json!(st))).collect();
+                let hub = s.hub.clone();
                 send(ok(Value::Null)).await;
                 send(json!({ "id": id, "type": "event", "event": { "a": initial } })).await;
                 let tx2 = tx.clone();
@@ -185,7 +196,7 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
                                     let Some(ch) = ev.state_change() else { continue };
                                     if !viewer.get().can_view(&ch.entity_id) { continue }
                                     match ch.new_state {
-                                        Some(n) => { removed.retain(|r| r != &ch.entity_id); changed.insert(ch.entity_id, json!(n)); }
+                                        Some(mut n) => { hub.location_privacy.redact(viewer.get(), &mut n); removed.retain(|r| r != &ch.entity_id); changed.insert(ch.entity_id, json!(n)); }
                                         None => { changed.remove(&ch.entity_id); removed.push(ch.entity_id); }
                                     }
                                 }
@@ -268,12 +279,24 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
                 let t = cmd.get("template").and_then(Value::as_str).unwrap_or("").to_owned();
                 match crate::template::render_untrusted(&s.hub, t, cmd.get("variables").and_then(Value::as_object).cloned().unwrap_or_default(), Some(s.principal(&user))).await {
                     Ok(r) => send(ok(json!(r))).await,
-                    Err(e) => send(err("template_error", format!("{e:#}"))).await,
+                    Err(e) => {
+                        let mut m = err("template_error", format!("{e:#}"));
+                        if let (Some(te), Some(o)) = (e.downcast_ref::<crate::template::TemplateError>(), m["error"].as_object_mut()) {
+                            if let Value::Object(pos) = te.position() {
+                                o.extend(pos);
+                            }
+                        }
+                        send(m).await
+                    }
                 }
             }
             "get_state" => {
                 let eid = cmd.get("entity_id").and_then(Value::as_str).unwrap_or("");
-                let st: Option<State> = s.hub.states.get(eid).filter(|_| s.principal(&user).can_view(eid));
+                let p = s.principal(&user);
+                let st: Option<State> = s.hub.states.get(eid).filter(|_| p.can_view(eid)).map(|mut st| {
+                    s.hub.location_privacy.redact(&p, &mut st);
+                    st
+                });
                 send(ok(json!(st))).await
             }
             t if crate::voice::ws::is_command(t) && !chat => send(err("unauthorized", "not available with this guest link".into())).await,

@@ -1,0 +1,566 @@
+//! Phone app API (docs/mobile-api.md): pairing, registration, token scope, revoke, encrypted
+//! webhook (replay / stale / out-of-order, location → tracker → person, sensors, zones,
+//! actions), push via a fake APNs HTTP/2 server on 127.0.0.1, location privacy, retention.
+
+use super::*;
+use crate::mobile::crypto;
+use crate::mobile::Mobile;
+use parking_lot::Mutex;
+
+struct Phone {
+    keys: crypto::Keys,
+    webhook_id: String,
+    token: String,
+    device_id: String,
+    tracker: String,
+    counter: u64,
+}
+
+const HOME: (f64, f64) = (52.37, 4.89);
+
+async fn wait_for(f: impl Fn() -> bool) -> bool {
+    for _ in 0..200 {
+        if f() {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    false
+}
+
+async fn pair_code(t: &T, token: &str, user_id: Option<&str>) -> (StatusCode, Value) {
+    let body = match user_id {
+        Some(u) => json!({ "user_id": u, "local_url": "http://alfred.local:8123" }),
+        None => json!({ "local_url": "http://alfred.local:8123" }),
+    };
+    call(t, "POST", "/api/mobile/pair", Some(token), Some(body), None).await
+}
+
+async fn register(t: &T, code: &str, name: &str, push_token: Option<&str>) -> (StatusCode, Value, [u8; 32]) {
+    let secret = [7u8; 32];
+    let phone_pub = x25519_dalek::PublicKey::from(&x25519_dalek::StaticSecret::from(secret)).to_bytes();
+    let body = json!({
+        "pair_code": code, "device_name": name, "model": "iPhone16,2", "os": "iOS", "os_version": "18.2",
+        "app_version": "1.0.0", "app_id": "app.alfred.ios", "push_platform": "apns", "push_token": push_token,
+        "phone_pub": base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, phone_pub),
+    });
+    let (st, v) = call(t, "POST", "/api/mobile/register", None, Some(body), None).await;
+    (st, v, secret)
+}
+
+/// Pair + register a phone for `user_token`'s user.
+async fn add_phone(t: &T, user_token: &str, name: &str, push_token: Option<&str>) -> Phone {
+    let (st, p) = pair_code(t, user_token, None).await;
+    assert_eq!(st, StatusCode::OK, "{p}");
+    let code = p["payload"]["pair_code"].as_str().unwrap().to_owned();
+    let hub_pub = crypto::parse_pub(p["payload"]["hub_pub"].as_str().unwrap()).unwrap();
+    let (st, r, secret) = register(t, &code, name, push_token).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    Phone {
+        keys: crypto::derive(&secret, &hub_pub).unwrap(),
+        webhook_id: r["webhook_id"].as_str().unwrap().into(),
+        token: r["token"].as_str().unwrap().into(),
+        device_id: r["device_id"].as_str().unwrap().into(),
+        tracker: r["device_tracker"].as_str().unwrap().into(),
+        counter: 0,
+    }
+}
+
+fn envelope(ph: &Phone, ty: &str, counter: u64, ts: i64, payload: Value) -> Value {
+    let plain = json!({ "counter": counter, "ts": ts, "payload": payload });
+    json!({ "type": ty, "encrypted": true, "data": crypto::seal_b64(&ph.keys.phone_to_hub, &crypto::aad(&ph.webhook_id, ty, false), plain.to_string().as_bytes()) })
+}
+
+async fn post_hook(t: &T, ph: &Phone, body: Value) -> (StatusCode, Value) {
+    call(t, "POST", &format!("/api/mobile/webhook/{}", ph.webhook_id), None, Some(body), None).await
+}
+
+/// Send an encrypted webhook call; decrypt a success reply.
+async fn hook(t: &T, ph: &mut Phone, ty: &str, payload: Value) -> (StatusCode, Value) {
+    ph.counter += 1;
+    let (st, v) = post_hook(t, ph, envelope(ph, ty, ph.counter, Utc::now().timestamp(), payload)).await;
+    if st != StatusCode::OK {
+        return (st, v);
+    }
+    assert_eq!(v["encrypted"], true);
+    let plain = crypto::open_b64(&ph.keys.hub_to_phone, &crypto::aad(&ph.webhook_id, ty, true), v["data"].as_str().unwrap()).unwrap();
+    (st, serde_json::from_slice(&plain).unwrap())
+}
+
+fn fix(lat: f64, lon: f64, acc: f64, ts: chrono::DateTime<Utc>) -> Value {
+    json!({ "lat": lat, "lon": lon, "accuracy_m": acc, "source": "gps", "ts": ts.to_rfc3339(), "battery": 80 })
+}
+
+use chrono::Utc;
+
+fn mobile_setup() -> T {
+    let t = setup();
+    crate::integrations::zone::sync(&t.state.hub);
+    t
+}
+
+fn bob_id(t: &T) -> String {
+    t.state.auth.users().into_iter().find(|u| u.username == "bob").unwrap().id
+}
+
+#[tokio::test]
+async fn pairing_codes_are_single_use_expire_and_bind_the_user() {
+    let t = mobile_setup();
+    let bob = bob_id(&t);
+    let admin_id = t.state.auth.users().into_iter().find(|u| u.username == "admin").unwrap().id;
+    // A member pairs only their own phone.
+    let (st, v) = pair_code(&t, &t.user, Some(&admin_id)).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{v}");
+    assert_eq!(v["i18n"]["message"], "mobile.pair.others_admin_only");
+    let (st, p) = pair_code(&t, &t.user, None).await;
+    assert_eq!(st, StatusCode::OK);
+    let qr: Value = serde_json::from_str(p["qr"].as_str().unwrap()).unwrap();
+    assert_eq!(qr["v"], 1);
+    assert_eq!(qr["local_url"], "http://alfred.local:8123");
+    assert_eq!(crypto::parse_pub(qr["hub_pub"].as_str().unwrap()).unwrap().len(), 32);
+    assert!(qr["hub_id"].as_str().is_some_and(|h| !h.is_empty()));
+    assert!(qr.get("remote_url").is_none(), "no remote access configured");
+    let code = qr["pair_code"].as_str().unwrap().to_owned();
+
+    // Unknown code.
+    let (st, v, _) = register(&t, "nope", "Bob's iPhone", None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{v}");
+    assert_eq!(v["i18n"]["message"], "mobile.pair.invalid");
+    // Bad input does not use up the code.
+    let (st, _) = call(&t, "POST", "/api/mobile/register", None, Some(json!({ "pair_code": code, "device_name": "x", "phone_pub": "short" })), None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, r, _) = register(&t, &code, "Bob's iPhone", None).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    assert_eq!(r["user"]["id"], bob);
+    assert!(r["webhook_id"].as_str().unwrap().len() >= 43, "32+ random bytes");
+    // Used.
+    let (st, v, _) = register(&t, &code, "Again", None).await;
+    assert_eq!((st, v["i18n"]["message"].as_str()), (StatusCode::FORBIDDEN, Some("mobile.pair.invalid")));
+
+    // Expired.
+    let (_, p) = pair_code(&t, &t.user, None).await;
+    Mobile::of(&t.state.hub).expire_pairs();
+    let (st, v, _) = register(&t, p["payload"]["pair_code"].as_str().unwrap(), "Late", None).await;
+    assert_eq!((st, v["i18n"]["message"].as_str()), (StatusCode::FORBIDDEN, Some("mobile.pair.expired")));
+
+    // An admin's code for Bob registers Bob's phone, not the admin's.
+    let (st, p) = pair_code(&t, &t.admin, Some(&bob)).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, r, _) = register(&t, p["payload"]["pair_code"].as_str().unwrap(), "Bob's iPad", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(r["user"]["id"], bob);
+    let m = Mobile::of(&t.state.hub);
+    assert!(m.devices().iter().all(|d| d.user_id == bob));
+}
+
+#[tokio::test]
+async fn phone_token_scope_list_rename_revoke() {
+    let t = mobile_setup();
+    let ph = add_phone(&t, &t.user, "Bob's iPhone", Some("aa11")).await;
+    let mine = add_phone(&t, &t.admin, "Admin phone", None).await;
+    // The phone token works on the normal API as Bob …
+    let (st, _) = call(&t, "GET", "/api/states", Some(&ph.token), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    // … and on the phone-only endpoint; a browser session does not.
+    let (st, v) = call(&t, "GET", "/api/mobile/registration", Some(&ph.token), None, None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["id"], ph.device_id);
+    assert!(v.get("webhook_id").is_none() && v.get("phone_pub").is_none() && v.get("push_token").is_none(), "no secrets: {v}");
+    let (st, _) = call(&t, "GET", "/api/mobile/registration", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    // Not listed among Bob's access tokens (managed in Settings › Phones).
+    let (_, toks) = call(&t, "GET", "/api/auth/tokens", Some(&t.user), None, None).await;
+    assert!(!toks.to_string().contains("Phone: "), "{toks}");
+
+    // Users see their own phones, admins all.
+    let (_, l) = call(&t, "GET", "/api/mobile/devices", Some(&t.user), None, None).await;
+    assert_eq!(l.as_array().unwrap().len(), 1);
+    assert_eq!(l[0]["model"], "iPhone16,2");
+    assert_eq!(l[0]["push"], true);
+    let (_, l) = call(&t, "GET", "/api/mobile/devices", Some(&t.admin), None, None).await;
+    assert_eq!(l.as_array().unwrap().len(), 2);
+    let (st, _) = call(&t, "DELETE", &format!("/api/mobile/devices/{}", mine.device_id), Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "Bob can't revoke the admin's phone");
+
+    // Rename.
+    let (st, v) = call(&t, "PATCH", &format!("/api/mobile/devices/{}", ph.device_id), Some(&t.user), Some(json!({ "name": "Work phone" })), None).await;
+    assert_eq!((st, v["name"].as_str()), (StatusCode::OK, Some("Work phone")));
+    assert_eq!(t.state.hub.states.get(&ph.tracker).unwrap().attributes["friendly_name"], "Work phone");
+    let svc = format!("mobile_{}", Mobile::of(&t.state.hub).device(&ph.device_id).unwrap().slug);
+    assert!(t.state.hub.services.handler("notify", &svc).is_some());
+
+    // Revoke: token dead, webhook gone, push token deleted, tracker unavailable, service removed.
+    let (st, _) = call(&t, "DELETE", &format!("/api/mobile/devices/{}", ph.device_id), Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _) = call(&t, "GET", "/api/states", Some(&ph.token), None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let mut ph = ph;
+    let (st, _) = hook(&t, &mut ph, "get_zones", json!({})).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    assert!(Mobile::of(&t.state.hub).device(&ph.device_id).is_none());
+    assert_eq!(t.state.hub.states.get(&ph.tracker).unwrap().state, "unavailable");
+    assert!(t.state.hub.services.handler("notify", &svc).is_none());
+}
+
+#[tokio::test]
+async fn webhook_requires_encryption_and_refuses_replays() {
+    let t = mobile_setup();
+    let mut ph = add_phone(&t, &t.user, "Bob's iPhone", None).await;
+    // Plain body.
+    let (st, v) = post_hook(&t, &ph, json!({ "type": "get_zones", "data": {} })).await;
+    assert_eq!((st, v["error"].as_str()), (StatusCode::BAD_REQUEST, Some("encryption_required")));
+    // Sealed for another type (AAD) or with the wrong key.
+    let mut e = envelope(&ph, "get_zones", 1, Utc::now().timestamp(), json!({}));
+    e["type"] = json!("update_sensors");
+    let (st, v) = post_hook(&t, &ph, e).await;
+    assert_eq!((st, v["error"].as_str()), (StatusCode::BAD_REQUEST, Some("decryption_failed")));
+    // Stale or far-future envelope time.
+    let (st, v) = post_hook(&t, &ph, envelope(&ph, "get_zones", 1, Utc::now().timestamp() - 600, json!({}))).await;
+    assert_eq!((st, v["error"].as_str()), (StatusCode::BAD_REQUEST, Some("stale")));
+    let (st, _) = post_hook(&t, &ph, envelope(&ph, "get_zones", 1, Utc::now().timestamp() + 600, json!({}))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    // Works once; the same message again is a replay.
+    let e = envelope(&ph, "get_zones", 5, Utc::now().timestamp(), json!({}));
+    let (st, _) = post_hook(&t, &ph, e.clone()).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, v) = post_hook(&t, &ph, e).await;
+    assert_eq!((st, v["error"].as_str()), (StatusCode::CONFLICT, Some("replay")));
+    ph.counter = 5;
+    let (st, v) = hook(&t, &mut ph, "nonsense", json!({})).await;
+    assert_eq!((st, v["error"].as_str()), (StatusCode::BAD_REQUEST, Some("unknown_type")));
+    // Unknown webhook ids: 404, then rate limited per IP.
+    let fake = Phone { webhook_id: "x".repeat(43), ..ph };
+    let mut last = StatusCode::OK;
+    for _ in 0..40 {
+        last = post_hook(&t, &fake, json!({})).await.0;
+    }
+    assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn location_updates_tracker_and_person() {
+    let t = mobile_setup();
+    let mut ph = add_phone(&t, &t.user, "Bob's iPhone", None).await;
+    let hub = t.state.hub.clone();
+    // Linked to a new person "Bob" with the user id.
+    assert!(wait_for(|| hub.states.get("person.bob").is_some()).await);
+    let entry = t.state.integrations.entries().into_iter().find(|e| e.domain == "person").unwrap();
+    assert_eq!(entry.options["user_id"], bob_id(&t));
+    assert!(entry.options["device_trackers"].as_str().unwrap().contains(&ph.tracker));
+
+    let now = Utc::now();
+    let (st, v) = hook(&t, &mut ph, "update_location", fix(HOME.0 + 0.0003, HOME.1, 15.0, now - chrono::Duration::seconds(30))).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v, json!({ "result": "updated", "state": "home" }));
+    let tr = hub.states.get(&ph.tracker).unwrap();
+    assert_eq!(tr.state, "home");
+    assert_eq!((tr.attributes["gps_accuracy"].as_f64(), tr.attributes["battery_level"].as_f64(), tr.attributes["source_type"].as_str()), (Some(15.0), Some(80.0), Some("gps")));
+    assert!(wait_for(|| hub.states.get("person.bob").is_some_and(|p| p.state == "home")).await);
+    assert!(hub.states.get("sensor.bob_s_iphone_battery_level").is_some_and(|s| s.state == "80" && s.attributes["device_class"] == "battery"));
+
+    // Out of order (older than the last applied fix): dropped.
+    let (_, v) = hook(&t, &mut ph, "update_location", fix(HOME.0 + 0.05, HOME.1, 10.0, now - chrono::Duration::seconds(60))).await;
+    assert_eq!(v["reason"], "out_of_order");
+    // Too inaccurate: ignored; old or future fixes: rejected.
+    let (_, v) = hook(&t, &mut ph, "update_location", fix(HOME.0 + 0.05, HOME.1, 900.0, now)).await;
+    assert_eq!(v["reason"], "inaccurate");
+    let (_, v) = hook(&t, &mut ph, "update_location", fix(HOME.0 + 0.05, HOME.1, 10.0, now - chrono::Duration::hours(13))).await;
+    assert_eq!(v["reason"], "too_old");
+    let (_, v) = hook(&t, &mut ph, "update_location", fix(HOME.0 + 0.05, HOME.1, 10.0, now + chrono::Duration::hours(1))).await;
+    assert_eq!(v["reason"], "future");
+    assert_eq!(hub.states.get(&ph.tracker).unwrap().state, "home");
+
+    // Leaves: away; enters a zone by region event even with a coarse fix.
+    let (_, v) = hook(&t, &mut ph, "update_location", fix(HOME.0 + 0.05, HOME.1, 20.0, now)).await;
+    assert_eq!(v["state"], "not_home");
+    assert!(wait_for(|| hub.states.get("person.bob").is_some_and(|p| p.state == "not_home")).await);
+    crate::integrations::zone::create(&hub, serde_json::from_value(json!({ "name": "Work", "latitude": 52.0, "longitude": 4.0, "radius": 200 })).unwrap()).unwrap();
+    let mut p = fix(52.004, 4.0, 1500.0, now + chrono::Duration::seconds(1));
+    p["zone_event"] = json!({ "zone_id": "work", "event": "enter" });
+    p["source"] = json!("region");
+    let (_, v) = hook(&t, &mut ph, "update_location", p).await;
+    assert_eq!(v["state"], "Work");
+    let mut p = fix(52.0, 4.0, 1500.0, now + chrono::Duration::seconds(2));
+    p["zone_event"] = json!({ "zone_id": "work", "event": "exit" });
+    let (_, v) = hook(&t, &mut ph, "update_location", p).await;
+    assert_eq!(v["state"], "not_home", "exit wins over a fix still inside the radius");
+    assert_eq!(Mobile::of(&hub).device(&ph.device_id).unwrap().zone_hits.get("work"), Some(&1));
+}
+
+#[tokio::test]
+async fn sensors_and_home_wifi_hint() {
+    let t = mobile_setup();
+    let mut ph = add_phone(&t, &t.user, "Bob's iPhone", None).await;
+    let hub = t.state.hub.clone();
+    let (st, _) = call(&t, "PUT", "/api/mobile/settings", Some(&t.user), Some(json!({ "home_ssids": ["HomeNet"] })), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "admin only");
+    let (st, v) = call(&t, "PUT", "/api/mobile/settings", Some(&t.admin), Some(json!({ "home_ssids": ["HomeNet", " "], "min_accuracy_m": 150, "location_retention_days": 30 })), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["home_ssids"], json!(["HomeNet"]));
+
+    // Away by GPS first.
+    let (_, v) = hook(&t, &mut ph, "update_location", fix(HOME.0 + 0.05, HOME.1, 20.0, Utc::now())).await;
+    assert_eq!(v["state"], "not_home");
+    let (st, v) = hook(&t, &mut ph, "update_sensors", json!({ "battery_level": 55, "battery_state": "charging", "wifi_ssid": "HomeNet", "next_alarm": "2026-12-14T06:30:00+01:00", "activity": "stationary", "tracking_paused": false })).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["sensors"].as_array().unwrap().len(), 6);
+    let s = |id: &str| hub.states.get(id).unwrap_or_else(|| panic!("{id}"));
+    assert_eq!(s("sensor.bob_s_iphone_battery_level").state, "55");
+    assert_eq!(s("sensor.bob_s_iphone_battery_state").attributes["device_class"], "enum");
+    assert_eq!(s("sensor.bob_s_iphone_wifi_ssid").state, "HomeNet");
+    let alarm = s("sensor.bob_s_iphone_next_alarm");
+    assert_eq!((alarm.state.as_str(), alarm.attributes["device_class"].as_str()), ("2026-12-14T05:30:00Z", Some("timestamp")));
+    assert_eq!(s("sensor.bob_s_iphone_activity").state, "stationary");
+    assert_eq!(s("binary_sensor.bob_s_iphone_tracking_paused").state, "off");
+    // Home Wi-Fi: home; leaving it falls back to the last fix.
+    assert_eq!(s(&ph.tracker).state, "home");
+    assert_eq!(s(&ph.tracker).attributes["in_home_wifi"], true);
+    hook(&t, &mut ph, "update_sensors", json!({ "wifi_ssid": null })).await;
+    assert_eq!(s(&ph.tracker).state, "not_home");
+    assert_eq!(s("sensor.bob_s_iphone_wifi_ssid").state, "not_connected");
+    let (st, _) = hook(&t, &mut ph, "update_sensors", json!({ "battery_level": 120 })).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = hook(&t, &mut ph, "update_sensors", json!({ "steps": 3 })).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn zones_for_region_monitoring_are_prioritised() {
+    let t = mobile_setup();
+    let mut ph = add_phone(&t, &t.user, "Bob's iPhone", None).await;
+    let hub = t.state.hub.clone();
+    for i in 0..24 {
+        crate::integrations::zone::create(&hub, serde_json::from_value(json!({ "name": format!("Z{i:02}"), "latitude": 50.0 + i as f64 * 0.1, "longitude": 4.0, "radius": 100 })).unwrap()).unwrap();
+    }
+    crate::integrations::zone::create(&hub, serde_json::from_value(json!({ "name": "Quiet", "latitude": 50.0, "longitude": 4.0, "passive": true })).unwrap()).unwrap();
+    // Last fix near Z10; Z20 visited most.
+    let (_, v) = hook(&t, &mut ph, "update_location", fix(50.9995, 4.0, 10.0, Utc::now())).await;
+    assert_eq!(v["state"], "Z10");
+    {
+        let m = Mobile::of(&hub);
+        let mut d = m.device(&ph.device_id).unwrap();
+        d.zone_hits.insert("z20".into(), 9);
+        m.save(&d).unwrap();
+    }
+    let (st, v) = hook(&t, &mut ph, "get_zones", json!({})).await;
+    assert_eq!(st, StatusCode::OK);
+    let z = v["zones"].as_array().unwrap();
+    assert_eq!(z.len(), 20);
+    assert_eq!(v["total"], 25, "home + 24, passive left out");
+    assert_eq!((z[0]["id"].as_str(), z[0]["priority"].as_u64()), (Some("home"), Some(1)));
+    assert_eq!(z[1]["id"], "z20", "most entered");
+    assert_eq!(z[2]["id"], "z10", "entered once, nearest");
+    assert_eq!(z[3]["id"], "z09", "then by distance");
+    assert!(z[0]["lat"].is_number() && z[0]["radius"].is_number());
+}
+
+#[tokio::test]
+async fn registration_update_and_action_event() {
+    let t = mobile_setup();
+    let mut ph = add_phone(&t, &t.user, "Bob's iPhone", None).await;
+    let (_, v) = hook(&t, &mut ph, "register_push", json!({ "push_token": "abcdef0123", "app_version": "1.1.0" })).await;
+    assert_eq!(v["push"], true);
+    let d = Mobile::of(&t.state.hub).device(&ph.device_id).unwrap();
+    assert_eq!((d.push_token.as_deref(), d.app_version.as_str()), (Some("abcdef0123"), "1.1.0"));
+    let (st, _) = hook(&t, &mut ph, "update_registration", json!({ "push_token": "bad token!" })).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    let mut rx = t.state.hub.bus.subscribe();
+    let (_, v) = hook(&t, &mut ph, "notification_action", json!({ "action": "LOCK", "tag": "front_door", "data": { "entity_id": "lock.front" } })).await;
+    assert_eq!(v["result"], "fired");
+    let ev = loop {
+        let ev = crate::core::bus::recv(&mut rx).await.unwrap();
+        if ev.event_type == crate::mobile::EVENT_ACTION {
+            break ev;
+        }
+    };
+    assert_eq!(ev.data["action"], "LOCK");
+    assert_eq!(ev.data["device_id"], ph.device_id);
+    assert_eq!(ev.data["tag"], "front_door");
+    assert_eq!(ev.data["data"]["entity_id"], "lock.front");
+    assert_eq!(ev.context.user_id.as_deref(), Some(bob_id(&t).as_str()));
+}
+
+/// The documented automation example: "door left open → Lock action → lock.lock".
+#[tokio::test]
+async fn action_event_triggers_an_automation() {
+    let t = mobile_setup();
+    let mut ph = add_phone(&t, &t.user, "Bob's iPhone", None).await;
+    let hub = t.state.hub.clone();
+    hub.set_state("input_boolean.locked", "off", Default::default(), crate::core::Context::new());
+    t.state.engine.start().await.unwrap();
+    let auto = json!({
+        "id": "lock_from_phone", "alias": "Lock from phone",
+        "triggers": [{ "trigger": "event", "event_type": "mobile_notification_action", "event_data": { "action": "LOCK" } }],
+        "actions": [{ "action": "input_boolean.turn_on", "target": { "entity_id": "input_boolean.locked" } }],
+    });
+    let calls = Arc::new(Mutex::new(0));
+    let c2 = calls.clone();
+    hub.register_service("input_boolean", "turn_on", "x", "x", json!({}), Arc::new(move |_h, _c| {
+        let c = c2.clone();
+        Box::pin(async move {
+            *c.lock() += 1;
+            Ok(Value::Null)
+        })
+    }));
+    let (st, v) = call(&t, "POST", "/api/automations", Some(&t.admin), Some(auto), None).await;
+    assert!(st.is_success(), "{v}");
+    hook(&t, &mut ph, "notification_action", json!({ "action": "OTHER" })).await;
+    hook(&t, &mut ph, "notification_action", json!({ "action": "LOCK", "tag": "door" })).await;
+    assert!(wait_for(|| *calls.lock() == 1).await, "the LOCK action ran the automation once");
+}
+
+/// Fake APNs: records (path, headers, body) and answers 410 for tokens starting with `dead`.
+async fn fake_apns() -> (String, Arc<Mutex<Vec<(String, axum::http::HeaderMap, Value)>>>) {
+    let seen: Arc<Mutex<Vec<(String, axum::http::HeaderMap, Value)>>> = Default::default();
+    let s2 = seen.clone();
+    let app = axum::Router::new().route(
+        "/3/device/{token}",
+        axum::routing::post(move |axum::extract::Path(tok): axum::extract::Path<String>, req: axum::extract::Request| {
+            let seen = s2.clone();
+            async move {
+                assert_eq!(req.version(), axum::http::Version::HTTP_2, "APNs is HTTP/2 only");
+                let (parts, body) = req.into_parts();
+                let bytes = body.collect().await.unwrap().to_bytes();
+                seen.lock().push((tok.clone(), parts.headers, serde_json::from_slice(&bytes).unwrap()));
+                if tok.starts_with("dead") {
+                    (StatusCode::GONE, axum::Json(json!({ "reason": "Unregistered", "timestamp": 0 })))
+                } else {
+                    (StatusCode::OK, axum::Json(json!({})))
+                }
+            }
+        }),
+    );
+    (crate::testkit::serve_url(app).await, seen)
+}
+
+#[tokio::test]
+async fn push_via_apns_plain_encrypted_and_dead_tokens() {
+    let t = mobile_setup();
+    let (base, seen) = fake_apns().await;
+    let m = Mobile::of(&t.state.hub);
+    m.set_apns_base_for_tests(Some(base));
+    let ph = add_phone(&t, &t.user, "Bob's iPhone", Some("aa11bb22")).await;
+    let dead = add_phone(&t, &t.admin, "Old phone", Some("dead0001")).await;
+    let svc = format!("mobile_{}", m.device(&ph.device_id).unwrap().slug);
+    let data = |v: Value| v.as_object().cloned().unwrap();
+    // Not set up yet.
+    let r = t.state.hub.call_service("notify", &svc, Default::default(), data(json!({ "message": "hi" })), crate::core::Context::new()).await;
+    assert!(r.unwrap_err().to_string().contains("not set up"));
+
+    let (pem, public) = crate::mobile::tests::test_p8();
+    let (st, v) = call(&t, "PUT", "/api/mobile/settings", Some(&t.admin), Some(json!({ "apns": { "key_id": "K1", "team_id": "T1", "bundle_id": "app.alfred.ios", "environment": "sandbox", "key_p8": pem } })), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["apns"]["key_set"], true);
+    assert!(!v.to_string().contains("PRIVATE KEY"), "write-only");
+    let (_, g) = call(&t, "GET", "/api/mobile/settings", Some(&t.admin), None, None).await;
+    assert!(g.get("apns").and_then(|a| a.get("key_p8")).is_none());
+    // Saving again without the key keeps it.
+    let (_, v) = call(&t, "PUT", "/api/mobile/settings", Some(&t.admin), Some(json!({ "apns": { "key_id": "K1", "team_id": "T1", "bundle_id": "app.alfred.ios", "environment": "sandbox" } })), None).await;
+    assert_eq!(v["apns"]["configured"], true);
+
+    // Encrypted (default).
+    let msg = json!({ "message": "Front door left open", "title": "Door", "data": { "url": "#/entity/lock.front", "actions": [{ "id": "LOCK", "title": "Lock" }], "tag": "front_door", "critical": true } });
+    t.state.hub.call_service("notify", &svc, Default::default(), data(msg.clone()), crate::core::Context::new()).await.unwrap();
+    let (tok, h, body) = seen.lock().last().cloned().unwrap();
+    assert_eq!(tok, "aa11bb22");
+    assert_eq!(h["apns-topic"], "app.alfred.ios");
+    assert_eq!(h["apns-push-type"], "alert");
+    assert_eq!(h["apns-collapse-id"], "front_door");
+    let jwt = h["authorization"].to_str().unwrap().strip_prefix("bearer ").unwrap().to_owned();
+    let (hdr, claims) = crate::mobile::tests::verify_jwt(&jwt, &public);
+    assert_eq!((hdr["alg"].as_str(), hdr["kid"].as_str(), claims["iss"].as_str()), (Some("ES256"), Some("K1"), Some("T1")));
+    assert!(!body.to_string().contains("Front door"), "{body}");
+    assert_eq!(body["aps"]["mutable-content"], 1);
+    assert_eq!(body["aps"]["interruption-level"], "critical");
+    assert_eq!(body["aps"]["category"], "ALFRED_ACTIONS");
+    let inner: Value = serde_json::from_slice(&crypto::open_b64(&ph.keys.push, &crypto::push_aad(&ph.device_id), body["alfred_enc"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!((inner["title"].as_str(), inner["body"].as_str()), (Some("Door"), Some("Front door left open")));
+    assert_eq!(inner["data"]["actions"][0]["id"], "LOCK");
+
+    // Plain mode per phone.
+    let (st, _) = call(&t, "PATCH", &format!("/api/mobile/devices/{}", ph.device_id), Some(&t.user), Some(json!({ "push_e2e": false })), None).await;
+    assert_eq!(st, StatusCode::OK);
+    t.state.hub.call_service("notify", &svc, Default::default(), data(msg), crate::core::Context::new()).await.unwrap();
+    let (_, h2, body) = seen.lock().last().cloned().unwrap();
+    assert_eq!(body["aps"]["alert"]["body"], "Front door left open");
+    assert_eq!(h2["authorization"], h["authorization"], "provider token cached");
+
+    // 410 Unregistered drops the token; notify.mobile_all reports it.
+    let r = t.state.hub.call_service("notify", "mobile_all", Default::default(), data(json!({ "message": "All" })), crate::core::Context::new()).await.unwrap();
+    assert_eq!(r.response["sent"], 1, "{}", r.response);
+    assert_eq!(r.response["errors"].as_array().unwrap().len(), 1);
+    assert!(m.device(&dead.device_id).unwrap().push_token.is_none());
+    assert!(m.device(&ph.device_id).unwrap().push_token.is_some());
+    // Test push from Settings.
+    let (st, v) = call(&t, "POST", &format!("/api/mobile/devices/{}/test", ph.device_id), Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+}
+
+#[tokio::test]
+async fn location_visibility_strips_coordinates() {
+    let t = mobile_setup();
+    let mut ph = add_phone(&t, &t.user, "Bob's iPhone", None).await;
+    let hub = t.state.hub.clone();
+    hook(&t, &mut ph, "update_location", fix(HOME.0 + 0.05, HOME.1, 20.0, Utc::now())).await;
+    assert!(wait_for(|| hub.states.get("person.bob").is_some_and(|p| p.attributes.contains_key("latitude"))).await);
+    let get = |id: String| {
+        let t = &t;
+        async move { call(t, "GET", &format!("/api/states/{id}"), Some(&t.admin), None, None).await.1 }
+    };
+    assert!(get("person.bob".into()).await["attributes"]["latitude"].is_number(), "default: everyone");
+    for (vis, shown) in [("only_me", false), ("admins", true), ("only_me", false)] {
+        let (st, _) = call(&t, "PUT", "/api/mobile/privacy", Some(&t.user), Some(json!({ "visibility": vis })), None).await;
+        assert_eq!(st, StatusCode::OK);
+        for id in ["person.bob".to_owned(), ph.tracker.clone()] {
+            let v = get(id.clone()).await;
+            assert_eq!(v["attributes"]["latitude"].is_number(), shown, "{vis} {id}: {v}");
+            assert_eq!(v["state"], "not_home", "state stays visible");
+        }
+    }
+    let (_, v) = call(&t, "GET", "/api/mobile/privacy", Some(&t.user), None, None).await;
+    assert_eq!(v["visibility"], "only_me");
+    let (_, all) = call(&t, "GET", "/api/states", Some(&t.admin), None, None).await;
+    let p = all.as_array().unwrap().iter().find(|s| s["entity_id"] == "person.bob").unwrap();
+    assert!(p["attributes"].get("latitude").is_none() && p["attributes"].get("gps_accuracy").is_none());
+    // The owner's phone token still sees its own coordinates (owner; tracker listed).
+    let mut st = hub.states.get(&ph.tracker).unwrap();
+    let bob = t.state.auth.user(&bob_id(&t)).unwrap();
+    assert!(!hub.location_privacy.redact(&t.state.principal(&bob), &mut st));
+    // History and the assistant tool are stripped too.
+    hub.storage.history_append(&[(ph.tracker.clone(), crate::core::storage::HistoryPoint { state: "not_home".into(), attributes: hub.states.get(&ph.tracker).unwrap().attributes, last_changed: Utc::now() })]).unwrap();
+    let (_, h) = call(&t, "GET", &format!("/api/history?entity_id={}", ph.tracker), Some(&t.admin), None, None).await;
+    let pts = h[&ph.tracker].as_array().unwrap();
+    assert!(!pts.is_empty() && pts.iter().all(|p| p["attributes"].get("latitude").is_none()), "{h}");
+    let admin = t.state.auth.users().into_iter().find(|u| u.username == "admin").unwrap();
+    let mut grant = crate::ai::tools::Grant::assistant(&crate::ai::Caller { who: Some(t.state.principal(&admin)), user_id: Some(admin.id.clone()), ..Default::default() }, &Default::default());
+    grant.level = crate::ai::tools::Level::Read;
+    let out = t.state.ai.toolbox.call(&grant, "get_state", json!({ "entity_id": "person.bob" }), Default::default()).await.into_result().unwrap();
+    assert!(out["attributes"].get("latitude").is_none(), "{out}");
+    let out = t.state.ai.toolbox.call(&grant, "list_phones", json!({}), Default::default()).await.into_result().unwrap();
+    assert_eq!(out["count"], 1);
+    assert!(!out.to_string().contains(&ph.webhook_id) && !out.to_string().contains("token\":\""), "{out}");
+}
+
+#[tokio::test]
+async fn retention_purge_drops_old_tracker_points_and_strips_persons() {
+    let t = mobile_setup();
+    let ph = add_phone(&t, &t.user, "Bob's iPhone", None).await;
+    let hub = t.state.hub.clone();
+    assert!(wait_for(|| hub.states.get("person.bob").is_some()).await);
+    let point = |days: i64| crate::core::storage::HistoryPoint {
+        state: "not_home".into(),
+        attributes: json!({ "latitude": 1.0, "longitude": 2.0, "gps_accuracy": 5.0, "source": "x" }).as_object().cloned().unwrap(),
+        last_changed: Utc::now() - chrono::Duration::days(days),
+    };
+    hub.storage.history_append(&[(ph.tracker.clone(), point(40)), (ph.tracker.clone(), point(2)), ("person.bob".into(), point(40)), ("person.bob".into(), point(2))]).unwrap();
+    let n = Mobile::of(&hub).purge_locations(Utc::now()).unwrap();
+    assert_eq!(n, 2);
+    let since = Utc::now() - chrono::Duration::days(100);
+    let tr = hub.storage.history(&ph.tracker, since, Utc::now(), 100).unwrap();
+    assert_eq!(tr.len(), 1, "old tracker point deleted");
+    let p = hub.storage.history("person.bob", since, Utc::now(), 100).unwrap();
+    assert_eq!(p.len(), 2, "person history kept (home / away) …");
+    assert!(p[0].attributes.get("latitude").is_none() && p[0].attributes["source"] == "x", "… without old coordinates");
+    assert!(p[1].attributes.get("latitude").is_some());
+}
