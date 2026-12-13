@@ -105,6 +105,8 @@ pub fn router(state: AppState) -> axum::Router {
     });
     // Phone app: notify services of paired phones, location privacy rules, retention purge.
     crate::mobile::Mobile::init(&state.hub, state.integrations.clone(), state.auth.clone());
+    // HomeKit writes: "acts as" user's permissions + access log.
+    crate::integrations::homekit::attach_auth(state.auth.clone());
     let mcp = crate::mcp::routes(&state);
     rest::routes()
         .merge(mcp)

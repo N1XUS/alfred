@@ -90,6 +90,12 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Token write-only (env, never argv; scrubbed from logs); `GET /api/remote/cloudflare` for non-admins: summary only
 - `binary_path` (admin) runs any executable: same trust as plugin installs (open, see #51)
 
+## HomeKit (docs/homekit.md)
+- Locks, alarms, garage / gate / door covers, valves, scripts, scenes: not exposed by default; opt-in per entity (`include_entities`) or by naming the sensitive domain; area / `cover` includes never expose them (#48)
+- Writes act as the "HomeKit acts as" user (`act_as`): `check_call` like REST / WS; unset → hub acts for ordinary accessories only, sensitive refused (`-70401`); unknown user → all refused
+- Access log: sensitive actions + refusals, `surface` / `source` `homekit`
+- No step-up possible (Apple Home remote = local); shared Apple Home members share one identity: warning in the panel
+
 ## Address search
 - Off by default; admin only (REST + AI); query 3–200 chars, cache 100 × 24 h, 1 req/s with ≤2 s queue, 8 s timeout, 512 KiB body, no redirects; sends only the text + language
 - `geocoding.url` is admin-set and may point at the LAN (self-hosted Nominatim): no SSRF guard by design (#49)

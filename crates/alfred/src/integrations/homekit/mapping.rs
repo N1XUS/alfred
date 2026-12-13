@@ -48,6 +48,18 @@ fn sibling(hub: &Hub, entity_id: &str, domain: &str) -> Option<String> {
     ids.into_iter().find(|id| id.starts_with(&format!("{domain}.")) && id != entity_id)
 }
 
+/// Domains whose every entity is sensitive in HomeKit (see [`sensitive`]): naming one in
+/// `include_domains` is an explicit opt-in.
+pub const SENSITIVE_DOMAINS: &[&str] = &["lock", "alarm_control_panel", "valve", "script", "scene"];
+
+/// Accessories that open the house, disarm it, open a valve (the hub's own table of
+/// sensitive actions, [`crate::auth::perm::sensitive`]) or run arbitrary actions (scripts,
+/// scenes). Everyone in the Apple Home controls them, without Alfred's step-up: exposed
+/// only when the admin opts in ([`Filter::explicit`]); writes need a "HomeKit acts as" user.
+pub fn sensitive(s: &State) -> bool {
+    matches!(s.domain(), "script" | "scene") || crate::auth::perm::sensitive(&s.entity_id, "open", Some(s))
+}
+
 /// Accessory kind for an entity, `None` when it is not exposed.
 pub fn kind(s: &State, hub: Option<&Hub>) -> Option<&'static str> {
     let dc = device_class(s);
@@ -857,6 +869,14 @@ impl Filter {
             include_areas: list("include_areas"),
             exclude_areas: list("exclude_areas"),
         }
+    }
+
+    /// The admin chose this entity by name: listed in `include_entities`, or its domain is
+    /// wholly sensitive and listed in `include_domains` (never an area, nor `cover` for a
+    /// garage door). Sensitive accessories need this ([`sensitive`]).
+    pub fn explicit(&self, entity_id: &str) -> bool {
+        let domain = entity_id.split('.').next().unwrap_or("");
+        self.include_entities.iter().any(|e| e == entity_id) || (SENSITIVE_DOMAINS.contains(&domain) && self.include_domains.iter().any(|d| d == domain))
     }
 
     /// `area` = area id and name of the entity (either may match).

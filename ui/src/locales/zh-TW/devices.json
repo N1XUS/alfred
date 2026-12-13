@@ -649,5 +649,13 @@
   "plugin.scope_listens": "監聽",
   "plugin.scope_reads": "讀取狀態",
   "plugin.scope_all_events": "所有事件",
-  "plugin.scope_all_states": "所有實體"
+  "plugin.scope_all_states": "所有實體",
+  "homekit.sensitive_title": "敏感配件",
+  "homekit.sensitive_warning": "此 Apple 家庭中的所有人（包括共享的成員）都可以在沒有 Alfred 二次驗證的情況下操作這些配件。操作使用 HomeKit 代表使用者的權限，並記錄在存取日誌中。",
+  "homekit.act_as": "HomeKit 代表 {name} 操作。",
+  "homekit.act_as_missing": "請在項目選項中選擇 HomeKit 代表的使用者：在此之前，Apple 家庭無法操作這些配件。",
+  "homekit.act_as_gone": "HomeKit 代表的使用者已不存在，因此 Apple 家庭無法操作任何配件。請在項目選項中選擇其他使用者。",
+  "homekit.withheld_title": "未公開（需選擇加入）",
+  "homekit.withheld_hint": "門鎖、警報、車庫門、大門、閥門、腳本和場景只有加入項目選項的「包含實體」後才會公開。",
+  "homekit.sensitive": "敏感"
 }

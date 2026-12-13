@@ -887,5 +887,6 @@
   "update.allow_unsigned": "Zezwalaj na niepodpisane kompilacje (dla programistów)",
   "update.allow_unsigned_hint": "Akceptowane są kompilacje bez podpisu wydań Alfreda, więc każdy zalogowany jako Ty mógłby uruchomić na hubie dowolny program. Wyłącz to po zakończeniu testów.",
   "update.owner_only": "Tylko właściciel może instalować lub przesyłać kompilacje huba.",
-  "update.setting_failed": "Nie udało się zmienić ustawienia"
+  "update.setting_failed": "Nie udało się zmienić ustawienia",
+  "access.via.homekit": " przez HomeKit"
 }

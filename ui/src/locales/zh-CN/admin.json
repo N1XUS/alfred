@@ -887,5 +887,6 @@
   "update.allow_unsigned": "允许未签名的构建（开发者）",
   "update.allow_unsigned_hint": "将接受没有 Alfred 发布签名的构建，因此任何以你的身份登录的人都可以在中枢上运行任意程序。测试完成后请关闭。",
   "update.owner_only": "只有所有者可以安装或上传中枢构建。",
-  "update.setting_failed": "无法更改此设置"
+  "update.setting_failed": "无法更改此设置",
+  "access.via.homekit": "（通过 HomeKit）"
 }

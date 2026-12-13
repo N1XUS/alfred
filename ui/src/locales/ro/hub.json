@@ -1048,5 +1048,10 @@
   "update.error.bad_signature": "semnătura nu se potrivește cu acest fișier: nu este o versiune Alfred sau fișierul .sig este greșit",
   "update.error.no_key": "acest hub nu are o cheie de versiuni pentru verificarea semnăturilor: setează [update] public_key în alfred.toml",
   "mobile.notify.critical_admin_only": "Doar administratorii și automatizările pot trimite alerte critice (ignoră modul Silențios și Nu deranjați).",
-  "mobile.notify.not_your_phone": "Poți trimite notificări doar pe propriile telefoane."
+  "mobile.notify.not_your_phone": "Poți trimite notificări doar pe propriile telefoane.",
+  "integrations.homekit.withheld.title": "HomeKit: accesorii sensibile ascunse",
+  "integrations.homekit.withheld.message": "„{name}” nu mai afișează în Apple Home încuietori, alarme, uși de garaj, porți, robinete, scripturi și scene decât dacă le activezi pe fiecare. Deschide Integrări → HomeKit ca să le adaugi din nou și să alegi utilizatorul în numele căruia acționează HomeKit.",
+  "integrations.homekit.field.include_entities_hint": "Încuietorile, alarmele, ușile de garaj, porțile, robinetele, scripturile și scenele sunt expuse doar dacă sunt listate aici.",
+  "integrations.homekit.field.act_as": "HomeKit acționează ca",
+  "integrations.homekit.field.act_as_hint": "Utilizatorul Alfred ale cărui permisiuni se aplică acțiunilor din Apple Home; acestea sunt înregistrate în numele lui. Necesar pentru încuietori, alarme, uși de garaj, robinete, scripturi și scene."
 }

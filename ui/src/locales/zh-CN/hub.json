@@ -1048,5 +1048,10 @@
   "update.error.bad_signature": "签名与此文件不匹配：不是 Alfred 发布版本，或 .sig 文件不对",
   "update.error.no_key": "此中枢没有用于校验签名的发布密钥：请在 alfred.toml 中设置 [update] public_key",
   "mobile.notify.critical_admin_only": "只有管理员和自动化可以发送紧急提醒（它们会绕过静音和勿扰模式）。",
-  "mobile.notify.not_your_phone": "你只能向自己的手机发送通知。"
+  "mobile.notify.not_your_phone": "你只能向自己的手机发送通知。",
+  "integrations.homekit.withheld.title": "HomeKit：敏感配件已隐藏",
+  "integrations.homekit.withheld.message": "“{name}”不再在 Apple 家庭中显示门锁、警报、车库门、大门、阀门、脚本和场景，除非你逐个选择加入。打开 集成 → HomeKit 重新添加，并选择 HomeKit 代表的用户。",
+  "integrations.homekit.field.include_entities_hint": "门锁、警报、车库门、大门、阀门、脚本和场景只有在此列出时才会公开。",
+  "integrations.homekit.field.act_as": "HomeKit 代表的用户",
+  "integrations.homekit.field.act_as_hint": "Apple 家庭中的操作使用此 Alfred 用户的权限，并以该用户身份记录。门锁、警报、车库门、阀门、脚本和场景需要设置此项。"
 }

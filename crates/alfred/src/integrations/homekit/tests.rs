@@ -279,7 +279,7 @@ async fn test_hub() -> (Arc<Hub>, tempfile::TempDir) {
 }
 
 async fn start(hub: &Arc<Hub>, entry: &str, entity: Option<String>) -> (Arc<Bridge>, u16, tokio::task::JoinHandle<()>) {
-    let bridge = Bridge::new(hub.clone(), entry, "Test Bridge", 0, entity, Filter::default());
+    let bridge = Bridge::new(hub.clone(), entry, "Test Bridge", 0, entity, Filter::default(), None);
     bridge.rebuild();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -469,7 +469,7 @@ async fn accessory_mode_tv_with_inputs_and_remote_keys() {
 #[tokio::test]
 async fn stable_aids_and_config_number() {
     let (hub, _d) = test_hub().await;
-    let bridge = Bridge::new(hub.clone(), "e2", "B", 0, None, Filter::default());
+    let bridge = Bridge::new(hub.clone(), "e2", "B", 0, None, Filter::default(), None);
     bridge.rebuild();
     let c1 = bridge.persist.lock().config_num;
     let aid_light = bridge.persist.lock().aids["light.desk"];
@@ -478,7 +478,7 @@ async fn stable_aids_and_config_number() {
     assert!(bridge.rebuild());
     assert_eq!(bridge.persist.lock().config_num, c1 + 1);
     // Reload from storage: same AIDs.
-    let again = Bridge::new(hub.clone(), "e2", "B", 0, None, Filter::default());
+    let again = Bridge::new(hub.clone(), "e2", "B", 0, None, Filter::default(), None);
     again.rebuild();
     assert_eq!(again.persist.lock().aids["light.desk"], aid_light);
     assert!(again.persist.lock().aids.contains_key("switch.fan"));
@@ -494,7 +494,7 @@ async fn bridge_limit_is_150_accessories() {
     for i in 0..160 {
         hub.set_state(&format!("switch.s{i:03}"), "off", attrs(json!({})), Context::new());
     }
-    let bridge = Bridge::new(hub.clone(), "big", "B", 0, None, Filter::default());
+    let bridge = Bridge::new(hub.clone(), "big", "B", 0, None, Filter::default(), None);
     bridge.rebuild();
     let db = bridge.db.read().clone();
     assert_eq!(db.accessories.len(), 150);
@@ -704,7 +704,7 @@ fn remotes_need_activity_support() {
 #[tokio::test]
 async fn status_redacts_secrets_for_non_admins() {
     let (hub, _d) = test_hub().await;
-    let bridge = Bridge::new(hub.clone(), "redact", "B", 0, None, Filter::default());
+    let bridge = Bridge::new(hub.clone(), "redact", "B", 0, None, Filter::default(), None);
     bridge.rebuild();
     super::BRIDGES.lock().insert("redact".into(), bridge.clone());
     let admin = super::status("redact", true).unwrap();
@@ -720,4 +720,185 @@ async fn status_redacts_secrets_for_non_admins() {
     // Pairing secrets never appear in any status.
     let ltsk = bridge.persist.lock().ltsk.clone();
     assert!(!admin.to_string().contains(&ltsk));
+}
+
+// ------------------------------------------------------------------ security (#48)
+
+/// Hub with sensitive and ordinary entities; `area.garage` holds the garage door.
+async fn security_hub() -> (Arc<Hub>, tempfile::TempDir) {
+    let (hub, d) = test_hub().await;
+    for (id, st, a) in [
+        ("lock.front", "locked", json!({"friendly_name": "Front door"})),
+        ("alarm_control_panel.home", "armed_away", json!({"friendly_name": "Alarm"})),
+        ("cover.garage", "closed", json!({"friendly_name": "Garage", "device_class": "garage"})),
+        ("cover.gate", "closed", json!({"friendly_name": "Gate", "device_class": "gate"})),
+        ("cover.door", "closed", json!({"friendly_name": "Door", "device_class": "door"})),
+        ("cover.blind", "open", json!({"friendly_name": "Blind", "device_class": "blind"})),
+        ("valve.main", "closed", json!({"friendly_name": "Water main"})),
+        ("script.open_up", "off", json!({"friendly_name": "Open up"})),
+        ("scene.leave", "unknown", json!({"friendly_name": "Leave"})),
+        ("switch.fan", "off", json!({"friendly_name": "Fan"})),
+    ] {
+        hub.set_state(id, st, attrs(a), Context::new());
+    }
+    (hub, d)
+}
+
+fn exposed(b: &Bridge) -> Vec<String> {
+    let mut v: Vec<String> = b.db.read().accessories.iter().filter_map(|a| a.entity_id.clone()).collect();
+    v.sort();
+    v
+}
+
+const SENSITIVE: &[&str] = &["alarm_control_panel.home", "cover.door", "cover.garage", "cover.gate", "lock.front", "scene.leave", "script.open_up", "valve.main"];
+
+#[tokio::test]
+async fn sensitive_accessories_need_explicit_opt_in() {
+    let (hub, _d) = security_hub().await;
+    // Default (no includes): ordinary entities only; the sensitive ones are withheld.
+    let b = Bridge::new(hub.clone(), "s1", "B", 0, None, Filter::default(), None);
+    b.rebuild();
+    assert_eq!(exposed(&b), ["cover.blind", "light.desk", "sensor.temp", "switch.fan"]);
+    let mut withheld = b.db.read().withheld.clone();
+    withheld.sort();
+    assert_eq!(withheld, SENSITIVE);
+    for id in SENSITIVE {
+        assert!(mapping::sensitive(&hub.states.get(id).unwrap()), "{id} is sensitive");
+    }
+    assert!(!mapping::sensitive(&hub.states.get("cover.blind").unwrap()));
+
+    // An area or the `cover` domain is not an opt-in for garage doors in it.
+    let f = Filter::from_options(&attrs(json!({"include_domains": ["cover"], "include_areas": ["Garage"]})));
+    let b = Bridge::new(hub.clone(), "s2", "B", 0, None, f, None);
+    b.rebuild();
+    assert_eq!(exposed(&b), ["cover.blind"]);
+
+    // Opt-in: the entity itself, or a wholly sensitive domain chosen by name (existing setups that listed `lock`).
+    let f = Filter::from_options(&attrs(json!({"include_entities": ["cover.garage", "script.open_up"], "include_domains": ["lock", "light"]})));
+    let b = Bridge::new(hub.clone(), "s3", "B", 0, None, f, None);
+    b.rebuild();
+    assert_eq!(exposed(&b), ["cover.garage", "light.desk", "lock.front", "script.open_up"]);
+    // Accessory mode names its single entity: explicit.
+    let b = Bridge::new(hub.clone(), "s4", "B", 0, Some("lock.front".into()), Filter::default(), None);
+    b.rebuild();
+    assert_eq!(exposed(&b), ["lock.front"]);
+
+    // Status marks sensitive accessories; withheld ids and the acting user only for admins.
+    let f = Filter::from_options(&attrs(json!({"include_entities": ["lock.front"], "include_domains": ["light"]})));
+    let b = Bridge::new(hub.clone(), "s5", "B", 0, None, f, None);
+    b.rebuild();
+    super::BRIDGES.lock().insert("s5".into(), b.clone());
+    let admin = super::status("s5", true).unwrap();
+    let user = super::status("s5", false).unwrap();
+    super::BRIDGES.lock().remove("s5");
+    let lock = admin["accessories"].as_array().unwrap().iter().find(|a| a["entity_id"] == "lock.front").unwrap().clone();
+    assert_eq!(lock["sensitive"], json!(true));
+    assert_eq!(admin["act_as"], Value::Null);
+    assert!(admin["withheld"].as_array().is_some());
+    assert!(user.get("withheld").is_none() && user.get("act_as").is_none());
+}
+
+async fn gated_bridge(hub: &Arc<Hub>, act_as: Option<String>, auth: &Arc<crate::auth::Auth>) -> Arc<Bridge> {
+    let f = Filter::from_options(&attrs(json!({"include_entities": ["lock.front", "light.desk"]})));
+    let b = Bridge::new(hub.clone(), "g", "B", 0, None, f, act_as);
+    let _ = b.auth.set(auth.clone());
+    b.rebuild();
+    b
+}
+
+fn char_of(b: &Bridge, entity: &str, ty: &str) -> (u64, u64) {
+    let db = b.db.read().clone();
+    let acc = db.accessories.iter().find(|a| a.entity_id.as_deref() == Some(entity)).unwrap();
+    let r = (acc.aid, acc.chars().find(|c| c.ty == ty).unwrap().iid);
+    r
+}
+
+#[tokio::test]
+async fn writes_act_as_a_user_and_are_audited() {
+    use crate::auth::audit::{kind, Outcome, Query};
+    use crate::auth::{Auth, NewUser, Role, Scope};
+    let (hub, _d) = security_hub().await;
+    let calls = Arc::new(parking_lot::Mutex::new(Vec::<String>::new()));
+    for (d, s) in [("lock", "unlock"), ("lock", "lock"), ("light", "turn_on"), ("light", "turn_off")] {
+        let calls = calls.clone();
+        hub.register_service(d, s, s, "test", json!({}), Arc::new(move |_h, c| {
+            calls.lock().push(format!("{}.{} {}", c.domain, c.service, c.entity_ids.join(",")));
+            Box::pin(async { Ok(Value::Null) })
+        }));
+    }
+    let auth = Arc::new(Auth::new(hub.storage.clone()));
+    let owner = auth.onboard("owner", "password123", "Owner", None, true).unwrap();
+    let member = |name: &str, sensitive: &[&str]| {
+        let scope = Scope { all: true, sensitive: sensitive.iter().map(|s| s.to_string()).collect(), ..Default::default() };
+        auth.create_user_as(&owner, &NewUser { username: name.into(), password: "password123".into(), name: name.into(), role: Some(Role::Member), scope: Some(scope), ..Default::default() }).unwrap()
+    };
+    let plain = member("plain", &[]);
+    let keyholder = member("keyholder", &["lock"]);
+    let settle = || tokio::time::sleep(std::time::Duration::from_millis(150));
+    let entries = |auth: &Auth| auth.audit.list(&Query { kind: Some(kind::SERVICE.into()), ..Default::default() }).0;
+
+    // No acting user: ordinary accessories keep working, the opted-in lock is refused and logged.
+    let b = gated_bridge(&hub, None, &auth).await;
+    let (la, li) = char_of(&b, "lock.front", ch::LOCK_TARGET);
+    let (ga, gi) = char_of(&b, "light.desk", ch::ON);
+    assert!(b.write(1, vec![(ga, gi, json!(true))]).is_empty());
+    assert_eq!(b.write(1, vec![(la, li, json!(0))]), vec![(la, li)]);
+    settle().await;
+    assert_eq!(*calls.lock(), ["light.turn_on light.desk"]);
+    let e = entries(&auth);
+    assert_eq!(e.len(), 1);
+    assert_eq!((e[0].outcome, e[0].surface.as_deref(), e[0].source.as_deref(), e[0].target.as_deref()), (Outcome::Denied, Some("homekit"), Some("homekit"), Some("lock.front")));
+    // A refused write is not echoed as the new value.
+    let lock = b.db.read().get(la).unwrap().clone();
+    assert_eq!(b.value(&lock, lock.char(li).unwrap()), json!(1));
+
+    // Acting user without a lock grant: refused.
+    calls.lock().clear();
+    let b = gated_bridge(&hub, Some(plain.id.clone()), &auth).await;
+    assert_eq!(b.write(1, vec![(la, li, json!(0))]), vec![(la, li)]);
+    assert!(b.write(1, vec![(ga, gi, json!(false))]).is_empty());
+    settle().await;
+    assert_eq!(*calls.lock(), ["light.turn_off light.desk"]);
+
+    // Acting user with the grant: allowed, attributed to them in the access log.
+    calls.lock().clear();
+    let b = gated_bridge(&hub, Some(keyholder.id.clone()), &auth).await;
+    assert!(b.write(1, vec![(la, li, json!(0))]).is_empty());
+    settle().await;
+    assert_eq!(*calls.lock(), ["lock.unlock lock.front"]);
+    let e = entries(&auth);
+    let ok = e.iter().find(|e| e.outcome == Outcome::Ok).expect("unlock logged");
+    assert_eq!((ok.user_id.as_deref(), ok.surface.as_deref(), ok.action.as_deref(), ok.target.as_deref()), (Some(keyholder.id.as_str()), Some("homekit"), Some("lock.unlock"), Some("lock.front")));
+
+    // Acting user gone: fail closed for every accessory.
+    calls.lock().clear();
+    let b = gated_bridge(&hub, Some("no-such-user".into()), &auth).await;
+    assert_eq!(b.write(1, vec![(ga, gi, json!(true))]), vec![(ga, gi)]);
+    settle().await;
+    assert!(calls.lock().is_empty());
+}
+
+#[tokio::test]
+async fn upgrade_notice_once_for_previously_exposed_sensitive_accessories() {
+    let (hub, _d) = security_hub().await;
+    // Before the opt-in rule: the lock had an accessory id (it was exposed).
+    let mut p = Persist::generate();
+    p.aids.insert("lock.front".into(), 7);
+    hub.storage.set(&super::bridge::storage_key("up"), &p).unwrap();
+    let notices = |hub: &Hub| hub.notifications.list().into_iter().filter(|n| n.notification_id == "homekit_withheld_up").count();
+    let b = Bridge::new(hub.clone(), "up", "B", 0, None, Filter::default(), None);
+    b.rebuild();
+    b.notice_withheld();
+    assert_eq!(notices(&hub), 1);
+    assert!(b.persist.lock().withheld_notice);
+    // Opting back in keeps the old accessory id (Apple Home rooms / scenes survive).
+    let f = Filter::from_options(&attrs(json!({"include_entities": ["lock.front"], "include_domains": ["light"]})));
+    let again = Bridge::new(hub.clone(), "up", "B", 0, None, f, None);
+    again.rebuild();
+    assert_eq!(again.db.read().get(7).and_then(|a| a.entity_id.clone()).as_deref(), Some("lock.front"));
+    // A fresh bridge (no earlier ids) gets no notice.
+    let fresh = Bridge::new(hub.clone(), "up2", "B", 0, None, Filter::default(), None);
+    fresh.rebuild();
+    fresh.notice_withheld();
+    assert!(!fresh.persist.lock().withheld_notice);
 }

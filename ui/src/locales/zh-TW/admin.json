@@ -887,5 +887,6 @@
   "update.allow_unsigned": "允許未簽署的建置（開發者）",
   "update.allow_unsigned_hint": "將接受沒有 Alfred 發行簽章的建置，因此任何以你的身分登入的人都能在中樞上執行任意程式。測試完成後請關閉。",
   "update.owner_only": "只有擁有者可以安裝或上傳中樞建置。",
-  "update.setting_failed": "無法變更此設定"
+  "update.setting_failed": "無法變更此設定",
+  "access.via.homekit": "（透過 HomeKit）"
 }

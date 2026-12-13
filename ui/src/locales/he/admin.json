@@ -887,5 +887,6 @@
   "update.allow_unsigned": "לאפשר גרסאות לא חתומות (מפתחים)",
   "update.allow_unsigned_hint": "גרסאות ללא חתימת הגרסאות של Alfred יתקבלו, כך שכל מי שמחובר בשמכם יוכל להריץ כל תוכנה ברכזת. כבו את זה בסיום הבדיקות.",
   "update.owner_only": "רק הבעלים יכולים להתקין או להעלות גרסאות של הרכזת.",
-  "update.setting_failed": "לא ניתן לשנות את ההגדרה"
+  "update.setting_failed": "לא ניתן לשנות את ההגדרה",
+  "access.via.homekit": " דרך HomeKit"
 }

@@ -649,5 +649,13 @@
   "plugin.scope_listens": "Escuta",
   "plugin.scope_reads": "Lê estados",
   "plugin.scope_all_events": "todos os eventos",
-  "plugin.scope_all_states": "todas as entidades"
+  "plugin.scope_all_states": "todas as entidades",
+  "homekit.sensitive_title": "Acessórios sensíveis",
+  "homekit.sensitive_warning": "Qualquer pessoa deste Apple Home, incluindo aquelas com quem é partilhado, pode operá-los sem a verificação adicional do Alfred. As ações usam as permissões do utilizador com que o HomeKit atua e aparecem no registo de acessos.",
+  "homekit.act_as": "O HomeKit atua como {name}.",
+  "homekit.act_as_missing": "Escolha nas opções da entrada o utilizador com que o HomeKit atua: até lá o Apple Home não consegue operar estes acessórios.",
+  "homekit.act_as_gone": "O utilizador com que o HomeKit atua já não existe, por isso o Apple Home não consegue operar nenhum acessório. Escolha outro utilizador nas opções da entrada.",
+  "homekit.withheld_title": "Não expostos (requerem ativação)",
+  "homekit.withheld_hint": "Fechaduras, alarmes, portões de garagem, portões, válvulas, scripts e cenas só são expostos se forem adicionados a “Incluir entidades” nas opções da entrada.",
+  "homekit.sensitive": "Sensível"
 }

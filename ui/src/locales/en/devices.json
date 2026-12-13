@@ -649,5 +649,13 @@
   "plugin.scope_listens": "Listens to",
   "plugin.scope_reads": "Reads states",
   "plugin.scope_all_events": "all events",
-  "plugin.scope_all_states": "all entities"
+  "plugin.scope_all_states": "all entities",
+  "homekit.sensitive_title": "Sensitive accessories",
+  "homekit.sensitive_warning": "Everyone in this Apple Home, including people it is shared with, can operate these without Alfred's step-up. Actions use the permissions of the user HomeKit acts as and appear in the access log.",
+  "homekit.act_as": "HomeKit acts as {name}.",
+  "homekit.act_as_missing": "Choose the user HomeKit acts as in the entry options: until then Apple Home cannot operate these accessories.",
+  "homekit.act_as_gone": "The user HomeKit acts as no longer exists, so Apple Home cannot operate any accessory. Choose another user in the entry options.",
+  "homekit.withheld_title": "Not exposed (need opt-in)",
+  "homekit.withheld_hint": "Locks, alarms, garage doors, gates, valves, scripts and scenes are only exposed when added to “Include entities” in the entry options.",
+  "homekit.sensitive": "Sensitive"
 }

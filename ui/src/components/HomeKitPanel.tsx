@@ -1,5 +1,6 @@
 // HomeKit Bridge entry details: pairing QR / setup code (admins), paired controllers, exposed accessories,
-// TVs that need their own accessory-mode entry, and the reset-pairing action.
+// TVs that need their own accessory-mode entry, the reset-pairing action, and (admins) the sensitive-accessory
+// warning: who HomeKit acts as, and the locks / alarms / garage doors left out until opted in.
 // i18n: strict
 import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
@@ -8,7 +9,7 @@ import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { QRCode } from "@rivetjs/ui/qr-code";
-import { House, RotateCcw, Tv } from "lucide";
+import { House, RotateCcw, ShieldAlert, Tv } from "lucide";
 import { homekitApi } from "../api/homekit.ts";
 import { attempt, entityName, isAdmin } from "../api/store.ts";
 import { formatNumber } from "../lib/format.ts";
@@ -151,6 +152,24 @@ export function HomeKitPanel(props: { entryId: string; onEntriesChanged: () => v
               </section>
             )}
 
+            {isAdmin() && s().act_as && !s().act_as!.found ? (
+              <Alert status="danger">
+                <Alert.Content>
+                  <Alert.Description>{t("devices.homekit.act_as_gone")}</Alert.Description>
+                </Alert.Content>
+              </Alert>
+            ) : isAdmin() && s().accessories.some((a) => a.sensitive) ? (
+              <Alert status="warning">
+                <Alert.Content>
+                  <Alert.Title>{t("devices.homekit.sensitive_title")}</Alert.Title>
+                  <Alert.Description>
+                    {t("devices.homekit.sensitive_warning")}{" "}
+                    {s().act_as ? t("devices.homekit.act_as", { name: s().act_as!.name ?? s().act_as!.id }) : t("devices.homekit.act_as_missing")}
+                  </Alert.Description>
+                </Alert.Content>
+              </Alert>
+            ) : null}
+
             {s().truncated > 0 && (
               <Alert status="warning">
                 <Alert.Content>
@@ -168,12 +187,30 @@ export function HomeKitPanel(props: { entryId: string; onEntriesChanged: () => v
                   {(a) => (
                     <li class="flex items-center gap-2 px-1 py-1 text-sm">
                       <span class="min-w-0 flex-1 truncate">{a().name}</span>
+                      {a().sensitive && (
+                        <Chip size="sm" variant="soft" color="warning">
+                          <Icon icon={ShieldAlert} size={12} />
+                          {t("devices.homekit.sensitive")}
+                        </Chip>
+                      )}
                       <span class="text-xs text-muted">{kindLabel(a().kind)}</span>
                     </li>
                   )}
                 </For>
               </ul>
             </section>
+
+            {isAdmin() && (s().withheld?.length ?? 0) > 0 && (
+              <section class="flex flex-col gap-2">
+                <h3 class="text-sm font-semibold">{t("devices.homekit.withheld_title")}</h3>
+                <p class="text-xs text-muted">{t("devices.homekit.withheld_hint")}</p>
+                <ul class="flex max-h-40 flex-col gap-1 overflow-y-auto">
+                  <For each={s().withheld ?? []} by={(id) => id}>
+                    {(id) => <li class="truncate px-1 py-1 text-sm text-muted">{entityName(id())}</li>}
+                  </For>
+                </ul>
+              </section>
+            )}
           </>
         )}
       </Loaded>

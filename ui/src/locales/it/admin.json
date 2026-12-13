@@ -887,5 +887,6 @@
   "update.allow_unsigned": "Consenti build non firmate (sviluppatori)",
   "update.allow_unsigned_hint": "Vengono accettate build senza la firma delle release di Alfred, quindi chiunque abbia effettuato l'accesso come te potrebbe eseguire qualsiasi programma sull'hub. Disattiva l'opzione al termine dei test.",
   "update.owner_only": "Solo il proprietario può installare o caricare build dell'hub.",
-  "update.setting_failed": "Impossibile modificare l'impostazione"
+  "update.setting_failed": "Impossibile modificare l'impostazione",
+  "access.via.homekit": " tramite HomeKit"
 }

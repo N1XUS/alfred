@@ -1048,5 +1048,10 @@
   "update.error.bad_signature": "التوقيع لا يطابق هذا الملف: ليس إصدارًا من Alfred، أو ملف .sig غير صحيح",
   "update.error.no_key": "لا يملك هذا المركز مفتاح إصدارات للتحقق من التواقيع: اضبط [update] public_key في alfred.toml",
   "mobile.notify.critical_admin_only": "يمكن للمشرفين والأتمتة فقط إرسال التنبيهات الحرجة (فهي تتجاوز الوضع الصامت ووضع عدم الإزعاج).",
-  "mobile.notify.not_your_phone": "يمكنك إرسال الإشعارات إلى هواتفك فقط."
+  "mobile.notify.not_your_phone": "يمكنك إرسال الإشعارات إلى هواتفك فقط.",
+  "integrations.homekit.withheld.title": "HomeKit: تم إخفاء الملحقات الحساسة",
+  "integrations.homekit.withheld.message": "لم يعد «{name}» يعرض الأقفال والإنذارات وأبواب المرآب والبوابات والصمامات والنصوص البرمجية والمشاهد في Apple Home إلا إذا فعّلت كلًا منها. افتح التكاملات ← HomeKit لإعادة إضافتها واختيار المستخدم الذي يعمل HomeKit باسمه.",
+  "integrations.homekit.field.include_entities_hint": "لا تُكشف الأقفال والإنذارات وأبواب المرآب والبوابات والصمامات والنصوص البرمجية والمشاهد إلا إذا أُدرجت هنا.",
+  "integrations.homekit.field.act_as": "يعمل HomeKit باسم",
+  "integrations.homekit.field.act_as_hint": "مستخدم Alfred الذي تُطبَّق صلاحياته على الإجراءات القادمة من Apple Home، وتُسجَّل باسمه. مطلوب للأقفال والإنذارات وأبواب المرآب والصمامات والنصوص البرمجية والمشاهد."
 }

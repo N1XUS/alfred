@@ -887,5 +887,6 @@
   "update.allow_unsigned": "Permitir compilaciones sin firmar (desarrolladores)",
   "update.allow_unsigned_hint": "Se aceptan compilaciones sin la firma de versiones de Alfred, así que cualquiera que haya iniciado sesión como tú podría ejecutar cualquier programa en el hub. Desactívalo cuando termines de probar.",
   "update.owner_only": "Solo el propietario puede instalar o subir compilaciones del hub.",
-  "update.setting_failed": "No se pudo cambiar el ajuste"
+  "update.setting_failed": "No se pudo cambiar el ajuste",
+  "access.via.homekit": " mediante HomeKit"
 }

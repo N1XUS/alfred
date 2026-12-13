@@ -1048,5 +1048,10 @@
   "update.error.bad_signature": "החתימה לא תואמת לקובץ הזה: זו לא גרסת Alfred, או שקובץ ה-.sig שגוי",
   "update.error.no_key": "לרכזת הזו אין מפתח גרסאות לבדיקת חתימות: הגדירו [update] public_key בקובץ alfred.toml",
   "mobile.notify.critical_admin_only": "רק מנהלים ואוטומציות יכולים לשלוח התראות קריטיות (הן עוקפות את מצב שקט ואת 'נא לא להפריע').",
-  "mobile.notify.not_your_phone": "אפשר לשלוח התראות רק לטלפונים שלך."
+  "mobile.notify.not_your_phone": "אפשר לשלוח התראות רק לטלפונים שלך.",
+  "integrations.homekit.withheld.title": "HomeKit: אביזרים רגישים הוסתרו",
+  "integrations.homekit.withheld.message": "„{name}” כבר לא מציג ב-Apple Home מנעולים, אזעקות, דלתות מוסך, שערים, ברזים, סקריפטים וסצנות אלא אם תאשרו כל אחד בנפרד. פתחו שילובים ← HomeKit כדי להוסיף אותם שוב ולבחור את המשתמש ש-HomeKit פועל בשמו.",
+  "integrations.homekit.field.include_entities_hint": "מנעולים, אזעקות, דלתות מוסך, שערים, ברזים, סקריפטים וסצנות נחשפים רק כשהם מופיעים כאן.",
+  "integrations.homekit.field.act_as": "HomeKit פועל בשם",
+  "integrations.homekit.field.act_as_hint": "משתמש Alfred שההרשאות שלו חלות על פעולות מ-Apple Home; הפעולות נרשמות בשמו. נדרש עבור מנעולים, אזעקות, דלתות מוסך, ברזים, סקריפטים וסצנות."
 }

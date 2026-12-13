@@ -1048,5 +1048,10 @@
   "update.error.bad_signature": "हस्ताक्षर इस फ़ाइल से मेल नहीं खाता: यह Alfred रिलीज़ नहीं है, या .sig फ़ाइल गलत है",
   "update.error.no_key": "इस हब के पास हस्ताक्षर जाँचने के लिए रिलीज़ कुंजी नहीं है: alfred.toml में [update] public_key सेट करें",
   "mobile.notify.critical_admin_only": "केवल एडमिन और ऑटोमेशन ही क्रिटिकल अलर्ट भेज सकते हैं (ये साइलेंट और डू नॉट डिस्टर्ब को अनदेखा करते हैं)।",
-  "mobile.notify.not_your_phone": "आप केवल अपने फ़ोन पर ही सूचनाएँ भेज सकते हैं।"
+  "mobile.notify.not_your_phone": "आप केवल अपने फ़ोन पर ही सूचनाएँ भेज सकते हैं।",
+  "integrations.homekit.withheld.title": "HomeKit: संवेदनशील एक्सेसरी छिपाई गईं",
+  "integrations.homekit.withheld.message": "“{name}” अब Apple Home में लॉक, अलार्म, गैराज दरवाज़े, गेट, वाल्व, स्क्रिप्ट और सीन तब तक नहीं दिखाता जब तक आप हर एक के लिए ऑप्ट-इन न करें। उन्हें वापस जोड़ने और HomeKit किस उपयोगकर्ता के रूप में काम करे यह चुनने के लिए इंटीग्रेशन → HomeKit खोलें।",
+  "integrations.homekit.field.include_entities_hint": "लॉक, अलार्म, गैराज दरवाज़े, गेट, वाल्व, स्क्रिप्ट और सीन केवल तभी दिखाए जाते हैं जब वे यहाँ सूचीबद्ध हों।",
+  "integrations.homekit.field.act_as": "HomeKit इस रूप में काम करे",
+  "integrations.homekit.field.act_as_hint": "वह Alfred उपयोगकर्ता जिसकी अनुमतियाँ Apple Home से की गई कार्रवाइयों पर लागू होती हैं; कार्रवाइयाँ इसी उपयोगकर्ता के नाम से लॉग होती हैं। लॉक, अलार्म, गैराज दरवाज़ों, वाल्व, स्क्रिप्ट और सीन के लिए ज़रूरी।"
 }

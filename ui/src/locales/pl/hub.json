@@ -1048,5 +1048,10 @@
   "update.error.bad_signature": "podpis nie pasuje do tego pliku: to nie jest wydanie Alfreda lub to niewłaściwy plik .sig",
   "update.error.no_key": "ten hub nie ma klucza wydań do sprawdzania podpisów: ustaw [update] public_key w alfred.toml",
   "mobile.notify.critical_admin_only": "Tylko administratorzy i automatyzacje mogą wysyłać alerty krytyczne (omijają tryb cichy i Nie przeszkadzać).",
-  "mobile.notify.not_your_phone": "Możesz wysyłać powiadomienia tylko na własne telefony."
+  "mobile.notify.not_your_phone": "Możesz wysyłać powiadomienia tylko na własne telefony.",
+  "integrations.homekit.withheld.title": "HomeKit: wrażliwe akcesoria ukryte",
+  "integrations.homekit.withheld.message": "„{name}” nie pokazuje już w Apple Home zamków, alarmów, bram garażowych, bram, zaworów, skryptów ani scen, dopóki nie włączysz każdego z osobna. Otwórz Integracje → HomeKit, aby je dodać z powrotem i wybrać użytkownika, w imieniu którego działa HomeKit.",
+  "integrations.homekit.field.include_entities_hint": "Zamki, alarmy, bramy garażowe, bramy, zawory, skrypty i sceny są udostępniane tylko wtedy, gdy są tu wymienione.",
+  "integrations.homekit.field.act_as": "HomeKit działa jako",
+  "integrations.homekit.field.act_as_hint": "Użytkownik Alfreda, którego uprawnienia dotyczą działań z Apple Home; są one zapisywane jako jego działania. Wymagany dla zamków, alarmów, bram garażowych, zaworów, skryptów i scen."
 }

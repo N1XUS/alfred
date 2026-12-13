@@ -1048,5 +1048,10 @@
   "update.error.bad_signature": "the signature does not match this file: not an Alfred release, or the wrong .sig file",
   "update.error.no_key": "this hub has no release key to check signatures: set [update] public_key in alfred.toml",
   "mobile.notify.critical_admin_only": "Only admins and automations can send critical alerts (they bypass Silent and Do Not Disturb).",
-  "mobile.notify.not_your_phone": "You can only send notifications to your own phones."
+  "mobile.notify.not_your_phone": "You can only send notifications to your own phones.",
+  "integrations.homekit.withheld.title": "HomeKit: sensitive accessories hidden",
+  "integrations.homekit.withheld.message": "“{name}” no longer shows locks, alarms, garage doors, gates, valves, scripts and scenes in Apple Home unless you opt in to each one. Open Integrations → HomeKit to add them back and choose the user HomeKit acts as.",
+  "integrations.homekit.field.include_entities_hint": "Locks, alarms, garage doors, gates, valves, scripts and scenes are only exposed when listed here.",
+  "integrations.homekit.field.act_as": "HomeKit acts as",
+  "integrations.homekit.field.act_as_hint": "Alfred user whose permissions apply to actions from Apple Home; they are logged as this user. Required for locks, alarms, garage doors, valves, scripts and scenes."
 }

@@ -1048,5 +1048,10 @@
   "update.error.bad_signature": "署名がこのファイルと一致しません。Alfred のリリースではないか、.sig ファイルが違います",
   "update.error.no_key": "このハブには署名を確認するリリースキーがありません。alfred.toml で [update] public_key を設定してください",
   "mobile.notify.critical_admin_only": "重大な通知を送信できるのは管理者とオートメーションのみです（消音モードやおやすみモードを無視するため）。",
-  "mobile.notify.not_your_phone": "通知を送信できるのは自分のスマートフォンだけです。"
+  "mobile.notify.not_your_phone": "通知を送信できるのは自分のスマートフォンだけです。",
+  "integrations.homekit.withheld.title": "HomeKit：重要なアクセサリを非表示にしました",
+  "integrations.homekit.withheld.message": "「{name}」は、個別に許可しない限り、ロック、アラーム、ガレージドア、ゲート、バルブ、スクリプト、シーンをApple ホームに表示しなくなりました。「連携 → HomeKit」を開いて再度追加し、HomeKit が代理で操作するユーザーを選択してください。",
+  "integrations.homekit.field.include_entities_hint": "ロック、アラーム、ガレージドア、ゲート、バルブ、スクリプト、シーンは、ここに追加した場合のみ公開されます。",
+  "integrations.homekit.field.act_as": "HomeKit の操作ユーザー",
+  "integrations.homekit.field.act_as_hint": "Apple ホームからの操作に適用される権限を持つ Alfred ユーザー。操作はこのユーザーとして記録されます。ロック、アラーム、ガレージドア、バルブ、スクリプト、シーンには必須です。"
 }

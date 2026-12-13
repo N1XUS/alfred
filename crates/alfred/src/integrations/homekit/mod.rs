@@ -46,6 +46,17 @@ pub const DOMAINS: &[&str] = &[
 
 static BRIDGES: once_cell::sync::Lazy<Mutex<HashMap<String, Arc<Bridge>>>> = once_cell::sync::Lazy::new(Default::default);
 
+static AUTH: once_cell::sync::OnceCell<Arc<crate::auth::Auth>> = once_cell::sync::OnceCell::new();
+
+/// Users + access log for controller writes (`act_as`, audit); set when the API starts.
+pub fn attach_auth(auth: Arc<crate::auth::Auth>) {
+    let _ = AUTH.set(auth);
+}
+
+fn auth() -> Option<&'static Arc<crate::auth::Auth>> {
+    AUTH.get()
+}
+
 /// Running bridge of an entry.
 pub fn bridge_for(entry_id: &str) -> Option<Arc<Bridge>> {
     BRIDGES.lock().get(entry_id).cloned()
@@ -71,10 +82,11 @@ impl Integration for HomeKit {
                 "entity_id": { "type": "string", "format": "entity", "title": "Entity", "x-visible": { "mode": ["accessory"] }, "description": "The entity exposed in accessory mode." },
                 "include_domains": { "type": "array", "items": domains, "title": "Include domains", "x-visible": { "mode": ["bridge"] }, "description": "Empty = every supported domain." },
                 "exclude_domains": { "type": "array", "items": domains, "title": "Exclude domains", "x-visible": { "mode": ["bridge"] } },
-                "include_entities": { "type": "array", "format": "entities", "title": "Include entities", "x-visible": { "mode": ["bridge"] } },
+                "include_entities": { "type": "array", "format": "entities", "title": "Include entities", "x-visible": { "mode": ["bridge"] }, "description": "Locks, alarms, garage doors, gates, valves, scripts and scenes are only exposed when listed here." },
                 "exclude_entities": { "type": "array", "format": "entities", "title": "Exclude entities", "x-visible": { "mode": ["bridge"] } },
                 "include_areas": { "type": "array", "format": "areas", "items": { "type": "string" }, "title": "Include areas", "x-visible": { "mode": ["bridge"] } },
-                "exclude_areas": { "type": "array", "format": "areas", "items": { "type": "string" }, "title": "Exclude areas", "x-visible": { "mode": ["bridge"] } }
+                "exclude_areas": { "type": "array", "format": "areas", "items": { "type": "string" }, "title": "Exclude areas", "x-visible": { "mode": ["bridge"] } },
+                "act_as": { "type": "string", "format": "user", "title": "HomeKit acts as", "description": "Alfred user whose permissions apply to actions from Apple Home; they are logged as this user. Required for locks, alarms, garage doors, valves, scripts and scenes." }
             }
         })
     }
@@ -86,8 +98,10 @@ impl Integration for HomeKit {
         let entity = if accessory { Some(ctx.opt_str("entity_id").ok_or_else(|| anyhow!("accessory mode needs an entity"))?) } else { None };
         let filter = mapping::Filter::from_options(&ctx.entry.options);
         let listener = bind(port).await?;
-        let bridge = Bridge::new(ctx.hub.clone(), &ctx.entry.entry_id, &name, port, entity, filter);
+        let act_as = ctx.opt_str("act_as");
+        let bridge = Bridge::new(ctx.hub.clone(), &ctx.entry.entry_id, &name, port, entity, filter, act_as);
         bridge.rebuild();
+        bridge.notice_withheld();
         BRIDGES.lock().insert(ctx.entry.entry_id.clone(), bridge.clone());
         ctx.spawn(run(bridge, listener));
         Ok(())
@@ -204,7 +218,8 @@ pub fn status(entry_id: &str, admin: bool) -> Option<Value> {
         .filter_map(|a| {
             let e = a.entity_id.as_ref()?;
             let name = b.hub.states.get(e).map(|s| s.name()).unwrap_or_else(|| e.clone());
-            Some(json!({ "aid": a.aid, "entity_id": e, "name": name, "kind": a.kind }))
+            let sensitive = b.hub.states.get(e).is_some_and(|s| mapping::sensitive(&s));
+            Some(json!({ "aid": a.aid, "entity_id": e, "name": name, "kind": a.kind, "sensitive": sensitive }))
         })
         .collect();
     let mut v = json!({
@@ -226,6 +241,14 @@ pub fn status(entry_id: &str, admin: bool) -> Option<Value> {
         v["setup_code"] = json!(p.setup_code);
         v["setup_uri"] = json!(p.setup_uri(b.category()));
         v["controllers"] = json!(p.pairings.iter().map(|(id, c)| json!({ "id": id, "admin": c.admin })).collect::<Vec<_>>());
+        v["withheld"] = json!(db.withheld);
+        v["act_as"] = match &b.act_as {
+            Some(id) => {
+                let user = b.auth().and_then(|a| a.user(id)).filter(|u| !u.expired());
+                json!({ "id": id, "name": user.as_ref().map(|u| u.display_name()), "found": user.is_some() })
+            }
+            None => Value::Null,
+        };
     }
     Some(v)
 }

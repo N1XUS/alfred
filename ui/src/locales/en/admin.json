@@ -887,5 +887,6 @@
   "update.allow_unsigned": "Allow unsigned builds (developers)",
   "update.allow_unsigned_hint": "Builds without the Alfred release signature are accepted, so anyone signed in as you could run any program on the hub. Turn this off when you are done testing.",
   "update.owner_only": "Only the owner can install or upload hub builds.",
-  "update.setting_failed": "Could not change the setting"
+  "update.setting_failed": "Could not change the setting",
+  "access.via.homekit": " via HomeKit"
 }

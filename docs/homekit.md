@@ -11,9 +11,13 @@ Expose Alfred entities to Apple Home / Siri over HAP (HomeKit Accessory Protocol
 - Reset pairing (entry dialog): removes all controllers, new pairing id + Ed25519 key + setup code, drops open sessions; remove the stale bridge from the Home app
 
 ## Options
-- `name`, `port`, `mode` (`bridge` | `accessory`), `entity_id` (accessory mode)
+- `name`, `port`, `mode` (`bridge` | `accessory`), `entity_id` (accessory mode), `act_as` (user id, see Security)
 - Filter (bridge): `include_domains` / `exclude_domains`, `include_entities` / `exclude_entities`, `include_areas` / `exclude_areas` (area id or name; device area as fallback)
-- Semantics: no includes = all supported; entity include beats every exclude; entity exclude beats domain/area include; hidden/disabled registry entities skipped
+- Semantics: no includes = all supported except sensitive (below); entity include beats every exclude; entity exclude beats domain/area include; hidden/disabled registry entities skipped
+- Sensitive accessories (`mapping::sensitive`): `lock`, `alarm_control_panel`, `valve`, `script`, `scene`, covers with `device_class` garage / gate / door (hub table `auth::perm::sensitive` + scripts / scenes) — exposed only on explicit opt-in:
+  - entity in `include_entities`, or a wholly sensitive domain (`lock`, `alarm_control_panel`, `valve`, `script`, `scene`) named in `include_domains`; accessory mode (names its entity)
+  - never via area includes, the empty filter or `include_domains: [cover]`
+  - matched but not opted in → `withheld` (status, admins), listed in the panel as "Not exposed (need opt-in)"
 - Multiple bridges = multiple entries (distinct ports); limit 150 accessories per bridge (bridge counts) — extras reported as `truncated`
 - Options change → entry reload; port rebind retried (SO_REUSEADDR) while the old listener closes
 
@@ -44,7 +48,12 @@ Expose Alfred entities to Apple Home / Siri over HAP (HomeKit Accessory Protocol
 - Crates: `chacha20poly1305`, `hkdf`, `ed25519-dalek`, `x25519-dalek`, `num-bigint` (RustCrypto / dalek; `curve25519-dalek` + `chacha20poly1305` were already in the tree via `snow`)
 
 ## Security
-- Pairing data (pairing id, Ed25519 LTSK, setup code, controller LTPKs, AIDs) in storage key `homekit/<entry_id>`, not in entry options; `Persist` has no `Debug`; never logged
+- Controller writes act as the `act_as` user ("HomeKit acts as"; `Principal::check_call`, same gate as REST / WS / voice): role, scope, sensitive grants, admin-only entities; refused → HAP `-70401` (Insufficient Privileges), value not echoed
+- `act_as` unset: hub acts for ordinary accessories (lights, switches… keep working with no setup); sensitive ones refused; `act_as` set but user deleted / expired → every write refused (fail closed)
+- Recommended: dedicated member (e.g. "Apple Home") with sensitive grants for just the opted-in locks / doors
+- No step-up from HomeKit (Apple Home remote access via a home hub looks local): opt-in warning in the panel says so; everyone in the Apple Home (shared members too) acts with the same identity
+- Access log (`service_call`): sensitive actions (`perm::audited_targets`: unlock, disarm, open garage / valve…) Ok / Failed + every refusal (rate-limited 1/min per bridge + action + entity); `surface` + `source` = `homekit`, user = `act_as` or the bridge name; logbook context carries the user id
+- Migration (#48): sensitive accessories exposed only by the old defaults (empty filter / area / `cover` domain) vanish at the first start; explicit `include_entities` / sensitive `include_domains` keep them (but their writes need `act_as`); one admin notification per bridge (`homekit_withheld_<entry>`, only when a withheld entity had an AID); AIDs persisted → opting back in restores the same accessory id (Apple Home room / scenes)- Pairing data (pairing id, Ed25519 LTSK, setup code, controller LTPKs, AIDs) in storage key `homekit/<entry_id>`, not in entry options; `Persist` has no `Debug`; never logged
 - API: `GET /api/homekit/{entry_id}` (setup code, `X-HM://` URI, controllers only for admins), `POST /api/homekit/{entry_id}/reset` (admin), `POST /api/homekit/accessory {entity_id}` (admin; creates accessory-mode entry)
 - "HomeKit setup code" notification while unpaired / after reset: points to Integrations → HomeKit; never contains the code (notifications + logbook readable by non-admins)
 - Pair-setup: wrong-code attempts counted in `Persist.failed_setups` (persisted); ≥ 100 → M1 answers MaxTries until reset pairing (new code); success resets the counter
@@ -52,6 +61,7 @@ Expose Alfred entities to Apple Home / Siri over HAP (HomeKit Accessory Protocol
 - SRP big-int math is not constant-time (num-bigint), like HA's Python HAP-python
 
 ## Testing
+- Security (#48): `sensitive_accessories_need_explicit_opt_in`, `writes_act_as_a_user_and_are_audited`, `upgrade_notice_once_for_previously_exposed_sensitive_accessories`
 - Unit: TLV8, SRP RFC 5054 Appendix B vectors (SHA-1/1024 via generic impl), HAP SRP vector cross-checked with aiohomekit 4.0.1, framing, mapping round-trips (light, thermostat °F, covers, lock, fan, alarm, valve, stateless, sensors, TV), filter, stable AIDs/`c#`, 150 limit, redaction
 - In-process TCP: full pair-setup (wrong code → Authentication), pair-verify (unknown controller rejected), encrypted `/accessories`, GET/PUT, subscription + EVENT on hub state change, `/pairings` add/list/remove + session kick, last-admin removal unpairs
 - E2E (manual): Python `aiohomekit` controller — mDNS discovery, pair with code, list accessories, toggle demo light, receive event, list/remove pairing; accessory-mode TV pairing (category 31, InputSource/Speaker linked)

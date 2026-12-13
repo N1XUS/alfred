@@ -887,5 +887,6 @@
   "update.allow_unsigned": "Permite build-uri nesemnate (dezvoltatori)",
   "update.allow_unsigned_hint": "Sunt acceptate build-uri fără semnătura de versiuni Alfred, deci oricine este conectat ca tine ar putea rula orice program pe hub. Dezactivează opțiunea când termini testarea.",
   "update.owner_only": "Doar proprietarul poate instala sau încărca build-uri ale hubului.",
-  "update.setting_failed": "Setarea nu a putut fi modificată"
+  "update.setting_failed": "Setarea nu a putut fi modificată",
+  "access.via.homekit": " prin HomeKit"
 }

@@ -1048,5 +1048,10 @@
   "update.error.bad_signature": "la firma no coincide con este archivo: no es una versión de Alfred o el archivo .sig no es el correcto",
   "update.error.no_key": "este hub no tiene clave de versión para comprobar firmas: define [update] public_key en alfred.toml",
   "mobile.notify.critical_admin_only": "Solo los administradores y las automatizaciones pueden enviar alertas críticas (ignoran el modo Silencio y No molestar).",
-  "mobile.notify.not_your_phone": "Solo puedes enviar notificaciones a tus propios teléfonos."
+  "mobile.notify.not_your_phone": "Solo puedes enviar notificaciones a tus propios teléfonos.",
+  "integrations.homekit.withheld.title": "HomeKit: accesorios sensibles ocultos",
+  "integrations.homekit.withheld.message": "«{name}» ya no muestra cerraduras, alarmas, puertas de garaje, portones, válvulas, scripts ni escenas en Apple Home salvo que los actives uno a uno. Abre Integraciones → HomeKit para volver a añadirlos y elegir el usuario con el que actúa HomeKit.",
+  "integrations.homekit.field.include_entities_hint": "Las cerraduras, alarmas, puertas de garaje, portones, válvulas, scripts y escenas solo se exponen si están en esta lista.",
+  "integrations.homekit.field.act_as": "HomeKit actúa como",
+  "integrations.homekit.field.act_as_hint": "Usuario de Alfred cuyos permisos se aplican a las acciones desde Apple Home; quedan registradas a su nombre. Necesario para cerraduras, alarmas, puertas de garaje, válvulas, scripts y escenas."
 }

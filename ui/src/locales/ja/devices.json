@@ -649,5 +649,13 @@
   "plugin.scope_listens": "受信するイベント",
   "plugin.scope_reads": "読み取る状態",
   "plugin.scope_all_events": "すべてのイベント",
-  "plugin.scope_all_states": "すべてのエンティティ"
+  "plugin.scope_all_states": "すべてのエンティティ",
+  "homekit.sensitive_title": "重要なアクセサリ",
+  "homekit.sensitive_warning": "この Apple ホームのメンバー（共有相手を含む）は全員、Alfred の追加認証なしでこれらを操作できます。操作は HomeKit の操作ユーザーの権限で行われ、アクセスログに記録されます。",
+  "homekit.act_as": "HomeKit は {name} として操作します。",
+  "homekit.act_as_missing": "エントリのオプションで HomeKit の操作ユーザーを選択してください。それまで Apple ホームはこれらのアクセサリを操作できません。",
+  "homekit.act_as_gone": "HomeKit の操作ユーザーが存在しないため、Apple ホームはどのアクセサリも操作できません。エントリのオプションで別のユーザーを選択してください。",
+  "homekit.withheld_title": "非公開（許可が必要）",
+  "homekit.withheld_hint": "ロック、アラーム、ガレージドア、ゲート、バルブ、スクリプト、シーンは、エントリのオプションの「含めるエンティティ」に追加した場合のみ公開されます。",
+  "homekit.sensitive": "重要"
 }
