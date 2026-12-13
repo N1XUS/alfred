@@ -132,15 +132,23 @@ extension CLAuthorizationStatus {
 final class ZoneMonitor {
     /// Alphanumeric only (CLMonitor asserts otherwise).
     static let name = "AlfredZones"
+    /// Monitor name (tests use their own: one CLMonitor per name and process).
+    let name: String
+
+    init(name: String = ZoneMonitor.name) {
+        precondition(name.allSatisfy { $0.isLetter || $0.isNumber }, "CLMonitor names must be alphanumeric")
+        self.name = name
+    }
     static let limit = 20
     private var monitor: CLMonitor?
     private var events: Task<Void, Never>?
     /// zone id, entered?, event time
     var onEvent: ((String, Bool, Date) -> Void)?
     /// Last state reported per zone (no duplicate enter/exit after relaunch).
+    private var statesKey: String { name == Self.name ? "zoneStates" : "zoneStates.\(name)" }
     private var reported: [String: Bool] {
-        get { (UserDefaults.standard.dictionary(forKey: "zoneStates") as? [String: Bool]) ?? [:] }
-        set { UserDefaults.standard.set(newValue, forKey: "zoneStates") }
+        get { (UserDefaults.standard.dictionary(forKey: statesKey) as? [String: Bool]) ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: statesKey) }
     }
 
     /// Must run early on every launch: iOS relaunches the app for region events and delivers them
@@ -156,7 +164,8 @@ final class ZoneMonitor {
     private func obtain() async -> CLMonitor {
         if let monitor { return monitor }
         if let creating { return await creating.value }
-        let t = Task { await CLMonitor(Self.name) }
+        let name = name
+        let t = Task { await CLMonitor(name) }
         creating = t
         let m = await t.value
         if monitor == nil {

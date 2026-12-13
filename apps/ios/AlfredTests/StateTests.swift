@@ -145,3 +145,19 @@ final class StateTests: XCTestCase {
         XCTAssertEqual(HubWebView.origin(of: URL(string: "http://alfred.local:8123/x")!), "http://alfred.local:8123")
     }
 }
+
+/// CLMonitor asserts (uncaught ObjC exception) on a second instance with the same name or on a
+/// non-alphanumeric name. Concurrent starts must share one monitor.
+final class ZoneMonitorTests: XCTestCase {
+    @MainActor
+    func testConcurrentStartsCreateOneMonitor() async {
+        XCTAssertTrue(ZoneMonitor.name.allSatisfy { $0.isLetter || $0.isNumber }, "CLMonitor names must be alphanumeric")
+        let z = ZoneMonitor(name: "AlfredZonesTest")
+        async let a: Void = z.start()
+        async let b: Void = z.start()
+        async let c: Void = z.set([])
+        _ = await (a, b, c)
+        let n = await z.count
+        XCTAssertEqual(n, 0)
+    }
+}
