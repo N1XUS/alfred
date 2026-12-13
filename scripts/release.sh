@@ -10,6 +10,8 @@
 #   SHA256SUMS                      checksums of the above
 #   release.json, release.json.sig  signed manifest for one-tap in-app updates (version, notes,
 #                                   sha256 + size per archive; Ed25519 signature of its bytes)
+#   alfred-linux-<arch>.tar.gz.sig  detached signature for manual upload in Settings → System
+#                                   (release-sign --upload: signs "alfred-upload-v1 sha256:<hex>")
 # Users install with:
 #   curl -fsSL https://github.com/<repo>/releases/latest/download/install.sh | sudo sh
 #
@@ -121,7 +123,10 @@ if [ "$SIGNED" = 1 ]; then
     printf '\n  }\n}\n'
   } >"$OUT/release.json"
   "$SIGN_TOOL" release-sign --key "$SIGNING_KEY" --expect-public "$ALFRED_RELEASE_PUBKEY" "$OUT/release.json" >"$OUT/release.json.sig"
-  echo "signed release.json with the key in deploy/release-key.pub"
+  for a in $TARGETS; do
+    "$SIGN_TOOL" release-sign --upload --key "$SIGNING_KEY" --expect-public "$ALFRED_RELEASE_PUBKEY" "$OUT/alfred-linux-$a.tar.gz" >"$OUT/alfred-linux-$a.tar.gz.sig"
+  done
+  echo "signed release.json and the archives with the key in deploy/release-key.pub"
 fi
 
 echo

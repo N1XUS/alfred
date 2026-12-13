@@ -1043,5 +1043,8 @@
   "mobile.pair.short_invalid": "此代码无效或已过期。请检查，或在 设置 › 手机 中显示新代码。",
   "mobile.pair.short_wait": "此设备输入错误代码次数过多。请在 {seconds} 秒后重试。",
   "mobile.pair.short_locked": "此中枢上尝试的错误代码过多，所有短代码已被取消。请在 {minutes} 分钟后重试，或扫描二维码。",
-  "backups.error.too_large": "备份过大（最大 {mb} MB）"
+  "backups.error.too_large": "备份过大（最大 {mb} MB）",
+  "update.error.unsigned": "此版本未签名：请将发布归档与其 .sig 文件一起上传（或者，对于你自己的开发版本，允许未签名版本）",
+  "update.error.bad_signature": "签名与此文件不匹配：不是 Alfred 发布版本，或 .sig 文件不对",
+  "update.error.no_key": "此中枢没有用于校验签名的发布密钥：请在 alfred.toml 中设置 [update] public_key"
 }

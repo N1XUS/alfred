@@ -574,6 +574,58 @@ async fn backups_api() {
     assert_eq!(left.len(), 1, "no temp files left: {left:?}");
 }
 
+/// #51: hub build upload / install are the owner's; uploads need a release signature unless the
+/// owner allowed unsigned builds (signature checks themselves: `update::tests`).
+#[tokio::test]
+async fn update_upload_is_owner_only_and_signed() {
+    let t = setup();
+    let upload = |tok: String, body: Vec<u8>, sig: Option<&'static str>| {
+        let mut b = Request::builder().method("POST").uri("/api/system/update").header("authorization", format!("Bearer {tok}"));
+        if let Some(s) = sig {
+            b = b.header("x-alfred-signature", s);
+        }
+        let req = b.body(Body::from(body)).unwrap();
+        let app = t.app.clone();
+        async move {
+            let res = app.oneshot(req).await.unwrap();
+            let st = res.status();
+            (st, serde_json::from_slice::<Value>(&res.into_body().collect().await.unwrap().to_bytes()).unwrap_or(Value::Null))
+        }
+    };
+    let elf = {
+        let mut e = vec![0u8; 256];
+        e[..4].copy_from_slice(b"\x7fELF");
+        e
+    };
+    // An admin who is not the owner: refused everywhere (admin != owner).
+    for (m, p) in [("POST", "/api/system/update/install"), ("PUT", "/api/system/update/config")] {
+        let (st, _) = call(&t, m, p, Some(&t.admin), Some(json!({ "allow_unsigned": true })), None).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{m} {p}");
+    }
+    assert_eq!(upload(t.admin.clone(), elf.clone(), None).await.0, StatusCode::FORBIDDEN);
+    let (st, v) = call(&t, "GET", "/api/system/update", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v["allow_unsigned"], false);
+    let mut owner = t.state.auth.users().into_iter().find(|u| u.username == "admin").unwrap();
+    owner.role = crate::auth::Role::Owner;
+    t.state.auth.save_user(&owner).unwrap();
+    // Owner, unsigned: refused before anything is staged; a junk signature too.
+    let (st, v) = upload(t.admin.clone(), elf.clone(), None).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert_eq!(v["i18n"]["message"], "update.error.unsigned", "{v}");
+    let (st, v) = upload(t.admin.clone(), elf.clone(), Some("AAAA")).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert_ne!(v["i18n"]["message"], "update.error.unsigned", "{v}");
+    assert!(!t.state.hub.config_dir.join("update/alfred").exists());
+    // The owner's developer switch: unsigned builds get past the signature check.
+    let (st, v) = call(&t, "PUT", "/api/system/update/config", Some(&t.admin), Some(json!({ "allow_unsigned": true })), None).await;
+    assert_eq!((st, &v["allow_unsigned"]), (StatusCode::OK, &json!(true)), "{v}");
+    let (_, v) = upload(t.admin.clone(), b"#!/bin/sh\n".to_vec(), None).await;
+    assert_eq!(v["i18n"]["message"], "update.error.not_executable", "{v}");
+    let left: Vec<_> = std::fs::read_dir(t.state.hub.config_dir.join("update")).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
+    assert!(left.is_empty(), "no temp files left: {left:?}");
+}
+
 #[tokio::test]
 async fn repairs_api() {
     let t = setup();

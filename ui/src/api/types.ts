@@ -1205,6 +1205,10 @@ export interface UpdateStatus {
   };
   /** Set by POST system/update/install: the version being installed. */
   installing?: string;
+  /** Owner's developer switch: uploads without a release signature are accepted. */
+  allow_unsigned: boolean;
+  /** A release key is configured, so signed uploads can be checked. */
+  upload_key: boolean;
 }
 
 export interface TlsStatus {

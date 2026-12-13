@@ -1043,5 +1043,8 @@
   "mobile.pair.short_invalid": "הקוד אינו תקף או שתוקפו פג. בדוק אותו, או הצג קוד חדש בהגדרות › טלפונים.",
   "mobile.pair.short_wait": "יותר מדי קודים שגויים מהמכשיר הזה. נסה שוב בעוד {seconds} שניות.",
   "mobile.pair.short_locked": "נוסו יותר מדי קודים שגויים ברכזת הזו, ולכן כל הקודים הקצרים בוטלו. נסה שוב בעוד {minutes} דקות, או סרוק את קוד ה-QR.",
-  "backups.error.too_large": "הגיבוי גדול מדי (עד {mb} MB)"
+  "backups.error.too_large": "הגיבוי גדול מדי (עד {mb} MB)",
+  "update.error.unsigned": "הגרסה הזו לא חתומה: העלו את ארכיון הגרסה יחד עם קובץ ה-.sig שלו (או, לגרסאות פיתוח משלכם, אפשרו גרסאות לא חתומות)",
+  "update.error.bad_signature": "החתימה לא תואמת לקובץ הזה: זו לא גרסת Alfred, או שקובץ ה-.sig שגוי",
+  "update.error.no_key": "לרכזת הזו אין מפתח גרסאות לבדיקת חתימות: הגדירו [update] public_key בקובץ alfred.toml"
 }

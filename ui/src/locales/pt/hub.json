@@ -1043,5 +1043,8 @@
   "mobile.pair.short_invalid": "Este código não é válido ou expirou. Verifique-o ou mostre um código novo em Definições › Telemóveis.",
   "mobile.pair.short_wait": "Demasiados códigos errados a partir deste dispositivo. Tente novamente dentro de {seconds} segundos.",
   "mobile.pair.short_locked": "Foram tentados demasiados códigos errados neste hub, por isso todos os códigos curtos foram cancelados. Tente novamente dentro de {minutes} minutos ou leia o código QR.",
-  "backups.error.too_large": "o backup é grande demais (máx. {mb} MB)"
+  "backups.error.too_large": "o backup é grande demais (máx. {mb} MB)",
+  "update.error.unsigned": "esta compilação não está assinada: envie o arquivo da versão junto com o arquivo .sig (ou, para as suas próprias compilações de desenvolvimento, permita compilações não assinadas)",
+  "update.error.bad_signature": "a assinatura não corresponde a este arquivo: não é uma versão do Alfred ou o arquivo .sig está errado",
+  "update.error.no_key": "este hub não tem chave de versão para verificar assinaturas: defina [update] public_key no alfred.toml"
 }

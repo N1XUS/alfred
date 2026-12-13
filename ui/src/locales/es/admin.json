@@ -881,5 +881,11 @@
   "remote.cf.privacy": "Cloudflare descifra el tráfico en su red y podría leerlo. Los inicios de sesión y los tokens siguen pasando por las comprobaciones de Alfred; los informes de ubicación del móvil irán cifrados de extremo a extremo.",
   "remote.cf.docs": "Guía de configuración y ajustes recomendados de Cloudflare",
   "remote.cf.pair_via": "Vía Cloudflare: funciona en cualquier lugar",
-  "backups.owner_only": "Solo el propietario puede cambiar estos ajustes, descargar, subir o restaurar una copia: un archivo contiene la contraseña de todas las cuentas."
+  "backups.owner_only": "Solo el propietario puede cambiar estos ajustes, descargar, subir o restaurar una copia: un archivo contiene la contraseña de todas las cuentas.",
+  "update.pick_files": "Elige una compilación (el archivo de la versión) y su archivo .sig.",
+  "update.upload_hint": "Selecciona ambos archivos de la versión: alfred-linux-….tar.gz y su .sig.",
+  "update.allow_unsigned": "Permitir compilaciones sin firmar (desarrolladores)",
+  "update.allow_unsigned_hint": "Se aceptan compilaciones sin la firma de versiones de Alfred, así que cualquiera que haya iniciado sesión como tú podría ejecutar cualquier programa en el hub. Desactívalo cuando termines de probar.",
+  "update.owner_only": "Solo el propietario puede instalar o subir compilaciones del hub.",
+  "update.setting_failed": "No se pudo cambiar el ajuste"
 }

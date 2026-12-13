@@ -1043,5 +1043,8 @@
   "mobile.pair.short_invalid": "Questo codice non è valido o è scaduto. Controllalo o mostra un nuovo codice in Impostazioni › Telefoni.",
   "mobile.pair.short_wait": "Troppi codici errati da questo dispositivo. Riprova tra {seconds} secondi.",
   "mobile.pair.short_locked": "Su questo hub sono stati provati troppi codici errati, quindi tutti i codici brevi sono stati annullati. Riprova tra {minutes} minuti o scansiona il codice QR.",
-  "backups.error.too_large": "il backup è troppo grande (max {mb} MB)"
+  "backups.error.too_large": "il backup è troppo grande (max {mb} MB)",
+  "update.error.unsigned": "questa build non è firmata: carica l'archivio della release insieme al suo file .sig (oppure, per le tue build di sviluppo, consenti le build non firmate)",
+  "update.error.bad_signature": "la firma non corrisponde a questo file: non è una release di Alfred o il file .sig è sbagliato",
+  "update.error.no_key": "questo hub non ha una chiave di release per verificare le firme: imposta [update] public_key in alfred.toml"
 }

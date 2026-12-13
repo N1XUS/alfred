@@ -881,5 +881,11 @@
   "remote.cf.privacy": "A Cloudflare desencripta o tráfego nos seus servidores e poderia lê-lo. Inícios de sessão e tokens continuam a passar pelas verificações do Alfred; os relatórios de localização do telemóvel serão encriptados ponto a ponto.",
   "remote.cf.docs": "Guia de configuração e definições recomendadas da Cloudflare",
   "remote.cf.pair_via": "Via Cloudflare: funciona em qualquer lugar",
-  "backups.owner_only": "Só o proprietário pode alterar estas definições, transferir, carregar ou restaurar uma cópia: um arquivo contém a palavra-passe de todas as contas."
+  "backups.owner_only": "Só o proprietário pode alterar estas definições, transferir, carregar ou restaurar uma cópia: um arquivo contém a palavra-passe de todas as contas.",
+  "update.pick_files": "Escolha uma versão (o arquivo da versão) e o respetivo arquivo .sig.",
+  "update.upload_hint": "Selecione os dois arquivos da versão: alfred-linux-….tar.gz e o respetivo .sig.",
+  "update.allow_unsigned": "Permitir versões não assinadas (programadores)",
+  "update.allow_unsigned_hint": "São aceites versões sem a assinatura de versões do Alfred, por isso qualquer pessoa com sessão iniciada como você poderia executar qualquer programa no hub. Desative quando terminar os testes.",
+  "update.owner_only": "Só o proprietário pode instalar ou carregar versões do hub.",
+  "update.setting_failed": "Não foi possível alterar a definição"
 }

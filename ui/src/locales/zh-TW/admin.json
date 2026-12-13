@@ -881,5 +881,11 @@
   "remote.cf.privacy": "Cloudflare 會在其邊緣伺服器解密流量，並可能讀取。登入和權杖仍需通過 Alfred 自己的檢查；手機位置回報將採端對端加密。",
   "remote.cf.docs": "設定指南和建議的 Cloudflare 設定",
   "remote.cf.pair_via": "透過 Cloudflare：隨處可用",
-  "backups.owner_only": "只有擁有者可以變更這些設定、下載、上傳或還原備份：備份檔包含所有帳戶的密碼。"
+  "backups.owner_only": "只有擁有者可以變更這些設定、下載、上傳或還原備份：備份檔包含所有帳戶的密碼。",
+  "update.pick_files": "請選擇一個建置（發行封存檔）及其 .sig 檔案。",
+  "update.upload_hint": "從發行版本中同時選擇兩個檔案：alfred-linux-….tar.gz 及其 .sig。",
+  "update.allow_unsigned": "允許未簽署的建置（開發者）",
+  "update.allow_unsigned_hint": "將接受沒有 Alfred 發行簽章的建置，因此任何以你的身分登入的人都能在中樞上執行任意程式。測試完成後請關閉。",
+  "update.owner_only": "只有擁有者可以安裝或上傳中樞建置。",
+  "update.setting_failed": "無法變更此設定"
 }

@@ -1043,5 +1043,8 @@
   "mobile.pair.short_invalid": "此代碼無效或已過期。請檢查，或在 設定 › 手機 中顯示新代碼。",
   "mobile.pair.short_wait": "此裝置輸入錯誤代碼次數過多。請在 {seconds} 秒後重試。",
   "mobile.pair.short_locked": "此中樞上嘗試的錯誤代碼過多，所有短代碼已被取消。請在 {minutes} 分鐘後重試，或掃描 QR 碼。",
-  "backups.error.too_large": "備份過大（最大 {mb} MB）"
+  "backups.error.too_large": "備份過大（最大 {mb} MB）",
+  "update.error.unsigned": "此版本未簽署：請將發行封存檔與其 .sig 檔案一起上傳（或者，對於你自己的開發版本，允許未簽署版本）",
+  "update.error.bad_signature": "簽章與此檔案不符：不是 Alfred 發行版本，或 .sig 檔案不對",
+  "update.error.no_key": "此中樞沒有用於驗證簽章的發行金鑰：請在 alfred.toml 中設定 [update] public_key"
 }

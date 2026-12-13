@@ -447,15 +447,22 @@ export const api = {
   updateStatus: () => request<UpdateStatus>("system/update"),
   /** Check the signed release feed now. */
   checkUpdate: () => request<UpdateStatus>("system/update/check", { method: "POST" }),
-  /** Download, verify and stage the newest signed release. */
+  /** Download, verify and stage the newest signed release (owner). */
   installUpdate: () => request<UpdateStatus>("system/update/install", { method: "POST" }),
-  /** Stage a new hub binary for the root update helper (raw body). */
-  uploadUpdate: async (file: Blob): Promise<UpdateStatus> => {
+  /** Owner: accept uploaded builds without a release signature (developers). */
+  updateConfig: (body: { allow_unsigned: boolean }) => request<UpdateStatus>("system/update/config", { method: "PUT", body }),
+  /** Owner: stage a release archive (or bare binary) for the root update helper (raw body); `signature` = its `.sig` file. */
+  uploadUpdate: async (file: Blob, signature?: string): Promise<UpdateStatus> => {
     let res: Response;
     try {
       res = await fetch(apiUrl("system/update"), {
         method: "POST",
-        headers: { Accept: "application/json", "Content-Type": "application/octet-stream", ...authHeaders() },
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/octet-stream",
+          ...(signature ? { "X-Alfred-Signature": signature.trim() } : {}),
+          ...authHeaders(),
+        },
         body: file,
       });
     } catch {

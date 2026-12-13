@@ -1043,5 +1043,8 @@
   "mobile.pair.short_invalid": "このコードは無効か期限切れです。確認するか、設定 › スマートフォン で新しいコードを表示してください。",
   "mobile.pair.short_wait": "このデバイスからの誤ったコードが多すぎます。{seconds} 秒後にもう一度お試しください。",
   "mobile.pair.short_locked": "このハブで誤ったコードが多数試されたため、すべての短いコードを取り消しました。{minutes} 分後にもう一度お試しいただくか、QR コードをスキャンしてください。",
-  "backups.error.too_large": "バックアップが大きすぎます（最大 {mb} MB）"
+  "backups.error.too_large": "バックアップが大きすぎます（最大 {mb} MB）",
+  "update.error.unsigned": "このビルドは署名されていません。リリースアーカイブを .sig ファイルと一緒にアップロードしてください（自分の開発ビルドの場合は、署名なしビルドを許可してください）",
+  "update.error.bad_signature": "署名がこのファイルと一致しません。Alfred のリリースではないか、.sig ファイルが違います",
+  "update.error.no_key": "このハブには署名を確認するリリースキーがありません。alfred.toml で [update] public_key を設定してください"
 }

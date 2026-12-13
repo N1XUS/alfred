@@ -43,6 +43,13 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Uploads (backup ≤1 GiB, hub build ≤64 MiB) streamed to a temp file chunk by chunk (`api/upload.rs`, size cap → 413, SHA-256 on the way), never held in RAM; temp removed on error (#52)
 - Restore unpacks regular files / folders only (no symlinks, hard links, devices); absolute / `..` paths refused
 
+## Hub updates (README: Raspberry Pi)
+- Upload (`POST /api/system/update`) and online install: owner only; status / check: admins (#51)
+- Uploaded build must carry a detached Ed25519 signature (`X-Alfred-Signature`, `alfred-linux-<arch>.tar.gz.sig` from `scripts/release.sh`) over `alfred-upload-v1 sha256:<hex>` of the file, checked against the release key (baked in / `[update] public_key`); domain tag → a `release.json` signature never passes; hashed while streaming
+- No downgrade check for manual uploads (owner may roll back on purpose); online install still needs a higher version
+- Owner-only developer switch `allow_unsigned` (`PUT /api/system/update/config`, default off, logged) accepts unsigned builds; UI warns while on
+- Open: plugin installs (admin) still run arbitrary code → admin ≈ owner remains via plugins / tunnel `binary_path`
+
 ## Templates
 - User-supplied (`/api/template`, WS, AI): source ≤32 KiB, ≤2 concurrent renders (slot held until a timed-out render really ends), 5 s timeout, fuel + 256 KiB output cap
 - Rendered as the caller: hidden entities = missing; location privacy applied (admins too); automations render as the hub
@@ -64,7 +71,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 ## Cloudflare tunnel (docs/cloudflare-tunnel.md)
 - Every request with `CF-Connecting-IP` is remote (`via_relay`): onboarding code, `local_only`, trusted networks, guest links, step-up
 - Token write-only (env, never argv; scrubbed from logs); `GET /api/remote/cloudflare` for non-admins: summary only
-- `binary_path` (admin) runs any executable: same trust as plugin / update installs (#51)
+- `binary_path` (admin) runs any executable: same trust as plugin installs (open, see #51)
 
 ## Address search
 - Off by default; admin only (REST + AI); query 3–200 chars, cache 100 × 24 h, 1 req/s with ≤2 s queue, 8 s timeout, 512 KiB body, no redirects; sends only the text + language
@@ -76,5 +83,5 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 
 ## Open items (GitHub, label `bug`)
 - P1: #44 scripts / scenes / automations vs sensitive grants + step-up · #45 template memory DoS
-- P2: #46 webhooks · #47 plugin JSON-RPC scope · #48 HomeKit default exposure · #49 SSRF in admin-configured fetchers (also tunnel self-test, geocoding URL) · #51 admin → owner via unsigned update upload (also tunnel `binary_path`) · #53 members' critical pushes to every phone · #54 `CF-Connecting-IP` from any loopback peer
+- P2: #46 webhooks · #47 plugin JSON-RPC scope · #48 HomeKit default exposure · #49 SSRF in admin-configured fetchers (also tunnel self-test, geocoding URL) · tunnel `binary_path` (admin runs any executable, see #51) · #53 members' critical pushes to every phone · #54 `CF-Connecting-IP` from any loopback peer
 - #6: move the legacy tables in `auth/perm.rs` into registrations

@@ -1043,5 +1043,8 @@
   "mobile.pair.short_invalid": "Acest cod nu este valid sau a expirat. Verifică-l sau afișează un cod nou în Setări › Telefoane.",
   "mobile.pair.short_wait": "Prea multe coduri greșite de pe acest dispozitiv. Încearcă din nou peste {seconds} secunde.",
   "mobile.pair.short_locked": "Pe acest hub s-au încercat prea multe coduri greșite, așa că toate codurile scurte au fost anulate. Încearcă din nou peste {minutes} minute sau scanează codul QR.",
-  "backups.error.too_large": "backupul este prea mare (maximum {mb} MB)"
+  "backups.error.too_large": "backupul este prea mare (maximum {mb} MB)",
+  "update.error.unsigned": "această versiune nu este semnată: încarcă arhiva versiunii împreună cu fișierul .sig (sau, pentru propriile versiuni de dezvoltare, permite versiuni nesemnate)",
+  "update.error.bad_signature": "semnătura nu se potrivește cu acest fișier: nu este o versiune Alfred sau fișierul .sig este greșit",
+  "update.error.no_key": "acest hub nu are o cheie de versiuni pentru verificarea semnăturilor: setează [update] public_key în alfred.toml"
 }

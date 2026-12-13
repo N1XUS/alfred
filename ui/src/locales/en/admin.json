@@ -881,5 +881,11 @@
   "remote.cf.privacy": "Cloudflare decrypts traffic at its edge and could read it. Sign-ins and tokens still go through Alfred's own checks; phone location reports will be end-to-end encrypted.",
   "remote.cf.docs": "Setup guide and recommended Cloudflare settings",
   "remote.cf.pair_via": "Via Cloudflare: works anywhere",
-  "backups.owner_only": "Only the owner can change these settings, download, upload or restore a backup: an archive holds every account's password."
+  "backups.owner_only": "Only the owner can change these settings, download, upload or restore a backup: an archive holds every account's password.",
+  "update.pick_files": "Pick one build (the release archive) and its .sig file.",
+  "update.upload_hint": "Select both files from the release: alfred-linux-….tar.gz and its .sig.",
+  "update.allow_unsigned": "Allow unsigned builds (developers)",
+  "update.allow_unsigned_hint": "Builds without the Alfred release signature are accepted, so anyone signed in as you could run any program on the hub. Turn this off when you are done testing.",
+  "update.owner_only": "Only the owner can install or upload hub builds.",
+  "update.setting_failed": "Could not change the setting"
 }

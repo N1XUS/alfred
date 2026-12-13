@@ -112,6 +112,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/system/logs", get(system_logs))
         .route("/api/system/update/check", post(update_check))
         .route("/api/system/update/install", post(update_install))
+        .route("/api/system/update/config", put(update_config))
         .route("/api/system/update", get(update_status).post(update_upload))
         .route("/api/backup", get(backup))
         .route("/api/import/homeassistant", post(import_ha))
@@ -1650,37 +1651,65 @@ async fn restart(State(s): State<AppState>, _a: Admin) -> Json<Value> {
     Json(json!({}))
 }
 
-async fn update_status(State(s): State<AppState>, _a: Admin) -> Json<Value> {
-    Json(crate::update::status(&s.hub.config_dir))
+/// Update status plus the owner's upload settings.
+fn update_status_json(s: &AppState) -> Value {
+    let mut v = crate::update::status(&s.hub.config_dir);
+    v["allow_unsigned"] = json!(crate::update::allow_unsigned(&s.hub.storage));
+    v["upload_key"] = json!(crate::update::settings().public_key.is_some());
+    v
 }
 
-/// Raw body = the new `alfred` binary, streamed to disk (never whole in RAM, #52). Staged for the
-/// root update helper, which restarts the hub.
-async fn update_upload(State(s): State<AppState>, _a: Admin, body: axum::body::Body) -> Result<Json<Value>, super::MsgApiError> {
+async fn update_status(State(s): State<AppState>, _a: Admin) -> Json<Value> {
+    Json(update_status_json(&s))
+}
+
+/// Owner only (#51): raw body = a release archive `alfred-linux-<arch>.tar.gz` (or a bare `alfred`
+/// binary) with its detached signature (`<file>.sig`) in `X-Alfred-Signature`, checked against the
+/// release key; unsigned only when the owner allowed unsigned builds. Streamed to disk (never whole
+/// in RAM, #52), then staged for the root update helper, which restarts the hub.
+async fn update_upload(State(s): State<AppState>, Owner(o): Owner, headers: axum::http::HeaderMap, body: axum::body::Body) -> Result<Json<Value>, super::MsgApiError> {
     let max = crate::update::MAX_BYTES as u64;
     let too_large = crate::i18n::Msg::new("update.error.too_large").p("mb", max / 1024 / 1024);
     let up = super::upload::to_file(body, &crate::update::upload_temp(&s.hub.config_dir), max, too_large).await?;
+    let sig = headers.get(crate::update::SIG_HEADER).and_then(|v| v.to_str().ok());
+    let signed = crate::update::verify_upload(crate::update::settings().public_key.as_deref(), &up.sha256, sig, crate::update::allow_unsigned(&s.hub.storage))
+        .map_err(|e| super::MsgApiError(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+    if !signed {
+        tracing::warn!("update: {} uploaded an UNSIGNED build (sha256 {}): unsigned builds are allowed", o.username, up.sha256);
+    }
     let dir = s.hub.config_dir.clone();
     let tmp = up.path.clone();
-    tokio::task::spawn_blocking(move || crate::update::stage_file(&dir, &tmp))
+    tokio::task::spawn_blocking(move || crate::update::stage_upload(&dir, &tmp))
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| super::MsgApiError(StatusCode::UNPROCESSABLE_ENTITY, e))?;
-    Ok(Json(crate::update::status(&s.hub.config_dir)))
+    Ok(Json(update_status_json(&s)))
 }
 
 /// Check the signed release feed now.
 async fn update_check(State(s): State<AppState>, _a: Admin) -> Json<Value> {
     crate::update::check().await;
-    Json(crate::update::status(&s.hub.config_dir))
+    Json(update_status_json(&s))
 }
 
-/// Download, verify and stage the newest signed release.
-async fn update_install(State(s): State<AppState>, _a: Admin) -> Result<Json<Value>, super::MsgApiError> {
+/// Download, verify and stage the newest signed release (owner only, #51).
+async fn update_install(State(s): State<AppState>, _o: Owner) -> Result<Json<Value>, super::MsgApiError> {
     let v = crate::update::install(&s.hub.config_dir).await.map_err(|e| super::MsgApiError(StatusCode::UNPROCESSABLE_ENTITY, e))?;
-    let mut st = crate::update::status(&s.hub.config_dir);
+    let mut st = update_status_json(&s);
     st["installing"] = json!(v);
     Ok(Json(st))
+}
+
+#[derive(Deserialize)]
+struct UpdateConfig {
+    allow_unsigned: bool,
+}
+
+/// Owner's developer switch: accept uploaded builds without a release signature.
+async fn update_config(State(s): State<AppState>, Owner(o): Owner, Json(r): Json<UpdateConfig>) -> ApiResult<Json<Value>> {
+    crate::update::set_allow_unsigned(&s.hub.storage, r.allow_unsigned)?;
+    tracing::warn!("update: {} {} unsigned build uploads", o.username, if r.allow_unsigned { "allowed" } else { "disallowed" });
+    Ok(Json(update_status_json(&s)))
 }
 
 #[derive(Deserialize)]

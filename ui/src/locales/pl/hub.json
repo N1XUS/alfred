@@ -1043,5 +1043,8 @@
   "mobile.pair.short_invalid": "Ten kod jest nieprawidłowy lub wygasł. Sprawdź go albo pokaż nowy kod w Ustawienia › Telefony.",
   "mobile.pair.short_wait": "Zbyt wiele błędnych kodów z tego urządzenia. Spróbuj ponownie za {seconds} s.",
   "mobile.pair.short_locked": "Na tym hubie wpisano zbyt wiele błędnych kodów, więc wszystkie krótkie kody zostały anulowane. Spróbuj ponownie za {minutes} min albo zeskanuj kod QR.",
-  "backups.error.too_large": "kopia zapasowa jest za duża (maks. {mb} MB)"
+  "backups.error.too_large": "kopia zapasowa jest za duża (maks. {mb} MB)",
+  "update.error.unsigned": "ta kompilacja nie jest podpisana: prześlij archiwum wydania razem z plikiem .sig (lub, dla własnych kompilacji deweloperskich, zezwól na niepodpisane kompilacje)",
+  "update.error.bad_signature": "podpis nie pasuje do tego pliku: to nie jest wydanie Alfreda lub to niewłaściwy plik .sig",
+  "update.error.no_key": "ten hub nie ma klucza wydań do sprawdzania podpisów: ustaw [update] public_key w alfred.toml"
 }

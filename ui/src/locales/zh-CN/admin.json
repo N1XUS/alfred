@@ -881,5 +881,11 @@
   "remote.cf.privacy": "Cloudflare 会在其边缘服务器上解密流量，并可能读取。登录和令牌仍需通过 Alfred 自己的检查；手机位置报告将采用端到端加密。",
   "remote.cf.docs": "设置指南和推荐的 Cloudflare 设置",
   "remote.cf.pair_via": "通过 Cloudflare：随处可用",
-  "backups.owner_only": "只有所有者可以更改这些设置、下载、上传或恢复备份：备份文件包含所有账户的密码。"
+  "backups.owner_only": "只有所有者可以更改这些设置、下载、上传或恢复备份：备份文件包含所有账户的密码。",
+  "update.pick_files": "请选择一个构建（发布归档）及其 .sig 文件。",
+  "update.upload_hint": "从发布中同时选择两个文件：alfred-linux-….tar.gz 及其 .sig。",
+  "update.allow_unsigned": "允许未签名的构建（开发者）",
+  "update.allow_unsigned_hint": "将接受没有 Alfred 发布签名的构建，因此任何以你的身份登录的人都可以在中枢上运行任意程序。测试完成后请关闭。",
+  "update.owner_only": "只有所有者可以安装或上传中枢构建。",
+  "update.setting_failed": "无法更改此设置"
 }

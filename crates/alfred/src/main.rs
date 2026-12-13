@@ -70,6 +70,9 @@ enum Cmd {
         /// Fail unless the key's public half is this one (the key builds were made with).
         #[arg(long)]
         expect_public: Option<String>,
+        /// Sign a build archive for manual upload in Settings → System (the `<file>.sig` next to it).
+        #[arg(long)]
+        upload: bool,
         file: PathBuf,
     },
     /// Voice tools (talk to a running hub's API).
@@ -132,7 +135,7 @@ fn main() -> Result<()> {
     }
     match &cli.cmd {
         Some(Cmd::ReleaseKeygen { out }) => return release_keygen(out),
-        Some(Cmd::ReleaseSign { key, expect_public, file }) => return release_sign(key, expect_public.as_deref(), file),
+        Some(Cmd::ReleaseSign { key, expect_public, upload, file }) => return release_sign(key, expect_public.as_deref(), *upload, file),
         _ => {}
     }
     std::fs::create_dir_all(&cli.config).with_context(|| format!("creating {}", cli.config.display()))?;
@@ -257,13 +260,13 @@ fn release_keygen(out: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
-fn release_sign(key: &std::path::Path, expect_public: Option<&str>, file: &std::path::Path) -> Result<()> {
+fn release_sign(key: &std::path::Path, expect_public: Option<&str>, upload: bool, file: &std::path::Path) -> Result<()> {
     let secret = std::fs::read_to_string(key).with_context(|| format!("reading {}", key.display()))?;
     if let Some(p) = expect_public {
         anyhow::ensure!(alfred::update::public_of(&secret)?.trim() == p.trim(), "{} is not the key whose public half is baked into the builds", key.display());
     }
     let data = std::fs::read(file).with_context(|| format!("reading {}", file.display()))?;
-    println!("{}", alfred::update::sign(&secret, &data)?);
+    println!("{}", if upload { alfred::update::sign_upload(&secret, &data)? } else { alfred::update::sign(&secret, &data)? });
     Ok(())
 }
 
