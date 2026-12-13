@@ -265,15 +265,15 @@ async fn mfa_enable(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Json
     Ok(Json(json!({ "recovery_codes": codes })))
 }
 
-async fn mfa_recovery_codes(State(s): State<AppState>, u: CurrentUser, Json(r): Json<MfaCodeReq>) -> ApiResult<Json<Value>> {
-    let codes = s.auth.mfa_recovery_codes(&u.0.id, &r.code)?;
+async fn mfa_recovery_codes(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Json(r): Json<MfaCodeReq>) -> ApiResult<Json<Value>> {
+    let codes = s.auth.mfa_recovery_codes(&u.0.id, &r.code, &req.ip)?;
     Ok(Json(json!({ "recovery_codes": codes })))
 }
 
 async fn mfa_disable(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Json(r): Json<PasswordReq>) -> ApiResult<Json<Value>> {
     let auth = s.auth.clone();
-    let id = u.0.id.clone();
-    let res = tokio::task::spawn_blocking(move || auth.mfa_disable(&id, &r.password)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let (id, ip) = (u.0.id.clone(), req.ip.clone());
+    let res = tokio::task::spawn_blocking(move || auth.mfa_disable(&id, &r.password, &ip)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let entry = req.entry(kind::MFA_CHANGE, if res.is_ok() { Outcome::Ok } else { Outcome::Failed }).user(&u.0).target(u.0.display_name()).action("two-factor off");
     s.auth.audit.record(if res.is_err() { entry.reason("wrong password") } else { entry });
     res?;
@@ -407,12 +407,39 @@ struct PasswordReq {
     password: String,
 }
 
-async fn change_password(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Json(r): Json<PasswordReq>) -> ApiResult<Json<Value>> {
+#[derive(Deserialize)]
+struct ChangePasswordReq {
+    password: String,
+    /// The current password: a stolen session alone must not take the account over.
+    #[serde(default)]
+    current_password: String,
+}
+
+async fn change_password(State(s): State<AppState>, u: CurrentUser, req: ReqCtx, Json(r): Json<ChangePasswordReq>) -> ApiResult<Json<Value>> {
+    // Guest accounts (and guest-link sessions) never get a password of their own: a
+    // password sign-in would escape the link's limits and outlive its revocation.
+    let link = req.token.as_deref().and_then(|t| s.auth.token_info(t)).is_some_and(|i| i.link.is_some());
+    if u.0.role == crate::auth::Role::Guest || link {
+        return Err(ApiError(StatusCode::FORBIDDEN, "guests cannot set a password".into()));
+    }
     // Revokes every other session and long-lived token; the caller stays logged in.
     let keep = req.token.clone();
     let auth = s.auth.clone();
-    let id = u.0.id.clone();
-    tokio::task::spawn_blocking(move || auth.set_password_keep(&id, &r.password, keep.as_deref())).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    let (id, ip) = (u.0.id.clone(), req.ip.clone());
+    let res = tokio::task::spawn_blocking(move || {
+        auth.verify_own_password(&id, &r.current_password, &ip)?;
+        auth.set_password_keep(&id, &r.password, keep.as_deref())
+    })
+    .await
+    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if let Err(e) = res {
+        let msg = e.to_string();
+        if msg.contains("wrong password") || msg.contains("too many") {
+            s.auth.audit.record(req.entry(kind::PASSWORD_CHANGE, Outcome::Failed).user(&u.0).target(u.0.display_name()).action("own password").reason(if msg.contains("too many") { "too many attempts" } else { "wrong current password" }));
+            return Err(ApiError(if msg.contains("too many") { StatusCode::TOO_MANY_REQUESTS } else { StatusCode::FORBIDDEN }, msg));
+        }
+        return Err(e.into());
+    }
     s.auth.audit.record(req.entry(kind::PASSWORD_CHANGE, Outcome::Ok).user(&u.0).target(u.0.display_name()).action("own password; other sessions ended"));
     Ok(Json(json!({})))
 }

@@ -123,7 +123,11 @@ fn create_token_inner(st: &AppState, u: &crate::auth::User, b: NewToken) -> ApiR
 }
 
 async fn delete_token(State(st): State<AppState>, CurrentUser(u): CurrentUser, req: ReqCtx, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    let ok = if u.role.is_admin() { st.auth.revoke_id(&id)? } else { st.auth.revoke(&u.id, &id)? };
+    // Admins revoke tokens of users they manage (not the owner's, nor other admins'
+    // unless they are the owner); everyone else only their own.
+    let holder = st.auth.all_tokens().into_iter().find(|t| t.id == id).map(|t| t.user_id);
+    let manages = holder.as_deref().is_some_and(|h| h != u.id && u.role.is_admin() && st.auth.check_manage(&u, h).is_ok());
+    let ok = if manages { st.auth.revoke_id(&id)? } else { st.auth.revoke(&u.id, &id)? };
     if !ok {
         return Err(crate::api::not_found("token"));
     }

@@ -1130,6 +1130,8 @@ mod i18n;
 mod themes;
 /// Zones API, home radius and map tile settings.
 mod zones;
+/// Security / permission revision: regressions for each finding.
+mod hardening;
 
 #[tokio::test]
 async fn statistics_period_param() {

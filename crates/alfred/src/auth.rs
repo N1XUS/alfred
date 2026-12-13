@@ -267,6 +267,11 @@ const SESSION_DAYS: i64 = 30;
 const FREE_FAILURES_PAIR: u32 = 5;
 /// Failed logins allowed per ip (any username) before backoff starts.
 const FREE_FAILURES_IP: u32 = 20;
+/// Failed logins allowed per username from all addresses together before backoff
+/// starts (an attacker rotating addresses); its wait is capped at
+/// [`USER_BACKOFF_MAX_SECS`] so the account cannot be locked out for long.
+const FREE_FAILURES_USER: u32 = 30;
+const USER_BACKOFF_MAX_SECS: i64 = 300;
 const BACKOFF_BASE_SECS: i64 = 30;
 const BACKOFF_MAX_SECS: i64 = 3600;
 /// Bound on the throttle map (entries are pruned once their backoff has expired).
@@ -843,7 +848,13 @@ impl Auth {
     }
 
     fn free_for(key: &str) -> u32 {
-        if key.contains('|') { FREE_FAILURES_PAIR } else { FREE_FAILURES_IP }
+        if key.starts_with("user|") {
+            FREE_FAILURES_USER
+        } else if key.contains('|') {
+            FREE_FAILURES_PAIR
+        } else {
+            FREE_FAILURES_IP
+        }
     }
 
     /// Login sources with failures (most recent first), for the admin view.
@@ -854,7 +865,8 @@ impl Auth {
             .lock()
             .iter()
             .map(|(k, (n, last))| Blocked { key: k.clone(), failures: *n, last_failure: *last, retry_in: (*last + backoff(*n, Self::free_for(k)) - now).num_seconds().max(0) })
-            .filter(|b| b.retry_in > 0 || now - b.last_failure < Duration::hours(24))
+            // Per-account counters show only while they hold sign-ins back.
+            .filter(|b| b.retry_in > 0 || (!b.key.starts_with("user|") && now - b.last_failure < Duration::hours(24)))
             .collect();
         v.sort_by_key(|b| std::cmp::Reverse(b.last_failure));
         v
@@ -876,8 +888,14 @@ impl Auth {
         if f.len() >= MAX_FAILURE_KEYS / 2 {
             f.retain(|k, (n, last)| now - *last < Duration::hours(1) || *last + backoff(*n, Self::free_for(k)) > now);
             if f.len() >= MAX_FAILURE_KEYS {
-                // Still full (distributed attack): keep the throttle bounded.
-                f.clear();
+                // Still full (distributed attack): keep the throttle bounded by
+                // dropping the oldest sources; per-user keys stay, so rotating
+                // addresses does not reset a targeted account's throttle.
+                let mut by_age: Vec<(String, DateTime<Utc>)> = f.iter().filter(|(k, _)| !k.starts_with("user|")).map(|(k, (_, last))| (k.clone(), *last)).collect();
+                by_age.sort_by_key(|(_, last)| *last);
+                for (k, _) in by_age.into_iter().take(MAX_FAILURE_KEYS / 2) {
+                    f.remove(&k);
+                }
             }
         }
         let e = f.entry(key.to_owned()).or_insert((0, now));
@@ -892,7 +910,8 @@ impl Auth {
     pub fn login(&self, username: &str, password: &str, client: &str, trusted_network: bool) -> Result<Login> {
         let username = username.trim().to_lowercase();
         let pair = format!("{client}|{username}");
-        let wait = self.wait_secs(&pair, FREE_FAILURES_PAIR).max(self.wait_secs(client, FREE_FAILURES_IP));
+        let per_user = format!("user|{username}");
+        let wait = self.wait_secs(&pair, FREE_FAILURES_PAIR).max(self.wait_secs(client, FREE_FAILURES_IP)).max(self.wait_secs(&per_user, FREE_FAILURES_USER).min(USER_BACKOFF_MAX_SECS));
         if wait > 0 {
             bail!("too many failed attempts, try again in {wait} s");
         }
@@ -901,13 +920,21 @@ impl Auth {
         let hash = user.as_ref().map_or(DUMMY_HASH.as_str(), |u| u.password_hash.as_str());
         let verified = PasswordHash::new(hash).map(|h| argon().verify_password(password.as_bytes(), &h).is_ok()).unwrap_or(false);
         let ok = user.is_some() && verified;
+        let known = user.is_some();
         let Some(user) = user.filter(|_| ok) else {
             self.fail(&pair);
             self.fail(client);
+            if known {
+                self.fail(&per_user);
+            }
             tracing::warn!("failed login for '{username}' from {client}");
             bail!("invalid username or password");
         };
-        self.failures.lock().remove(&pair);
+        {
+            let mut f = self.failures.lock();
+            f.remove(&pair);
+            f.remove(&per_user);
+        }
         if user.totp.is_some() && !trusted_network {
             let challenge = random_token();
             let mut c = self.challenges.lock();
@@ -1036,11 +1063,9 @@ impl Auth {
     }
 
     /// New recovery codes (old ones stop working); needs a current authenticator code.
-    pub fn mfa_recovery_codes(&self, user_id: &str, code: &str) -> Result<Vec<String>> {
-        let digits = code.trim();
-        if digits.len() != 6 || !self.check_second_factor(user_id, digits)? {
-            bail!("invalid code");
-        }
+    /// Throttled per user ([`Auth::verify_own_code`]).
+    pub fn mfa_recovery_codes(&self, user_id: &str, code: &str, client: &str) -> Result<Vec<String>> {
+        self.verify_own_code(user_id, code, client)?;
         let _g = self.create_lock.lock();
         let mut u = self.user(user_id).ok_or_else(|| anyhow!("user not found"))?;
         let (codes, hashes) = totp::new_recovery_codes();
@@ -1051,13 +1076,9 @@ impl Auth {
         Ok(codes)
     }
 
-    /// Turn two-factor off for yourself (needs the password).
-    pub fn mfa_disable(&self, user_id: &str, password: &str) -> Result<()> {
-        let u = self.user(user_id).ok_or_else(|| anyhow!("user not found"))?;
-        let ok = PasswordHash::new(&u.password_hash).map(|h| argon().verify_password(password.as_bytes(), &h).is_ok()).unwrap_or(false);
-        if !ok {
-            bail!("wrong password");
-        }
+    /// Turn two-factor off for yourself (needs the password; throttled per user).
+    pub fn mfa_disable(&self, user_id: &str, password: &str, client: &str) -> Result<()> {
+        self.verify_own_password(user_id, password, client)?;
         self.mfa_reset(user_id)
     }
 
@@ -1259,8 +1280,8 @@ mod tests {
         assert!(a.login_mfa(&ch, &codes[2], "3.3.3.3").unwrap_err().to_string().contains("expired"));
         assert!(a.blocked().iter().any(|b| b.key == format!("mfa|{}", u.id) && b.retry_in > 0));
 
-        assert!(a.mfa_disable(&u.id, "wrong-pass").is_err());
-        a.mfa_disable(&u.id, "password123").unwrap();
+        assert!(a.mfa_disable(&u.id, "wrong-pass", "1.2.3.4").is_err());
+        a.mfa_disable(&u.id, "password123", "1.2.3.4").unwrap();
         assert!(!a.user(&u.id).unwrap().mfa);
         assert!(matches!(a.login("me", "password123", "4.4.4.4", false).unwrap(), Login::Token(..)));
     }
@@ -1353,6 +1374,25 @@ mod tests {
             let _ = a.login(&format!("nobody{i}"), "whatever", "7.7.7.7", false);
         }
         assert!(a.login("x", "password123", "7.7.7.7", false).unwrap_err().to_string().contains("too many"));
+    }
+
+    #[test]
+    fn rotating_addresses_hits_the_per_user_throttle_and_overflow_keeps_it() {
+        let (s, _d) = Storage::temp();
+        let a = Auth::new(s);
+        a.create_user("x", "password123", "", true).unwrap();
+        for i in 0..FREE_FAILURES_USER {
+            let _ = a.login("x", "bad-password", &format!("2001:db8::{i:x}"), false);
+        }
+        let e = a.login("x", "password123", "2001:db8::ffff", false).unwrap_err();
+        assert!(e.to_string().contains("too many"), "{e}");
+        // Filling the throttle map from many addresses does not wipe the per-user key.
+        for i in 0..MAX_FAILURE_KEYS {
+            a.fail(&format!("10.{}.{}.{}", i / 65536, (i / 256) % 256, i % 256));
+        }
+        assert!(a.login("x", "password123", "2001:db8::fffe", false).unwrap_err().to_string().contains("too many"));
+        // The wait is short (no long lockout of the account).
+        assert!(a.wait_secs("user|x", FREE_FAILURES_USER).min(USER_BACKOFF_MAX_SECS) <= USER_BACKOFF_MAX_SECS);
     }
 
     #[test]

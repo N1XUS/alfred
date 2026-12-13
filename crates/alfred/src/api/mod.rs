@@ -510,9 +510,15 @@ async fn audit_refusal(parts: &mut Parts, state: &AppState, u: &User, reason: &s
     state.auth.audit.record_limited(&format!("{}|denied|{what}", u.id), req.entry(crate::auth::audit::kind::DENIED, crate::auth::audit::Outcome::Denied).user(u).action(&what).reason(reason));
 }
 
-/// Paths a guest-link session may not use: the assistant (chat, voice) unless the link
-/// allows chat. Everything else is already limited by the guest's role and scope.
+/// Paths a guest-link session may not use: account changes (password, two-factor,
+/// tokens, OAuth consent: each would mint a credential that outlives the link) and
+/// the assistant (chat, voice) unless the link allows chat. Everything else is
+/// already limited by the guest's role and scope.
 pub fn link_allows_path(l: &crate::auth::LinkSession, path: &str) -> bool {
+    const ACCOUNT: &[&str] = &["/api/auth/password", "/api/auth/mfa", "/api/auth/tokens", "/api/auth/revoke_all", "/api/oauth/", "/api/mcp/tokens"];
+    if ACCOUNT.iter().any(|p| path.starts_with(p)) {
+        return false;
+    }
     l.chat || !(path.starts_with("/api/ai/") || path.starts_with("/api/services/ai/") || path.starts_with("/api/voice/"))
 }
 

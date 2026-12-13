@@ -221,6 +221,43 @@ impl Auth {
         Ok(now + Duration::minutes(self.security.read().step_up_minutes as i64))
     }
 
+    /// Re-check the signed-in user's own password before an account change
+    /// (password, two-factor off). Throttled per user like step-up, so a stolen
+    /// session cannot be used to guess the password.
+    pub fn verify_own_password(&self, user_id: &str, password: &str, client: &str) -> Result<()> {
+        let throttle = format!("stepup|{user_id}");
+        let wait = self.wait_secs(&throttle, FREE_FAILURES_PAIR);
+        if wait > 0 {
+            bail!("too many failed attempts, try again in {wait} s");
+        }
+        let u = self.user(user_id).ok_or_else(|| anyhow!("user not found"))?;
+        let ok = PasswordHash::new(&u.password_hash).map(|h| argon().verify_password(password.as_bytes(), &h).is_ok()).unwrap_or(false);
+        if !ok {
+            self.fail(&throttle);
+            self.fail(client);
+            bail!("wrong password");
+        }
+        self.failures.lock().remove(&throttle);
+        Ok(())
+    }
+
+    /// Re-check a current authenticator code (new recovery codes), throttled per user.
+    pub fn verify_own_code(&self, user_id: &str, code: &str, client: &str) -> Result<()> {
+        let throttle = format!("stepup|{user_id}");
+        let wait = self.wait_secs(&throttle, FREE_FAILURES_PAIR);
+        if wait > 0 {
+            bail!("too many failed attempts, try again in {wait} s");
+        }
+        let digits = code.trim();
+        if digits.len() != 6 || !self.check_second_factor(user_id, digits)? {
+            self.fail(&throttle);
+            self.fail(client);
+            bail!("invalid code");
+        }
+        self.failures.lock().remove(&throttle);
+        Ok(())
+    }
+
     /// Test hook: pretend the session's step-up happened `mins` minutes earlier.
     #[cfg(test)]
     pub fn backdate_step_up(&self, token: &str, mins: i64) {

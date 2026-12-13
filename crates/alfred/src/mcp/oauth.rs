@@ -397,7 +397,16 @@ fn max_scope(user: &crate::auth::User) -> Level {
     Level::max_for(user.role)
 }
 
+/// Restricted users and guests never hold agent tokens (as with `/api/mcp/tokens`).
+fn may_consent(user: &crate::auth::User) -> ApiResult<()> {
+    if user.role <= crate::auth::Role::Restricted {
+        return Err(ApiError(StatusCode::FORBIDDEN, "your account cannot connect assistants".into()));
+    }
+    Ok(())
+}
+
 async fn get_request(CurrentUser(user): CurrentUser, Path(id): Path<String>, req: Request) -> ApiResult<Json<Value>> {
+    may_consent(&user)?;
     let (parts, _) = req.into_parts();
     let r = pending_request(&parts, &id)?;
     let host = url::Url::parse(&r.redirect_uri).ok().and_then(|u| u.host_str().map(str::to_owned).or_else(|| Some(format!("{}:", u.scheme())))).unwrap_or_default();
@@ -417,6 +426,7 @@ struct Decision {
 }
 
 async fn decide(CurrentUser(user): CurrentUser, Path(id): Path<String>, req: Request) -> ApiResult<Json<Value>> {
+    may_consent(&user)?;
     let (parts, body) = req.into_parts();
     let bytes = axum::body::to_bytes(body, 16 * 1024).await.map_err(|_| ApiError(StatusCode::BAD_REQUEST, "body too large".into()))?;
     let d: Decision = serde_json::from_slice(&bytes)?;
@@ -559,7 +569,7 @@ async fn token(State(st): State<AppState>, req: Request) -> Response {
             if g.client_id.as_deref() != Some(client.client_id.as_str()) {
                 return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "refresh token was issued to another client");
             }
-            let Some(user) = st.auth.user(&info.user_id) else { return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "user gone") };
+            let Some(user) = st.auth.user(&info.user_id).filter(|u| !u.expired() && u.role > crate::auth::Role::Restricted) else { return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "user gone") };
             let granted = Level::parse(&g.scope).unwrap_or(Level::Read);
             // A refresh may narrow the scope, never widen it; demoted users lose admin.
             let scope = f("scope").map(|s| parse_scope(Some(s))).unwrap_or(granted).min(granted).min(max_scope(&user));

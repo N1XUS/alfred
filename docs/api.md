@@ -33,7 +33,7 @@ All paths relative to hub base. UI must call them **relative** (`api/...`, never
 | POST | `/api/auth/mfa/setup` | – | `{ "secret","uri" }` (base32 secret, `otpauth://` URI for the QR); pending 10 min |
 | POST | `/api/auth/mfa/enable` | `{ "code" }` | `{ "recovery_codes": [10] }` (shown once; stored as sha256) |
 | POST | `/api/auth/mfa/recovery_codes` | `{ "code" }` (current TOTP) | `{ "recovery_codes": [10] }`; old codes stop working |
-| DELETE | `/api/auth/mfa` | `{ "password" }` | `{}`; turns two-factor off |
+| DELETE | `/api/auth/mfa` | `{ "password" }` | `{}`; turns two-factor off; password checks throttled per user (also `recovery_codes`) |
 | GET | `/api/auth/trusted_networks` (admin) | – | `{ "networks": [cidr], "your_ip", "via_relay", "trusted_here" }`; sign-ins from these networks skip the two-factor code (password still required). Relay traffic (`x-alfred-via: relay`, stamped by the hub-side tunnel) is never trusted |
 | PUT | `/api/auth/trusted_networks` (admin) | `{ "networks": [cidr] }` | same as GET; 400 on invalid or too-wide ranges (< /8 IPv4, < /32 IPv6) |
 | GET | `/api/auth/blocked` (admin) | – | `[{ "key","failures","last_failure","retry_in" }]`; `key` = `ip`, `ip\|username` or `mfa\|user_id`; last 24 h, in memory. Active backoffs also raise a `security:logins:*` repair |
@@ -48,7 +48,7 @@ All paths relative to hub base. UI must call them **relative** (`api/...`, never
 | GET | `/api/auth/tokens` | – | `[{ "id","name","created_at","last_used_at","kind":"session"\|"long_lived" }]` |
 | POST | `/api/auth/tokens` | `{ "name" }` | `{ "id","name","token" }` (token shown once); 403 restricted / guest (also `POST /api/remote/pair`) |
 | DELETE | `/api/auth/tokens/:id` | – | `{}` |
-| POST | `/api/auth/password` | `{ "password" }` | `{}`; revokes all other tokens of the caller (sessions + long-lived) |
+| POST | `/api/auth/password` | `{ "password", "current_password" }` | `{}`; revokes all other tokens of the caller (sessions + long-lived). Wrong current password: 403; throttled per user (429). Guests / guest-link sessions: 403 |
 | POST | `/api/auth/revoke_all` | – | `{ "revoked": n }`; revokes all of the caller's tokens except the one used |
 | GET | `/api/users` (admin) | – | `[User]` |
 | POST | `/api/users` (admin) | `{ "username","password","name","role"?, "scope"?, "local_only"?, "expires_at"? }` (`is_admin` still accepted: true → admin) | `User`; 403 when the caller may not hand out that role (admins: member / restricted / guest; owner: admin too; never a second owner); 400 guest without `expires_at` |
