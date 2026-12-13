@@ -641,5 +641,13 @@
   "zwave.set": "設定",
   "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 または 3497-011-2332",
   "device.firmware_update": "{installed} → {latest} があります",
-  "flow.step_of": "ステップ {step}/{total}"
+  "flow.step_of": "ステップ {step}/{total}",
+  "plugin.scope_title": "アクセス",
+  "plugin.scope_own_only": "自身のエンティティのみ",
+  "plugin.scope_calls": "呼び出すサービス",
+  "plugin.scope_fires": "発行するイベント",
+  "plugin.scope_listens": "受信するイベント",
+  "plugin.scope_reads": "読み取る状態",
+  "plugin.scope_all_events": "すべてのイベント",
+  "plugin.scope_all_states": "すべてのエンティティ"
 }

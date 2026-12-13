@@ -7,6 +7,11 @@ description = "Virtual switch + uptime sensor + hello.greet service"
 author = "Alfred examples"
 command = ["../../../../target/debug/examples/hello"]
 
+# Scope: own entities are always readable/writable; anything else must be declared.
+fire_events = ["hello_greeted"]
+subscribe_events = ["state_changed"]
+read_states = ["*"]
+
 [config_schema]
 type = "object"
 [config_schema.properties.interval]

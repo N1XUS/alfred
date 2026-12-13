@@ -823,6 +823,15 @@ export interface Plugin {
   entities: number;
   last_error: string | null;
   homepage: string | null;
+  /** What it may do beyond its own entities (plugin.toml declarations). */
+  scope?: PluginScope;
+}
+
+export interface PluginScope {
+  call_services: string[];
+  fire_events: string[];
+  subscribe_events: string[];
+  read_states: string[];
 }
 
 export interface PluginLogLine {

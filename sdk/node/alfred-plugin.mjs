@@ -15,6 +15,11 @@
 // `onDiagnostics`, OAuth2 tokens held by the hub (`oauth2Token`) and
 // `requestReauth`. Against a v1 hub the v2 extras are simply unused.
 //
+// Scope: the hub lets a plugin write only entities it registered. callService, fireEvent,
+// subscribe and reading other entities need plugin.toml declarations (`call_services`,
+// `fire_events`, `subscribe_events`, `read_states`); undeclared requests reject with an
+// error naming the missing entry (docs/plugins.md, "Scope").
+//
 // Protocol: JSON-RPC 2.0, one JSON object per line on stdin/stdout (docs/plugins.md).
 // stdout is reserved for the protocol: console.log/info/debug are redirected to stderr.
 
@@ -351,7 +356,7 @@ export class Plugin {
     return this.request('set_states', { states: items });
   }
 
-  /** callService('switch.turn_on', { data?, target?, entity_id? }) → { changed_states, response } */
+  /** callService('switch.turn_on', { data?, target?, entity_id? }) → { changed_states, response }. Needs `call_services`. */
   async callService(name, { data = {}, target, entity_id } = {}) {
     const i = name.indexOf('.');
     if (i < 1) throw new Error("service must be 'domain.service'");
@@ -365,7 +370,7 @@ export class Plugin {
   getStates(domain) { return this.request('get_states', domain ? { domain } : {}); }
   fireEvent(eventType, data = {}) { return this.request('fire_event', { event_type: eventType, data }); }
 
-  /** subscribe('state_changed', (event) => ...) — null event type = all. Returns subscription id. */
+  /** subscribe('state_changed', (event) => ...) — null event type = all (`subscribe_events = ["*"]`). Returns subscription id. */
   async subscribe(eventType, handler) {
     const bind = (r) => this._subs.set(Number(typeof r === 'object' ? r.subscription : r), handler);
     const r = await this.request('subscribe_events', eventType ? { event_type: eventType } : {}, { onResult: bind });

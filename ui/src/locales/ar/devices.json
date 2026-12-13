@@ -641,5 +641,13 @@
   "zwave.set": "تعيين",
   "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 أو 3497-011-2332",
   "device.firmware_update": "{installed} → {latest} متاح",
-  "flow.step_of": "الخطوة {step} من {total}"
+  "flow.step_of": "الخطوة {step} من {total}",
+  "plugin.scope_title": "الوصول",
+  "plugin.scope_own_only": "كياناته فقط",
+  "plugin.scope_calls": "يستدعي الخدمات",
+  "plugin.scope_fires": "يطلق الأحداث",
+  "plugin.scope_listens": "يستمع إلى",
+  "plugin.scope_reads": "يقرأ الحالات",
+  "plugin.scope_all_events": "كل الأحداث",
+  "plugin.scope_all_states": "كل الكيانات"
 }

@@ -23,6 +23,12 @@ PYTHONPATH) and write::
 
     p.run()
 
+Scope: the hub lets a plugin write only entities it registered. Calling hub
+services, firing / subscribing to events and reading other entities' states
+must be declared in ``plugin.toml`` (``call_services``, ``fire_events``,
+``subscribe_events``, ``read_states``); undeclared requests raise an error
+naming the missing entry (docs/plugins.md, "Scope").
+
 Protocol: JSON-RPC 2.0, one JSON object per line on stdin/stdout (see
 docs/plugins.md). stdout is reserved for the protocol: after ``Plugin()`` is
 created ``sys.stdout`` points at stderr, so ``print()`` ends up in the plugin
@@ -556,7 +562,8 @@ class Plugin:
         entity_id: Any = None,
     ) -> Any:
         """``await p.call_service("light.turn_on", {"brightness": 100}, entity_id="light.x")``.
-        Returns ``{"changed_states", "response"}``."""
+        Returns ``{"changed_states", "response"}``. Needs the service in
+        ``call_services`` of plugin.toml (own services need no entry)."""
         domain, _, svc = service.partition(".")
         if not svc:
             raise ValueError("service must be 'domain.service'")
@@ -568,17 +575,21 @@ class Plugin:
         return await self.request("call_service", params)
 
     async def get_state(self, entity_id: str) -> Optional[dict]:
+        """Own entities, or domains listed in ``read_states``."""
         return await self.request("get_state", {"entity_id": entity_id})
 
     async def get_states(self, domain: Optional[str] = None) -> List[dict]:
         return await self.request("get_states", {"domain": domain} if domain else {})
 
     async def fire_event(self, event_type: str, data: Optional[dict] = None) -> None:
+        """Needs ``event_type`` in ``fire_events`` (hub types are never allowed)."""
         await self.request("fire_event", {"event_type": event_type, "data": data or {}})
 
     async def subscribe(self, event_type: Optional[str], handler: Handler) -> int:
         """Subscribe to hub events (``None`` = all). ``handler(event)`` gets the
-        full Event dict. Returns the subscription id."""
+        full Event dict. Returns the subscription id. Needs the type in
+        ``subscribe_events`` (``"*"`` for ``None``); ``state_changed`` arrives
+        only for entities the plugin may read."""
 
         def bind(result: Any) -> None:
             # Runs in the reader before the response is delivered, so events

@@ -641,5 +641,13 @@
   "zwave.set": "Set",
   "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 or 3497-011-2332",
   "device.firmware_update": "{installed} → {latest} available",
-  "flow.step_of": "Step {step} of {total}"
+  "flow.step_of": "Step {step} of {total}",
+  "plugin.scope_title": "Access",
+  "plugin.scope_own_only": "Own entities only",
+  "plugin.scope_calls": "Calls services",
+  "plugin.scope_fires": "Fires events",
+  "plugin.scope_listens": "Listens to",
+  "plugin.scope_reads": "Reads states",
+  "plugin.scope_all_events": "all events",
+  "plugin.scope_all_states": "all entities"
 }

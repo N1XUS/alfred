@@ -641,5 +641,13 @@
   "zwave.set": "Задать",
   "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 или 3497-011-2332",
   "device.firmware_update": "{installed} → доступна {latest}",
-  "flow.step_of": "Шаг {step} из {total}"
+  "flow.step_of": "Шаг {step} из {total}",
+  "plugin.scope_title": "Доступ",
+  "plugin.scope_own_only": "Только собственные сущности",
+  "plugin.scope_calls": "Вызывает службы",
+  "plugin.scope_fires": "Генерирует события",
+  "plugin.scope_listens": "Слушает",
+  "plugin.scope_reads": "Читает состояния",
+  "plugin.scope_all_events": "все события",
+  "plugin.scope_all_states": "все сущности"
 }

@@ -5,6 +5,8 @@ pub mod entries;
 mod manifest;
 pub mod registry;
 #[cfg(test)]
+mod tests_scope;
+#[cfg(test)]
 mod tests_v2;
 
 pub use manifest::{parse_version, valid_card_path, Manifest, OAuth2Manifest, ENTRY_FLOWS, IOT_CLASSES, PLUGIN_API, PLUGIN_API_MIN};
@@ -75,6 +77,17 @@ pub struct PluginInfo {
     pub option_keys: Vec<String>,
     /// Entry flows the plugin answers itself.
     pub entry_flows: Vec<String>,
+    /// What it may do beyond its own entities (`plugin.toml`), shown to admins.
+    pub scope: Scope,
+}
+
+/// A plugin's declared scope (#47): everything beyond writing its own entities.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct Scope {
+    pub call_services: Vec<String>,
+    pub fire_events: Vec<String>,
+    pub subscribe_events: Vec<String>,
+    pub read_states: Vec<String>,
 }
 
 /// Live connection to a running plugin process.
@@ -251,6 +264,12 @@ impl PluginManager {
             oauth2: p.manifest.oauth2.is_some(),
             option_keys: p.manifest.option_keys.clone(),
             entry_flows: p.manifest.entry_flows.clone(),
+            scope: Scope {
+                call_services: p.manifest.call_services.clone(),
+                fire_events: p.manifest.fire_events.clone(),
+                subscribe_events: p.manifest.subscribe_events.clone(),
+                read_states: p.manifest.read_states.clone(),
+            },
         })
     }
 
@@ -592,7 +611,9 @@ impl PluginManager {
                 if let Some(svcs) = res.get("services").and_then(Value::as_array) {
                     for s in svcs {
                         if let Ok(d) = serde_json::from_value::<ServiceDesc>(s.clone()) {
-                            self.register_plugin_service(id, d);
+                            if let Err(e) = self.register_plugin_service(id, d) {
+                                self.log(id, "warn", format!("{e:#}"));
+                            }
                         }
                     }
                 }
@@ -624,11 +645,16 @@ impl PluginManager {
         Ok(status.to_string())
     }
 
-    fn register_plugin_service(&self, id: &str, d: ServiceDesc) {
+    fn register_plugin_service(&self, id: &str, d: ServiceDesc) -> Result<()> {
         // Entity-domain services are routed by ownership; registering them
         // globally would hijack every entity of that domain.
         if entity_service_desc(&d.domain, &d.service).is_some() {
-            return;
+            return Ok(());
+        }
+        // Never replace a service someone else registered (a hub service, another plugin): #47.
+        let mine = self.plugins.lock().get(id).is_some_and(|p| p.services.iter().any(|(dm, sv)| *dm == d.domain && *sv == d.service));
+        if !mine && self.hub.services.handler(&d.domain, &d.service).is_some() {
+            bail!("register_service {}.{}: already registered by the hub or another plugin; pick your own domain (e.g. \"{id}\")", d.domain, d.service);
         }
         let me = self.me.clone();
         let pid = id.to_owned();
@@ -645,8 +671,11 @@ impl PluginManager {
             }),
         );
         if let Some(p) = self.plugins.lock().get_mut(id) {
-            p.services.push((domain, service));
+            if !mine {
+                p.services.push((domain, service));
+            }
         }
+        Ok(())
     }
 
     async fn forward_call(&self, id: &str, call: ServiceCall) -> Result<Value> {
@@ -692,6 +721,7 @@ impl PluginManager {
             "request_reauth" => self.request_reauth(id, &p),
             "set_state" => {
                 let eid = s("entity_id").ok_or_else(|| anyhow!("entity_id required"))?;
+                self.check_owned(id, "set_state", &eid)?;
                 let attrs: Attributes = p.get("attributes").and_then(Value::as_object).cloned().unwrap_or_default();
                 let merge = p.get("merge").and_then(Value::as_bool).unwrap_or(true);
                 let st = if merge {
@@ -703,6 +733,7 @@ impl PluginManager {
             }
             "remove_entity" => {
                 let eid = s("entity_id").ok_or_else(|| anyhow!("entity_id required"))?;
+                self.check_owned(id, "remove_entity", &eid)?;
                 hub.states.remove(&eid, ctx);
                 hub.services.remove_owner(&eid);
                 hub.registry.remove_entity(&eid);
@@ -712,7 +743,9 @@ impl PluginManager {
                 Ok(json!({}))
             }
             "fire_event" => {
-                hub.bus.fire(Event::new(s("event_type").ok_or_else(|| anyhow!("event_type required"))?, p.get("data").cloned().unwrap_or(json!({})), ctx));
+                let et = s("event_type").ok_or_else(|| anyhow!("event_type required"))?;
+                self.scope(id, |pl| pl.manifest.may_fire(&et))??;
+                hub.bus.fire(Event::new(et, p.get("data").cloned().unwrap_or(json!({})), ctx));
                 Ok(json!({}))
             }
             "call_service" => {
@@ -721,6 +754,9 @@ impl PluginManager {
                     (_, Some(full)) if full.contains('.') => full.split_once('.').map(|(a, b)| (a.to_owned(), b.to_owned())).unwrap_or_default(),
                     _ => bail!("domain and service required"),
                 };
+                // Its own services need no declaration; everything else does (#47).
+                let access = hub.services.access(&domain, &service);
+                self.scope(id, |pl| if pl.services.iter().any(|(d, sv)| *d == domain && *sv == service) { Ok(()) } else { pl.manifest.may_call(&domain, &service, access) })??;
                 let target: Target = p.get("target").map(|t| serde_json::from_value(t.clone())).transpose()?.unwrap_or_default();
                 let mut data = p.get("data").and_then(Value::as_object).cloned().unwrap_or_default();
                 if let Some(e) = p.get("entity_id") {
@@ -729,19 +765,37 @@ impl PluginManager {
                 let r = hub.call_service(&domain, &service, target, data, ctx).await?;
                 Ok(serde_json::to_value(r)?)
             }
-            "get_state" => Ok(serde_json::to_value(hub.states.get(&s("entity_id").unwrap_or_default()))?),
-            "get_states" => Ok(serde_json::to_value(match s("domain") {
-                Some(d) => hub.states.domain(&d),
-                None => hub.states.all(),
-            })?),
+            "get_state" => {
+                let eid = s("entity_id").unwrap_or_default();
+                if !self.may_read(id, &eid) {
+                    bail!("get_state {eid}: not readable — add \"{}\" to read_states in plugin.toml", eid.split('.').next().unwrap_or_default());
+                }
+                Ok(serde_json::to_value(hub.states.get(&eid))?)
+            }
+            "get_states" => {
+                let all = match s("domain") {
+                    Some(d) => hub.states.domain(&d),
+                    None => hub.states.all(),
+                };
+                Ok(serde_json::to_value(all.into_iter().filter(|st| self.may_read(id, &st.entity_id)).collect::<Vec<_>>())?)
+            }
             "subscribe_events" => {
                 let et = s("event_type");
+                self.scope(id, |pl| pl.manifest.may_subscribe(et.as_deref()))??;
                 let sub_id = conn.next_id.fetch_add(1, Ordering::Relaxed);
                 let mut rx = hub.bus.subscribe();
                 let c = conn.clone();
+                let (me, pid) = (self.me.clone(), id.to_owned());
                 let h = tokio::spawn(async move {
                     while let Some(ev) = recv(&mut rx).await {
                         if et.as_deref().is_none_or(|t| t == ev.event_type) {
+                            // State changes only of entities it may read (`read_states`).
+                            if ev.event_type == crate::core::EVENT_STATE_CHANGED {
+                                let eid = ev.data.get("entity_id").and_then(Value::as_str).unwrap_or_default();
+                                if !me.upgrade().is_some_and(|m| m.may_read(&pid, eid)) {
+                                    continue;
+                                }
+                            }
                             c.notify("event", json!({ "subscription": sub_id, "event": &*ev }));
                         }
                     }
@@ -757,7 +811,7 @@ impl PluginManager {
             }
             "register_service" => {
                 let d: ServiceDesc = serde_json::from_value(p).context("invalid service description")?;
-                self.register_plugin_service(id, d);
+                self.register_plugin_service(id, d)?;
                 Ok(json!({}))
             }
             "store_get" => Ok(hub.storage.get::<Value>(&format!("plugin_store/{id}/{}", s("key").unwrap_or_default()))?.unwrap_or(Value::Null)),
@@ -773,6 +827,31 @@ impl PluginManager {
             }
             other => Err(anyhow!("unknown method '{other}'")),
         }
+    }
+}
+
+impl PluginManager {
+    /// Run `f` on the plugin (its manifest = its declared scope).
+    fn scope<T>(&self, id: &str, f: impl FnOnce(&Plugin) -> T) -> Result<T> {
+        self.plugins.lock().get(id).map(f).ok_or_else(|| anyhow!("plugin {id} not found"))
+    }
+
+    /// Entity registered by this plugin (`register_entity`).
+    fn owns(&self, id: &str, entity_id: &str) -> bool {
+        self.plugins.lock().get(id).is_some_and(|p| p.entities.iter().any(|e| e == entity_id))
+    }
+
+    fn check_owned(&self, id: &str, method: &str, entity_id: &str) -> Result<()> {
+        if !self.owns(id, entity_id) {
+            bail!("{method} {entity_id}: not registered by plugin {id} (plugins write only their own entities; call register_entity first)");
+        }
+        Ok(())
+    }
+
+    /// Own entities, or a domain listed in `read_states`.
+    fn may_read(&self, id: &str, entity_id: &str) -> bool {
+        let domain = entity_id.split_once('.').map_or("", |x| x.0);
+        self.plugins.lock().get(id).is_some_and(|p| p.manifest.may_read_domain(domain) || p.entities.iter().any(|e| e == entity_id))
     }
 }
 
