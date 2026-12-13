@@ -3,7 +3,8 @@
 
 const FLAG = "alfred.chunk-reload";
 
-const CHUNK_ERROR = /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i;
+// Last alternative: Vite's preload helper when a lazy chunk's CSS file is gone ("Unable to preload CSS for …").
+const CHUNK_ERROR = /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Unable to preload CSS/i;
 
 /** Whether `err` is a failed dynamic import (stale or missing chunk). */
 export function isChunkLoadError(err: unknown): boolean {

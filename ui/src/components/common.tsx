@@ -71,9 +71,10 @@ export function Loading(props: { label?: string }) {
 
 export function LoadError(props: { message: string; onRetry?: () => void }) {
   return (
-    <EmptyState class="flex flex-col items-center gap-3 py-12">
+    // A solid card, not bare text: this often sits over busy backgrounds (the 3D house, maps).
+    <EmptyState class="mx-auto my-8 flex max-w-md flex-col items-center gap-3 rounded-2xl border border-separator bg-surface/95 px-6 py-8 shadow-sm backdrop-blur">
       <Icon icon={CircleAlert} size={28} class="text-danger" />
-      <p class="max-w-md text-center text-sm">{props.message}</p>
+      <p class="text-center text-sm text-foreground [overflow-wrap:anywhere]">{props.message}</p>
       {props.onRetry && (
         <Button size="sm" variant="secondary" onPress={() => props.onRetry?.()}>
           <Icon icon={RefreshCw} size={14} />
