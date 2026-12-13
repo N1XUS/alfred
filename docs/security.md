@@ -48,5 +48,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - `X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: frame-ancestors 'self'; object-src 'none'; base-uri 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`; handlers may set stricter ones
 - No cookies: auth is bearer tokens only → no CSRF / cross-site WebSocket hijack
 
-## Open items
-- GitHub issues (label `bug`, P1/P2) for: scripts / scenes / automations vs sensitive grants, webhooks, plugin JSON-RPC scope, HomeKit exposure defaults, SSRF in admin-configured fetchers, OAuth client registration, admin → owner via code paths, backup upload memory
+## Open items (GitHub, label `bug`)
+- P1: #44 scripts / scenes / automations vs sensitive grants + step-up · #45 template memory DoS
+- P2: #46 webhooks · #47 plugin JSON-RPC scope · #48 HomeKit default exposure · #49 SSRF in admin-configured fetchers · #50 OAuth client eviction · #51 admin → owner via unsigned update upload · #52 in-memory uploads
+- #6: move the legacy tables in `auth/perm.rs` into registrations
