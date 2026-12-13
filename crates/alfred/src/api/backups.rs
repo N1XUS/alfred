@@ -1,7 +1,9 @@
-//! Backups (admin): list + settings + status, make one now, download, delete,
-//! upload an archive, and restore (staged, applied on the restart that follows).
+//! Backups: list + status and make one now (admins); settings, download, upload and
+//! restore (owner only: an archive holds every account's password hash and
+//! two-factor secret, and restoring one replaces the accounts, owner included);
+//! delete (admins). Restores are staged and applied on the restart that follows.
 
-use super::{Admin, ApiError, ApiResult, AppState, MsgApiError};
+use super::{Admin, ApiError, ApiResult, AppState, MsgApiError, Owner};
 use crate::core::backups;
 use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Path, State};
@@ -38,12 +40,12 @@ async fn create(State(s): State<AppState>, _a: Admin) -> ApiResult<Json<Value>> 
     Ok(Json(overview_json(&s)))
 }
 
-async fn configure(State(s): State<AppState>, _a: Admin, Json(patch): Json<Value>) -> Result<Json<Value>, MsgApiError> {
+async fn configure(State(s): State<AppState>, _o: Owner, Json(patch): Json<Value>) -> Result<Json<Value>, MsgApiError> {
     backups::update_config(&s.hub, &patch)?;
     Ok(Json(overview_json(&s)))
 }
 
-async fn download(State(s): State<AppState>, _a: Admin, Path(name): Path<String>) -> ApiResult<Response> {
+async fn download(State(s): State<AppState>, _o: Owner, Path(name): Path<String>) -> ApiResult<Response> {
     let path = backups::path_of(&s.hub, &name)?;
     let f = tokio::fs::File::open(&path).await.map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))?;
     let len = f.metadata().await.map(|m| m.len()).unwrap_or(0);
@@ -61,7 +63,7 @@ async fn remove(State(s): State<AppState>, _a: Admin, Path(name): Path<String>) 
     Ok(Json(overview_json(&s)))
 }
 
-async fn upload(State(s): State<AppState>, _a: Admin, body: Bytes) -> Result<Json<Value>, MsgApiError> {
+async fn upload(State(s): State<AppState>, _o: Owner, body: Bytes) -> Result<Json<Value>, MsgApiError> {
     let hub = s.hub.clone();
     let name = tokio::task::spawn_blocking(move || backups::save_upload(&hub, &body)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
     let mut v = overview_json(&s);
@@ -76,7 +78,7 @@ struct RestoreReq {
 
 /// Decrypt/check the archive now (so a wrong password fails here, not at boot),
 /// stage it, then restart; the hub restores it before opening the database.
-async fn restore(State(s): State<AppState>, _a: Admin, Path(name): Path<String>, body: Option<Json<RestoreReq>>) -> Result<Json<Value>, MsgApiError> {
+async fn restore(State(s): State<AppState>, _o: Owner, Path(name): Path<String>, body: Option<Json<RestoreReq>>) -> Result<Json<Value>, MsgApiError> {
     let req = body.map(|b| b.0).unwrap_or_default();
     backups::stage_restore(&s.hub, &name, req.password).await.map_err(|e| MsgApiError(StatusCode::UNPROCESSABLE_ENTITY, e))?;
     tracing::warn!("restore of {name} staged; restarting");

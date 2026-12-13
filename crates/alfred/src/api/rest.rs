@@ -1758,7 +1758,8 @@ fn tempfile_path(dir: &std::path::Path) -> std::path::PathBuf {
     dir.join(format!(".backup-{}.redb", ulid::Ulid::new()))
 }
 
-async fn backup(State(s): State<AppState>, _a: Admin) -> ApiResult<Response> {
+/// Owner only: the archive holds every account's password hash and two-factor secret.
+async fn backup(State(s): State<AppState>, _o: super::Owner) -> ApiResult<Response> {
     let dir = s.hub.config_dir.clone();
     // Make sure latest states are on disk.
     s.hub.snapshot_states();

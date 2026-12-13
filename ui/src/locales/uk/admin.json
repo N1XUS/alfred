@@ -842,5 +842,6 @@
   "resources.state_not_loaded": "Не завантажено тут",
   "resources.enabled_aria": "Завантажувати {name}",
   "resources.replace_aria": "Замінити {name}",
-  "resources.delete_aria": "Видалити {name}"
+  "resources.delete_aria": "Видалити {name}",
+  "backups.owner_only": "Лише власник може змінювати ці налаштування, завантажувати, вивантажувати чи відновлювати копію: архів містить паролі всіх облікових записів."
 }

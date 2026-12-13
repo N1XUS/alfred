@@ -842,5 +842,6 @@
   "resources.state_not_loaded": "未在此加载",
   "resources.enabled_aria": "加载 {name}",
   "resources.replace_aria": "替换 {name}",
-  "resources.delete_aria": "删除 {name}"
+  "resources.delete_aria": "删除 {name}",
+  "backups.owner_only": "只有所有者可以更改这些设置、下载、上传或恢复备份：备份文件包含所有账户的密码。"
 }

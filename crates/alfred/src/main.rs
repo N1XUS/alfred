@@ -207,8 +207,8 @@ fn restore(dir: &std::path::Path, archive: &std::path::Path) -> Result<()> {
         archive
     };
     let f = std::fs::File::open(archive_plain).with_context(|| format!("opening {}", archive.display()))?;
-    // tar::Archive::unpack refuses absolute paths and `..` entries.
-    let unpacked = tar::Archive::new(flate2::read::GzDecoder::new(f)).unpack(&staging).context("unpacking backup");
+    // Regular files and directories only; absolute paths and `..` refused.
+    let unpacked = alfred::core::backups::unpack_backup(flate2::read::GzDecoder::new(f), &staging).context("unpacking backup");
     let _ = std::fs::remove_file(&plain);
     unpacked?;
     let new_db = staging.join("alfred.redb");

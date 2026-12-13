@@ -638,5 +638,23 @@ pub fn spawn(hub: Arc<Hub>) {
     });
 }
 
+/// Unpack a backup archive into `dst`: regular files and directories only. Symlinks,
+/// hard links and device nodes are refused (a crafted backup could otherwise plant
+/// `www -> /` in the config directory); `unpack_in` refuses absolute and `..` paths.
+pub fn unpack_backup<R: std::io::Read>(reader: R, dst: &std::path::Path) -> Result<()> {
+    let mut a = tar::Archive::new(reader);
+    for e in a.entries()? {
+        let mut e = e?;
+        let kind = e.header().entry_type();
+        if !(kind.is_file() || kind.is_dir()) {
+            anyhow::bail!("backup contains a link or special file ({}); refusing to restore it", e.path()?.display());
+        }
+        if !e.unpack_in(dst)? {
+            anyhow::bail!("backup contains an unsafe path ({})", e.path()?.display());
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;

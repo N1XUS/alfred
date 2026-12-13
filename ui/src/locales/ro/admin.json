@@ -842,5 +842,6 @@
   "resources.state_not_loaded": "Neîncărcat aici",
   "resources.enabled_aria": "Încarcă {name}",
   "resources.replace_aria": "Înlocuiește {name}",
-  "resources.delete_aria": "Șterge {name}"
+  "resources.delete_aria": "Șterge {name}",
+  "backups.owner_only": "Doar proprietarul poate schimba aceste setări, descărca, încărca sau restaura o copie: o arhivă conține parola fiecărui cont."
 }

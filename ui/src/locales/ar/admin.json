@@ -842,5 +842,6 @@
   "resources.state_not_loaded": "غير محمّلة هنا",
   "resources.enabled_aria": "تحميل {name}",
   "resources.replace_aria": "استبدال {name}",
-  "resources.delete_aria": "حذف {name}"
+  "resources.delete_aria": "حذف {name}",
+  "backups.owner_only": "يمكن للمالك فقط تغيير هذه الإعدادات أو تنزيل نسخة احتياطية أو رفعها أو استعادتها: يحتوي الأرشيف على كلمة مرور كل حساب."
 }

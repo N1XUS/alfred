@@ -842,5 +842,6 @@
   "resources.state_not_loaded": "未在此載入",
   "resources.enabled_aria": "載入 {name}",
   "resources.replace_aria": "取代 {name}",
-  "resources.delete_aria": "刪除 {name}"
+  "resources.delete_aria": "刪除 {name}",
+  "backups.owner_only": "只有擁有者可以變更這些設定、下載、上傳或還原備份：備份檔包含所有帳戶的密碼。"
 }

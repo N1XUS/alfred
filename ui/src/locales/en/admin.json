@@ -842,5 +842,6 @@
   "resources.state_not_loaded": "Not loaded here",
   "resources.enabled_aria": "Load {name}",
   "resources.replace_aria": "Replace {name}",
-  "resources.delete_aria": "Delete {name}"
+  "resources.delete_aria": "Delete {name}",
+  "backups.owner_only": "Only the owner can change these settings, download, upload or restore a backup: an archive holds every account's password."
 }

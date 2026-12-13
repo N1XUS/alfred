@@ -517,6 +517,17 @@ async fn backups_api() {
     let t = setup();
     let (st, _) = call(&t, "GET", "/api/backups", Some(&t.user), None, None).await;
     assert_eq!(st, StatusCode::FORBIDDEN);
+    // Settings, download, upload and restore are the owner's (archives hold every
+    // account's password hash): another admin is refused.
+    let other = t.state.auth.create_user("admin2", "password123", "Admin 2", true).unwrap();
+    let admin2 = t.state.auth.issue(&other.id, "t", TokenKind::Session).unwrap();
+    for (m, p) in [("PUT", "/api/backups/config"), ("POST", "/api/backups/x.tar.gz/restore"), ("GET", "/api/backups/x.tar.gz"), ("POST", "/api/backups/upload"), ("GET", "/api/backup")] {
+        let (st, _) = call(&t, m, p, Some(&admin2), Some(json!({})), None).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{m} {p}");
+    }
+    let mut owner = t.state.auth.users().into_iter().find(|u| u.username == "admin").unwrap();
+    owner.role = crate::auth::Role::Owner;
+    t.state.auth.save_user(&owner).unwrap();
     let (st, v) = call(&t, "PUT", "/api/backups/config", Some(&t.admin), Some(json!({ "enabled": true, "at": "02:15", "keep": 3, "password": "verysecret1" })), None).await;
     assert_eq!(st, StatusCode::OK, "{v}");
     assert_eq!(v["config"]["encrypted"], true);

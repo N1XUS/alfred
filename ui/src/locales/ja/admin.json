@@ -842,5 +842,6 @@
   "resources.state_not_loaded": "この画面では未読み込み",
   "resources.enabled_aria": "{name} を読み込む",
   "resources.replace_aria": "{name} を置き換え",
-  "resources.delete_aria": "{name} を削除"
+  "resources.delete_aria": "{name} を削除",
+  "backups.owner_only": "これらの設定の変更、バックアップのダウンロード・アップロード・復元はオーナーのみ可能です。アーカイブには全アカウントのパスワードが含まれます。"
 }

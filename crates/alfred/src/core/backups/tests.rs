@@ -206,3 +206,30 @@ async fn uploads_are_checked() {
     assert!(stage_restore(&h, &n, None).await.is_err());
     assert!(!h.config_dir.join(PENDING).exists());
 }
+
+#[test]
+fn restore_refuses_symlinks_and_hard_links() {
+    for kind in [tar::EntryType::Symlink, tar::EntryType::Link] {
+        let mut b = tar::Builder::new(Vec::new());
+        let mut h = tar::Header::new_gnu();
+        h.set_entry_type(kind);
+        h.set_size(0);
+        h.set_mode(0o777);
+        b.append_link(&mut h, "www", "/").unwrap();
+        let data = b.into_inner().unwrap();
+        let dst = tempfile::tempdir().unwrap();
+        let e = unpack_backup(&data[..], dst.path()).unwrap_err();
+        assert!(e.to_string().contains("link"), "{e}");
+        assert!(std::fs::symlink_metadata(dst.path().join("www")).is_err(), "nothing planted");
+    }
+    // Plain files and folders unpack.
+    let mut b = tar::Builder::new(Vec::new());
+    let mut h = tar::Header::new_gnu();
+    h.set_size(2);
+    h.set_mode(0o644);
+    b.append_data(&mut h, "www/a.txt", &b"hi"[..]).unwrap();
+    let data = b.into_inner().unwrap();
+    let dst = tempfile::tempdir().unwrap();
+    unpack_backup(&data[..], dst.path()).unwrap();
+    assert_eq!(std::fs::read_to_string(dst.path().join("www/a.txt")).unwrap(), "hi");
+}

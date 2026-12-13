@@ -842,5 +842,6 @@
   "resources.state_not_loaded": "Não carregado aqui",
   "resources.enabled_aria": "Carregar {name}",
   "resources.replace_aria": "Substituir {name}",
-  "resources.delete_aria": "Excluir {name}"
+  "resources.delete_aria": "Excluir {name}",
+  "backups.owner_only": "Só o proprietário pode alterar estas definições, transferir, carregar ou restaurar uma cópia: um arquivo contém a palavra-passe de todas as contas."
 }

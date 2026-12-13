@@ -842,5 +842,6 @@
   "resources.state_not_loaded": "No cargado aquí",
   "resources.enabled_aria": "Cargar {name}",
   "resources.replace_aria": "Reemplazar {name}",
-  "resources.delete_aria": "Eliminar {name}"
+  "resources.delete_aria": "Eliminar {name}",
+  "backups.owner_only": "Solo el propietario puede cambiar estos ajustes, descargar, subir o restaurar una copia: un archivo contiene la contraseña de todas las cuentas."
 }

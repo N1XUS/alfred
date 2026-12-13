@@ -842,5 +842,6 @@
   "resources.state_not_loaded": "Non caricato qui",
   "resources.enabled_aria": "Carica {name}",
   "resources.replace_aria": "Sostituisci {name}",
-  "resources.delete_aria": "Elimina {name}"
+  "resources.delete_aria": "Elimina {name}",
+  "backups.owner_only": "Solo il proprietario può cambiare queste impostazioni, scaricare, caricare o ripristinare un backup: un archivio contiene la password di ogni account."
 }

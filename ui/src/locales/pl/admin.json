@@ -842,5 +842,6 @@
   "resources.state_not_loaded": "Niewczytany tutaj",
   "resources.enabled_aria": "Ładuj {name}",
   "resources.replace_aria": "Zastąp {name}",
-  "resources.delete_aria": "Usuń {name}"
+  "resources.delete_aria": "Usuń {name}",
+  "backups.owner_only": "Tylko właściciel może zmieniać te ustawienia, pobierać, wgrywać lub przywracać kopię: archiwum zawiera hasła wszystkich kont."
 }

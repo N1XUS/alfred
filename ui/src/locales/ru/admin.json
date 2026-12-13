@@ -842,5 +842,6 @@
   "resources.state_not_loaded": "Не загружен здесь",
   "resources.enabled_aria": "Загружать {name}",
   "resources.replace_aria": "Заменить {name}",
-  "resources.delete_aria": "Удалить {name}"
+  "resources.delete_aria": "Удалить {name}",
+  "backups.owner_only": "Только владелец может менять эти настройки, скачивать, загружать или восстанавливать копию: архив содержит пароли всех учётных записей."
 }

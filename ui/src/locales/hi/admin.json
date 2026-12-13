@@ -842,5 +842,6 @@
   "resources.state_not_loaded": "यहाँ लोड नहीं हुआ",
   "resources.enabled_aria": "{name} लोड करें",
   "resources.replace_aria": "{name} बदलें",
-  "resources.delete_aria": "{name} हटाएँ"
+  "resources.delete_aria": "{name} हटाएँ",
+  "backups.owner_only": "केवल स्वामी ये सेटिंग बदल सकता है, बैकअप डाउनलोड, अपलोड या पुनर्स्थापित कर सकता है: आर्काइव में हर खाते का पासवर्ड होता है।"
 }
