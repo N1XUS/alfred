@@ -1042,5 +1042,10 @@
   "mobile.pair.not_manageable": "Doar proprietarul poate adăuga un telefon pentru proprietar sau un administrator.",
   "mobile.pair.short_invalid": "Acest cod nu este valid sau a expirat. Verifică-l sau afișează un cod nou în Setări › Telefoane.",
   "mobile.pair.short_wait": "Prea multe coduri greșite de pe acest dispozitiv. Încearcă din nou peste {seconds} secunde.",
-  "mobile.pair.short_locked": "Pe acest hub s-au încercat prea multe coduri greșite, așa că toate codurile scurte au fost anulate. Încearcă din nou peste {minutes} minute sau scanează codul QR."
+  "mobile.pair.short_locked": "Pe acest hub s-au încercat prea multe coduri greșite, așa că toate codurile scurte au fost anulate. Încearcă din nou peste {minutes} minute sau scanează codul QR.",
+  "integrations.homekit.withheld.title": "HomeKit: accesorii sensibile ascunse",
+  "integrations.homekit.withheld.message": "„{name}” nu mai afișează în Apple Home încuietori, alarme, uși de garaj, porți, robinete, scripturi și scene decât dacă le activezi pe fiecare. Deschide Integrări → HomeKit ca să le adaugi din nou și să alegi utilizatorul în numele căruia acționează HomeKit.",
+  "integrations.homekit.field.include_entities_hint": "Încuietorile, alarmele, ușile de garaj, porțile, robinetele, scripturile și scenele sunt expuse doar dacă sunt listate aici.",
+  "integrations.homekit.field.act_as": "HomeKit acționează ca",
+  "integrations.homekit.field.act_as_hint": "Utilizatorul Alfred ale cărui permisiuni se aplică acțiunilor din Apple Home; acestea sunt înregistrate în numele lui. Necesar pentru încuietori, alarme, uși de garaj, robinete, scripturi și scene."
 }

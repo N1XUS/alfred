@@ -881,5 +881,6 @@
   "remote.cf.privacy": "Cloudflare odszyfrowuje ruch na swoich serwerach i mógłby go odczytać. Logowania i tokeny nadal przechodzą przez kontrole Alfreda; raporty lokalizacji z telefonu będą szyfrowane end-to-end.",
   "remote.cf.docs": "Instrukcja konfiguracji i zalecane ustawienia Cloudflare",
   "remote.cf.pair_via": "Przez Cloudflare: działa wszędzie",
-  "backups.owner_only": "Tylko właściciel może zmieniać te ustawienia, pobierać, wgrywać lub przywracać kopię: archiwum zawiera hasła wszystkich kont."
+  "backups.owner_only": "Tylko właściciel może zmieniać te ustawienia, pobierać, wgrywać lub przywracać kopię: archiwum zawiera hasła wszystkich kont.",
+  "access.via.homekit": " przez HomeKit"
 }

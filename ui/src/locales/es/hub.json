@@ -1042,5 +1042,10 @@
   "mobile.pair.not_manageable": "Solo el propietario puede añadir un teléfono para el propietario o un administrador.",
   "mobile.pair.short_invalid": "Este código no es válido o ha caducado. Revísalo o muestra un código nuevo en Ajustes › Teléfonos.",
   "mobile.pair.short_wait": "Demasiados códigos incorrectos desde este dispositivo. Inténtalo de nuevo dentro de {seconds} segundos.",
-  "mobile.pair.short_locked": "Se probaron demasiados códigos incorrectos en este hub, así que se cancelaron todos los códigos cortos. Inténtalo de nuevo dentro de {minutes} minutos o escanea el código QR."
+  "mobile.pair.short_locked": "Se probaron demasiados códigos incorrectos en este hub, así que se cancelaron todos los códigos cortos. Inténtalo de nuevo dentro de {minutes} minutos o escanea el código QR.",
+  "integrations.homekit.withheld.title": "HomeKit: accesorios sensibles ocultos",
+  "integrations.homekit.withheld.message": "«{name}» ya no muestra cerraduras, alarmas, puertas de garaje, portones, válvulas, scripts ni escenas en Apple Home salvo que los actives uno a uno. Abre Integraciones → HomeKit para volver a añadirlos y elegir el usuario con el que actúa HomeKit.",
+  "integrations.homekit.field.include_entities_hint": "Las cerraduras, alarmas, puertas de garaje, portones, válvulas, scripts y escenas solo se exponen si están en esta lista.",
+  "integrations.homekit.field.act_as": "HomeKit actúa como",
+  "integrations.homekit.field.act_as_hint": "Usuario de Alfred cuyos permisos se aplican a las acciones desde Apple Home; quedan registradas a su nombre. Necesario para cerraduras, alarmas, puertas de garaje, válvulas, scripts y escenas."
 }

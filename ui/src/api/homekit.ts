@@ -7,6 +7,8 @@ interface HomeKitAccessory {
   entity_id: string;
   name: string;
   kind: string;
+  /** Lock, alarm, garage door, valve, script or scene: explicit opt-in, needs the "acts as" user. */
+  sensitive?: boolean;
 }
 
 export interface HomeKitStatus {
@@ -31,6 +33,10 @@ export interface HomeKitStatus {
   setup_uri?: string;
   /** Admin only. */
   controllers?: { id: string; admin: boolean }[];
+  /** Admin only: sensitive entities the filter matches but that are not opted in. */
+  withheld?: string[];
+  /** Admin only: the user controller writes act as (`found: false`: deleted / expired), null = none. */
+  act_as?: { id: string; name: string | null; found: boolean } | null;
 }
 
 const enc = encodeURIComponent;

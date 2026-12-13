@@ -1042,5 +1042,10 @@
   "mobile.pair.not_manageable": "只有所有者可以为所有者或管理员添加手机。",
   "mobile.pair.short_invalid": "此代码无效或已过期。请检查，或在 设置 › 手机 中显示新代码。",
   "mobile.pair.short_wait": "此设备输入错误代码次数过多。请在 {seconds} 秒后重试。",
-  "mobile.pair.short_locked": "此中枢上尝试的错误代码过多，所有短代码已被取消。请在 {minutes} 分钟后重试，或扫描二维码。"
+  "mobile.pair.short_locked": "此中枢上尝试的错误代码过多，所有短代码已被取消。请在 {minutes} 分钟后重试，或扫描二维码。",
+  "integrations.homekit.withheld.title": "HomeKit：敏感配件已隐藏",
+  "integrations.homekit.withheld.message": "“{name}”不再在 Apple 家庭中显示门锁、警报、车库门、大门、阀门、脚本和场景，除非你逐个选择加入。打开 集成 → HomeKit 重新添加，并选择 HomeKit 代表的用户。",
+  "integrations.homekit.field.include_entities_hint": "门锁、警报、车库门、大门、阀门、脚本和场景只有在此列出时才会公开。",
+  "integrations.homekit.field.act_as": "HomeKit 代表的用户",
+  "integrations.homekit.field.act_as_hint": "Apple 家庭中的操作使用此 Alfred 用户的权限，并以该用户身份记录。门锁、警报、车库门、阀门、脚本和场景需要设置此项。"
 }

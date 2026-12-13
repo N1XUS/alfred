@@ -1,7 +1,8 @@
 // Form generated from a JSON Schema object (string / number / integer / boolean / enum / password).
 // Extensions: `format: "entity"` / `"entities"` (entity id picker; `x-domains` limits domains, `x-domain-from` takes
 // the domain from another field's value), `x-visible: { field: [values] }` (show only for those values), and string
-// arrays: `items.enum` (checkbox group) or `format: "areas"` (checkbox group of the hub's areas, by id).
+// arrays: `items.enum` (checkbox group) or `format: "areas"` (checkbox group of the hub's areas, by id), and
+// `format: "user"` (one of the hub's users, by id; admin forms).
 // i18n: strict
 import type { Signal } from "@rivetjs/reactivity";
 import { Pick } from "./Pick.tsx";
@@ -11,7 +12,8 @@ import { Input } from "@rivetjs/ui/input";
 import { Label } from "@rivetjs/ui/label";
 import { TextArea } from "@rivetjs/ui/textarea";
 import type { Dict, JSONSchema } from "../api/types.ts";
-import { FIELD } from "./common.tsx";
+import { FIELD, useLoad } from "./common.tsx";
+import { api } from "../api/client.ts";
 import { EntityField } from "./EntityField.tsx";
 import { areas } from "../api/store.ts";
 import { formatNumber } from "../lib/format.ts";
@@ -141,6 +143,14 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
         </div>
       );
     }
+    if (p.format === "user") {
+      return (
+        <div class="flex flex-col gap-1">
+          <UserPick label={label} required={required.has(key)} value={String(props.values()[key] ?? "")} onChange={(v) => set(key, v === "" ? undefined : v)} />
+          {err() ? <p class="text-xs text-danger">{err()}</p> : p.description ? <p class="text-xs text-muted">{fieldText(p, "description")}</p> : null}
+        </div>
+      );
+    }
     if (kind === "array" && (p.format === "areas" || Array.isArray(p.items?.enum))) {
       const items = () =>
         p.format === "areas"
@@ -243,4 +253,15 @@ export function SchemaForm(props: { schema: JSONSchema | null; values: Signal<Di
       </div>
     );
   }
+}
+
+/** `format: "user"`: pick one of the hub's users (by id). A stored id the list no longer has stays shown as the id. */
+function UserPick(props: { label: string; required: boolean; value: string; onChange: (v: string) => void }) {
+  const { data: users } = useLoad(() => api.users());
+  const items = () => {
+    const list = (users() ?? []).map((u) => ({ value: u.id, label: u.name || u.username }));
+    const known = !props.value || list.some((u) => u.value === props.value);
+    return [...(props.required ? [] : [{ value: "", label: "–" }]), ...(known ? [] : [{ value: props.value, label: props.value }]), ...list];
+  };
+  return <Pick variant={FIELD} label={props.label + (props.required ? " *" : "")} items={items()} value={props.value} onChange={props.onChange} />;
 }

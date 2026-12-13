@@ -64,6 +64,12 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Token write-only (env, never argv; scrubbed from logs); `GET /api/remote/cloudflare` for non-admins: summary only
 - `binary_path` (admin) runs any executable: same trust as plugin / update installs (#51)
 
+## HomeKit (docs/homekit.md)
+- Locks, alarms, garage / gate / door covers, valves, scripts, scenes: not exposed by default; opt-in per entity (`include_entities`) or by naming the sensitive domain; area / `cover` includes never expose them (#48)
+- Writes act as the "HomeKit acts as" user (`act_as`): `check_call` like REST / WS; unset → hub acts for ordinary accessories only, sensitive refused (`-70401`); unknown user → all refused
+- Access log: sensitive actions + refusals, `surface` / `source` `homekit`
+- No step-up possible (Apple Home remote = local); shared Apple Home members share one identity: warning in the panel
+
 ## Address search
 - Off by default; admin only (REST + AI); query 3–200 chars, cache 100 × 24 h, 1 req/s with ≤2 s queue, 8 s timeout, 512 KiB body, no redirects; sends only the text + language
 - `geocoding.url` is admin-set and may point at the LAN (self-hosted Nominatim): no SSRF guard by design (#49)
@@ -74,5 +80,5 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 
 ## Open items (GitHub, label `bug`)
 - P1: #44 scripts / scenes / automations vs sensitive grants + step-up · #45 template memory DoS
-- P2: #46 webhooks · #47 plugin JSON-RPC scope · #48 HomeKit default exposure · #49 SSRF in admin-configured fetchers (also tunnel self-test, geocoding URL) · #50 OAuth client eviction · #51 admin → owner via unsigned update upload (also tunnel `binary_path`) · #52 in-memory uploads · #53 members' critical pushes to every phone · #54 `CF-Connecting-IP` from any loopback peer
+- P2: #46 webhooks · #47 plugin JSON-RPC scope · #49 SSRF in admin-configured fetchers (also tunnel self-test, geocoding URL) · #50 OAuth client eviction · #51 admin → owner via unsigned update upload (also tunnel `binary_path`) · #52 in-memory uploads · #53 members' critical pushes to every phone · #54 `CF-Connecting-IP` from any loopback peer
 - #6: move the legacy tables in `auth/perm.rs` into registrations

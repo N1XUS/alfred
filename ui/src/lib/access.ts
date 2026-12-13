@@ -43,6 +43,7 @@ function viaText(surface: string | undefined): string {
   if (surface === "assistant") return t("admin.access.via.assistant");
   if (surface === "mcp") return t("admin.access.via.mcp");
   if (surface === "ui") return t("admin.access.via.app");
+  if (surface === "homekit") return t("admin.access.via.homekit");
   return t("admin.access.via.other", { surface });
 }
 

@@ -425,7 +425,11 @@ impl Conn {
             if self.bridge.sessions.lock().len() > MAX_CONNECTIONS {
                 return json_response(207, &json!({ "characteristics": writes.iter().map(|(a, i, _)| json!({"aid": a, "iid": i, "status": RESOURCE_BUSY})).collect::<Vec<_>>() }));
             }
-            self.bridge.write(self.id, writes);
+            for (a, i) in self.bridge.write(self.id, writes) {
+                if let Some(st) = statuses.iter_mut().find(|(sa, si, _)| *sa == a && *si == i) {
+                    st.2 = INSUFFICIENT_PRIVILEGES;
+                }
+            }
         }
         if statuses.iter().all(|(_, _, s)| *s == OK) {
             return response(204, HAP_JSON, b"");

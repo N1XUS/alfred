@@ -52,6 +52,9 @@ pub struct Persist {
     /// Failed pair-setup proofs since the last reset / successful pairing.
     #[serde(default)]
     pub failed_setups: u32,
+    /// Admins were told that sensitive accessories exposed before #48 are now withheld.
+    #[serde(default)]
+    pub withheld_notice: bool,
 }
 
 fn one() -> u32 {
@@ -91,6 +94,7 @@ impl Persist {
             aids: BTreeMap::new(),
             next_aid: 2,
             failed_setups: 0,
+            withheld_notice: false,
         }
     }
 

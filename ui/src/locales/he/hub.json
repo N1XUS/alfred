@@ -1042,5 +1042,10 @@
   "mobile.pair.not_manageable": "רק הבעלים יכול להוסיף טלפון עבור הבעלים או מנהל.",
   "mobile.pair.short_invalid": "הקוד אינו תקף או שתוקפו פג. בדוק אותו, או הצג קוד חדש בהגדרות › טלפונים.",
   "mobile.pair.short_wait": "יותר מדי קודים שגויים מהמכשיר הזה. נסה שוב בעוד {seconds} שניות.",
-  "mobile.pair.short_locked": "נוסו יותר מדי קודים שגויים ברכזת הזו, ולכן כל הקודים הקצרים בוטלו. נסה שוב בעוד {minutes} דקות, או סרוק את קוד ה-QR."
+  "mobile.pair.short_locked": "נוסו יותר מדי קודים שגויים ברכזת הזו, ולכן כל הקודים הקצרים בוטלו. נסה שוב בעוד {minutes} דקות, או סרוק את קוד ה-QR.",
+  "integrations.homekit.withheld.title": "HomeKit: אביזרים רגישים הוסתרו",
+  "integrations.homekit.withheld.message": "„{name}” כבר לא מציג ב-Apple Home מנעולים, אזעקות, דלתות מוסך, שערים, ברזים, סקריפטים וסצנות אלא אם תאשרו כל אחד בנפרד. פתחו שילובים ← HomeKit כדי להוסיף אותם שוב ולבחור את המשתמש ש-HomeKit פועל בשמו.",
+  "integrations.homekit.field.include_entities_hint": "מנעולים, אזעקות, דלתות מוסך, שערים, ברזים, סקריפטים וסצנות נחשפים רק כשהם מופיעים כאן.",
+  "integrations.homekit.field.act_as": "HomeKit פועל בשם",
+  "integrations.homekit.field.act_as_hint": "משתמש Alfred שההרשאות שלו חלות על פעולות מ-Apple Home; הפעולות נרשמות בשמו. נדרש עבור מנעולים, אזעקות, דלתות מוסך, ברזים, סקריפטים וסצנות."
 }

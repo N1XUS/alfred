@@ -881,5 +881,6 @@
   "remote.cf.privacy": "Cloudflare descifra el tráfico en su red y podría leerlo. Los inicios de sesión y los tokens siguen pasando por las comprobaciones de Alfred; los informes de ubicación del móvil irán cifrados de extremo a extremo.",
   "remote.cf.docs": "Guía de configuración y ajustes recomendados de Cloudflare",
   "remote.cf.pair_via": "Vía Cloudflare: funciona en cualquier lugar",
-  "backups.owner_only": "Solo el propietario puede cambiar estos ajustes, descargar, subir o restaurar una copia: un archivo contiene la contraseña de todas las cuentas."
+  "backups.owner_only": "Solo el propietario puede cambiar estos ajustes, descargar, subir o restaurar una copia: un archivo contiene la contraseña de todas las cuentas.",
+  "access.via.homekit": " mediante HomeKit"
 }

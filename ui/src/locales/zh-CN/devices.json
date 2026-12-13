@@ -641,5 +641,13 @@
   "zwave.set": "设置",
   "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 或 3497-011-2332",
   "device.firmware_update": "{installed} → {latest} 可更新",
-  "flow.step_of": "第 {step} 步，共 {total} 步"
+  "flow.step_of": "第 {step} 步，共 {total} 步",
+  "homekit.sensitive_title": "敏感配件",
+  "homekit.sensitive_warning": "此 Apple 家庭中的所有人（包括共享的成员）都可以在没有 Alfred 二次验证的情况下操作这些配件。操作使用 HomeKit 代表用户的权限，并记录在访问日志中。",
+  "homekit.act_as": "HomeKit 代表 {name} 操作。",
+  "homekit.act_as_missing": "请在条目选项中选择 HomeKit 代表的用户：在此之前，Apple 家庭无法操作这些配件。",
+  "homekit.act_as_gone": "HomeKit 代表的用户已不存在，因此 Apple 家庭无法操作任何配件。请在条目选项中选择其他用户。",
+  "homekit.withheld_title": "未公开（需选择加入）",
+  "homekit.withheld_hint": "门锁、警报、车库门、大门、阀门、脚本和场景只有添加到条目选项的“包含实体”后才会公开。",
+  "homekit.sensitive": "敏感"
 }

@@ -641,5 +641,13 @@
   "zwave.set": "Establecer",
   "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 o 3497-011-2332",
   "device.firmware_update": "{installed} → {latest} disponible",
-  "flow.step_of": "Paso {step} de {total}"
+  "flow.step_of": "Paso {step} de {total}",
+  "homekit.sensitive_title": "Accesorios sensibles",
+  "homekit.sensitive_warning": "Cualquier persona de este Apple Home, incluidas aquellas con las que se comparte, puede manejarlos sin la verificación adicional de Alfred. Las acciones usan los permisos del usuario con el que actúa HomeKit y aparecen en el registro de accesos.",
+  "homekit.act_as": "HomeKit actúa como {name}.",
+  "homekit.act_as_missing": "Elige en las opciones de la entrada el usuario con el que actúa HomeKit: hasta entonces Apple Home no puede manejar estos accesorios.",
+  "homekit.act_as_gone": "El usuario con el que actúa HomeKit ya no existe, así que Apple Home no puede manejar ningún accesorio. Elige otro usuario en las opciones de la entrada.",
+  "homekit.withheld_title": "No expuestos (requieren activación)",
+  "homekit.withheld_hint": "Las cerraduras, alarmas, puertas de garaje, portones, válvulas, scripts y escenas solo se exponen si se añaden a «Incluir entidades» en las opciones de la entrada.",
+  "homekit.sensitive": "Sensible"
 }
