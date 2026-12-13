@@ -141,6 +141,29 @@ pub fn router(state: AppState) -> axum::Router {
             DefaultPredicate::new().and(NotForContentType::const_new("multipart/")).and(NotForContentType::const_new("video/"))
         }))
         .layer(cors)
+        .layer(axum::middleware::map_response(security_headers))
+}
+
+/// Baseline headers on every response (handlers may set stricter ones): the hub UI
+/// cannot be framed by other sites (clickjacking: a framed "Unlock" button), no
+/// content sniffing, no plugins / foreign `<base>`, and other sites get only the
+/// origin in Referer (never a path with a signed token; map tile servers still
+/// see where requests come from).
+async fn security_headers(mut res: Response) -> Response {
+    use axum::http::{header, HeaderValue};
+    let h = res.headers_mut();
+    let defaults = [
+        (header::X_FRAME_OPTIONS, "SAMEORIGIN"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::REFERRER_POLICY, "strict-origin-when-cross-origin"),
+        (header::CONTENT_SECURITY_POLICY, "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"),
+    ];
+    for (k, v) in defaults {
+        if !h.contains_key(&k) {
+            h.insert(k, HeaderValue::from_static(v));
+        }
+    }
+    res
 }
 
 // ---------------------------------------------------------------- errors

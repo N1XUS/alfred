@@ -24,6 +24,13 @@ pub const FUEL: u64 = 2_000_000;
 pub const MAX_OUTPUT: usize = 256 * 1024;
 /// Wall-clock limit for renders of user-supplied templates (API / WS / AI).
 pub const UNTRUSTED_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+/// Longest user-supplied template source.
+pub const MAX_UNTRUSTED_SOURCE: usize = 32 * 1024;
+/// User-supplied renders running at once. A render that timed out keeps its slot
+/// until it really ends (blocking threads cannot be cancelled), so repeated
+/// requests cannot stack up CPU / memory work on the Pi.
+const UNTRUSTED_CONCURRENCY: usize = 2;
+static UNTRUSTED_SLOTS: Lazy<Arc<tokio::sync::Semaphore>> = Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(UNTRUSTED_CONCURRENCY)));
 
 /// `io::Write` sink that fails once `MAX_OUTPUT` would be exceeded.
 struct CappedWriter(Vec<u8>);
@@ -69,10 +76,18 @@ pub fn render_as(hub: &Arc<Hub>, template: &str, vars: &Map<String, serde_json::
 /// off the async workers, with a wall-clock timeout on top of the fuel/output limits.
 /// `viewer`: the caller (non-admins see only their entities).
 pub async fn render_untrusted(hub: &Arc<Hub>, template: String, vars: Map<String, serde_json::Value>, viewer: Option<Principal>) -> Result<String> {
+    if template.len() > MAX_UNTRUSTED_SOURCE {
+        return Err(anyhow!("template error: template longer than {} KiB", MAX_UNTRUSTED_SOURCE / 1024));
+    }
     let hub = hub.clone();
     let viewer = viewer.filter(|p| !p.is_admin()).map(Arc::new);
-    let task = tokio::task::spawn_blocking(move || render_as(&hub, &template, &vars, viewer));
-    match tokio::time::timeout(UNTRUSTED_TIMEOUT, task).await {
+    let deadline = tokio::time::Instant::now() + UNTRUSTED_TIMEOUT;
+    let slot = tokio::time::timeout_at(deadline, UNTRUSTED_SLOTS.clone().acquire_owned()).await.map_err(|_| anyhow!("template error: too many templates rendering, try again"))?.map_err(|e| anyhow!("template: {e}"))?;
+    let task = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        render_as(&hub, &template, &vars, viewer)
+    });
+    match tokio::time::timeout_at(deadline, task).await {
         Ok(r) => r.map_err(|e| anyhow!("template task failed: {e}"))?,
         Err(_) => Err(anyhow!("template error: rendering timed out")),
     }
@@ -389,7 +404,14 @@ mod tests {
         let e = render(&h, "{% for i in range(2000) %}{{ 'x' * 1000 }}{% endfor %}", &v).unwrap_err();
         assert!(e.to_string().contains("exceeds"), "{e}");
         // Normal templates still work.
-        assert_eq!(render_untrusted(&h, "{{ 1 + 1 }}".into(), v, None).await.unwrap(), "2");
+        assert_eq!(render_untrusted(&h, "{{ 1 + 1 }}".into(), v.clone(), None).await.unwrap(), "2");
+        // Oversized sources are refused before parsing.
+        let big = format!("{{{{ 1 }}}}{}", " ".repeat(MAX_UNTRUSTED_SOURCE));
+        assert!(render_untrusted(&h, big, v.clone(), None).await.unwrap_err().to_string().contains("longer than"));
+        // Slots are released after each render.
+        for _ in 0..(UNTRUSTED_CONCURRENCY * 3) {
+            assert_eq!(render_untrusted(&h, "{{ 2 }}".into(), v.clone(), None).await.unwrap(), "2");
+        }
     }
 
     #[test]

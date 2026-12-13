@@ -190,3 +190,16 @@ async fn dashboards_leave_out_cards_of_hidden_entities() {
     let (_, v) = call(&t, "GET", "/api/dashboards", Some(&t.admin), None, None).await;
     assert!(v.to_string().contains("camera.front_door"));
 }
+
+#[tokio::test]
+async fn responses_carry_anti_framing_and_nosniff_headers() {
+    let t = setup();
+    for uri in ["/api/health", "/", "/api/states"] {
+        let res = t.app.clone().oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap()).await.unwrap();
+        let h = res.headers();
+        assert_eq!(h.get("x-frame-options").and_then(|v| v.to_str().ok()), Some("SAMEORIGIN"), "{uri}");
+        assert_eq!(h.get("x-content-type-options").and_then(|v| v.to_str().ok()), Some("nosniff"), "{uri}");
+        assert!(h.get("content-security-policy").and_then(|v| v.to_str().ok()).is_some_and(|c| c.contains("frame-ancestors 'self'")), "{uri}");
+        assert_eq!(h.get("referrer-policy").and_then(|v| v.to_str().ok()), Some("strict-origin-when-cross-origin"), "{uri}");
+    }
+}
