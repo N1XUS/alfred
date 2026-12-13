@@ -559,6 +559,71 @@ async fn backups_api() {
     let (st, v) = call(&t, "DELETE", &format!("/api/backups/{name}"), Some(&t.admin), None, None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(v["backups"], json!([]));
+    // Upload streams (chunked body) to disk under its own name (#52); junk is refused.
+    let parts: Vec<Result<Vec<u8>, std::io::Error>> = vec![Ok(vec![0x1f, 0x8b]), Ok(vec![0; 64 * 1024]), Ok(vec![1; 3])];
+    let req = Request::builder().method("POST").uri("/api/backups/upload").header("authorization", format!("Bearer {}", t.admin)).body(Body::from_stream(futures::stream::iter(parts))).unwrap();
+    let res = t.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let v: Value = serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let up = v["uploaded"].as_str().unwrap();
+    assert_eq!(v["backups"][0]["name"], up);
+    assert_eq!(v["backups"][0]["size_bytes"], 2 + 64 * 1024 + 3);
+    let req = Request::builder().method("POST").uri("/api/backups/upload").header("authorization", format!("Bearer {}", t.admin)).body(Body::from("not a backup")).unwrap();
+    assert_eq!(t.app.clone().oneshot(req).await.unwrap().status(), StatusCode::BAD_REQUEST);
+    let left: Vec<_> = std::fs::read_dir(crate::core::backups::dir(&t.state.hub)).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
+    assert_eq!(left.len(), 1, "no temp files left: {left:?}");
+}
+
+/// #51: hub build upload / install are the owner's; uploads need a release signature unless the
+/// owner allowed unsigned builds (signature checks themselves: `update::tests`).
+#[tokio::test]
+async fn update_upload_is_owner_only_and_signed() {
+    let t = setup();
+    let upload = |tok: String, body: Vec<u8>, sig: Option<&'static str>| {
+        let mut b = Request::builder().method("POST").uri("/api/system/update").header("authorization", format!("Bearer {tok}"));
+        if let Some(s) = sig {
+            b = b.header("x-alfred-signature", s);
+        }
+        let req = b.body(Body::from(body)).unwrap();
+        let app = t.app.clone();
+        async move {
+            let res = app.oneshot(req).await.unwrap();
+            let st = res.status();
+            (st, serde_json::from_slice::<Value>(&res.into_body().collect().await.unwrap().to_bytes()).unwrap_or(Value::Null))
+        }
+    };
+    let elf = {
+        let mut e = vec![0u8; 256];
+        e[..4].copy_from_slice(b"\x7fELF");
+        e
+    };
+    // An admin who is not the owner: refused everywhere (admin != owner).
+    for (m, p) in [("POST", "/api/system/update/install"), ("PUT", "/api/system/update/config")] {
+        let (st, _) = call(&t, m, p, Some(&t.admin), Some(json!({ "allow_unsigned": true })), None).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{m} {p}");
+    }
+    assert_eq!(upload(t.admin.clone(), elf.clone(), None).await.0, StatusCode::FORBIDDEN);
+    let (st, v) = call(&t, "GET", "/api/system/update", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v["allow_unsigned"], false);
+    let mut owner = t.state.auth.users().into_iter().find(|u| u.username == "admin").unwrap();
+    owner.role = crate::auth::Role::Owner;
+    t.state.auth.save_user(&owner).unwrap();
+    // Owner, unsigned: refused before anything is staged; a junk signature too.
+    let (st, v) = upload(t.admin.clone(), elf.clone(), None).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert_eq!(v["i18n"]["message"], "update.error.unsigned", "{v}");
+    let (st, v) = upload(t.admin.clone(), elf.clone(), Some("AAAA")).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    assert_ne!(v["i18n"]["message"], "update.error.unsigned", "{v}");
+    assert!(!t.state.hub.config_dir.join("update/alfred").exists());
+    // The owner's developer switch: unsigned builds get past the signature check.
+    let (st, v) = call(&t, "PUT", "/api/system/update/config", Some(&t.admin), Some(json!({ "allow_unsigned": true })), None).await;
+    assert_eq!((st, &v["allow_unsigned"]), (StatusCode::OK, &json!(true)), "{v}");
+    let (_, v) = upload(t.admin.clone(), b"#!/bin/sh\n".to_vec(), None).await;
+    assert_eq!(v["i18n"]["message"], "update.error.not_executable", "{v}");
+    let left: Vec<_> = std::fs::read_dir(t.state.hub.config_dir.join("update")).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
+    assert!(left.is_empty(), "no temp files left: {left:?}");
 }
 
 #[tokio::test]
@@ -1155,6 +1220,8 @@ mod hardening;
 mod caller_runs;
 /// Phone app: pairing, webhook, push, location privacy.
 mod mobile;
+/// Automation webhook triggers (#46).
+mod webhooks;
 
 #[tokio::test]
 async fn statistics_period_param() {

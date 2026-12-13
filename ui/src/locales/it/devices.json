@@ -641,5 +641,21 @@
   "zwave.set": "Imposta",
   "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 o 3497-011-2332",
   "device.firmware_update": "{installed} → {latest} disponibile",
-  "flow.step_of": "Passaggio {step} di {total}"
+  "flow.step_of": "Passaggio {step} di {total}",
+  "plugin.scope_title": "Accesso",
+  "plugin.scope_own_only": "Solo le proprie entità",
+  "plugin.scope_calls": "Chiama servizi",
+  "plugin.scope_fires": "Genera eventi",
+  "plugin.scope_listens": "Ascolta",
+  "plugin.scope_reads": "Legge stati",
+  "plugin.scope_all_events": "tutti gli eventi",
+  "plugin.scope_all_states": "tutte le entità",
+  "homekit.sensitive_title": "Accessori sensibili",
+  "homekit.sensitive_warning": "Chiunque in questo Apple Home, comprese le persone con cui è condiviso, può azionarli senza la verifica aggiuntiva di Alfred. Le azioni usano i permessi dell'utente con cui agisce HomeKit e compaiono nel registro accessi.",
+  "homekit.act_as": "HomeKit agisce come {name}.",
+  "homekit.act_as_missing": "Scegli nelle opzioni della voce l'utente con cui agisce HomeKit: fino ad allora Apple Home non può azionare questi accessori.",
+  "homekit.act_as_gone": "L'utente con cui agisce HomeKit non esiste più, quindi Apple Home non può azionare nessun accessorio. Scegli un altro utente nelle opzioni della voce.",
+  "homekit.withheld_title": "Non esposti (richiedono attivazione)",
+  "homekit.withheld_hint": "Serrature, allarmi, porte del garage, cancelli, valvole, script e scene vengono esposti solo se aggiunti a «Includi entità» nelle opzioni della voce.",
+  "homekit.sensitive": "Sensibile"
 }

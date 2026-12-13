@@ -388,13 +388,13 @@ Integration secrets are write-only: `options` values of secret fields (schema pr
 - Nested `"********"` restored from the stored value: list elements matched by `device_id` / `id` / `unique_id` / `entity_id` / `mac` / `host` / `name`, else by position; untouched text kept verbatim.
 
 - `GET /api/plugins/registry?refresh=1`: refresh (fetch all registries) for admins only; non-admins always get the cached listing, without `errors`.
-- Plugin store: archive/registry downloads must be https (http only to localhost) on every redirect hop; archives capped at 256 MiB extracted / 20 000 entries; git sources must be `https://` or ssh (`http://` only for localhost; `git://` refused).
+- Plugin store: archive/registry downloads must be https (http only to localhost) on every redirect hop; public addresses only (SSRF guard, docs/security.md), except entries of a registry on localhost; archives capped at 256 MiB extracted / 20 000 entries; git sources must be `https://` or ssh (`http://` only for localhost; `git://` refused).
 
 ### AI
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/api/ai/config` | – | `{ "provider":"anthropic"\|"openai"\|"ollama"\|"none","model","base_url","api_key_set":bool,"allow_control":bool,"allow_sensitive":bool,"system_prompt_extra" }`; `base_url` and `system_prompt_extra` omitted for non-admins |
+| GET | `/api/ai/config` | – | `{ "provider":"anthropic"\|"openai"\|"ollama"\|"none","model","base_url","api_key_set":bool,"allow_control":bool,"allow_sensitive":bool,"system_prompt_extra","allow_local":bool }`; `base_url` and `system_prompt_extra` omitted for non-admins; `allow_local`: custom `base_url` may be a local network address (SSRF guard, docs/security.md) |
 | PUT | `/api/ai/config` (admin) | same + `"api_key"?` | same |
 | POST | `/api/ai/conversation` | `{ "text","conversation_id"? }` | `{ "conversation_id","reply","tool_calls":[{ "name","input","output" }] }` |
 | POST | `/api/ai/conversation/stream` | same | `text/event-stream`: `event: delta` `data: {"text":"..."}`; `event: tool` `data: {name,input,output}`; `event: done` `data: {conversation_id, reply}` |
@@ -412,7 +412,7 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
 |---|---|---|---|
 | GET | `/api/remote` | – | `{ "enabled","relay_url","hub_id","status":"connected"\|"connecting"\|"disconnected"\|"disabled","public_url","shared_origin":bool,"registration_token_set":bool,"last_error" }`; `public_url` = URL advertised by the relay (own origin `https://<hub_id>.<domain>/` when the relay has a domain), else `<relay>/h/<hub_id>/`; `shared_origin` true for the path form |
 | PUT | `/api/remote` (admin) | `{ "enabled","relay_url","registration_token"? }` (token: omit = keep, `""` = clear) | same |
-| GET | `/api/remote/cloudflare` | – | `{ "enabled","status":"not_installed"\|"stopped"\|"connecting"\|"connected"\|"error","connections","installed","binary","binary_path","version","token_set","public_url","last_error","down_since","connected_since","restarts","arch","logs"? }`; token never returned; `logs` (scrubbed, last 80 lines) for admins only. `GET /api/remote` carries a summary under `cloudflare` (docs/cloudflare-tunnel.md) |
+| GET | `/api/remote/cloudflare` | – | `{ "enabled","status":"not_installed"\|"stopped"\|"connecting"\|"connected"\|"error","connections","installed","binary","binary_path","version","token_set","public_url","last_error","down_since","connected_since","restarts","arch","origin_url","origin_misrouted","logs"? }` (`origin_url`: service to set in Cloudflare, the loopback tunnel origin, null = not listening; `origin_misrouted`: Cloudflare requests hit another port in the last 15 min); token never returned; `logs` (scrubbed, last 80 lines) for admins only. `GET /api/remote` carries a summary under `cloudflare` (docs/cloudflare-tunnel.md) |
 | PUT | `/api/remote/cloudflare` (admin) | `{ "enabled"?, "token"?, "public_url"?, "binary_path"? }` (omit = keep, `""` = clear; token may be the pasted install command) | same; 400 with `i18n.message` `remote.cloudflare.error.*` (token required / invalid, URL not https, path not absolute) |
 | POST | `/api/remote/cloudflare/restart` (admin) | – | status |
 | POST | `/api/remote/cloudflare/test` (admin) | – | `{ "ok","reason":"ok"\|"unreachable"\|"http_error"\|"other_server","status"?,"error"?,"via_cloudflare"?,"ms" }`: hub requests `<public_url>/api/health?tunnel_nonce=<random>`; `/api/health` echoes the nonce (and `via_cloudflare`) only while that self-test runs |
@@ -420,21 +420,25 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
 
 ### Webhooks / system
 
-- `POST /api/webhook/:webhook_id` (no auth) → fires `webhook` trigger, body available as `trigger.json`.
+- `POST|PUT /api/webhook/:webhook_id` (no auth) → fires `webhook` triggers, body as `trigger.json` / `trigger.data`, query as `trigger.query`, plus `trigger.method`, `trigger.local`. Always 200 (unknown ids too: not enumerable); 429 over 60 calls/min per id or 120/min per client address.
+  - `GET|HEAD`: 405 unless a webhook trigger for that id lists the method in `allowed_methods`.
+  - Trigger options (HA-compatible): `allowed_methods` (default `[POST, PUT]`; GET / HEAD opt-in), `local_only` (ignore calls via relay / Cloudflare or from public addresses; answer is still 200). Absent `local_only` = `false` so older webhooks keep working remotely; UI and assistant save new webhooks with `true`.
+  - Ids: UI and assistant generate 22-char random ids (128 bits); the assistant generates one when `webhook_id` is omitted and returns `webhook_ids`. Shorter ids work; the trigger editor suggests a new one.
 - `GET /api/system` → `{ "version","uptime_s","memory_rss_kb","cpu_count","arch","os","entities":n,"automations":n,"plugins":n,"db_size_bytes","config_dir" }` (`config_dir` admin only)
 - `POST /api/system/restart` (admin), `GET /api/system/logs?limit=200` → `[{ "time","level","target","message" }]` newest first.
+- Hub update: `GET /api/system/update` (admin) → status + `allow_unsigned`, `upload_key`; `POST /api/system/update/check` (admin); `POST /api/system/update/install` (owner, signed online release); `POST /api/system/update` (owner) raw body = `alfred-linux-<arch>.tar.gz` (or bare `alfred` binary), ≤64 MiB, streamed to disk, header `X-Alfred-Signature: <contents of the .sig>` (else 422 `update.error.unsigned`); `PUT /api/system/update/config {allow_unsigned}` (owner, default off)
 - `POST /api/import/homeassistant` (admin) `{ "automations"?: yaml, "scripts"?: yaml, "scenes"?: yaml, "blueprints"?: { "automation/<path>.yaml": yaml }, "config_dir"?: "/path/to/ha/config", "dry_run": bool }` → `{ "blueprints"|"automations"|"scripts"|"scenes": { "imported": [id], "skipped": [{id,alias,reason}], "errors": [{index,alias,error}] }, "warnings": [string] }`. Accepts HA automations.yaml (old `platform`/`service` and new `trigger`/`action` keys), scripts.yaml, scenes.yaml. Numeric HA ids → id from alias. Blueprint files imported first (existing paths skipped), then `use_blueprint` automations/scripts validated against them. `config_dir` reads automations.yaml, scripts.yaml, scenes.yaml and `blueprints/{automation,script}/**` from the hub's disk. `!secret`/`!include` → literal + warning. Existing ids skipped.
 - `GET /api/backup` (owner) → fresh unencrypted `.tar.gz` of config dir (streamed, not stored).
 
 ### Backups (admin; settings, download, upload, restore: owner only)
 
 - `GET /api/backups` → `{ config, status, backups: [{ name, size_bytes, encrypted, created }] }` (newest first)
-  - `config`: `{ enabled, every: "daily"|"weekly", at: "HH:MM" (hub local), weekday: 0=Mon…6=Sun, keep, encrypted: bool, copy_to?, webdav?: { url, username, has_password }, next }` — passwords never returned
+  - `config`: `{ enabled, every: "daily"|"weekly", at: "HH:MM" (hub local), weekday: 0=Mon…6=Sun, keep, encrypted: bool, copy_to?, webdav?: { url, username, has_password, allow_local }, next }` — passwords never returned
   - `status`: `{ last_attempt, last_ok, last_name, last_size, last_error, warnings: [copy/upload problems], failures, retry_at }`
-- `PUT /api/backups/config` (owner) partial patch → overview. `password` / `webdav.password`: string sets, `null` clears, omitted keeps. Encryption password ≥ 8 chars; `copy_to` absolute; `keep` 1–100.
+- `PUT /api/backups/config` (owner) partial patch → overview. `password` / `webdav.password`: string sets, `null` clears, omitted keeps; `webdav.allow_local` (local network URL allowed, SSRF guard) omitted keeps. Encryption password ≥ 8 chars; `copy_to` absolute; `keep` 1–100.
 - `POST /api/backups` → make one now → overview (500 + notification on failure)
 - `GET /api/backups/{name}` (owner) → download (streamed); `DELETE /api/backups/{name}`; names `alfred-backup-<stamp>.tar.gz[.enc]` only
-- `POST /api/backups/upload` (owner) raw body (`.tar.gz` / `.tar.gz.enc`, ≤ 1 GiB) → overview + `uploaded` name
+- `POST /api/backups/upload` (owner) raw body (`.tar.gz` / `.tar.gz.enc`, ≤ 1 GiB, streamed to disk; over → 413) → overview + `uploaded` name
 - `POST /api/backups/{name}/restore` (owner) `{ password? }` → decrypts + checks now (422 on wrong password / not a backup), stages `.restore-pending.tar.gz`, restarts; the hub restores it before opening the DB; old DB kept as `alfred.redb.pre-restore`
 - Behaviour:
   - Scheduler checks every minute (hub timezone); a slot missed while the hub was off runs at start; failed scheduled backup retries hourly, max 3; notification "Backup failed" / "Backup not copied"

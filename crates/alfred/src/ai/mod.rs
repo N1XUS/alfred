@@ -38,6 +38,10 @@ pub struct AiConfig {
     /// Anthropic effort: low | medium | high | xhigh | max (empty = model default).
     #[serde(default)]
     pub effort: String,
+    /// SSRF guard (#49): `base_url` may be a local network address (Ollama / LM Studio on the
+    /// LAN or this machine). Off for new settings; migrated on for saved local URLs.
+    #[serde(default)]
+    pub allow_local: bool,
 }
 
 fn none() -> String {
@@ -49,7 +53,7 @@ fn yes() -> bool {
 
 impl Default for AiConfig {
     fn default() -> Self {
-        Self { provider: none(), model: String::new(), base_url: String::new(), api_key: None, allow_control: true, allow_sensitive: false, system_prompt_extra: String::new(), effort: String::new() }
+        Self { provider: none(), model: String::new(), base_url: String::new(), api_key: None, allow_control: true, allow_sensitive: false, system_prompt_extra: String::new(), effort: String::new(), allow_local: false }
     }
 }
 
@@ -335,13 +339,14 @@ impl Assistant {
             base_url: c.base_url,
             api_key: c.api_key,
             effort: (!c.effort.is_empty()).then_some(c.effort),
+            allow_local: c.allow_local,
         })
     }
 
     /// Models for the settings picker. Uses the values in the form (provider, base URL, key) so
     /// the list works before saving; the saved key is reused only for the same provider and
     /// base URL, never sent anywhere else.
-    pub async fn list_models(&self, provider: Option<String>, base_url: Option<String>, api_key: Option<String>) -> Result<Vec<provider::ModelInfo>> {
+    pub async fn list_models(&self, provider: Option<String>, base_url: Option<String>, api_key: Option<String>, allow_local: Option<bool>) -> Result<Vec<provider::ModelInfo>> {
         let saved = self.config();
         let kind = provider.filter(|p| !p.is_empty()).unwrap_or_else(|| saved.provider.clone());
         let base_url = base_url.unwrap_or_else(|| if kind == saved.provider { saved.base_url.clone() } else { String::new() });
@@ -350,7 +355,8 @@ impl Assistant {
             None if kind == saved.provider && base_url == saved.base_url => saved.api_key.clone(),
             None => None,
         };
-        provider::list_models(&ProviderCfg { kind, model: String::new(), base_url, api_key, effort: None }).await
+        let allow_local = allow_local.unwrap_or(kind == saved.provider && base_url == saved.base_url && saved.allow_local);
+        provider::list_models(&ProviderCfg { kind, model: String::new(), base_url, api_key, effort: None, allow_local }).await
     }
 
     // ------------------------------------------------------------ conversations
@@ -1119,6 +1125,7 @@ mod tests {
             let mut c = a.cfg.write();
             c.provider = "ollama".into();
             c.base_url = "http://127.0.0.1:9".into();
+            c.allow_local = true;
         }
         assert!(a.enabled());
         a.engine.start().await.unwrap();

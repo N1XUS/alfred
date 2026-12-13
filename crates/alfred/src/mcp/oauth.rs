@@ -32,7 +32,11 @@ use sha2::Digest;
 use std::collections::HashMap;
 
 const K_CLIENT: &str = "oauth/clients/";
-const MAX_CLIENTS: usize = 200;
+pub const MAX_CLIENTS: usize = 200;
+/// Never-approved registrations younger than this are kept (consent may be in progress).
+const PENDING_KEEP_HOURS: i64 = 1;
+/// Fresh never-approved registrations allowed per client IP.
+pub const MAX_PENDING_PER_IP: usize = 20;
 const MAX_REQUESTS: usize = 100;
 const REQUEST_TTL_MIN: i64 = 10;
 const CODE_TTL_SECS: i64 = 60;
@@ -50,6 +54,9 @@ pub struct Client {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secret_hash: Option<String>,
     pub created_at: DateTime<Utc>,
+    /// Address that registered the client (dynamic registration only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reg_ip: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -250,7 +257,7 @@ async fn resolve_client(st: &AppState, oauth: &OAuthState, client_id: &str) -> R
         return Err("client metadata redirect_uris invalid".into());
     }
     let name = doc.get("client_name").and_then(Value::as_str).unwrap_or(url.host_str().unwrap_or("client")).chars().take(100).collect();
-    let c = Client { client_id: client_id.into(), client_name: name, redirect_uris, secret_hash: None, created_at: Utc::now() };
+    let c = Client { client_id: client_id.into(), client_name: name, redirect_uris, secret_hash: None, created_at: Utc::now(), reg_ip: None };
     let mut cache = oauth.cimd.lock();
     if cache.len() > 100 {
         cache.clear();
@@ -285,15 +292,11 @@ async fn register(State(st): State<AppState>, req: Request) -> Response {
     }
     let name: String = doc.get("client_name").and_then(Value::as_str).unwrap_or("MCP client").chars().filter(|c| !c.is_control()).take(100).collect();
     let storage = &st.hub.storage;
-    let mut all = storage.scan::<Client>(K_CLIENT).unwrap_or_default();
-    if all.len() >= MAX_CLIENTS {
-        all.sort_by_key(|(_, c)| c.created_at);
-        for (k, _) in all.iter().take(all.len() + 1 - MAX_CLIENTS) {
-            let _ = storage.delete(k);
-        }
+    if let Err(e) = make_room(st.auth.as_ref(), storage, &ip) {
+        return oauth_error(StatusCode::TOO_MANY_REQUESTS, "temporarily_unavailable", e);
     }
     let secret = (method != "none").then(crate::auth::random_token);
-    let c = Client { client_id: ulid::Ulid::new().to_string().to_lowercase(), client_name: name, redirect_uris, secret_hash: secret.as_deref().map(sha), created_at: Utc::now() };
+    let c = Client { client_id: ulid::Ulid::new().to_string().to_lowercase(), client_name: name, redirect_uris, secret_hash: secret.as_deref().map(sha), created_at: Utc::now(), reg_ip: Some(ip) };
     if let Err(e) = storage.set(&format!("{K_CLIENT}{}", c.client_id), &c) {
         return oauth_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error", &e.to_string());
     }
@@ -307,6 +310,39 @@ async fn register(State(st): State<AppState>, req: Request) -> Response {
         out["client_secret_expires_at"] = json!(0);
     }
     no_store((StatusCode::CREATED, Json(out)).into_response())
+}
+
+/// Make room for one more registration (#50). Clients holding a live OAuth grant
+/// are never evicted, nor never-approved ones younger than [`PENDING_KEEP_HOURS`]
+/// (their consent may be in progress); stale never-approved ones go oldest first.
+/// Refuses when the table is full of those or `ip` already has too many pending.
+fn make_room(auth: &crate::auth::Auth, storage: &Storage, ip: &str) -> Result<(), &'static str> {
+    let now = Utc::now();
+    let approved: std::collections::HashSet<String> = auth
+        .all_tokens()
+        .into_iter()
+        .filter(|t| matches!(t.kind, TokenKind::OauthAccess | TokenKind::OauthRefresh) && t.expires_at.is_none_or(|e| e > now))
+        .filter_map(|t| t.grant.and_then(|g| g.client_id))
+        .collect();
+    let all = storage.scan::<Client>(K_CLIENT).unwrap_or_default();
+    let fresh = |c: &Client| now - c.created_at < Duration::hours(PENDING_KEEP_HOURS);
+    let mut pending: Vec<&(String, Client)> = all.iter().filter(|(_, c)| !approved.contains(&c.client_id)).collect();
+    if pending.iter().filter(|(_, c)| fresh(c) && c.reg_ip.as_deref() == Some(ip)).count() >= MAX_PENDING_PER_IP {
+        return Err("too many pending registrations from this address");
+    }
+    if all.len() < MAX_CLIENTS {
+        return Ok(());
+    }
+    pending.retain(|(_, c)| !fresh(c));
+    let need = all.len() + 1 - MAX_CLIENTS;
+    if pending.len() < need {
+        return Err("client table is full");
+    }
+    pending.sort_by_key(|(_, c)| c.created_at);
+    for (k, _) in pending.iter().take(need) {
+        let _ = storage.delete(k);
+    }
+    Ok(())
 }
 
 // ------------------------------------------------------------------ authorize

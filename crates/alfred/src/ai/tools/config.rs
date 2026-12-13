@@ -158,7 +158,8 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
     match name {
         // ------------------------------------------------------------ automations
         "create_automation" => {
-            let a: Automation = parse_def(args, "automation")?;
+            let mut a: Automation = parse_def(args, "automation")?;
+            crate::automation::webhook::fill_new(engine, &mut a);
             let resolved = engine.resolve(&a)?;
             crate::automation::model::validate(&resolved)?;
             crate::automation::check::automation(hub, &resolved.triggers, &resolved.conditions, &resolved.actions)?;
@@ -170,8 +171,13 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value, ctx:
             let created = before.is_none();
             let summary = format!("{} automation \"{}\"", if created { "Created" } else { "Updated" }, saved.alias);
             let undo = changed(t, grant, name, summary.clone(), Snapshot::Automation { id: saved.id.clone(), before });
-            Ok(json!({ "saved": saved.id, "alias": saved.alias, "created": created, "undo_id": undo, "summary": summary,
-                "ui_hint": { "kind": "automation_saved", "id": saved.id, "alias": saved.alias, "created": created, "undo_id": undo } }))
+            let mut out = json!({ "saved": saved.id, "alias": saved.alias, "created": created, "undo_id": undo, "summary": summary,
+                "ui_hint": { "kind": "automation_saved", "id": saved.id, "alias": saved.alias, "created": created, "undo_id": undo } });
+            let hooks: Vec<&Value> = saved.triggers.iter().filter_map(|t| t.get("webhook_id")).collect();
+            if !hooks.is_empty() {
+                out["webhook_ids"] = json!(hooks);
+            }
+            Ok(out)
         }
         "set_automation_enabled" => {
             let id = s("id").unwrap_or_default();

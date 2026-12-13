@@ -102,7 +102,7 @@ async fn geocode_opt_in_proxy() {
 
     let body = r#"[{"lat":"44.43","lon":"26.10","name":"Piața Unirii","display_name":"Piața Unirii, Bucharest, Romania","addresstype":"square","boundingbox":["44.42","44.44","26.09","26.11"]}]"#;
     let (url, seen) = crate::geocode::testing::fake(200, body, std::time::Duration::ZERO).await;
-    let (st, c) = call(&t, "PATCH", "/api/config", Some(&t.admin), Some(json!({ "geocoding": { "enabled": true, "url": format!("{url}/") } })), None).await;
+    let (st, c) = call(&t, "PATCH", "/api/config", Some(&t.admin), Some(json!({ "geocoding": { "enabled": true, "url": format!("{url}/"), "allow_local": true } })), None).await;
     assert_eq!(st, StatusCode::OK, "{c}");
     assert_eq!(c["geocoding"]["url"], url, "trailing slash trimmed");
 

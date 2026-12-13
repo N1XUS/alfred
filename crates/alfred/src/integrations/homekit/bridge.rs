@@ -5,6 +5,8 @@
 use super::mapping::{self, Filter};
 use super::model::{Accessory, Bind, Char};
 use super::pairing::Persist;
+use crate::auth::audit::{kind, AccessEntry, Outcome};
+use crate::auth::{Auth, Principal};
 use crate::core::{Context, Hub, State, Target};
 use parking_lot::{Mutex, RwLock};
 use serde_json::{json, Value};
@@ -27,6 +29,8 @@ pub struct Db {
     pub needs_accessory_mode: Vec<String>,
     /// Entities dropped by the 150-accessory limit.
     pub truncated: Vec<String>,
+    /// Sensitive entities the filter matches only implicitly (not opted in).
+    pub withheld: Vec<String>,
 }
 
 impl Db {
@@ -43,6 +47,11 @@ pub struct Bridge {
     /// Accessory mode: the single entity exposed (aid 1).
     pub entity: Option<String>,
     pub filter: Filter,
+    /// User id controller writes act as (permission checks, access log); `None`: the hub
+    /// itself, refused for sensitive accessories.
+    pub act_as: Option<String>,
+    /// Access log + users (attached by the API at start; tests set their own).
+    pub auth: once_cell::sync::OnceCell<Arc<Auth>>,
     pub persist: Mutex<Persist>,
     pub db: RwLock<Arc<Db>>,
     cache: Mutex<HashMap<(u64, u64), Value>>,
@@ -63,7 +72,7 @@ pub fn storage_key(entry_id: &str) -> String {
 }
 
 impl Bridge {
-    pub fn new(hub: Arc<Hub>, entry_id: &str, name: &str, port: u16, entity: Option<String>, filter: Filter) -> Arc<Self> {
+    pub fn new(hub: Arc<Hub>, entry_id: &str, name: &str, port: u16, entity: Option<String>, filter: Filter, act_as: Option<String>) -> Arc<Self> {
         let key = storage_key(entry_id);
         let persist = match hub.storage.get::<Persist>(&key) {
             Ok(Some(p)) => p,
@@ -84,6 +93,8 @@ impl Bridge {
             port,
             entity,
             filter,
+            act_as,
+            auth: once_cell::sync::OnceCell::new(),
             persist: Mutex::new(persist),
             db: RwLock::new(Arc::new(Db::default())),
             cache: Mutex::new(HashMap::new()),
@@ -128,8 +139,8 @@ impl Bridge {
         }
     }
 
-    /// Whether an entity would be exposed by this bridge's filter (any kind).
-    pub fn wants(&self, s: &State) -> bool {
+    /// Whether the filter matches a supported entity (before the sensitive opt-in rule).
+    fn matched(&self, s: &State) -> bool {
         match &self.entity {
             Some(e) => *e == s.entity_id,
             None => {
@@ -139,6 +150,16 @@ impl Bridge {
                 self.filter.matches(&s.entity_id, &self.area_names(&s.entity_id)) && mapping::kind(s, Some(&self.hub)).is_some()
             }
         }
+    }
+
+    /// Matched but sensitive and not opted in (accessory mode names its entity: explicit).
+    fn withholds(&self, s: &State) -> bool {
+        self.entity.is_none() && mapping::sensitive(s) && !self.filter.explicit(&s.entity_id)
+    }
+
+    /// Whether an entity would be exposed by this bridge (any kind).
+    pub fn wants(&self, s: &State) -> bool {
+        self.matched(s) && !self.withholds(s)
     }
 
     /// Rebuild the accessory database from current states. Returns true when
@@ -159,7 +180,11 @@ impl Bridge {
             db.accessories.push(mapping::bridge_accessory(&self.name, &pid, fw));
             let mut p = self.persist.lock();
             for s in &states {
-                if !self.wants(s) {
+                if !self.matched(s) {
+                    continue;
+                }
+                if self.withholds(s) {
+                    db.withheld.push(s.entity_id.clone());
                     continue;
                 }
                 let Some(kind) = mapping::kind(s, Some(&self.hub)) else { continue };
@@ -265,8 +290,9 @@ impl Bridge {
         false
     }
 
-    /// Controller writes `(aid, iid, coerced value)` from connection `conn`.
-    pub fn write(self: &Arc<Self>, conn: u64, writes: Vec<(u64, u64, Value)>) {
+    /// Controller writes `(aid, iid, coerced value)` from connection `conn`. Returns the
+    /// characteristics refused by the permission check (HAP status -70401).
+    pub fn write(self: &Arc<Self>, conn: u64, writes: Vec<(u64, u64, Value)>) -> Vec<(u64, u64)> {
         let db = self.db.read().clone();
         let mut by_aid: BTreeMap<u64, Vec<(&'static str, u64, Value)>> = BTreeMap::new();
         for (aid, iid, v) in writes {
@@ -276,6 +302,7 @@ impl Bridge {
             }
         }
         let mut echoed = vec![];
+        let mut denied = vec![];
         for (aid, ws) in by_aid {
             let Some(acc) = db.get(aid) else { continue };
             let Some(eid) = &acc.entity_id else { continue };
@@ -285,6 +312,13 @@ impl Bridge {
                 let cur = |role: &str| acc.chars().find(|c| c.bind == Bind::Role(match_role(role))).and_then(|c| cache.get(&(aid, c.iid)).cloned());
                 let roles: Vec<(&str, Value)> = ws.iter().map(|(r, _, v)| (*r, v.clone())).collect();
                 mapping::write(acc, &st, &roles, &cur)
+            };
+            let who = match self.gate(&st, &calls) {
+                Ok(who) => who,
+                Err(_) => {
+                    denied.extend(ws.iter().map(|(_, iid, _)| (aid, *iid)));
+                    continue;
+                }
             };
             {
                 let mut cache = self.cache.lock();
@@ -306,11 +340,21 @@ impl Bridge {
                 }
             }
             for c in calls {
-                let hub = self.hub.clone();
+                let me = self.clone();
+                let who = who.clone();
                 tokio::spawn(async move {
                     let target = Target { entity_id: vec![c.entity_id.clone()], ..Default::default() };
-                    if let Err(e) = hub.call_service(&c.domain, &c.service, target, c.data, Context::new()).await {
+                    let logged = crate::auth::perm::audited_targets(&me.hub, &c.domain, &c.service, &target);
+                    let ctx = who.as_ref().and_then(|p| p.user_id.clone()).map_or_else(Context::new, Context::user);
+                    // The act-as user also authorizes what a script / scene does (#44).
+                    let actor = who.clone().map(|p| Arc::new(crate::auth::Actor::new(p)));
+                    let r = me.hub.call_service_by(actor.as_ref(), &c.domain, &c.service, target, c.data, ctx).await;
+                    if let Err(e) = &r {
                         tracing::warn!("homekit: {}.{} for {}: {e:#}", c.domain, c.service, c.entity_id);
+                    }
+                    let err = r.err().map(|e| format!("{e:#}"));
+                    for t in logged.iter().take(10) {
+                        me.audit(who.as_ref(), &c.domain, &c.service, t, if err.is_some() { Outcome::Failed } else { Outcome::Ok }, err.as_deref());
                     }
                 });
             }
@@ -319,6 +363,91 @@ impl Bridge {
         let changes: Vec<_> = echoed.into_iter().filter(|(aid, iid, _)| db.get(*aid).and_then(|a| a.char(*iid)).is_some_and(Char::notifies)).collect();
         if !changes.is_empty() {
             let _ = self.events.send(Arc::new((conn, changes)));
+        }
+        denied
+    }
+
+    /// Upgrade notice (once per bridge): sensitive accessories this bridge exposed before
+    /// they needed an opt-in are withheld now; tell the admins where to opt back in.
+    pub fn notice_withheld(&self) {
+        let n = {
+            let mut p = self.persist.lock();
+            if p.withheld_notice {
+                return;
+            }
+            let n = self.db.read().withheld.iter().filter(|e| p.aids.contains_key(*e)).count();
+            if n == 0 {
+                return;
+            }
+            p.withheld_notice = true;
+            n
+        };
+        self.save();
+        tracing::warn!("homekit {}: {n} sensitive accessories (locks, alarms, garage doors…) are no longer exposed without an explicit opt-in", self.name);
+        let title = crate::i18n::Msg::new("integrations.homekit.withheld.title");
+        let message = crate::i18n::Msg::new("integrations.homekit.withheld.message").p("name", self.name.clone());
+        self.hub.notify_with(crate::core::notifications::NewNotification {
+            id: Some(format!("homekit_withheld_{}", self.entry_id)),
+            title: title.en(),
+            message: message.en(),
+            source: "hub".into(),
+            link: Some("#/integrations".into()),
+            audience: crate::core::notifications::Audience::Admins,
+            i18n: Some(crate::i18n::fields(&[("title", &title), ("message", &message)])),
+        });
+    }
+
+    pub fn auth(&self) -> Option<Arc<Auth>> {
+        self.auth.get().or_else(|| super::auth()).cloned()
+    }
+
+    /// Who the calls of one controller write act as, or why they are refused (refusals
+    /// go to the access log). With `act_as` set, that user's permissions apply to every
+    /// accessory (an unknown / expired user refuses everything: fail closed); without it,
+    /// the hub acts for ordinary accessories and sensitive ones are refused.
+    fn gate(&self, st: &State, calls: &[mapping::Call]) -> Result<Option<Principal>, String> {
+        let svc = |c: &mapping::Call| (c.domain.clone(), c.service.clone(), c.entity_id.clone());
+        let first = calls.first().map(svc).unwrap_or_else(|| (st.domain().to_owned(), String::new(), st.entity_id.clone()));
+        let refuse = |who: Option<&Principal>, (d, s, e): (String, String, String), why: String| {
+            tracing::info!("homekit {}: {d}.{s} on {e} refused: {why}", self.name);
+            self.audit(who, &d, &s, &e, Outcome::Denied, Some(&why));
+            Err(why)
+        };
+        let who = match &self.act_as {
+            Some(id) => match self.auth().and_then(|a| a.principal_of(id, &self.hub)) {
+                Some(p) => p,
+                None => return refuse(None, first, "the user HomeKit acts as no longer exists".into()),
+            },
+            None if mapping::sensitive(st) => return refuse(None, first, "choose the user HomeKit acts as to control locks, alarms, garage doors, valves, scripts and scenes".into()),
+            None => return Ok(None),
+        };
+        for c in calls {
+            let target = Target { entity_id: vec![c.entity_id.clone()], ..Default::default() };
+            if let Err(d) = who.check_call(&self.hub, &c.domain, &c.service, &target, &c.data) {
+                return refuse(Some(&who), svc(c), d.0);
+            }
+        }
+        Ok(Some(who))
+    }
+
+    /// One access-log entry for a HomeKit action (surface and source `homekit`);
+    /// refusals rate-limited per (bridge, action, entity).
+    fn audit(&self, who: Option<&Principal>, domain: &str, service: &str, entity_id: &str, outcome: Outcome, why: Option<&str>) {
+        let Some(auth) = self.auth() else { return };
+        let action = if service.is_empty() { domain.to_owned() } else { format!("{domain}.{service}") };
+        let mut e = AccessEntry::new(kind::SERVICE, outcome).surface("homekit").action(&action).target(entity_id);
+        e = match who {
+            Some(p) => e.who(p.user_id.as_deref(), Some(&p.name)),
+            None => e.who(None, Some(&self.name)),
+        };
+        e.source = Some("homekit".into());
+        if let Some(r) = why {
+            e = e.reason(r);
+        }
+        if outcome == Outcome::Denied {
+            auth.audit.record_limited(&format!("homekit|{}|{action}|{entity_id}", self.entry_id), e);
+        } else {
+            auth.audit.record(e);
         }
     }
 

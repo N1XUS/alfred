@@ -70,6 +70,9 @@ enum Cmd {
         /// Fail unless the key's public half is this one (the key builds were made with).
         #[arg(long)]
         expect_public: Option<String>,
+        /// Sign a build archive for manual upload in Settings → System (the `<file>.sig` next to it).
+        #[arg(long)]
+        upload: bool,
         file: PathBuf,
     },
     /// Voice tools (talk to a running hub's API).
@@ -132,7 +135,7 @@ fn main() -> Result<()> {
     }
     match &cli.cmd {
         Some(Cmd::ReleaseKeygen { out }) => return release_keygen(out),
-        Some(Cmd::ReleaseSign { key, expect_public, file }) => return release_sign(key, expect_public.as_deref(), file),
+        Some(Cmd::ReleaseSign { key, expect_public, upload, file }) => return release_sign(key, expect_public.as_deref(), *upload, file),
         _ => {}
     }
     std::fs::create_dir_all(&cli.config).with_context(|| format!("creating {}", cli.config.display()))?;
@@ -257,13 +260,13 @@ fn release_keygen(out: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
-fn release_sign(key: &std::path::Path, expect_public: Option<&str>, file: &std::path::Path) -> Result<()> {
+fn release_sign(key: &std::path::Path, expect_public: Option<&str>, upload: bool, file: &std::path::Path) -> Result<()> {
     let secret = std::fs::read_to_string(key).with_context(|| format!("reading {}", key.display()))?;
     if let Some(p) = expect_public {
         anyhow::ensure!(alfred::update::public_of(&secret)?.trim() == p.trim(), "{} is not the key whose public half is baked into the builds", key.display());
     }
     let data = std::fs::read(file).with_context(|| format!("reading {}", file.display()))?;
-    println!("{}", alfred::update::sign(&secret, &data)?);
+    println!("{}", if upload { alfred::update::sign_upload(&secret, &data)? } else { alfred::update::sign(&secret, &data)? });
     Ok(())
 }
 
@@ -298,6 +301,8 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
 
     let integrations = alfred::integrations::IntegrationManager::new(hub.clone());
     // Safe mode: the UI, backups, updates and remote access only; nothing that talks to devices.
+    // Fetchers saved before the SSRF guard keep reaching their local servers (#49).
+    alfred::net_guard::migrate(&hub).await;
     if !safe {
         integrations.start(first_boot).await;
     }
@@ -392,6 +397,22 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     let listener = bind(&cfg.http.bind, cfg.http.port).await?;
     let addr = listener.local_addr()?;
     tracing::info!("listening on http://{addr}");
+    // Cloudflare Tunnel origin (#54): loopback only; the one place CF-Connecting-IP is trusted.
+    if cfg.http.tunnel_port != 0 {
+        match tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, cfg.http.tunnel_port)).await {
+            Ok(l) => {
+                tracing::info!("tunnel origin on http://127.0.0.1:{}", cfg.http.tunnel_port);
+                remote.cloudflare.set_origin_port(cfg.http.tunnel_port);
+                let (app, stop) = (app.clone(), hub.shutdown_wait());
+                tokio::spawn(async move {
+                    if let Err(e) = alfred::remote::cloudflare::serve_origin(l, app, stop).await {
+                        tracing::warn!("tunnel origin listener stopped: {e}");
+                    }
+                });
+            }
+            Err(e) => tracing::warn!("tunnel origin port 127.0.0.1:{} unavailable ({e}); Cloudflare client addresses will not be trusted", cfg.http.tunnel_port),
+        }
+    }
     {
         // Heartbeat touches the state and storage locks a stuck hub would block on.
         let h = hub.clone();

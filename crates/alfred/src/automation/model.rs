@@ -192,7 +192,10 @@ pub enum Trigger {
     /// HA `calendar` trigger: `event` start|end of events of `entity_id`, shifted by `offset`.
     Calendar { entity_id: String, event: String, offset: chrono::Duration },
     Event { event_type: Vec<String>, event_data: Map<String, Value> },
-    Webhook { webhook_id: String },
+    /// `allowed_methods` (upper case; default POST + PUT, GET / HEAD opt-in) and
+    /// `local_only` (refuse relay / Cloudflare / public callers; absent = false so older
+    /// configs keep working, new ones from the UI / assistant write `true`).
+    Webhook { webhook_id: String, allowed_methods: Vec<String>, local_only: bool },
     Start,
     Template { value_template: String, r#for: Option<Duration> },
     Mqtt { topic: String, payload: Option<String> },
@@ -358,7 +361,24 @@ pub fn parse_trigger(v: &Value) -> Result<Trigger> {
             event_type: str_list(o.get("event_type")).ok_or_else(|| anyhow!("event trigger needs event_type"))?,
             event_data: o.get("event_data").and_then(Value::as_object).cloned().unwrap_or_default(),
         },
-        "webhook" => Trigger::Webhook { webhook_id: o.get("webhook_id").and_then(Value::as_str).ok_or_else(|| anyhow!("webhook_id required"))?.to_owned() },
+        "webhook" => {
+            let webhook_id = o.get("webhook_id").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or_else(|| anyhow!("webhook_id required"))?.to_owned();
+            let allowed_methods = match str_list(o.get("allowed_methods")) {
+                Some(m) => {
+                    let m: Vec<String> = m.iter().map(|x| x.to_ascii_uppercase()).collect();
+                    if let Some(bad) = m.iter().find(|x| !super::webhook::METHODS.contains(&x.as_str())) {
+                        bail!("webhook allowed_methods: unknown method '{bad}' (GET, HEAD, POST, PUT)");
+                    }
+                    if m.is_empty() {
+                        bail!("webhook allowed_methods is empty");
+                    }
+                    m
+                }
+                None => super::webhook::DEFAULT_METHODS.iter().map(|x| (*x).to_owned()).collect(),
+            };
+            let local_only = o.get("local_only").and_then(Value::as_bool).unwrap_or(false);
+            Trigger::Webhook { webhook_id, allowed_methods, local_only }
+        }
         "homeassistant" | "start" => Trigger::Start,
         "template" => Trigger::Template {
             value_template: o.get("value_template").and_then(Value::as_str).ok_or_else(|| anyhow!("value_template required"))?.to_owned(),

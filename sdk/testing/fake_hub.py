@@ -115,6 +115,20 @@ def back_to(prev: dict, data: Optional[dict]) -> dict:
     return r
 
 
+# Event types only the hub fires (mirror of RESERVED_EVENTS in crates/alfred/src/plugins/manifest.rs).
+RESERVED_EVENTS = {
+    "state_changed", "call_service", "service_registered", "homeassistant_start", "homeassistant_started",
+    "homeassistant_stop", "homeassistant_close", "homeassistant_final_write", "automation_triggered",
+    "script_started", "agent_action", "ai_confirmations", "mcp_confirmation_created", "mcp_confirmation_resolved",
+    "persistent_notification", "persistent_notifications_updated", "mobile_notification_action", "webhook",
+    "core_config_updated", "entity_registry_updated", "device_registry_updated", "area_registry_updated",
+    "user_added", "user_removed", "themes_updated", "component_loaded", "discovery_updated", "house_updated",
+    "heating_updated", "tag_scanned", "mqtt_message_received", "mqtt_device_trigger", "bluetooth_device_event",
+    "wifi_sensing_calibrated", "frigate_event", "matter_event", "zwave_js_notification",
+    "zwave_js_value_notification", "zwave_js_inclusion", "nanoleaf_event", "zigbee2mqtt_event", "zigbee2mqtt_updated",
+}
+
+
 class FakeHub:
     def __init__(self, plugin_dir: Path, config: dict, data_dir: Path, verbose: bool, quiet: bool):
         self.dir = plugin_dir.resolve()
@@ -305,10 +319,22 @@ class FakeHub:
         self.say("green", "[hub]", f"registered {eid} ({p['domain']}, unique_id={p['unique_id']})")
         return {"entity_id": eid}
 
+    # ------------------------------------------------------------------ scope (plugin.toml declarations)
+
+    def declared(self, key: str) -> List[str]:
+        return list(self.manifest.get(key) or [])
+
+    def check_owned(self, method: str, eid: str) -> None:
+        if eid not in self.owned:
+            raise ValueError(f"{method} {eid}: not registered by plugin {self.plugin_id} "
+                             "(plugins write only their own entities; call register_entity first)")
+
+    def may_read(self, eid: str) -> bool:
+        return eid in self.owned or any(d in ("*", eid.split(".")[0]) for d in self.declared("read_states"))
+
     async def m_set_state(self, p: dict) -> dict:
         eid = p["entity_id"]
-        if eid not in self.owned:
-            self.say("yellow", "[hub]", f"warning: set_state for entity not registered by plugin: {eid}")
+        self.check_owned("set_state", eid)
         return self.write_state(eid, str(p["state"]), p.get("attributes") or {}, merge=p.get("merge", True))
 
     async def m_set_states(self, p: dict) -> dict:
@@ -324,6 +350,7 @@ class FakeHub:
 
     async def m_remove_entity(self, p: dict) -> dict:
         eid = p["entity_id"]
+        self.check_owned("remove_entity", eid)
         old = self.states.pop(eid, None)
         self.registry.pop(eid, None)
         self.owned.discard(eid)
@@ -331,22 +358,40 @@ class FakeHub:
         return {}
 
     async def m_fire_event(self, p: dict) -> dict:
+        et = p["event_type"]
+        if et in RESERVED_EVENTS:
+            raise ValueError(f"fire_event {et}: fired only by the hub (not allowed in fire_events)")
+        if et not in self.declared("fire_events"):
+            raise ValueError(f'fire_event {et}: not declared — add "{et}" to fire_events in plugin.toml')
         self.fire(p["event_type"], p.get("data") or {})
         return {}
 
     async def m_call_service(self, p: dict) -> dict:
+        # The fake hub has no access levels: a "domain.*" entry covers every service here,
+        # while the real hub needs admin / configure / sensitive services named.
+        full = f"{p['domain']}.{p['service']}"
+        own = (p["domain"], p["service"]) in self.services
+        if not own and full not in self.declared("call_services") and f"{p['domain']}.*" not in self.declared("call_services"):
+            raise ValueError(f'call_service {full}: not declared — add "{full}" (or "{p["domain"]}.*") to call_services in plugin.toml')
         target = dict(p.get("target") or {})
         data = dict(p.get("data") or {})
         return await self.call_service(p["domain"], p["service"], target, data)
 
     async def m_get_state(self, p: dict) -> Optional[dict]:
-        return self.states.get(p["entity_id"])
+        eid = p["entity_id"]
+        if not self.may_read(eid):
+            raise ValueError(f'get_state {eid}: not readable — add "{eid.split(".")[0]}" to read_states in plugin.toml')
+        return self.states.get(eid)
 
     async def m_get_states(self, p: dict) -> List[dict]:
         d = p.get("domain")
-        return [s for e, s in self.states.items() if not d or e.split(".")[0] == d]
+        return [s for e, s in self.states.items() if (not d or e.split(".")[0] == d) and self.may_read(e)]
 
     async def m_subscribe_events(self, p: dict) -> dict:
+        et, subs = p.get("event_type"), self.declared("subscribe_events")
+        if "*" not in subs and et not in subs:
+            raise ValueError(f'subscribe_events {et}: not declared — add "{et}" to subscribe_events in plugin.toml' if et
+                             else 'subscribe_events without event_type needs subscribe_events = ["*"] in plugin.toml')
         sub = self.next_sub
         self.next_sub += 1
         self.subs[sub] = p.get("event_type")
@@ -509,6 +554,8 @@ class FakeHub:
                  "context": {"id": uuid.uuid4().hex, "user_id": None, "parent_id": None}}
         if event_type != "state_changed":
             self.say("blue", "[event]", f"{event_type} {json.dumps(data)}")
+        if event_type == "state_changed" and not self.may_read(data.get("entity_id", "")):
+            return
         for sub, et in self.subs.items():
             if et is None or et == event_type:
                 self.notify("event", {"subscription": sub, "event": event})

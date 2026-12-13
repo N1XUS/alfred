@@ -184,7 +184,18 @@ async fn webdav_upload_and_retention() {
     let addr = crate::testkit::serve(app).await;
 
     let (h, _d) = hub();
-    update_config(&h, &json!({"keep": 1, "webdav": {"url": format!("http://{addr}/dav/"), "username": "alfred", "password": "pw"}})).unwrap();
+    // SSRF guard (#49): a local WebDAV address needs "Allow local network addresses".
+    let e = update_config(&h, &json!({"keep": 1, "webdav": {"url": format!("http://{addr}/dav/"), "username": "alfred", "password": "pw"}})).unwrap_err();
+    assert_eq!(crate::i18n::msg_of(&e).map(|m| m.key), Some("net.error.local_blocked"), "{e:#}");
+    update_config(&h, &json!({"keep": 1, "webdav": {"url": format!("http://localhost:{}/dav/", addr.port()), "username": "alfred", "password": "pw"}})).unwrap();
+    run(&h, false).await.unwrap();
+    assert!(status(&h).warnings.iter().any(|w| w.contains("local network")), "names resolving to loopback refused: {:?}", status(&h).warnings);
+    assert!(files.lock().is_empty());
+    let c = update_config(&h, &json!({"webdav": {"url": format!("http://{addr}/dav/"), "username": "alfred", "allow_local": true}})).unwrap();
+    assert_eq!(public_config(&h)["webdav"]["allow_local"], true);
+    assert_eq!(c.webdav.as_ref().unwrap().password, "pw", "password kept");
+    let c = update_config(&h, &json!({"webdav": {"url": format!("http://{addr}/dav/"), "username": "alfred"}})).unwrap();
+    assert!(c.webdav.as_ref().unwrap().allow_local, "absent keeps the setting");
     let a = run(&h, false).await.unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
     let b = run(&h, false).await.unwrap();
@@ -199,8 +210,18 @@ async fn webdav_upload_and_retention() {
 #[tokio::test]
 async fn uploads_are_checked() {
     let (h, _d) = hub();
-    assert!(save_upload(&h, b"hello").is_err());
-    let n = save_upload(&h, &[0x1f, 0x8b, 0, 0]).unwrap();
+    let put = |data: &[u8]| {
+        let p = upload_temp(&h);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, data).unwrap();
+        p
+    };
+    assert!(save_upload(&h, &put(b"hello")).is_err());
+    assert!(save_upload(&h, &put(b"")).is_err());
+    let tmp = put(&[0x1f, 0x8b, 0, 0]);
+    let n = save_upload(&h, &tmp).unwrap();
+    assert!(!tmp.exists(), "moved, not copied");
+    assert!(list(&h).iter().all(|i| !i.name.starts_with('.')), "temp files are never listed");
     assert!(valid_name(&n) && n.ends_with(".tar.gz"));
     // A gzip header alone is not a backup.
     assert!(stage_restore(&h, &n, None).await.is_err());

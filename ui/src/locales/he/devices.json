@@ -641,5 +641,21 @@
   "zwave.set": "הגדרה",
   "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 או 3497-011-2332",
   "device.firmware_update": "{installed} → {latest} זמינה",
-  "flow.step_of": "שלב {step} מתוך {total}"
+  "flow.step_of": "שלב {step} מתוך {total}",
+  "plugin.scope_title": "גישה",
+  "plugin.scope_own_only": "רק הישויות שלו",
+  "plugin.scope_calls": "קורא לשירותים",
+  "plugin.scope_fires": "משגר אירועים",
+  "plugin.scope_listens": "מאזין ל",
+  "plugin.scope_reads": "קורא מצבים",
+  "plugin.scope_all_events": "כל האירועים",
+  "plugin.scope_all_states": "כל הישויות",
+  "homekit.sensitive_title": "אביזרים רגישים",
+  "homekit.sensitive_warning": "כל מי שב-Apple Home הזה, כולל מי שהוא משותף איתו, יכול להפעיל אותם בלי אימות נוסף של Alfred. הפעולות משתמשות בהרשאות של המשתמש ש-HomeKit פועל בשמו ומופיעות ביומן הגישה.",
+  "homekit.act_as": "HomeKit פועל בשם {name}.",
+  "homekit.act_as_missing": "בחרו באפשרויות הרשומה את המשתמש ש-HomeKit פועל בשמו: עד אז Apple Home לא יכול להפעיל את האביזרים האלה.",
+  "homekit.act_as_gone": "המשתמש ש-HomeKit פועל בשמו כבר לא קיים, ולכן Apple Home לא יכול להפעיל אף אביזר. בחרו משתמש אחר באפשרויות הרשומה.",
+  "homekit.withheld_title": "לא נחשפו (נדרש אישור)",
+  "homekit.withheld_hint": "מנעולים, אזעקות, דלתות מוסך, שערים, ברזים, סקריפטים וסצנות נחשפים רק אחרי הוספה ל„הכללת ישויות” באפשרויות הרשומה.",
+  "homekit.sensitive": "רגיש"
 }

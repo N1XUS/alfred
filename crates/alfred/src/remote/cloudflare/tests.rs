@@ -214,21 +214,23 @@ fn scrub_masks_tokens() {
 }
 
 #[test]
-fn cf_connecting_ip_only_from_loopback_while_enabled() {
+fn cf_connecting_ip_only_on_the_tunnel_origin_while_enabled() {
     let mut h = axum::http::HeaderMap::new();
     h.insert("cf-connecting-ip", "203.0.113.7".parse().unwrap());
     let lo: std::net::IpAddr = "127.0.0.1".parse().unwrap();
     let lo6: std::net::IpAddr = "::ffff:127.0.0.1".parse().unwrap();
     let lan: std::net::IpAddr = "192.168.1.20".parse().unwrap();
-    assert_eq!(connecting_ip(&h, Some(lo), true), Some("203.0.113.7".parse().unwrap()));
-    assert_eq!(connecting_ip(&h, Some(lo6), true), Some("203.0.113.7".parse().unwrap()));
-    assert_eq!(connecting_ip(&h, Some(lan), true), None, "LAN peer");
-    assert_eq!(connecting_ip(&h, None, true), None);
-    assert_eq!(connecting_ip(&h, Some(lo), false), None, "tunnel off");
+    assert_eq!(connecting_ip(&h, Some(lo), true, true), Some("203.0.113.7".parse().unwrap()));
+    assert_eq!(connecting_ip(&h, Some(lo6), true, true), Some("203.0.113.7".parse().unwrap()));
+    // #54: any other loopback peer (local reverse proxy, plugin) on the main port is not cloudflared.
+    assert_eq!(connecting_ip(&h, Some(lo), true, false), None, "main listener");
+    assert_eq!(connecting_ip(&h, Some(lan), true, true), None, "LAN peer");
+    assert_eq!(connecting_ip(&h, None, true, true), None);
+    assert_eq!(connecting_ip(&h, Some(lo), false, true), None, "tunnel off");
     let mut relay = h.clone();
     relay.insert(alfred_tunnel::proto::VIA_HEADER, "relay".parse().unwrap());
-    assert_eq!(connecting_ip(&relay, Some(lo), true), None, "through the Alfred relay");
+    assert_eq!(connecting_ip(&relay, Some(lo), true, true), None, "through the Alfred relay");
     let mut junk = axum::http::HeaderMap::new();
     junk.insert("cf-connecting-ip", "not-an-ip".parse().unwrap());
-    assert_eq!(connecting_ip(&junk, Some(lo), true), None);
+    assert_eq!(connecting_ip(&junk, Some(lo), true, true), None);
 }

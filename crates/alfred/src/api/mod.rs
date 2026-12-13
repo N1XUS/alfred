@@ -28,6 +28,7 @@ pub use security::{audit_agent_call, needs_step_up, step_up_challenge, ReqCtx};
 #[cfg(test)]
 mod tests;
 mod ui;
+mod upload;
 mod voice;
 mod wifi;
 mod ws;
@@ -104,6 +105,8 @@ pub fn router(state: AppState) -> axum::Router {
     });
     // Phone app: notify services of paired phones, location privacy rules, retention purge.
     crate::mobile::Mobile::init(&state.hub, state.integrations.clone(), state.auth.clone());
+    // HomeKit writes: "acts as" user's permissions + access log.
+    crate::integrations::homekit::attach_auth(state.auth.clone());
     let mcp = crate::mcp::routes(&state);
     rest::routes()
         .merge(mcp)
@@ -585,9 +588,14 @@ impl FromRequestParts<AppState> for ClientIp {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         let peer: Option<IpAddr> = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip().to_canonical());
-        // cloudflared on this machine: the edge's CF-Connecting-IP is the real client.
-        if let Some(ip) = crate::remote::cloudflare::connecting_ip(&parts.headers, peer, state.remote.cloudflare.enabled()) {
+        // cloudflared on this machine, on its own origin listener: the edge's CF-Connecting-IP is the real client.
+        let cf = &state.remote.cloudflare;
+        let on_origin = parts.extensions.get::<crate::remote::cloudflare::TunnelOrigin>().is_some();
+        if let Some(ip) = crate::remote::cloudflare::connecting_ip(&parts.headers, peer, cf.enabled(), on_origin) {
             return Ok(ClientIp(ip.to_string()));
+        }
+        if !on_origin && cf.enabled() && peer.is_some_and(|p| p.is_loopback()) && parts.headers.contains_key("cf-connecting-ip") && !parts.headers.contains_key(alfred_tunnel::proto::VIA_HEADER) {
+            cf.note_misrouted();
         }
         let trusted = peer.is_some_and(|p| state.cfg.http.trusted_proxies.iter().any(|t| t.parse::<IpAddr>().ok() == Some(p)));
         if trusted {

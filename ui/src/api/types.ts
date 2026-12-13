@@ -456,6 +456,8 @@ export interface Geocoding {
   enabled: boolean;
   /** Nominatim base URL (http/https; `/search` is appended by the hub). */
   url: string;
+  /** `url` may be a local network address (self-hosted Nominatim). */
+  allow_local?: boolean;
 }
 
 /** One address search result (`GET /api/geocode`). */
@@ -652,7 +654,7 @@ export type Trigger =
     }
   | { platform: "sun"; event: "sunset" | "sunrise"; offset?: string }
   | { platform: "event"; event_type: string; event_data?: Dict }
-  | { platform: "webhook"; webhook_id: string }
+  | { platform: "webhook"; webhook_id: string; allowed_methods?: string[]; local_only?: boolean }
   | { platform: "homeassistant" | "start" }
   | { platform: "template"; value_template: string }
   | { platform: "mqtt"; topic: string; payload?: string }
@@ -823,6 +825,15 @@ export interface Plugin {
   entities: number;
   last_error: string | null;
   homepage: string | null;
+  /** What it may do beyond its own entities (plugin.toml declarations). */
+  scope?: PluginScope;
+}
+
+export interface PluginScope {
+  call_services: string[];
+  fire_events: string[];
+  subscribe_events: string[];
+  read_states: string[];
 }
 
 export interface PluginLogLine {
@@ -847,6 +858,8 @@ export interface AiConfig {
   system_prompt_extra?: string;
   /** Anthropic `output_config.effort` (low … max); absent = model default. */
   effort?: string;
+  /** Admin-only: a custom `base_url` may be a local network address (LAN / this hub). */
+  allow_local?: boolean;
 }
 
 export interface AiModel {
@@ -929,6 +942,10 @@ export interface CloudflareStatus {
   arch: string;
   /** Recent scrubbed log lines (admins only). */
   logs?: string[];
+  /** Service to set in Cloudflare: the hub's loopback tunnel origin (`http.tunnel_port`); null = not listening. */
+  origin_url?: string | null;
+  /** Cloudflare requests recently reached the main port instead of the origin (client IPs not trusted). */
+  origin_misrouted?: boolean;
 }
 
 export interface CloudflareTestResult {
@@ -1205,6 +1222,10 @@ export interface UpdateStatus {
   };
   /** Set by POST system/update/install: the version being installed. */
   installing?: string;
+  /** Owner's developer switch: uploads without a release signature are accepted. */
+  allow_unsigned: boolean;
+  /** A release key is configured, so signed uploads can be checked. */
+  upload_key: boolean;
 }
 
 export interface TlsStatus {
@@ -1229,7 +1250,7 @@ interface BackupConfig {
   keep: number;
   encrypted: boolean;
   copy_to?: string | null;
-  webdav?: { url: string; username: string; has_password: boolean } | null;
+  webdav?: { url: string; username: string; has_password: boolean; allow_local?: boolean } | null;
   next?: string | null;
 }
 
@@ -1267,7 +1288,7 @@ export interface BackupConfigPatch {
   keep?: number;
   password?: string | null;
   copy_to?: string | null;
-  webdav?: { url: string; username: string; password?: string | null } | null;
+  webdav?: { url: string; username: string; password?: string | null; allow_local?: boolean } | null;
 }
 
 export interface RepairIssue {

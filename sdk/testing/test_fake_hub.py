@@ -113,7 +113,51 @@ p.run()
 '''
 
 
-def make_plugin(root: Path, plugin_id: str, source: str, oauth2: bool) -> Path:
+SCOPE_PLUGIN = '''
+from alfred_plugin import Plugin
+
+p = Plugin()
+
+async def attempt(coro):
+    try:
+        await coro
+        return "ok"
+    except Exception as e:  # noqa: BLE001
+        return str(e)
+
+@p.service("demo", "probe")
+async def probe(call):
+    mine = await p.entity("sensor", "mine", "Mine", state="1")
+    return {
+        "own": await attempt(p.set_state(mine.entity_id, "2")),
+        "foreign": await attempt(p.set_state("lock.front_door", "unlocked")),
+        "remove_foreign": await attempt(p.request("remove_entity", {"entity_id": "lock.front_door"})),
+        "undeclared_call": await attempt(p.call_service("lock.unlock", entity_id="lock.front_door")),
+        "declared_call": await attempt(p.call_service("demo.probe2")),
+        "fire_ok": await attempt(p.fire_event("scope_pressed")),
+        "fire_other": await attempt(p.fire_event("other_event")),
+        "read_own": await attempt(p.get_state(mine.entity_id)),
+        "read_foreign": await attempt(p.get_state("lock.front_door")),
+        "read_sensor": await attempt(p.get_state("sensor.outside")),
+        "subscribe_all": await attempt(p.subscribe(None, lambda e: None)),
+        "subscribe_declared": await attempt(p.subscribe("scope_pressed", lambda e: None)),
+    }
+
+@p.service("demo", "probe2")
+async def probe2(call):
+    return {}
+
+p.run()
+'''
+
+SCOPE_TOML = '''
+fire_events = ["scope_pressed"]
+subscribe_events = ["scope_pressed"]
+read_states = ["sensor"]
+'''
+
+
+def make_plugin(root: Path, plugin_id: str, source: str, oauth2: bool, scope: str = "") -> Path:
     d = root / plugin_id
     d.mkdir()
     (d / "main.py").write_text(textwrap.dedent(source))
@@ -126,7 +170,7 @@ def make_plugin(root: Path, plugin_id: str, source: str, oauth2: bool) -> Path:
         multi_entry = true
         config_flow = true
         entry_flows = ["reauth"]
-
+        {scope}
         [env]
         PYTHONPATH = {str(SDK)!r}
         ''').replace("'", '"')
@@ -151,8 +195,8 @@ class FakeHubV2Test(unittest.IsolatedAsyncioTestCase):
             await hub.shutdown()
         self.tmp.cleanup()
 
-    async def start(self, plugin_id: str, source: str, oauth2: bool) -> FakeHub:
-        d = make_plugin(self.root, plugin_id, source, oauth2)
+    async def start(self, plugin_id: str, source: str, oauth2: bool, scope: str = "") -> FakeHub:
+        d = make_plugin(self.root, plugin_id, source, oauth2, scope)
         hub = FakeHub(d, {}, self.root / f"{plugin_id}-data", verbose=False, quiet=True)
         self.hubs = [*getattr(self, "hubs", []), hub]
         await hub.start()
@@ -263,6 +307,22 @@ class FakeHubV2Test(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(hub.flow)
         self.assertEqual(hub.entries["entry1"]["options"], {"host": "10.0.0.6", "password": "pw"})
         self.assertFalse(hub.failed)
+
+
+    async def test_plugin_scope_matches_the_hub(self) -> None:
+        hub = await self.start("scoped", SCOPE_PLUGIN, oauth2=False, scope=SCOPE_TOML)
+        hub.write_state("lock.front_door", "locked", {})
+        hub.write_state("sensor.outside", "3", {})
+        r = await self.call(hub, "probe")
+        ok = {k for k, v in r.items() if v == "ok"}
+        self.assertEqual(ok, {"own", "declared_call", "fire_ok", "read_own", "read_sensor", "subscribe_declared"}, r)
+        self.assertIn("register_entity", r["foreign"])
+        self.assertIn("register_entity", r["remove_foreign"])
+        self.assertIn("call_services", r["undeclared_call"])
+        self.assertIn("fire_events", r["fire_other"])
+        self.assertIn("read_states", r["read_foreign"])
+        self.assertIn("subscribe_events", r["subscribe_all"])
+        self.assertEqual(hub.states["lock.front_door"]["state"], "locked")
 
 
 if __name__ == "__main__":

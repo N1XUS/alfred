@@ -20,7 +20,8 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Reads inside a run (templates, conditions) still see the whole home; only effects are checked
 - Triggered, scheduled and system runs stay hub runs (no actor); a caller's runs are not resumed after a restart
 - Saving automations / scripts / scenes: admin only (REST, WS, AI) — unchanged, covered by tests
-- Not yet threaded (start runs as the hub): offline voice intents, plugin JSON-RPC calls (#47), phone webhooks
+- HomeKit writes run as the integration's "acts as" user (#48), steps included
+- Not yet threaded (start runs as the hub): offline voice intents, plugin JSON-RPC calls (#47: capability-scoped instead), phone webhooks
 
 ## Assistant / MCP
 - `run_script` / `call_service` on scripts: entities in variables count as targets (allowlist + scope)
@@ -28,6 +29,16 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - `why`: other users' names only for admins
 - `get_state`: camera / image `access_token` and tokenized `entity_picture` removed
 - OAuth consent / refresh: members and above (not restricted / guest)
+- OAuth DCR (`/oauth/register`, unauthenticated by spec): clients with a live grant never evicted; never-approved ones kept 1 h (consent in progress), then evicted oldest first only when the 200-client table is full; ≤20 fresh pending per IP; full of approved / fresh → 429 `temporarily_unavailable` (#50)
+
+## Plugins (process plugins, #47)
+- JSON-RPC from a plugin = no hub rights beyond its own entities; scope declared in `plugin.toml`, enforced in `plugins/mod.rs` `dispatch` (docs/plugins.md → Scope)
+- `set_state` / `set_states` / `remove_entity`: only entities the plugin registered; `register_entity` never takes over an existing state / owner (free `_2` id)
+- `call_service`: own services, or `call_services` entries; `domain.*` covers `control` services only, `admin` / `configure` / `sensitive` must be named
+- `fire_event`: declared types only; hub event types (`RESERVED_EVENTS`, test-synced with every `EVENT_*` constant) never — no spoofed `state_changed`, `mobile_notification_action`, `webhook`, `tag_scanned`…
+- `register_service`: never replaces a hub / other plugin service (no intercepting `backup.*`, `notify.*`…)
+- `subscribe_events`: declared types (`"*"` explicit); `state_changed` and `get_state(s)` only for own entities + `read_states` domains
+- Declarations shown on the plugin card (admin); calls still run as the hub (no user), so a declared `lock.unlock` reaches every lock — documented limit
 
 ## Accounts
 - Password change: current password required, throttled (`stepup|user`), audited; guests and guest-link sessions refused
@@ -51,7 +62,15 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 
 ## Backups
 - Settings, download, upload, restore (and legacy `/api/backup`): owner only (archive = all password hashes + TOTP secrets); admins: list, back up now, delete
+- Uploads (backup ≤1 GiB, hub build ≤64 MiB) streamed to a temp file chunk by chunk (`api/upload.rs`, size cap → 413, SHA-256 on the way), never held in RAM; temp removed on error (#52)
 - Restore unpacks regular files / folders only (no symlinks, hard links, devices); absolute / `..` paths refused
+
+## Hub updates (README: Raspberry Pi)
+- Upload (`POST /api/system/update`) and online install: owner only; status / check: admins (#51)
+- Uploaded build must carry a detached Ed25519 signature (`X-Alfred-Signature`, `alfred-linux-<arch>.tar.gz.sig` from `scripts/release.sh`) over `alfred-upload-v1 sha256:<hex>` of the file, checked against the release key (baked in / `[update] public_key`); domain tag → a `release.json` signature never passes; hashed while streaming
+- No downgrade check for manual uploads (owner may roll back on purpose); online install still needs a higher version
+- Owner-only developer switch `allow_unsigned` (`PUT /api/system/update/config`, default off, logged) accepts unsigned builds; UI warns while on
+- Open: plugin installs (admin) still run arbitrary code → admin ≈ owner remains via plugins / tunnel `binary_path`
 
 ## Templates
 - User-supplied (`/api/template`, WS, AI): source ≤32 KiB, ≤2 concurrent renders (slot held until a timed-out render really ends), 5 s timeout, fuel + 256 KiB output cap
@@ -59,6 +78,13 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Rendered as the caller: hidden entities = missing; location privacy applied (admins too); automations render as the hub
 - Editor help / completion: static reference + the client's own (already filtered) states; hints built with `textContent`
 - Raw dashboard YAML: admin only; serde_yaml refuses alias bombs / deep nesting (regression test)
+
+## Webhook triggers (#46, docs/api.md)
+- `/api/webhook/<id>` unauthenticated (id = credential); POST / PUT fire; GET / HEAD → 405 unless a trigger opts in via `allowed_methods` (no firing from link previews / prefetch / `<img>`)
+- `local_only`: trigger ignores relay / Cloudflare callers (`via_relay`) and public addresses (local = loopback / RFC 1918 / link-local / ULA / trusted networks); same 200 answer
+- Default when absent: `false` (existing remote webhooks keep working); UI + assistant write `true` for new triggers
+- Rate limit: 60/min per id, 120/min per client address; tables capped (4096 keys, shared `mobile::Limiter`)
+- New ids 128-bit random (UI, assistant / MCP when `webhook_id` omitted); short ids still accepted, editor shows "generate new id" hint
 
 ## Phone app (docs/mobile-api.md)
 - Pairing: 128-bit single-use code, 10 min, bound to the target user; 5 open codes per user; admins pair only for users they manage (never the owner / other admins: the token acts as that user)
@@ -68,23 +94,45 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Phone token (`mobile`): normal API as its user; no credential endpoints (above); revoked with the phone
 - Webhook: dead once the token is gone (revoke, sign out everywhere, password reset, account deleted / expired); home-only accounts refused remotely; unknown ids rate-limited per IP without taking the phone lock; per-phone limit keyed by device; limiter tables capped (4096 keys)
 - Phone writes (counter, revoke, rename, push bookkeeping) under one lock: no resurrected phones, no counter rollback
+- Push (`notify.mobile_*`, #53): members only to their own phones (`mobile_all` allowed, not critical); `data.critical` (bypasses Silent / DND) only admins, automations, scripts; checked at the call gate (REST, WS, assistant, MCP, voice) — automations / scripts run as the hub, so a member-triggered automation keeps full ability
 - `notification_action`: only actions pushed to that phone (7 days, 20 notifications, one answer each) — no arbitrary events from members
 - Push `data.image`: plain `/api/…` path only; `.p8` key write-only (owner-only backups)
 - Location privacy also in templates and diagnostics bundles; admins can still exfiltrate via automations (documented limit)
 
 ## Cloudflare tunnel (docs/cloudflare-tunnel.md)
 - Every request with `CF-Connecting-IP` is remote (`via_relay`): onboarding code, `local_only`, trusted networks, guest links, step-up
+- Client IP from `CF-Connecting-IP` only on the tunnel origin listener (`127.0.0.1:8124`, `http.tunnel_port`), loopback peer, tunnel on, not via relay (#54); main port: header ignored for the IP, so a local reverse proxy can't pick it. Tunnel page warns when Cloudflare traffic still hits the main port. Left: other processes on the hub can reach the origin port (per-IP throttle / log only)
 - Token write-only (env, never argv; scrubbed from logs); `GET /api/remote/cloudflare` for non-admins: summary only
-- `binary_path` (admin) runs any executable: same trust as plugin / update installs (#51)
+- `binary_path` (admin) runs any executable: same trust as plugin installs (open, see #51)
+
+## HomeKit (docs/homekit.md)
+- Locks, alarms, garage / gate / door covers, valves, scripts, scenes: not exposed by default; opt-in per entity (`include_entities`) or by naming the sensitive domain; area / `cover` includes never expose them (#48)
+- Writes act as the "HomeKit acts as" user (`act_as`): `check_call` like REST / WS; unset → hub acts for ordinary accessories only, sensitive refused (`-70401`); unknown user → all refused
+- Access log: sensitive actions + refusals, `surface` / `source` `homekit`
+- No step-up possible (Apple Home remote = local); shared Apple Home members share one identity: warning in the panel
 
 ## Address search
 - Off by default; admin only (REST + AI); query 3–200 chars, cache 100 × 24 h, 1 req/s with ≤2 s queue, 8 s timeout, 512 KiB body, no redirects; sends only the text + language
-- `geocoding.url` is admin-set and may point at the LAN (self-hosted Nominatim): no SSRF guard by design (#49)
+- `geocoding.url`: SSRF guard below (`geocoding.allow_local` for a self-hosted Nominatim)
+
+## Outbound fetchers: SSRF guard (#49, `crates/alfred/src/net_guard.rs`)
+- Covers admin-set URLs: calendar subscription (ICS), CalDAV, AI provider `base_url` (+ model list), WebDAV backup target, address search `geocoding.url`, plugin registries (index, `archive_url`, `repo`), tunnel "Test from outside"
+- Never: link-local 169.254/16 (cloud metadata) + fe80::/10, 0.0.0.0 / ::, multicast, broadcast (also inside 6to4 / IPv4-mapped)
+- Default (new settings): public addresses only (`is_public_ip`: no loopback, RFC 1918, CGNAT, ULA, documentation…)
+- Per fetcher "Allow local network addresses" (`allow_local`): LAN, CGNAT, ULA **and loopback** (Ollama / Nextcloud / Nominatim on the hub machine); decision: one switch, loopback included — an admin can enable it anyway, the guard is against mistakes / misuse of a URL field, not against a hostile admin
+  - ICS / CalDAV: entry option (form switch) · AI: `ai.allow_local` (Settings › AI, shown with a custom base URL) · WebDAV: `webdav.allow_local` (Backups) · address search: `geocoding.allow_local` (Settings › Zones)
+  - Built-in defaults need no switch: empty AI `base_url` (public APIs, Ollama default `127.0.0.1:11434`), public Nominatim
+  - Plugin registries: no switch; public only, except a registry on `localhost` / `127.0.0.1` / `[::1]` (local testing), whose entries may then use local addresses too. `git clone` of `repo`: literal IPs checked only (git resolves names itself)
+  - Tunnel self-test: public only (`http://localhost` public URL stays for testing)
+- Enforced on the URL literal, every DNS answer (custom resolver; reqwest connects only to the returned, checked addresses → no DNS rebinding), every redirect hop (≤ 5; CalDAV also checks server-supplied hrefs); env proxies ignored
+- Errors: `net.error.local_blocked` / `net.error.never` (hub.json), shown in setup errors, backup warnings, AI errors, address search
+- Migration (once, at start before integrations load; flag `migrations/net_guard_allow_local`): saved URLs that point local (private / loopback literal, `localhost`, name resolving to a non-public address, unresolvable name) get `allow_local = true`; nothing that worked breaks. Runs again after restoring an older backup
+- REST integration / `rest.call`, image entities, notify targets, blueprint import: own guards (unchanged)
 
 ## HTTP headers (every response)
 - `X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: frame-ancestors 'self'; object-src 'none'; base-uri 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`; handlers may set stricter ones
 - No cookies: auth is bearer tokens only → no CSRF / cross-site WebSocket hijack
 
 ## Open items (GitHub, label `bug`)
-- P2: #46 webhooks · #47 plugin JSON-RPC scope · #48 HomeKit default exposure · #49 SSRF in admin-configured fetchers (also tunnel self-test, geocoding URL) · #50 OAuth client eviction · #51 admin → owner via unsigned update upload (also tunnel `binary_path`) · #52 in-memory uploads · #53 members' critical pushes to every phone · #54 `CF-Connecting-IP` from any loopback peer
+- P2: rest of #51: plugin installs and tunnel `binary_path` still let an admin run code on the hub (admin ≈ owner); needs owner-only or step-up decision
 - #6: move the legacy tables in `auth/perm.rs` into registrations

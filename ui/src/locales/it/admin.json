@@ -881,5 +881,19 @@
   "remote.cf.privacy": "Cloudflare decifra il traffico sui propri server e potrebbe leggerlo. Accessi e token passano comunque dai controlli di Alfred; i rapporti di posizione del telefono saranno cifrati end-to-end.",
   "remote.cf.docs": "Guida alla configurazione e impostazioni Cloudflare consigliate",
   "remote.cf.pair_via": "Tramite Cloudflare: funziona ovunque",
-  "backups.owner_only": "Solo il proprietario può cambiare queste impostazioni, scaricare, caricare o ripristinare un backup: un archivio contiene la password di ogni account."
+  "backups.owner_only": "Solo il proprietario può cambiare queste impostazioni, scaricare, caricare o ripristinare un backup: un archivio contiene la password di ogni account.",
+  "update.pick_files": "Scegli una build (l'archivio della release) e il suo file .sig.",
+  "update.upload_hint": "Seleziona entrambi i file della release: alfred-linux-….tar.gz e il suo .sig.",
+  "update.allow_unsigned": "Consenti build non firmate (sviluppatori)",
+  "update.allow_unsigned_hint": "Vengono accettate build senza la firma delle release di Alfred, quindi chiunque abbia effettuato l'accesso come te potrebbe eseguire qualsiasi programma sull'hub. Disattiva l'opzione al termine dei test.",
+  "update.owner_only": "Solo il proprietario può installare o caricare build dell'hub.",
+  "update.setting_failed": "Impossibile modificare l'impostazione",
+  "access.via.homekit": " tramite HomeKit",
+  "ai.allow_local": "Consenti indirizzi della rete locale",
+  "ai.allow_local_hint": "Il server è nella rete di casa o su questo hub (per esempio Ollama o LM Studio). Disattivato: solo indirizzi internet pubblici.",
+  "backups.webdav_allow_local": "Consenti indirizzi della rete locale",
+  "backups.webdav_allow_local_hint": "Il server WebDAV è nella rete di casa o su questo hub (NAS, Nextcloud). Disattivato: solo indirizzi internet pubblici.",
+  "remote.cf.origin": "Servizio da impostare in Cloudflare",
+  "remote.cf.misrouted.title": "Indirizza il tunnel alla porta del tunnel",
+  "remote.cf.misrouted.body": "Le richieste da Cloudflare arrivano sulla porta principale dell'hub, quindi Alfred non si fida degli indirizzi dei visitatori che contengono (i limiti di accesso e il registro accessi vedono l'hub stesso). Nella dashboard di Cloudflare imposta il servizio del nome host pubblico su {url}."
 }

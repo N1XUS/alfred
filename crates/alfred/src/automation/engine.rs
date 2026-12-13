@@ -1187,8 +1187,8 @@ pub(crate) fn match_wait_trigger(hub: &Arc<Hub>, t: &Trigger, ev: &crate::core::
             (event_type.iter().any(|t| t == &ev.event_type || t == "*") && event_data.iter().all(|(k, v)| ev.data.get(k) == Some(v)))
                 .then(|| json!({ "platform": "event", "event": { "event_type": ev.event_type, "data": ev.data } }))
         }
-        Trigger::Webhook { webhook_id } if ev.event_type == EVENT_WEBHOOK => {
-            (ev.data.get("webhook_id").and_then(Value::as_str) == Some(webhook_id)).then(|| {
+        Trigger::Webhook { webhook_id, allowed_methods, local_only } if ev.event_type == EVENT_WEBHOOK => {
+            super::webhook::matches(&ev.data, webhook_id, allowed_methods, *local_only).then(|| {
                 let mut v = ev.data.clone();
                 v["platform"] = json!("webhook");
                 v
@@ -1496,8 +1496,8 @@ async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Ve
                     }
                     fire(json!({ "platform": "event", "event": serde_json::to_value(&*ev).unwrap_or_default(), "description": format!("event {}", ev.event_type) }), &ev.context);
                 }
-                Trigger::Webhook { webhook_id } if ev.event_type == EVENT_WEBHOOK => {
-                    if ev.data.get("webhook_id").and_then(Value::as_str) != Some(webhook_id) {
+                Trigger::Webhook { webhook_id, allowed_methods, local_only } if ev.event_type == EVENT_WEBHOOK => {
+                    if !super::webhook::matches(&ev.data, webhook_id, allowed_methods, *local_only) {
                         continue;
                     }
                     let mut v = ev.data.clone();

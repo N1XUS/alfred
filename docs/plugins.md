@@ -43,6 +43,12 @@ title = "API key"
 type = "integer"
 default = 600
 
+# Scope (#47): what the plugin may do beyond its own entities; undeclared = refused
+call_services = ["switch.turn_on", "notify.*"]   # "domain.service" or "domain.*" (control services only)
+fire_events = ["openweather_alert"]              # [a-z0-9_]+, no wildcards, never hub event types
+subscribe_events = ["state_changed"]             # or ["*"] = all
+read_states = ["sensor", "weather"]              # entity domains, or ["*"] = all
+
 [discovery]                    # optional: matchers for the hub's shared LAN watchers
 # zeroconf: type required; name_prefix, txt (key → value, "*" = present), unique_id / title / prefill templates
 mdns = [{ type = "_acme._tcp", txt = { model = "*" }, unique_id = "{txt:id|name}", prefill = { host = "{host}" } }]
@@ -53,6 +59,31 @@ ssdp = [{ st = "urn:schemas-upnp-org:device:Basic:1", manufacturer = "Acme" }]
 Discovery matches show under Integrations → Discovered; Configure saves the pre-filled values as the plugin's options (`PUT /api/plugins/:id/options`). Template vars: `{name}` `{host}` `{hostname}` `{port}` `{txt:key}` (mDNS), `{host}` `{port}` `{usn}` `{uuid}` `{header:x}` `{friendly_name}` `{manufacturer}` `{model}` `{serial}` (SSDP); `a|b` = first non-empty.
 
 Install: `POST /api/plugins/install {"source": "<git url | local path>"}` (git clone / copy into plugins dir), or drop the folder in manually and restart. User options stored by hub, passed in `initialize`.
+
+## Scope (least privilege)
+
+Plugins run with no hub rights beyond their own entities. Enforced in `plugins/mod.rs` `dispatch`, declared in `plugin.toml`, shown to admins on the plugin card (Integrations → Plugins → "Access"; `GET /api/plugins` → `scope`).
+
+| request | allowed when | error names |
+|---|---|---|
+| `set_state` / `set_states` / `remove_entity` | entity registered by this plugin (`register_entity`) | `register_entity` |
+| `register_entity` | always; an `entity_id` / name already used by a state or another owner → free id (`_2`), never a takeover | – |
+| `call_service` | own service (registered by the plugin), or listed in `call_services`: exact `domain.service`, or `domain.*` for `control` services only — `admin` / `configure` / `sensitive` services must be named exactly | `call_services` |
+| `fire_event` | type listed in `fire_events`; hub types (`RESERVED_EVENTS`: `state_changed`, `call_service`, `automation_triggered`, `mobile_notification_action`, `webhook`, `tag_scanned`, … every hub `EVENT_*` constant, test-checked) never, even if listed (manifest refused) | `fire_events` |
+| `subscribe_events` | type listed in `subscribe_events` (`"*"` = any; no `event_type` needs `"*"`); `state_changed` events delivered only for readable entities | `subscribe_events` |
+| `get_state` / `get_states` | own entities + domains in `read_states` (`"*"` = all); `get_states` silently filtered | `read_states` |
+| `register_service` (and `initialize` services) | any name not yet registered by the hub or another plugin — never replaces an existing service (initialize: skipped + log warning) | – |
+| `log`, `ping`, `store_*`, `oauth2_token`, `request_reauth`, entries / flows | unchanged (per-plugin data already) | – |
+
+- Calls run as the hub (no user): a declared `lock.unlock` can unlock any lock — admins see it on the card before enabling / keeping the plugin.
+- Errors: JSON-RPC `-32000` with e.g. `call_service lock.unlock: not declared — add "lock.unlock" (or "lock.*") to call_services in plugin.toml`.
+- Fake hub (`sdk/testing/fake_hub.py`) enforces the same scope (no access levels there: `domain.*` covers every service).
+
+Migration (hub with #47):
+- Plugins that only register + update their own entities: nothing to do.
+- Plugins that call services / fire / subscribe / read foreign states: add the keys above; until then those requests fail (no grace period — a third-party plugin can't grant itself rights). Bundled examples updated (`virtual_thermostat`: `call_services` switch on/off, `read_states` sensor + switch, `subscribe_events` state_changed).
+- `set_state` on an entity never registered (implicit creation) → now refused: call `register_entity` first.
+- Fired events must not reuse hub types; pick `<plugin_id>_<name>`.
 
 ## SDK v2 (plugin API 2)
 
@@ -158,16 +189,16 @@ Line-delimited JSON on stdin/stdout. **stderr** is captured into plugin logs. Re
 | method | params | result |
 |---|---|---|
 | `register_entity` | `{ "entity_id"?, "unique_id", "domain", "name", "icon"?, "device"?: { "id","name","manufacturer","model","sw_version" }, "area"?: "Living room", "attributes"?: {}, "state"?: "on" }` | `{ "entity_id" }` (hub picks id if omitted: `<domain>.<slug(name)>`) |
-| `set_state` | `{ "entity_id","state","attributes"?: {} , "merge"?: true }` | `State` |
+| `set_state` | `{ "entity_id","state","attributes"?: {} , "merge"?: true }` (own entities only) | `State` |
 | `set_states` (v2) | `{ "states": [{ "entity_id","state","attributes"?,"merge"? }] }` | `{ "count","errors" }` |
 | `oauth2_token` (v2, `[oauth2]`) | `{ "entry_id" \| "flow_id", "force_refresh"? }` | `{ "access_token","token_type","expires_at"? }` |
 | `request_reauth` (v2) | `{ "entry_id","message"? }` | `{}`; entry → `reauth_required` |
-| `remove_entity` | `{ "entity_id" }` | `{}` |
-| `fire_event` | `{ "event_type","data" }` | `{}` |
-| `call_service` | `{ "domain","service","target"?:{...},"data"?:{} }` | `{ "changed_states","response" }` |
-| `get_state` | `{ "entity_id" }` | `State \| null` |
-| `get_states` | `{ "domain"? }` | `[State]` |
-| `subscribe_events` | `{ "event_type"? }` | `{ "subscription": n }` |
+| `remove_entity` | `{ "entity_id" }` (own entities only) | `{}` |
+| `fire_event` | `{ "event_type","data" }` (`fire_events`) | `{}` |
+| `call_service` | `{ "domain","service","target"?:{...},"data"?:{} }` (`call_services`) | `{ "changed_states","response" }` |
+| `get_state` | `{ "entity_id" }` (own / `read_states`) | `State \| null` |
+| `get_states` | `{ "domain"? }` | `[State]` (own + `read_states` only) |
+| `subscribe_events` | `{ "event_type"? }` (`subscribe_events`) | `{ "subscription": n }` |
 | `register_service` | `ServiceDesc` | `{}` — calls arrive as `call_service` |
 | `log` (notification) | `{ "level":"debug"\|"info"\|"warn"\|"error","message" }` | – |
 | `store_get` / `store_set` | `{ "key" }` / `{ "key","value" }` | persistent per-plugin KV |

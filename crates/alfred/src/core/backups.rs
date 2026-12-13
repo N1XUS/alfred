@@ -12,7 +12,7 @@
 
 use super::Hub;
 use crate::i18n::Msg;
-use anyhow::{bail, ensure, Context as _, Result};
+use anyhow::{anyhow, bail, ensure, Context as _, Result};
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
 use chrono::{DateTime, Datelike, NaiveTime, TimeZone, Utc};
@@ -49,6 +49,9 @@ pub struct WebDav {
     pub username: String,
     #[serde(default)]
     pub password: String,
+    /// SSRF guard (#49): the URL may be a local network address (NAS on the LAN, this machine).
+    #[serde(default)]
+    pub allow_local: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -138,7 +141,7 @@ pub fn public_config(hub: &Hub) -> Value {
     o.remove("since");
     o.insert("encrypted".into(), json!(c.password.is_some()));
     if let Some(w) = &c.webdav {
-        o.insert("webdav".into(), json!({ "url": w.url, "username": w.username, "has_password": !w.password.is_empty() }));
+        o.insert("webdav".into(), json!({ "url": w.url, "username": w.username, "has_password": !w.password.is_empty(), "allow_local": w.allow_local }));
     }
     o.insert("next".into(), json!(next_run(&c, hub.core_config().tz(), Utc::now())));
     v
@@ -162,6 +165,9 @@ pub fn update_config(hub: &Hub, patch: &Value) -> Result<Config> {
                     continue;
                 }
                 let mut w = val.clone();
+                if w.get("allow_local").is_none() {
+                    w["allow_local"] = json!(old.webdav.as_ref().is_some_and(|p| p.allow_local));
+                }
                 if w.get("password").is_none() {
                     if let Some(prev) = &old.webdav {
                         w["password"] = json!(prev.password);
@@ -196,6 +202,7 @@ pub fn update_config(hub: &Hub, patch: &Value) -> Result<Config> {
         if !(w.url.starts_with("http://") || w.url.starts_with("https://")) {
             return Err(crate::i18n::error(Msg::new("backups.error.webdav_url")));
         }
+        crate::net_guard::check_str(&w.url, w.allow_local)?;
     }
     if c.enabled && (!old.enabled || old.at != c.at || old.every != c.every || old.weekday != c.weekday) {
         c.since = Some(Utc::now());
@@ -465,16 +472,27 @@ pub async fn stage_restore(hub: &Arc<Hub>, name: &str, password: Option<String>)
     tokio::task::spawn_blocking(move || prepare_restore(&src, password.as_deref(), &out)).await?
 }
 
-/// Save an uploaded archive into `.backups/` and return its name.
-pub fn save_upload(hub: &Hub, bytes: &[u8]) -> Result<String> {
-    let enc = bytes.starts_with(MAGIC);
-    if !(enc || bytes.starts_with(&[0x1f, 0x8b])) {
+/// Largest backup upload accepted.
+pub const MAX_UPLOAD: u64 = 1024 * 1024 * 1024;
+
+/// Temp path for an upload in progress: in `.backups/` (saving is a rename), never listed.
+pub fn upload_temp(hub: &Hub) -> PathBuf {
+    dir(hub).join(format!(".upload-{}.part", ulid::Ulid::new()))
+}
+
+/// Keep an uploaded archive (streamed to `tmp`, see [`upload_temp`]) in `.backups/` and return its name.
+pub fn save_upload(hub: &Hub, tmp: &Path) -> Result<String> {
+    let mut head = [0u8; 10];
+    let n = std::fs::File::open(tmp)?.read(&mut head)?;
+    let head = &head[..n];
+    let enc = head.starts_with(MAGIC);
+    if !(enc || head.starts_with(&[0x1f, 0x8b])) {
         return Err(crate::i18n::error(Msg::new("backups.error.not_archive")));
     }
     let d = dir(hub);
     std::fs::create_dir_all(&d)?;
     let name = format!("alfred-backup-{}-uploaded.tar.gz{}", Utc::now().format("%Y%m%d-%H%M%S"), if enc { ".enc" } else { "" });
-    std::fs::write(d.join(&name), bytes)?;
+    std::fs::rename(tmp, d.join(&name))?;
     Ok(name)
 }
 
@@ -489,11 +507,12 @@ fn copy_to_folder(src: &Path, name: &str, folder: &str, keep: u32) -> Result<()>
 }
 
 async fn upload_webdav(hub: &Hub, w: &WebDav, src: &Path, name: &str, keep: u32) -> Result<()> {
-    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(600)).build()?;
+    crate::net_guard::check_str(&w.url, w.allow_local)?;
+    let client = crate::net_guard::client(w.allow_local, std::time::Duration::from_secs(600));
     let base = w.url.trim_end_matches('/');
     let auth = |r: reqwest::RequestBuilder| if w.username.is_empty() { r } else { r.basic_auth(&w.username, Some(&w.password)) };
     let body = tokio::fs::read(src).await?;
-    let r = auth(client.put(format!("{base}/{name}"))).body(body).send().await?;
+    let r = auth(client.put(format!("{base}/{name}"))).body(body).send().await.map_err(|e| anyhow!("WebDAV upload failed: {}", crate::integrations::rest::error_chain(&e.without_url())))?;
     ensure!(r.status().is_success(), "WebDAV upload failed: HTTP {}", r.status());
     let mut sent: Vec<String> = hub.storage.get(K_REMOTE)?.unwrap_or_default();
     sent.retain(|n| n != name);

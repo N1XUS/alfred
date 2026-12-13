@@ -100,13 +100,16 @@ async fn discovers_reads_and_writes() {
     let (h, _d) = hub();
     let url = format!("http://127.0.0.1:{port}/dav/");
 
-    let bad = setup(&h, &CalDav, "caldav", "bad", json!({"name": "X", "url": url, "username": "user", "password": "nope"})).await;
+    // Local addresses only with "Allow local network addresses" (#49).
+    let e = setup(&h, &CalDav, "caldav", "loc", json!({"name": "X", "url": url, "username": "user", "password": "secret"})).await.err().expect("local address refused by default");
+    assert_eq!(crate::i18n::msg_of(&e).map(|m| m.key), Some("net.error.local_blocked"), "{e:#}");
+    let bad = setup(&h, &CalDav, "caldav", "bad", json!({"name": "X", "url": url, "username": "user", "password": "nope", "allow_local": true})).await;
     assert!(bad.err().unwrap().to_string().contains("refused"));
-    let missing = setup(&h, &CalDav, "caldav", "m", json!({"name": "X", "url": url, "username": "user", "password": "secret", "calendar": "Work"})).await;
+    let missing = setup(&h, &CalDav, "caldav", "m", json!({"name": "X", "url": url, "username": "user", "password": "secret", "calendar": "Work", "allow_local": true})).await;
     let msg = missing.err().unwrap().to_string();
     assert!(msg.contains("Family & Friends") && !msg.contains("Tasks"), "{msg}");
 
-    let _c = setup(&h, &CalDav, "caldav", "c1", json!({"name": "Family", "url": url, "username": "user", "password": "secret"})).await.unwrap();
+    let _c = setup(&h, &CalDav, "caldav", "c1", json!({"name": "Family", "url": url, "username": "user", "password": "secret", "allow_local": true})).await.unwrap();
     let r = call(&h, "calendar", "get_events", json!({"entity_id": "calendar.family", "start_date_time": "2026-12-07T00:00:00Z", "end_date_time": "2026-12-12T00:00:00Z"})).await.unwrap();
     let evs = r.response["calendar.family"]["events"].as_array().unwrap().clone();
     assert_eq!(evs.len(), 5, "{evs:?}");

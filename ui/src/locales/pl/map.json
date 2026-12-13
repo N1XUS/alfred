@@ -95,5 +95,7 @@
   "geocode.url_hint": "Adres serwera Nominatim (http:// lub https://). Domyślnie: publiczny serwer OpenStreetMap; dla pełnej prywatności uruchom własny.",
   "geocode.save": "Zapisz wyszukiwanie adresów",
   "geocode.saved": "Zapisano ustawienia wyszukiwania adresów",
-  "geocode.url_invalid": "Adres serwera musi zaczynać się od http:// lub https://."
+  "geocode.url_invalid": "Adres serwera musi zaczynać się od http:// lub https://.",
+  "geocode.allow_local": "Zezwalaj na adresy sieci lokalnej",
+  "geocode.allow_local_hint": "Serwer wyszukiwania jest w sieci domowej lub na tym hubie (własny Nominatim). Wyłączone: tylko publiczne adresy internetowe."
 }

@@ -708,6 +708,53 @@ async fn oauth_dcr_pkce_happy_path_and_bad_verifier() {
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
 }
 
+/// #50: a full client table never evicts approved clients (live grant) or fresh
+/// registrations; only stale never-approved ones; per-IP cap on pending ones.
+#[tokio::test]
+async fn oauth_registration_never_evicts_approved_clients() {
+    let t = setup();
+    let storage = t.state.hub.storage.clone();
+    let reg = || send(&t, "POST", "/oauth/register", None, &[("content-type", "application/json")], Some(json!({ "client_name": "X", "redirect_uris": ["http://localhost/cb"] }).to_string()));
+    let put = |id: &str, age_h: i64, ip: Option<&str>| {
+        let c = oauth::Client { client_id: id.into(), client_name: id.into(), redirect_uris: vec!["http://localhost/cb".into()], secret_hash: None, created_at: chrono::Utc::now() - chrono::Duration::hours(age_h), reg_ip: ip.map(str::to_owned) };
+        storage.set(&format!("oauth/clients/{id}"), &c).unwrap();
+    };
+    // Per-IP cap on pending registrations (tests run without a peer address: "unknown").
+    for i in 0..oauth::MAX_PENDING_PER_IP {
+        put(&format!("pend{i}"), 0, Some("unknown"));
+    }
+    let r = reg().await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
+    for i in 0..oauth::MAX_PENDING_PER_IP {
+        storage.delete(&format!("oauth/clients/pend{i}")).unwrap();
+    }
+    // Table full of old but approved clients (live refresh token each): refuse, evict nothing.
+    let a = t.state.auth.users().into_iter().find(|u| u.username == "admin").unwrap();
+    for i in 0..oauth::MAX_CLIENTS {
+        let id = format!("appr{i}");
+        put(&id, 1000, Some("10.0.0.1"));
+        let g = TokenGrant { scope: "control".into(), client_id: Some(id.clone()), ..Default::default() };
+        t.state.auth.issue_with(&a.id, "c", TokenKind::OauthRefresh, Some(g), Some(chrono::Utc::now() + chrono::Duration::days(30))).unwrap();
+    }
+    let r = reg().await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
+    assert_eq!(storage.scan::<oauth::Client>("oauth/clients/").unwrap().len(), oauth::MAX_CLIENTS);
+    // Replace two approved ones with a fresh pending and a stale pending registration:
+    // the stale one is evicted, the fresh one (consent may be in progress) stays.
+    storage.delete("oauth/clients/appr0").unwrap();
+    storage.delete("oauth/clients/appr1").unwrap();
+    put("fresh", 0, Some("10.0.0.2"));
+    put("stale", 48, Some("10.0.0.3"));
+    let r = reg().await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert!(storage.get::<oauth::Client>("oauth/clients/stale").unwrap().is_none());
+    assert!(storage.get::<oauth::Client>("oauth/clients/fresh").unwrap().is_some());
+    assert!((2..oauth::MAX_CLIENTS).all(|i| storage.get::<oauth::Client>(&format!("oauth/clients/appr{i}")).unwrap().is_some()));
+    // Full again with nothing stale: refused.
+    let r = reg().await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{}", r.body);
+}
+
 #[test]
 fn redirect_uri_policy() {
     assert!(oauth::redirect_uri_ok("https://claude.ai/api/mcp/auth_callback"));

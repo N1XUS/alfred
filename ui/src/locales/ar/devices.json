@@ -641,5 +641,21 @@
   "zwave.set": "تعيين",
   "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 أو 3497-011-2332",
   "device.firmware_update": "{installed} → {latest} متاح",
-  "flow.step_of": "الخطوة {step} من {total}"
+  "flow.step_of": "الخطوة {step} من {total}",
+  "plugin.scope_title": "الوصول",
+  "plugin.scope_own_only": "كياناته فقط",
+  "plugin.scope_calls": "يستدعي الخدمات",
+  "plugin.scope_fires": "يطلق الأحداث",
+  "plugin.scope_listens": "يستمع إلى",
+  "plugin.scope_reads": "يقرأ الحالات",
+  "plugin.scope_all_events": "كل الأحداث",
+  "plugin.scope_all_states": "كل الكيانات",
+  "homekit.sensitive_title": "ملحقات حساسة",
+  "homekit.sensitive_warning": "يمكن لأي شخص في Apple Home هذا، بمن فيهم من تمت مشاركته معهم، تشغيلها دون التحقق الإضافي في Alfred. تستخدم الإجراءات صلاحيات المستخدم الذي يعمل HomeKit باسمه وتظهر في سجل الوصول.",
+  "homekit.act_as": "يعمل HomeKit باسم {name}.",
+  "homekit.act_as_missing": "اختر في خيارات الإدخال المستخدم الذي يعمل HomeKit باسمه: حتى ذلك الحين لا يستطيع Apple Home تشغيل هذه الملحقات.",
+  "homekit.act_as_gone": "لم يعد المستخدم الذي يعمل HomeKit باسمه موجودًا، لذا لا يستطيع Apple Home تشغيل أي ملحق. اختر مستخدمًا آخر في خيارات الإدخال.",
+  "homekit.withheld_title": "غير مكشوفة (تتطلب تفعيلًا)",
+  "homekit.withheld_hint": "لا تُكشف الأقفال والإنذارات وأبواب المرآب والبوابات والصمامات والنصوص البرمجية والمشاهد إلا بعد إضافتها إلى «تضمين كيانات» في خيارات الإدخال.",
+  "homekit.sensitive": "حساس"
 }

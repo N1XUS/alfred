@@ -95,5 +95,7 @@
   "geocode.url_hint": "Nominatim सर्वर का पता (http:// या https://)। डिफ़ॉल्ट: OpenStreetMap का सार्वजनिक सर्वर; पूरी निजता के लिए अपना सर्वर चलाएँ।",
   "geocode.save": "पता खोज सेव करें",
   "geocode.saved": "पता खोज सेटिंग सेव हुई",
-  "geocode.url_invalid": "सर्वर का पता http:// या https:// से शुरू होना चाहिए।"
+  "geocode.url_invalid": "सर्वर का पता http:// या https:// से शुरू होना चाहिए।",
+  "geocode.allow_local": "लोकल नेटवर्क पते की अनुमति दें",
+  "geocode.allow_local_hint": "सर्च सर्वर आपके घरेलू नेटवर्क या इसी हब पर है (अपना Nominatim)। बंद: केवल सार्वजनिक इंटरनेट पते।"
 }

@@ -881,5 +881,19 @@
   "remote.cf.privacy": "Cloudflare decriptează traficul pe serverele sale și l-ar putea citi. Autentificările și tokenurile trec în continuare prin verificările Alfred; rapoartele de locație de pe telefon vor fi criptate end-to-end.",
   "remote.cf.docs": "Ghid de configurare și setări Cloudflare recomandate",
   "remote.cf.pair_via": "Prin Cloudflare: funcționează oriunde",
-  "backups.owner_only": "Doar proprietarul poate schimba aceste setări, descărca, încărca sau restaura o copie: o arhivă conține parola fiecărui cont."
+  "backups.owner_only": "Doar proprietarul poate schimba aceste setări, descărca, încărca sau restaura o copie: o arhivă conține parola fiecărui cont.",
+  "update.pick_files": "Alege un build (arhiva versiunii) și fișierul său .sig.",
+  "update.upload_hint": "Selectează ambele fișiere din versiune: alfred-linux-….tar.gz și .sig-ul său.",
+  "update.allow_unsigned": "Permite build-uri nesemnate (dezvoltatori)",
+  "update.allow_unsigned_hint": "Sunt acceptate build-uri fără semnătura de versiuni Alfred, deci oricine este conectat ca tine ar putea rula orice program pe hub. Dezactivează opțiunea când termini testarea.",
+  "update.owner_only": "Doar proprietarul poate instala sau încărca build-uri ale hubului.",
+  "update.setting_failed": "Setarea nu a putut fi modificată",
+  "access.via.homekit": " prin HomeKit",
+  "ai.allow_local": "Permite adrese din rețeaua locală",
+  "ai.allow_local_hint": "Serverul este în rețeaua de acasă sau pe acest hub (de exemplu Ollama sau LM Studio). Dezactivat: doar adrese publice de internet.",
+  "backups.webdav_allow_local": "Permite adrese din rețeaua locală",
+  "backups.webdav_allow_local_hint": "Serverul WebDAV este în rețeaua de acasă sau pe acest hub (NAS, Nextcloud). Dezactivat: doar adrese publice de internet.",
+  "remote.cf.origin": "Serviciul de setat în Cloudflare",
+  "remote.cf.misrouted.title": "Îndreaptă tunelul spre portul tunelului",
+  "remote.cf.misrouted.body": "Cererile de la Cloudflare ajung pe portul principal al hubului, așa că Alfred nu are încredere în adresele vizitatorilor din ele (limitele de autentificare și jurnalul de acces văd hubul însuși). În panoul Cloudflare, setează serviciul numelui de gazdă public la {url}."
 }

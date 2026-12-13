@@ -217,6 +217,11 @@ Automation example (door left open → Lock action → lock):
 ## Push notifications
 
 - Services: `notify.mobile_<slug>` per phone, `notify.mobile_all` (every phone with a push token; reply `{sent, errors}`). Settings › Phones › bell = test push (`POST /api/mobile/devices/<id>/test`).
+- Who may call them (#53; gate `mobile::sender_check` in `Principal::check_call` + REST / WS gate):
+  - Admins, automations, scripts' steps (run as the hub, also when a member's action triggered them): everything
+  - Members: `notify.mobile_<slug>` of their own phones only (else 403 `mobile.notify.not_your_phone`); `notify.mobile_all` without `critical` (every phone)
+  - `data.critical: true` from a member: 403 `mobile.notify.critical_admin_only` (body `i18n.message`), nothing sent — put critical alerts in an automation
+  - Restricted users / guests: refused (untargeted service)
 - Service data: `message` (required), `title`, `data`:
   - `url`: app link `#/…` (deep link); `actions`: ≤ 4 `{id ≤ 64, title, destructive?, auth_required?}`; `sound` (name, default `default`); `critical` (bool); `thread_id`; `tag` (≤ 64 bytes; `apns-collapse-id`, echoed in actions); `image`: hub path `/api/…` only (fetched by the app with its token; external URLs refused); other keys → `alfred.data`.
 - APNs request: `POST /3/device/<token>` over HTTP/2; headers `authorization: bearer <JWT>`, `apns-topic: <bundle id>`, `apns-push-type: alert`, `apns-priority: 10`, `apns-collapse-id: <tag>`.

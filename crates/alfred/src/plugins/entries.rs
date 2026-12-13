@@ -541,6 +541,9 @@ impl PluginManager {
             (None, Some(obj)) => format!("{domain}.{}", slugify(&obj)),
             (None, None) => format!("{domain}.{}", slugify(if p.get("has_entity_name").and_then(Value::as_bool) == Some(true) { device_name.as_deref().map_or(name.clone(), |d| format!("{d} {name}")) } else { name.clone() }.as_str())),
         };
+        // A new entity never takes over one that exists outside the registry (YAML,
+        // other integrations): the hub picks a free id instead (#47).
+        let suggested = if is_new { free_entity_id(hub, suggested) } else { suggested };
         let area_id = s("area").map(|a| hub.registry.ensure_area(&a).id);
         let entry = hub.registry.get_or_create_entity(id, Some(&uid), &suggested, device_id, area_id);
         let entity_id = entry.entity_id;
@@ -652,6 +655,15 @@ impl PluginManager {
         }
         Ok(json!({ "count": count, "errors": errors }))
     }
+}
+
+/// `want`, or `want_2`, `want_3`… when a state or an owner already uses it.
+fn free_entity_id(hub: &crate::core::Hub, want: String) -> String {
+    let taken = |e: &str| hub.states.get(e).is_some() || hub.services.owner(e).is_some();
+    if !taken(&want) {
+        return want;
+    }
+    (2..).map(|n| format!("{want}_{n}")).find(|e| !taken(e)).unwrap_or(want)
 }
 
 /// Reject malformed v2 entity metadata early (it drives statistics / energy).

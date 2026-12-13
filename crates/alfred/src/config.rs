@@ -67,6 +67,9 @@ pub struct HttpConfig {
     pub https_port: u16,
     /// Extra names / private IPs for the HTTPS certificate (e.g. "alfred.lan"); local names only.
     pub https_hosts: Vec<String>,
+    /// Cloudflare Tunnel origin: a second listener on 127.0.0.1 only, for cloudflared
+    /// (service `http://localhost:<port>`); `CF-Connecting-IP` is trusted only there (0 = off).
+    pub tunnel_port: u16,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -87,7 +90,7 @@ impl Default for FileConfig {
 
 impl Default for HttpConfig {
     fn default() -> Self {
-        Self { bind: "0.0.0.0".into(), port: 8123, trusted_proxies: vec!["127.0.0.1".into(), "::1".into()], cors_origins: vec![], https_port: 8443, https_hosts: vec![] }
+        Self { bind: "0.0.0.0".into(), port: 8123, trusted_proxies: vec!["127.0.0.1".into(), "::1".into()], cors_origins: vec![], https_port: 8443, https_hosts: vec![], tunnel_port: 8124 }
     }
 }
 

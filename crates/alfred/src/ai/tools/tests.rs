@@ -566,7 +566,7 @@ async fn zone_tools_find_place_opt_in_and_save_zone() {
     // Turn it on against a fake server; save_zone takes the first match and its short name.
     let (url, seen) = crate::geocode::testing::fake(200, r#"[{"lat":"44.43","lon":"26.10","display_name":"Liceul 1, Bucharest, Romania","type":"school"}]"#, std::time::Duration::ZERO).await;
     let mut cfg = t.hub.core_config();
-    cfg.geocoding = crate::geocode::Geocoding { enabled: true, url };
+    cfg.geocoding = crate::geocode::Geocoding { enabled: true, url, allow_local: true };
     t.hub.set_core_config(cfg).unwrap();
     let v = done(t.call(&g, "find_place", json!({ "query": "Liceul 1", "language": "ro" }), CallOpts::default()).await);
     assert_eq!(v["results"][0]["name"], "Liceul 1");

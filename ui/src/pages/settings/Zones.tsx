@@ -66,6 +66,7 @@ export function ZonesSection() {
   // Address search.
   const geoOn = signal(false);
   const geoUrl = signal(NOMINATIM);
+  const geoLocal = signal(false);
   const savingGeo = signal(false);
 
   const load = async () => {
@@ -89,6 +90,7 @@ export function ZonesSection() {
       tileCredit.set(mt?.attribution || OSM_CREDIT);
       geoOn.set(!!c.geocoding?.enabled);
       geoUrl.set(c.geocoding?.url || NOMINATIM);
+      geoLocal.set(!!c.geocoding?.allow_local);
     });
   });
 
@@ -241,7 +243,7 @@ export function ZonesSection() {
   };
 
   const saveGeo = async () => {
-    const geocoding: Geocoding = { enabled: geoOn(), url: geoUrl().trim() || NOMINATIM };
+    const geocoding: Geocoding = { enabled: geoOn(), url: geoUrl().trim() || NOMINATIM, allow_local: geoLocal() };
     if (!/^https?:\/\/[^\s/?#]+/i.test(geocoding.url)) return void toast.danger(t("map.geocode.url_invalid"));
     savingGeo.set(true);
     try {
@@ -368,6 +370,12 @@ export function ZonesSection() {
           </Alert.Content>
         </Alert>
         {geoOn() && <TextField variant={FIELD} label={t("map.geocode.url")} value={geoUrl} description={t("map.geocode.url_hint")} />}
+        {geoOn() && (
+          <div class="flex flex-col gap-1">
+            <Switch isSelected={geoLocal} label={t("map.geocode.allow_local")} />
+            <p class="text-xs text-muted">{t("map.geocode.allow_local_hint")}</p>
+          </div>
+        )}
         <div>
           <Button variant="primary" size="sm" isPending={savingGeo()} onPress={() => void saveGeo()}>
             {t("map.geocode.save")}

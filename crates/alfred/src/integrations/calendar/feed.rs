@@ -34,7 +34,8 @@ impl Integration for IcsCalendar {
                 "icon": { "type": "string", "title": "Icon" },
                 "color": { "type": "string", "title": "Colour", "description": "Hex colour in the calendar view, e.g. #3b82f6 (empty = automatic)" },
                 "url": { "type": "string", "title": "iCal address", "format": "password", "description": "https://… or webcal://… (for Google: Settings → your calendar → Secret address in iCal format)" },
-                "refresh_minutes": { "type": "integer", "title": "Refresh every (minutes)", "default": 30, "minimum": 5, "maximum": 1440 }
+                "refresh_minutes": { "type": "integer", "title": "Refresh every (minutes)", "default": 30, "minimum": 5, "maximum": 1440 },
+                "allow_local": { "type": "boolean", "title": "Allow local network addresses", "default": false, "description": "Needed for a server on your home network or on this hub (NAS, Nextcloud, Radicale). Off: public internet addresses only." }
             }
         })
     }
@@ -42,6 +43,9 @@ impl Integration for IcsCalendar {
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
         let name = ctx.opt_str("name").unwrap_or_else(|| ctx.entry.title.clone());
         let url = feed_url(&ctx.opt_str("url").ok_or_else(|| anyhow!("url is required"))?)?;
+        // SSRF guard (#49): public addresses only unless the admin allowed local ones.
+        let allow_local = ctx.opt_bool("allow_local").unwrap_or(false);
+        crate::net_guard::check_str(&url, allow_local)?;
         let key = format!("ics_calendar/{}", ctx.entry.entry_id);
         let cached: Vec<CalEvent> = ctx.hub.storage.get(&key)?.unwrap_or_default();
         let src = Arc::new(Feed { events: Mutex::new(cached) });
@@ -49,7 +53,7 @@ impl Integration for IcsCalendar {
         let every = Duration::from_secs(60 * ctx.opt_f64("refresh_minutes").unwrap_or(30.0).clamp(5.0, 1440.0) as u64);
         let hub = ctx.hub.clone();
         // First fetch inline so a bad URL fails the setup with a clear message.
-        let first = fetch(&hub, &url).await;
+        let first = fetch(&hub, &url, allow_local).await;
         match first {
             Ok(evs) => store(&hub, &key, &src, &cal, evs),
             Err(e) if src.events.lock().is_empty() => return Err(e),
@@ -58,7 +62,7 @@ impl Integration for IcsCalendar {
         ctx.spawn(async move {
             loop {
                 tokio::time::sleep(every).await;
-                match fetch(&hub, &url).await {
+                match fetch(&hub, &url, allow_local).await {
                     Ok(evs) => store(&hub, &key, &src, &cal, evs),
                     Err(e) => tracing::warn!(entity = %cal.id, "calendar feed: {e:#}"),
                 }
@@ -87,9 +91,9 @@ fn store(hub: &Hub, key: &str, src: &Feed, cal: &super::Calendar, evs: Vec<CalEv
     cal.refresh();
 }
 
-async fn fetch(hub: &Hub, url: &str) -> Result<Vec<CalEvent>> {
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(30)).build()?;
-    let mut resp = client.get(url).header("accept", "text/calendar, */*").send().await?.error_for_status().map_err(|e| anyhow!("feed answered {}", e.status().map(|s| s.to_string()).unwrap_or_default()))?;
+async fn fetch(hub: &Hub, url: &str, allow_local: bool) -> Result<Vec<CalEvent>> {
+    let client = crate::net_guard::client(allow_local, Duration::from_secs(30));
+    let mut resp = client.get(url).header("accept", "text/calendar, */*").send().await.map_err(|e| anyhow!("{}", crate::integrations::rest::error_chain(&e.without_url())))?.error_for_status().map_err(|e| anyhow!("feed answered {}", e.status().map(|s| s.to_string()).unwrap_or_default()))?;
     let mut body = Vec::new();
     while let Some(chunk) = resp.chunk().await? {
         body.extend_from_slice(&chunk);
@@ -144,7 +148,12 @@ mod tests {
             }
         });
         let (h, _d) = hub();
-        let _c = setup(&h, &IcsCalendar, "ics_calendar", "f1", json!({"name": "Shared", "url": format!("http://127.0.0.1:{port}/cal.ics")})).await.unwrap();
+        // Local addresses (here: loopback) only with "Allow local network addresses" (#49).
+        let e = setup(&h, &IcsCalendar, "ics_calendar", "f0", json!({"name": "Blocked", "url": format!("http://127.0.0.1:{port}/cal.ics")})).await.err().expect("local address refused by default");
+        assert_eq!(crate::i18n::msg_of(&e).map(|m| m.key), Some("net.error.local_blocked"), "{e:#}");
+        let e = setup(&h, &IcsCalendar, "ics_calendar", "f2", json!({"name": "Blocked", "url": format!("http://localhost:{port}/cal.ics")})).await.err().expect("names resolving to loopback refused too");
+        assert!(format!("{e:#}").contains("local network"), "{e:#}");
+        let _c = setup(&h, &IcsCalendar, "ics_calendar", "f1", json!({"name": "Shared", "url": format!("http://127.0.0.1:{port}/cal.ics"), "allow_local": true})).await.unwrap();
         wait_for(|| state(&h, "calendar.shared") == "on", "feed event in progress").await;
         assert_eq!(attr(&h, "calendar.shared", "message"), json!("Guests"));
         assert!(call(&h, "calendar", "create_event", json!({"entity_id": "calendar.shared", "summary": "X", "in": {"days": 1}})).await.is_err(), "read-only");

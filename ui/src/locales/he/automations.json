@@ -508,5 +508,9 @@
   "describe.action.set_variables_none": "הגדרת משתנים",
   "describe.action.stop": "עצירה{reason_set, select, yes {: {reason}} other {}}",
   "describe.action.answer": "תשובה ״{text}״",
-  "describe.action.generic": "פעולה"
+  "describe.action.generic": "פעולה",
+  "step.webhook_weak": "המזהה הזה קצר וקל לניחוש; כל מי שמכיר אותו יכול להפעיל את האוטומציה. צרו מזהה ארוך ואקראי (עדכנו גם את הצד הקורא).",
+  "step.webhook_regenerate": "צור מזהה חדש",
+  "step.webhook_local_only": "רק מהרשת הביתית (דחיית קריאות דרך גישה מרחוק)",
+  "step.webhook_allow_get": "לאפשר גם GET (קישורים, תצוגות מקדימות ודפים יכולים להפעיל אותו)"
 }

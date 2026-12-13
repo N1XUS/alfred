@@ -641,5 +641,21 @@
   "zwave.set": "Задати",
   "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 або 3497-011-2332",
   "device.firmware_update": "{installed} → доступна {latest}",
-  "flow.step_of": "Крок {step} з {total}"
+  "flow.step_of": "Крок {step} з {total}",
+  "plugin.scope_title": "Доступ",
+  "plugin.scope_own_only": "Лише власні сутності",
+  "plugin.scope_calls": "Викликає служби",
+  "plugin.scope_fires": "Генерує події",
+  "plugin.scope_listens": "Слухає",
+  "plugin.scope_reads": "Читає стани",
+  "plugin.scope_all_events": "усі події",
+  "plugin.scope_all_states": "усі сутності",
+  "homekit.sensitive_title": "Чутливі аксесуари",
+  "homekit.sensitive_warning": "Будь-хто в цьому Apple Home, зокрема ті, з ким його поширено, може керувати ними без додаткової перевірки Alfred. Дії виконуються з дозволами користувача, від імені якого діє HomeKit, і потрапляють до журналу доступу.",
+  "homekit.act_as": "HomeKit діє від імені {name}.",
+  "homekit.act_as_missing": "Виберіть у параметрах запису користувача, від імені якого діє HomeKit: доти Apple Home не зможе керувати цими аксесуарами.",
+  "homekit.act_as_gone": "Користувача, від імені якого діє HomeKit, більше немає, тож Apple Home не може керувати жодним аксесуаром. Виберіть іншого користувача в параметрах запису.",
+  "homekit.withheld_title": "Не відкрито (потрібна згода)",
+  "homekit.withheld_hint": "Замки, сигналізації, гаражні двері, ворота, клапани, скрипти й сцени відкриваються лише після додавання до «Включити сутності» в параметрах запису.",
+  "homekit.sensitive": "Чутливий"
 }

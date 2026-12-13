@@ -641,5 +641,21 @@
   "zwave.set": "Setează",
   "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 sau 3497-011-2332",
   "device.firmware_update": "{installed} → {latest} disponibilă",
-  "flow.step_of": "Pasul {step} din {total}"
+  "flow.step_of": "Pasul {step} din {total}",
+  "plugin.scope_title": "Acces",
+  "plugin.scope_own_only": "Doar entitățile proprii",
+  "plugin.scope_calls": "Apelează servicii",
+  "plugin.scope_fires": "Declanșează evenimente",
+  "plugin.scope_listens": "Ascultă",
+  "plugin.scope_reads": "Citește stări",
+  "plugin.scope_all_events": "toate evenimentele",
+  "plugin.scope_all_states": "toate entitățile",
+  "homekit.sensitive_title": "Accesorii sensibile",
+  "homekit.sensitive_warning": "Oricine din acest Apple Home, inclusiv persoanele cu care este partajat, le poate acționa fără verificarea suplimentară Alfred. Acțiunile folosesc permisiunile utilizatorului în numele căruia acționează HomeKit și apar în jurnalul de acces.",
+  "homekit.act_as": "HomeKit acționează ca {name}.",
+  "homekit.act_as_missing": "Alege în opțiunile intrării utilizatorul în numele căruia acționează HomeKit: până atunci Apple Home nu poate acționa aceste accesorii.",
+  "homekit.act_as_gone": "Utilizatorul în numele căruia acționează HomeKit nu mai există, așa că Apple Home nu poate acționa niciun accesoriu. Alege alt utilizator în opțiunile intrării.",
+  "homekit.withheld_title": "Neexpuse (necesită activare)",
+  "homekit.withheld_hint": "Încuietorile, alarmele, ușile de garaj, porțile, robinetele, scripturile și scenele sunt expuse doar după ce le adaugi la „Include entități” în opțiunile intrării.",
+  "homekit.sensitive": "Sensibil"
 }

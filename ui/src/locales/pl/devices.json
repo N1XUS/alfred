@@ -641,5 +641,21 @@
   "zwave.set": "Ustaw",
   "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 lub 3497-011-2332",
   "device.firmware_update": "{installed} → dostępna {latest}",
-  "flow.step_of": "Krok {step} z {total}"
+  "flow.step_of": "Krok {step} z {total}",
+  "plugin.scope_title": "Dostęp",
+  "plugin.scope_own_only": "Tylko własne encje",
+  "plugin.scope_calls": "Wywołuje usługi",
+  "plugin.scope_fires": "Wysyła zdarzenia",
+  "plugin.scope_listens": "Nasłuchuje",
+  "plugin.scope_reads": "Odczytuje stany",
+  "plugin.scope_all_events": "wszystkie zdarzenia",
+  "plugin.scope_all_states": "wszystkie encje",
+  "homekit.sensitive_title": "Wrażliwe akcesoria",
+  "homekit.sensitive_warning": "Każdy w tym Apple Home, także osoby, którym go udostępniono, może nimi sterować bez dodatkowej weryfikacji Alfreda. Działania korzystają z uprawnień użytkownika, jako który działa HomeKit, i trafiają do dziennika dostępu.",
+  "homekit.act_as": "HomeKit działa jako {name}.",
+  "homekit.act_as_missing": "Wybierz w opcjach wpisu użytkownika, jako który działa HomeKit: do tego czasu Apple Home nie może sterować tymi akcesoriami.",
+  "homekit.act_as_gone": "Użytkownik, jako który działa HomeKit, już nie istnieje, więc Apple Home nie może sterować żadnym akcesorium. Wybierz innego użytkownika w opcjach wpisu.",
+  "homekit.withheld_title": "Nieudostępnione (wymagają włączenia)",
+  "homekit.withheld_hint": "Zamki, alarmy, bramy garażowe, bramy, zawory, skrypty i sceny są udostępniane dopiero po dodaniu do „Uwzględnij encje” w opcjach wpisu.",
+  "homekit.sensitive": "Wrażliwe"
 }

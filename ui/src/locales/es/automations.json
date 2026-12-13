@@ -508,5 +508,9 @@
   "describe.action.set_variables_none": "Definir variables",
   "describe.action.stop": "Detener{reason_set, select, yes {: {reason}} other {}}",
   "describe.action.answer": "Responder «{text}»",
-  "describe.action.generic": "Acción"
+  "describe.action.generic": "Acción",
+  "step.webhook_weak": "Este ID es corto y fácil de adivinar; quien lo conozca puede ejecutar la automatización. Genera uno largo y aleatorio (actualiza también quien lo llama).",
+  "step.webhook_regenerate": "Generar nuevo ID",
+  "step.webhook_local_only": "Solo desde la red de casa (rechazar llamadas por acceso remoto)",
+  "step.webhook_allow_get": "Permitir también GET (enlaces, vistas previas y páginas pueden activarlo)"
 }

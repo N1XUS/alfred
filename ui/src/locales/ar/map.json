@@ -95,5 +95,7 @@
   "geocode.url_hint": "عنوان خادم Nominatim (http:// أو https://). الافتراضي: خادم OpenStreetMap العام؛ شغّل خادمك الخاص لخصوصية كاملة.",
   "geocode.save": "حفظ البحث عن العناوين",
   "geocode.saved": "تم حفظ إعدادات البحث عن العناوين",
-  "geocode.url_invalid": "يجب أن يبدأ عنوان الخادم بـ http:// أو https://."
+  "geocode.url_invalid": "يجب أن يبدأ عنوان الخادم بـ http:// أو https://.",
+  "geocode.allow_local": "السماح بعناوين الشبكة المحلية",
+  "geocode.allow_local_hint": "خادم البحث على شبكتك المنزلية أو على هذا المحور (Nominatim مستضاف ذاتيًا). عند الإيقاف: عناوين الإنترنت العامة فقط."
 }

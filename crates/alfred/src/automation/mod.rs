@@ -14,6 +14,7 @@ pub mod redact;
 pub mod related;
 pub mod sentence;
 pub mod stepup;
+pub mod webhook;
 
 pub use engine::Engine;
 pub use model::{Automation, Scene, Script};

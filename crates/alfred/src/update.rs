@@ -48,7 +48,12 @@ fn own_machine() -> Option<u16> {
 
 /// Basic checks of an uploaded hub binary: Linux ELF executable for this CPU.
 pub fn check_binary(data: &[u8]) -> Result<()> {
-    if data.len() > MAX_BYTES {
+    check_head(&data[..data.len().min(64)], data.len() as u64)
+}
+
+/// [`check_binary`] from the first 64 bytes and the total size.
+fn check_head(data: &[u8], len: u64) -> Result<()> {
+    if len > MAX_BYTES as u64 {
         return Err(crate::i18n::error(Msg::new("update.error.too_large").p("mb", MAX_BYTES / 1024 / 1024)));
     }
     if data.len() < 64 || &data[..4] != b"\x7fELF" {
@@ -397,11 +402,104 @@ pub fn start_checker(hub: Arc<crate::core::Hub>) {
     });
 }
 
-/// Write the binary next to the trigger name and rename it in place (the helper only sees complete files).
-pub fn stage(config_dir: &Path, data: &[u8]) -> Result<()> {
-    stage_in(config_dir, data, true)
+// ---------------------------------------------------------------- manual uploads (#51)
+
+/// Request header carrying the detached signature of an uploaded build (`<archive>.sig`).
+pub const SIG_HEADER: &str = "x-alfred-signature";
+const K_ALLOW_UNSIGNED: &str = "update/allow_unsigned";
+
+/// What a detached upload signature signs: a domain tag and the file's SHA-256, so the hub can
+/// hash while streaming and a `release.json` signature never passes for an archive's.
+pub fn upload_statement(sha256_hex: &str) -> Vec<u8> {
+    format!("alfred-upload-v1 sha256:{}", sha256_hex.to_ascii_lowercase()).into_bytes()
 }
 
+/// Detached signature (base64) of a build file for manual upload (`alfred release-sign --upload`).
+pub fn sign_upload(secret: &str, data: &[u8]) -> Result<String> {
+    sign(secret, &upload_statement(&hex::encode(sha2::Sha256::digest(data))))
+}
+
+/// Owner's developer switch: accept uploaded builds without a release signature (default off).
+pub fn allow_unsigned(storage: &crate::core::storage::Storage) -> bool {
+    storage.get(K_ALLOW_UNSIGNED).ok().flatten().unwrap_or(false)
+}
+
+pub fn set_allow_unsigned(storage: &crate::core::storage::Storage, on: bool) -> Result<()> {
+    storage.set(K_ALLOW_UNSIGNED, &on)
+}
+
+/// Accept an uploaded build with this SHA-256: its detached signature must verify against the
+/// release key; without one only when unsigned builds are allowed. `Ok(true)` = signed.
+pub fn verify_upload(public_key: Option<&str>, sha256_hex: &str, sig: Option<&str>, allow_unsigned: bool) -> Result<bool> {
+    match sig.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(sig) => {
+            let Some(pk) = public_key else { return Err(crate::i18n::error(Msg::new("update.error.no_key"))) };
+            verify(pk, &upload_statement(sha256_hex), sig).map_err(|_| crate::i18n::error(Msg::new("update.error.bad_signature")))?;
+            Ok(true)
+        }
+        None if allow_unsigned => Ok(false),
+        None => Err(crate::i18n::error(Msg::new("update.error.unsigned"))),
+    }
+}
+
+/// Stage an uploaded build streamed to `src`: a release archive (`alfred-linux-<arch>.tar.gz`, the
+/// binary is extracted) or a bare `alfred` binary. Call [`verify_upload`] first.
+pub fn stage_upload(config_dir: &Path, src: &Path) -> Result<()> {
+    stage_upload_in(config_dir, src, true)
+}
+
+fn stage_upload_in(config_dir: &Path, src: &Path, need_helper: bool) -> Result<()> {
+    let mut magic = [0u8; 2];
+    let n = std::fs::File::open(src)?.read(&mut magic)?;
+    if n < 2 || magic != [0x1f, 0x8b] {
+        return stage_file_in(config_dir, src, need_helper);
+    }
+    let bin = src.with_extension("bin");
+    let res = extract_binary_to(src, &bin).and_then(|()| stage_file_in(config_dir, &bin, need_helper));
+    let _ = std::fs::remove_file(&bin);
+    res
+}
+
+/// [`extract_binary`] from a file into a file (streamed, never whole in RAM).
+fn extract_binary_to(archive: &Path, out: &Path) -> Result<()> {
+    let mut t = tar::Archive::new(flate2::read::GzDecoder::new(std::io::BufReader::new(std::fs::File::open(archive)?)));
+    for e in t.entries().context("not a release archive")? {
+        let mut e = e?;
+        let path = e.path()?.into_owned();
+        if path.components().count() == 2 && path.file_name().is_some_and(|n| n == "alfred") && e.header().entry_type().is_file() {
+            ensure!(e.size() <= MAX_BYTES as u64, "the hub binary in the archive is too large");
+            let mut f = std::fs::File::create(out)?;
+            std::io::copy(&mut e.by_ref().take(MAX_BYTES as u64 + 1), &mut f)?;
+            f.sync_all()?;
+            return Ok(());
+        }
+    }
+    bail!("the release archive has no hub binary")
+}
+
+/// Temp path for an uploaded build being received (in the update folder, so staging is a rename).
+pub fn upload_temp(config_dir: &Path) -> PathBuf {
+    dir(config_dir).join(format!("upload-{}.part", ulid::Ulid::new()))
+}
+
+/// Stage a hub binary at `src` (see [`upload_temp`]); moved, not copied.
+fn stage_file_in(config_dir: &Path, src: &Path, need_helper: bool) -> Result<()> {
+    let mut head = [0u8; 64];
+    let mut f = std::fs::File::open(src)?;
+    let len = f.metadata()?.len();
+    let n = f.read(&mut head)?;
+    check_head(&head[..n], len)?;
+    if need_helper && !Path::new(HELPER_UNIT).exists() {
+        return Err(crate::i18n::error(Msg::new("update.error.no_helper")));
+    }
+    let d = dir(config_dir);
+    std::fs::create_dir_all(&d).with_context(|| format!("create {}", d.display()))?;
+    std::fs::rename(src, d.join("alfred")).context("stage the build")?;
+    tracing::warn!("update: staged a new hub build ({len} bytes); the update helper installs it and restarts the hub");
+    Ok(())
+}
+
+/// Write the binary next to the trigger name and rename it in place (the helper only sees complete files).
 fn stage_in(config_dir: &Path, data: &[u8], need_helper: bool) -> Result<()> {
     check_binary(data)?;
     if need_helper && !Path::new(HELPER_UNIT).exists() {
@@ -486,6 +584,65 @@ mod tests {
         assert_eq!(feed_url("https://example.com/dl/", MANIFEST).unwrap(), "https://example.com/dl/release.json");
         assert!(feed_url("http://127.0.0.1:9/f", MANIFEST).is_ok());
         assert_eq!(extract_binary(&archive(b"bin")).unwrap(), b"bin");
+    }
+
+    #[test]
+    fn stages_an_uploaded_file_by_moving_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let tmp = upload_temp(dir.path());
+        std::fs::create_dir_all(tmp.parent().unwrap()).unwrap();
+        std::fs::write(&tmp, b"#!/bin/sh\n").unwrap();
+        assert_eq!(crate::i18n::msg_of(&stage_file_in(dir.path(), &tmp, false).unwrap_err()).unwrap().key, "update.error.not_executable");
+        std::fs::write(&tmp, fake_elf()).unwrap();
+        stage_file_in(dir.path(), &tmp, false).unwrap();
+        assert!(!tmp.exists());
+        assert_eq!(std::fs::read(dir.path().join("update/alfred")).unwrap(), fake_elf());
+    }
+
+    #[test]
+    fn uploads_need_a_release_signature_unless_allowed() {
+        // Throwaway key made here; the real release key is never read.
+        let (secret, public) = keygen();
+        let tarball = archive(&fake_elf());
+        let sha = hex::encode(sha2::Sha256::digest(&tarball));
+        let sig = sign_upload(&secret, &tarball).unwrap();
+        assert!(verify_upload(Some(&public), &sha, Some(&sig), false).unwrap(), "signed");
+        let key = |r: Result<bool>| crate::i18n::msg_of(&r.unwrap_err()).unwrap().key;
+        // Another file, another key, a release.json signature, no signature, no key.
+        assert_eq!(key(verify_upload(Some(&public), &hex::encode(sha2::Sha256::digest(b"x")), Some(&sig), true)), "update.error.bad_signature");
+        let (evil, _) = keygen();
+        assert_eq!(key(verify_upload(Some(&public), &sha, Some(&sign_upload(&evil, &tarball).unwrap()), true)), "update.error.bad_signature");
+        assert_eq!(key(verify_upload(Some(&public), &sha, Some(&sign(&secret, &tarball).unwrap()), true)), "update.error.bad_signature");
+        assert_eq!(key(verify_upload(Some(&public), &sha, None, false)), "update.error.unsigned");
+        assert_eq!(key(verify_upload(Some(&public), &sha, Some(" "), false)), "update.error.unsigned");
+        assert_eq!(key(verify_upload(None, &sha, Some(&sig), false)), "update.error.no_key");
+        // The owner's developer switch lets an unsigned build through (not a bad signature).
+        assert!(!verify_upload(Some(&public), &sha, None, true).unwrap());
+        assert!(verify_upload(None, &sha, None, true).is_ok());
+    }
+
+    #[test]
+    fn stages_an_uploaded_archive_or_binary() {
+        let dir = tempfile::tempdir().unwrap();
+        let staged = dir.path().join("update/alfred");
+        let put = |data: &[u8]| {
+            let p = upload_temp(dir.path());
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, data).unwrap();
+            p
+        };
+        let tmp = put(&archive(&fake_elf()));
+        stage_upload_in(dir.path(), &tmp, false).unwrap();
+        assert_eq!(std::fs::read(&staged).unwrap(), fake_elf());
+        std::fs::remove_file(&staged).unwrap();
+        let tmp = put(&fake_elf());
+        stage_upload_in(dir.path(), &tmp, false).unwrap();
+        assert_eq!(std::fs::read(&staged).unwrap(), fake_elf());
+        std::fs::remove_file(&staged).unwrap();
+        // An archive without a binary, or with a script: nothing staged, no leftovers but the upload.
+        assert!(stage_upload_in(dir.path(), &put(&archive(b"#!/bin/sh\n")), false).is_err());
+        assert!(!staged.exists());
+        assert!(std::fs::read_dir(dir.path().join("update")).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".bin")));
     }
 
     /// A local feed: release.json (+ .sig) and the archive.

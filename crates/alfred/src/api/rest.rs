@@ -106,13 +106,14 @@ pub fn routes() -> Router<AppState> {
         .route("/api/remote/cloudflare", get(cloudflare_info).put(put_cloudflare))
         .route("/api/remote/cloudflare/restart", post(cloudflare_restart))
         .route("/api/remote/cloudflare/test", post(cloudflare_test))
-        .route("/api/webhook/{id}", post(webhook).get(webhook_get))
+        .route("/api/webhook/{id}", post(webhook).put(webhook).get(webhook).head(webhook))
         .route("/api/system", get(system))
         .route("/api/system/restart", post(restart))
         .route("/api/system/logs", get(system_logs))
         .route("/api/system/update/check", post(update_check))
         .route("/api/system/update/install", post(update_install))
-        .route("/api/system/update", get(update_status).post(update_upload).layer(axum::extract::DefaultBodyLimit::max(crate::update::MAX_BYTES + 1024)))
+        .route("/api/system/update/config", put(update_config))
+        .route("/api/system/update", get(update_status).post(update_upload))
         .route("/api/backup", get(backup))
         .route("/api/import/homeassistant", post(import_ha))
 }
@@ -133,7 +134,8 @@ async fn health(State(s): State<AppState>, Query(q): Query<HashMap<String, Strin
     let cf = &s.remote.cloudflare;
     if let Some(n) = q.get("tunnel_nonce").filter(|n| cf.answer_nonce(n)) {
         v["tunnel_nonce"] = json!(n);
-        v["via_cloudflare"] = json!(crate::remote::cloudflare::connecting_ip(headers, peer, cf.enabled()).is_some());
+        let on_origin = req.extensions().get::<crate::remote::cloudflare::TunnelOrigin>().is_some();
+        v["via_cloudflare"] = json!(crate::remote::cloudflare::connecting_ip(headers, peer, cf.enabled(), on_origin).is_some());
     }
     Json(v)
 }
@@ -1429,12 +1431,13 @@ struct ModelsReq {
     provider: Option<String>,
     base_url: Option<String>,
     api_key: Option<String>,
+    allow_local: Option<bool>,
 }
 
 /// Models the provider offers (admin: may use the stored API key).
 async fn ai_models(State(s): State<AppState>, _a: Admin, body: Option<Json<ModelsReq>>) -> ApiResult<Json<Value>> {
     let r = body.map(|Json(r)| r).unwrap_or_default();
-    let models = s.ai.list_models(r.provider, r.base_url, r.api_key).await?;
+    let models = s.ai.list_models(r.provider, r.base_url, r.api_key, r.allow_local).await?;
     Ok(Json(json!({ "models": models })))
 }
 
@@ -1608,15 +1611,25 @@ async fn remote_pair(State(s): State<AppState>, u: CurrentUser, body: Option<Jso
 
 // ------------------------------------------------------------------ webhooks & system
 
-async fn webhook(State(s): State<AppState>, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>, body: Bytes) -> StatusCode {
+/// Rate limits for `/api/webhook/<id>` (one hub per process).
+static WEBHOOK_GUARD: std::sync::LazyLock<crate::automation::webhook::Guard> = std::sync::LazyLock::new(Default::default);
+
+/// Unauthenticated webhook trigger (see `automation::webhook`): POST / PUT fire the
+/// `webhook` event; GET / HEAD only when a trigger for this id allows them (else 405).
+/// Always 200 otherwise, whether or not a trigger listens (ids are not enumerable).
+async fn webhook(State(s): State<AppState>, method: axum::http::Method, ip: ClientIp, headers: axum::http::HeaderMap, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>, body: Bytes) -> StatusCode {
+    if !WEBHOOK_GUARD.allow(&id, &ip.0) {
+        return StatusCode::TOO_MANY_REQUESTS;
+    }
+    let method = method.as_str().to_ascii_uppercase();
+    if matches!(method.as_str(), "GET" | "HEAD") && !crate::automation::webhook::method_allowed(&s.engine, &id, &method) {
+        return StatusCode::METHOD_NOT_ALLOWED;
+    }
+    let relay = super::via_relay(&headers);
+    let local = !relay && (crate::automation::webhook::is_local_ip(&ip.0) || s.auth.is_trusted_network(&ip.0, relay));
     let text = String::from_utf8_lossy(&body).to_string();
     let json_body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
-    s.hub.bus.fire(Event::new(EVENT_WEBHOOK, json!({ "webhook_id": id, "json": json_body, "data": text, "query": q }), Context::new()));
-    StatusCode::OK
-}
-
-async fn webhook_get(State(s): State<AppState>, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>) -> StatusCode {
-    s.hub.bus.fire(Event::new(EVENT_WEBHOOK, json!({ "webhook_id": id, "json": null, "data": "", "query": q }), Context::new()));
+    s.hub.bus.fire(Event::new(EVENT_WEBHOOK, json!({ "webhook_id": id, "json": json_body, "data": text, "query": q, "method": method, "local": local }), Context::new()));
     StatusCode::OK
 }
 
@@ -1664,32 +1677,65 @@ async fn restart(State(s): State<AppState>, _a: Admin) -> Json<Value> {
     Json(json!({}))
 }
 
-async fn update_status(State(s): State<AppState>, _a: Admin) -> Json<Value> {
-    Json(crate::update::status(&s.hub.config_dir))
+/// Update status plus the owner's upload settings.
+fn update_status_json(s: &AppState) -> Value {
+    let mut v = crate::update::status(&s.hub.config_dir);
+    v["allow_unsigned"] = json!(crate::update::allow_unsigned(&s.hub.storage));
+    v["upload_key"] = json!(crate::update::settings().public_key.is_some());
+    v
 }
 
-/// Raw body = the new `alfred` binary. Staged for the root update helper, which restarts the hub.
-async fn update_upload(State(s): State<AppState>, _a: Admin, body: Bytes) -> Result<Json<Value>, super::MsgApiError> {
+async fn update_status(State(s): State<AppState>, _a: Admin) -> Json<Value> {
+    Json(update_status_json(&s))
+}
+
+/// Owner only (#51): raw body = a release archive `alfred-linux-<arch>.tar.gz` (or a bare `alfred`
+/// binary) with its detached signature (`<file>.sig`) in `X-Alfred-Signature`, checked against the
+/// release key; unsigned only when the owner allowed unsigned builds. Streamed to disk (never whole
+/// in RAM, #52), then staged for the root update helper, which restarts the hub.
+async fn update_upload(State(s): State<AppState>, Owner(o): Owner, headers: axum::http::HeaderMap, body: axum::body::Body) -> Result<Json<Value>, super::MsgApiError> {
+    let max = crate::update::MAX_BYTES as u64;
+    let too_large = crate::i18n::Msg::new("update.error.too_large").p("mb", max / 1024 / 1024);
+    let up = super::upload::to_file(body, &crate::update::upload_temp(&s.hub.config_dir), max, too_large).await?;
+    let sig = headers.get(crate::update::SIG_HEADER).and_then(|v| v.to_str().ok());
+    let signed = crate::update::verify_upload(crate::update::settings().public_key.as_deref(), &up.sha256, sig, crate::update::allow_unsigned(&s.hub.storage))
+        .map_err(|e| super::MsgApiError(StatusCode::UNPROCESSABLE_ENTITY, e))?;
+    if !signed {
+        tracing::warn!("update: {} uploaded an UNSIGNED build (sha256 {}): unsigned builds are allowed", o.username, up.sha256);
+    }
     let dir = s.hub.config_dir.clone();
-    tokio::task::spawn_blocking(move || crate::update::stage(&dir, &body))
+    let tmp = up.path.clone();
+    tokio::task::spawn_blocking(move || crate::update::stage_upload(&dir, &tmp))
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| super::MsgApiError(StatusCode::UNPROCESSABLE_ENTITY, e))?;
-    Ok(Json(crate::update::status(&s.hub.config_dir)))
+    Ok(Json(update_status_json(&s)))
 }
 
 /// Check the signed release feed now.
 async fn update_check(State(s): State<AppState>, _a: Admin) -> Json<Value> {
     crate::update::check().await;
-    Json(crate::update::status(&s.hub.config_dir))
+    Json(update_status_json(&s))
 }
 
-/// Download, verify and stage the newest signed release.
-async fn update_install(State(s): State<AppState>, _a: Admin) -> Result<Json<Value>, super::MsgApiError> {
+/// Download, verify and stage the newest signed release (owner only, #51).
+async fn update_install(State(s): State<AppState>, _o: Owner) -> Result<Json<Value>, super::MsgApiError> {
     let v = crate::update::install(&s.hub.config_dir).await.map_err(|e| super::MsgApiError(StatusCode::UNPROCESSABLE_ENTITY, e))?;
-    let mut st = crate::update::status(&s.hub.config_dir);
+    let mut st = update_status_json(&s);
     st["installing"] = json!(v);
     Ok(Json(st))
+}
+
+#[derive(Deserialize)]
+struct UpdateConfig {
+    allow_unsigned: bool,
+}
+
+/// Owner's developer switch: accept uploaded builds without a release signature.
+async fn update_config(State(s): State<AppState>, Owner(o): Owner, Json(r): Json<UpdateConfig>) -> ApiResult<Json<Value>> {
+    crate::update::set_allow_unsigned(&s.hub.storage, r.allow_unsigned)?;
+    tracing::warn!("update: {} {} unsigned build uploads", o.username, if r.allow_unsigned { "allowed" } else { "disallowed" });
+    Ok(Json(update_status_json(&s)))
 }
 
 #[derive(Deserialize)]

@@ -32,6 +32,7 @@ import {
   RefreshCw,
   RotateCw,
   Settings2,
+  ShieldCheck,
   Square,
   Store,
   Trash2,
@@ -41,7 +42,7 @@ import { Network as NetworkIcon } from "lucide";
 import { navigate, route } from "../router.ts";
 import { api, errorMessage } from "../api/client.ts";
 import { attempt, isAdmin } from "../api/store.ts";
-import type { ConfigEntry, Dict, Integration, Plugin, PluginLogLine } from "../api/types.ts";
+import type { ConfigEntry, Dict, Integration, Plugin, PluginLogLine, PluginScope } from "../api/types.ts";
 import { Empty, lazyOptions, LoadError, Loading, PageHeader, FIELD_CLASS, FIELD, Loaded, useLoad, FormDialog, StatusChip, toneOf, type StatusMap } from "../components/common.tsx";
 import { chunkLoaded } from "../lib/chunks.ts";
 import { confirm } from "../components/confirm.tsx";
@@ -804,6 +805,43 @@ function InstalledPlugins(props: { onBrowse: () => void }) {
   );
 }
 
+/** What the plugin may do beyond its own entities (its plugin.toml declarations). */
+function PluginScopeList(props: { scope: PluginScope | undefined }) {
+  const rows = computed(() => {
+    const s = props.scope;
+    if (!s) return [];
+    const list = (v: string[], all: string) => v.map((x) => (x === "*" ? all : x)).join(", ");
+    return [
+      { key: "calls", label: t("devices.plugin.scope_calls"), value: s.call_services.join(", ") },
+      { key: "fires", label: t("devices.plugin.scope_fires"), value: s.fire_events.join(", ") },
+      { key: "listens", label: t("devices.plugin.scope_listens"), value: list(s.subscribe_events, t("devices.plugin.scope_all_events")) },
+      { key: "reads", label: t("devices.plugin.scope_reads"), value: list(s.read_states, t("devices.plugin.scope_all_states")) },
+    ].filter((r) => r.value);
+  });
+  return (
+    <div class="rounded-lg bg-default px-3 py-2 text-xs">
+      <p class="mb-1 flex items-center gap-1.5 font-medium">
+        <Icon icon={ShieldCheck} size={12} />
+        {t("devices.plugin.scope_title")}
+      </p>
+      {rows().length === 0 ? (
+        <p class="text-muted">{t("devices.plugin.scope_own_only")}</p>
+      ) : (
+        <dl class="flex flex-col gap-0.5">
+          <For each={rows()} by={(r) => r.key}>
+            {(r) => (
+              <div class="flex gap-2">
+                <dt class="shrink-0 text-muted">{r().label}</dt>
+                <dd class="min-w-0 break-all font-mono">{r().value}</dd>
+              </div>
+            )}
+          </For>
+        </dl>
+      )}
+    </div>
+  );
+}
+
 function PluginCard(props: { plugin: Plugin; onChanged: (p: Plugin) => void; onRemoved: (id: string) => void; onLogs: () => void }) {
   const busy = signal<string | null>(null);
 
@@ -862,6 +900,7 @@ function PluginCard(props: { plugin: Plugin; onChanged: (p: Plugin) => void; onR
           <dd class="tabular-nums">{formatNumber(props.plugin.entities)}</dd>
         </div>
       </dl>
+      <PluginScopeList scope={props.plugin.scope} />
       {props.plugin.last_error && <p class="rounded-lg bg-danger-soft px-3 py-2 font-mono text-xs text-danger-soft-foreground">{props.plugin.last_error}</p>}
       <div class="mt-auto flex flex-wrap items-center gap-1.5">
         {isAdmin() && (

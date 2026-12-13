@@ -867,3 +867,68 @@ async fn short_code_global_failure_budget_invalidates_open_codes() {
     assert_eq!(m.short_locked_until(later), None);
     assert_eq!(m.lookup_short(&good, "10.3.0.1", later), Err(LookupError::Invalid));
 }
+
+/// #53: members may push to their own phones and (not critical) to all phones;
+/// critical alerts and other people's phones need an admin, or an automation.
+#[tokio::test]
+async fn members_push_only_own_phones_and_never_critical() {
+    let t = mobile_setup();
+    let (base, seen) = fake_apns().await;
+    let m = Mobile::of(&t.state.hub);
+    m.set_apns_base_for_tests(Some(base));
+    let (pem, _) = crate::mobile::tests::test_p8();
+    let (st, v) = call(&t, "PUT", "/api/mobile/settings", Some(&t.admin), Some(json!({ "apns": { "key_id": "K1", "team_id": "T1", "bundle_id": "app.alfred.ios", "environment": "sandbox", "key_p8": pem } })), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let bob = add_phone(&t, &t.user, "Bob's iPhone", Some("b0b0")).await;
+    let anna = add_phone(&t, &t.admin, "Admin's iPhone", Some("ad01")).await;
+    let svc = |ph: &Phone| format!("/api/services/notify/mobile_{}", m.device(&ph.device_id).unwrap().slug);
+    let plain = json!({ "message": "hi" });
+    let critical = json!({ "message": "Tap to unlock", "data": { "critical": true } });
+    let sent = || seen.lock().len();
+
+    // Member: own phone yes, critical no, someone else's phone no.
+    let (st, v) = call(&t, "POST", &svc(&bob), Some(&t.user), Some(plain.clone()), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(sent(), 1);
+    let (st, v) = call(&t, "POST", &svc(&bob), Some(&t.user), Some(critical.clone()), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{v}");
+    assert_eq!(v["i18n"]["message"], "mobile.notify.critical_admin_only", "{v}");
+    let (st, v) = call(&t, "POST", &svc(&anna), Some(&t.user), Some(plain.clone()), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{v}");
+    assert_eq!(v["i18n"]["message"], "mobile.notify.not_your_phone", "{v}");
+    // mobile_all: not critical yes (every phone), critical no.
+    let (st, v) = call(&t, "POST", "/api/services/notify/mobile_all", Some(&t.user), Some(critical.clone()), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{v}");
+    assert_eq!(sent(), 1, "nothing pushed");
+    let (st, v) = call(&t, "POST", "/api/services/notify/mobile_all", Some(&t.user), Some(plain.clone()), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(sent(), 3);
+
+    // Admin: anything.
+    let (st, v) = call(&t, "POST", &svc(&bob), Some(&t.admin), Some(critical.clone()), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let (st, v) = call(&t, "POST", "/api/services/notify/mobile_all", Some(&t.admin), Some(critical.clone()), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    // Hub / automations (no user in the context): anything.
+    let data = critical.as_object().cloned().unwrap();
+    let svc_name = format!("mobile_{}", m.device(&anna.device_id).unwrap().slug);
+    t.state.hub.call_service("notify", &svc_name, Default::default(), data, crate::core::Context::new()).await.unwrap();
+    assert_eq!(sent(), 7);
+    // An automation started by a member's action (its context carries the member) still
+    // runs as the hub: the critical alert goes out.
+    let a = json!({ "id": "crit", "alias": "crit", "triggers": [{ "platform": "tag", "tag_id": "panic" }],
+        "actions": [{ "service": format!("notify.{svc_name}"), "data": { "message": "Panic button", "data": { "critical": true } } }] });
+    let (st, v) = call(&t, "POST", "/api/automations", Some(&t.admin), Some(a), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let (st, _) = call(&t, "POST", "/api/events/tag_scanned", Some(&t.user), Some(json!({ "tag_id": "panic" })), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(wait_for(|| seen.lock().len() == 8).await, "automation pushed the critical alert");
+    assert_eq!(seen.lock().last().unwrap().0, "ad01");
+    // Same rule at the gate the assistant / MCP / voice use.
+    let bob_user = t.state.auth.users().into_iter().find(|u| u.username == "bob").unwrap();
+    let p = t.state.principal(&bob_user);
+    let crit = critical.as_object().cloned().unwrap();
+    assert!(p.check_call(&t.state.hub, "notify", "mobile_all", &Default::default(), &crit).is_err());
+    assert!(p.check_call(&t.state.hub, "notify", &svc_name, &Default::default(), plain.as_object().unwrap()).is_err());
+    assert!(p.check_call(&t.state.hub, "notify", "mobile_all", &Default::default(), plain.as_object().unwrap()).is_ok());
+}

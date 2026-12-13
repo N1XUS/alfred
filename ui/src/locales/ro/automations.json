@@ -508,5 +508,9 @@
   "describe.action.set_variables_none": "Setează variabile",
   "describe.action.stop": "Oprește{reason_set, select, yes {: {reason}} other {}}",
   "describe.action.answer": "Răspunde „{text}”",
-  "describe.action.generic": "Acțiune"
+  "describe.action.generic": "Acțiune",
+  "step.webhook_weak": "Acest ID este scurt și ușor de ghicit; oricine îl știe poate rula automatizarea. Generează unul lung și aleatoriu (actualizează și apelantul).",
+  "step.webhook_regenerate": "Generează ID nou",
+  "step.webhook_local_only": "Doar din rețeaua de acasă (refuză apelurile prin acces de la distanță)",
+  "step.webhook_allow_get": "Permite și GET (linkurile, previzualizările și paginile îl pot declanșa)"
 }
