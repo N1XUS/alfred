@@ -438,6 +438,8 @@ export interface Config {
   home_radius?: number;
   /** Street-map tiles for the Map panel (off by default; docs/map.md). */
   map_tiles?: MapTiles;
+  /** Address search for zones (Nominatim; off by default; docs/map.md). */
+  geocoding?: Geocoding;
   version: string;
   components: string[];
 }
@@ -450,6 +452,23 @@ export interface MapTiles {
 }
 
 /** A zone added in Settings › Zones (`/api/zones`). */
+export interface Geocoding {
+  enabled: boolean;
+  /** Nominatim base URL (http/https; `/search` is appended by the hub). */
+  url: string;
+}
+
+/** One address search result (`GET /api/geocode`). */
+export interface GeoPlace {
+  name: string;
+  display_name: string;
+  lat: number;
+  lon: number;
+  kind?: string;
+  /** [south, west, north, east] */
+  bbox?: [number, number, number, number];
+}
+
 export interface ZoneCfg {
   id: string;
   name: string;
@@ -886,6 +905,39 @@ export interface RemoteStatus {
   /** True when the relay serves several hubs on one origin (path form `/h/<hub_id>/`). */
   shared_origin?: boolean;
   registration_token_set?: boolean;
+  /** Cloudflare Tunnel summary (see `CloudflareStatus`). */
+  cloudflare?: Pick<CloudflareStatus, "enabled" | "status" | "connections" | "installed" | "public_url" | "last_error">;
+}
+
+/** `GET /api/remote/cloudflare`: the hub-supervised cloudflared. The token is never returned. */
+export interface CloudflareStatus {
+  enabled: boolean;
+  status: "not_installed" | "stopped" | "connecting" | "connected" | "error";
+  connections: number;
+  installed: boolean;
+  /** The executable in use (configured path or found on PATH). */
+  binary: string | null;
+  binary_path: string | null;
+  version: string | null;
+  token_set: boolean;
+  public_url: string | null;
+  last_error: string | null;
+  down_since: string | null;
+  connected_since: string | null;
+  restarts: number;
+  /** Hub CPU architecture (`arm`, `aarch64`, `x86_64`): picks the cloudflared download. */
+  arch: string;
+  /** Recent scrubbed log lines (admins only). */
+  logs?: string[];
+}
+
+export interface CloudflareTestResult {
+  ok: boolean;
+  reason: "ok" | "unreachable" | "http_error" | "other_server";
+  status?: number;
+  error?: string;
+  via_cloudflare?: boolean | null;
+  ms: number;
 }
 
 export interface PairResponse {

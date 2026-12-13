@@ -30,6 +30,7 @@ pub enum Snapshot {
     Dashboard { id: String, before: Option<Value> },
     Floors { before: Vec<super::labels::Floor> },
     Labels { before: Vec<super::labels::Label>, entities: Vec<(String, Vec<String>)> },
+    Zone { id: String, before: Option<crate::integrations::zone::ZoneCfg> },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -141,6 +142,10 @@ impl UndoLog {
                 None => drop(hub.storage.delete(&format!("dashboards/{id}"))?),
             },
             Snapshot::Floors { before } => super::labels::set_floors(hub, &before)?,
+            Snapshot::Zone { id, before } => match before {
+                Some(z) => drop(crate::integrations::zone::update(hub, &id, z)?),
+                None => drop(crate::integrations::zone::delete(hub, &id)?),
+            },
             Snapshot::Labels { before, entities } => {
                 super::labels::set_labels(hub, &before)?;
                 for (e, ids) in entities {

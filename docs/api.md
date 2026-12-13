@@ -125,7 +125,7 @@ AI SSE stream errors: `event: error`, data `{ "message" }`.
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/api/config` | – | `{ "location_name","latitude","longitude","elevation","time_zone","unit_system":"metric"\|"imperial","language":"uk"?,"languages":["uk",...] (enabled besides en + hub language),"home_radius":100,"map_tiles":{"enabled":false,"url","attribution"} (docs/map.md),"version","components":[...] }` |
+| GET | `/api/config` | – | `{ "location_name","latitude","longitude","elevation","time_zone","unit_system":"metric"\|"imperial","language":"uk"?,"languages":["uk",...] (enabled besides en + hub language),"home_radius":100,"map_tiles":{"enabled":false,"url","attribution"} (docs/map.md),"geocoding":{"enabled":false,"url":"https://nominatim.openstreetmap.org"} (address search, docs/map.md),"version","components":[...] }` |
 | PATCH | `/api/config` (admin) | partial of above | config |
 | GET | `/api/states` | – | `[State]` |
 | GET | `/api/states/:entity_id` | – | `State` / 404 |
@@ -144,6 +144,7 @@ AI SSE stream errors: `event: error`, data `{ "message" }`.
 | PATCH/DELETE | `/api/areas/:id` | partial | `Area` / `{}` |
 | GET/POST | `/api/zones` (admin) | `{ "name","latitude","longitude","radius"? = 100,"icon"?,"passive"? }` | `[Zone + entity_id]` / `Zone` (docs/map.md) |
 | PUT/DELETE | `/api/zones/:id` (admin) | full zone | `Zone` / `{}` |
+| GET | `/api/geocode?q=…&lang=…` (admin) | – | `{ "results": [{ "name","display_name","lat","lon","kind"?,"bbox"?: [s,w,n,e] }] }`; opt-in (`geocoding.enabled`): off → 403 `geocode.error.disabled`, bad query 400, busy 429 + `Retry-After`, server failure 502 (all with `i18n`) |
 | GET | `/api/devices` | – | `[Device]` |
 | PATCH | `/api/devices/:id` | `{ "name"?,"area_id"? }` | `Device` |
 | GET | `/api/entities` | – | `[EntityEntry]` |
@@ -411,7 +412,11 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
 |---|---|---|---|
 | GET | `/api/remote` | – | `{ "enabled","relay_url","hub_id","status":"connected"\|"connecting"\|"disconnected"\|"disabled","public_url","shared_origin":bool,"registration_token_set":bool,"last_error" }`; `public_url` = URL advertised by the relay (own origin `https://<hub_id>.<domain>/` when the relay has a domain), else `<relay>/h/<hub_id>/`; `shared_origin` true for the path form |
 | PUT | `/api/remote` (admin) | `{ "enabled","relay_url","registration_token"? }` (token: omit = keep, `""` = clear) | same |
-| POST | `/api/remote/pair` | `{ "name", "base_url"? }` | `{ "url": "<base>#token=...", "token", "remote": bool }` → QR code; phone opens UI logged in. `<base>` = relay public_url when connected, else `base_url` (LAN pairing; http/https only, hash/query stripped); 400 if neither |
+| GET | `/api/remote/cloudflare` | – | `{ "enabled","status":"not_installed"\|"stopped"\|"connecting"\|"connected"\|"error","connections","installed","binary","binary_path","version","token_set","public_url","last_error","down_since","connected_since","restarts","arch","logs"? }`; token never returned; `logs` (scrubbed, last 80 lines) for admins only. `GET /api/remote` carries a summary under `cloudflare` (docs/cloudflare-tunnel.md) |
+| PUT | `/api/remote/cloudflare` (admin) | `{ "enabled"?, "token"?, "public_url"?, "binary_path"? }` (omit = keep, `""` = clear; token may be the pasted install command) | same; 400 with `i18n.message` `remote.cloudflare.error.*` (token required / invalid, URL not https, path not absolute) |
+| POST | `/api/remote/cloudflare/restart` (admin) | – | status |
+| POST | `/api/remote/cloudflare/test` (admin) | – | `{ "ok","reason":"ok"\|"unreachable"\|"http_error"\|"other_server","status"?,"error"?,"via_cloudflare"?,"ms" }`: hub requests `<public_url>/api/health?tunnel_nonce=<random>`; `/api/health` echoes the nonce (and `via_cloudflare`) only while that self-test runs |
+| POST | `/api/remote/pair` | `{ "name", "base_url"? }` | `{ "url": "<base>#token=...", "token", "remote": bool }` → QR code; phone opens UI logged in. `<base>` = relay public_url when connected (Cloudflare Tunnel public URL when the relay is off and the tunnel on), else `base_url` (LAN pairing; http/https only, hash/query stripped); 400 if neither |
 
 ### Webhooks / system
 

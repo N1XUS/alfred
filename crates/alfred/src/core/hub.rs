@@ -41,6 +41,9 @@ pub struct CoreConfig {
     /// Map panel street-map tiles: off by default (the tile server sees the viewed area).
     #[serde(default)]
     pub map_tiles: MapTiles,
+    /// Address search in the zone editor / for the assistant (Nominatim): off by default.
+    #[serde(default)]
+    pub geocoding: crate::geocode::Geocoding,
 }
 
 fn metric() -> String {
@@ -105,6 +108,7 @@ impl Default for CoreConfig {
             languages: Vec::new(),
             home_radius: home_radius(),
             map_tiles: MapTiles::default(),
+            geocoding: Default::default(),
         }
     }
 }

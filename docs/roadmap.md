@@ -93,6 +93,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 - ☑ Media: Chromecast (cast v2), Sonos (UPnP/SOAP + GENA), DLNA renderer/server, Kodi, Jellyfin/Plex, Spotify (Web API; search_media, play_on a named speaker/room, queue, like/save; mood guidance for the assistant); media sources + browse API (docs/media.md). Apple TV: discovery only (control needs Companion pairing + MRP)
 - ✅ Cameras: ONVIF, RTSP, snapshots, go2rtc/WebRTC live view, Frigate events (docs/cameras.md)
 - ✅ Bluetooth LE: BTHome, Xiaomi (+ATC/pvvx), Govee, SwitchBot, iBeacon, Inkbird, ThermoBeacon passive sensors; Linux adapter (kernel mgmt API) + ESPHome BT proxies; diagnostic panel under Advanced (docs/bluetooth.md). GATT control (SwitchBot Bot/Curtain) not done
+- ✅ Cloudflare Tunnel remote access (2026-12-13, docs/cloudflare-tunnel.md): hub supervises a user-installed `cloudflared` (token via env, write-only, scrubbed logs, `/ready` status, backoff), `binary_sensor.remote_tunnel` + repair after 5 min down, `CF-Connecting-IP` trusted from loopback only, tunnel = remote; Settings › Remote panel + outside self-test; free-tier Cloudflare settings documented
 - ◐ TV extras: ☑ webOS `notify.<tv>`, app/channel browser, media URLs via browser, TTS via the TV's DLNA renderer; ☐ Samsung SmartThings, Samsung notify
 
 ## Stage 2.5 — AI-first pivot (supersedes Newbie/Expert)
@@ -153,7 +154,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 ## Stage 5 — frontend
 - ◐ Dashboards: ✅ visibility conditions, badges, heading / activity / KPI / map cards; ✅ HA-style history-graph / logbook / glance / picture-elements / media-control / iframe cards (docs/dashboard-cards.md); ✅ sections / panel views, vertical / horizontal stack + grid cards, raw YAML config editor (docs/dashboards.md)
 - ◐ Custom cards API (web components): ✅ hub-served resources (upload / plugin), `custom:` card host + HA-compatible `hass`, picker, safe mode (docs/custom-cards.md); ☐ store
-- ◐ Panels: ✅ calendar, map + zone editor (private by default, optional street tiles); ☐ todo (media browser: bottom sheet from the media widget)
+- ◐ Panels: ✅ calendar, map + zone editor (private by default, optional street tiles; find place: paste coordinates / map links offline, opt-in Nominatim address search, AI `find_place` / `save_zone`, docs/map.md); ☐ todo (media browser: bottom sheet from the media widget)
 - ◐ Developer tools: ✅ states editor, action caller w/ response, live template preview, events listener; ✅ template code editor (2026-12-13: CodeMirror 6 lazy chunk, completion + hints from `GET /api/template/help`, inline errors, Alfred-specific "Explain with Alfred", docs/templates.md; YAML mode in dashboard raw config); ☐ statistics fixer
 - ✅ Device page: ✅ entities, automations/scripts/scenes using it, 24 h activity + charts (device sheet); ✅ diagnostics download
 - ◐ ✅ Global search, notifications inbox; ☐ quick bars

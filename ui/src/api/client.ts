@@ -25,6 +25,7 @@ import type {
   UpdateStatus,
   Area,
   ZoneCfg,
+  GeoPlace,
   AuthResponse,
   BlockedLogin,
   MfaChallenge,
@@ -61,6 +62,8 @@ import type {
   Plugin,
   PluginLogLine,
   RemoteStatus,
+  CloudflareStatus,
+  CloudflareTestResult,
   Scene,
   Script,
   ServiceCallResult,
@@ -364,6 +367,8 @@ export const api = {
   createZone: (body: Omit<ZoneCfg, "id">) => request<ZoneCfg>("zones", { method: "POST", body }),
   updateZone: (id: string, body: Omit<ZoneCfg, "id">) => request<ZoneCfg>(`zones/${enc(id)}`, { method: "PUT", body }),
   deleteZone: (id: string) => request<Dict>(`zones/${enc(id)}`, { method: "DELETE" }),
+  /** Admin, opt-in (`config.geocoding`): address search through the hub (Nominatim). */
+  geocode: (q: string, lang: string, signal?: AbortSignal) => request<{ results: GeoPlace[] }>("geocode", { query: { q, lang }, signal }),
   devices: () => request<Device[]>("devices"),
   deviceRelated: (id: string) => request<DeviceRelated>(`devices/${enc(id)}/related`),
   deviceAutomations: (id: string) => request<DeviceAutomations>(`devices/${enc(id)}/automations`),
@@ -503,6 +508,12 @@ export const api = {
   remote: () => request<RemoteStatus>("remote"),
   /** `registration_token`: omit = keep, "" = clear. */
   saveRemote: (body: { enabled: boolean; relay_url: string; registration_token?: string }) => request<RemoteStatus>("remote", { method: "PUT", body }),
+  cloudflare: () => request<CloudflareStatus>("remote/cloudflare"),
+  /** `token` / `public_url` / `binary_path`: omit = keep, "" = clear. */
+  saveCloudflare: (body: { enabled?: boolean; token?: string; public_url?: string; binary_path?: string }) =>
+    request<CloudflareStatus>("remote/cloudflare", { method: "PUT", body }),
+  restartCloudflare: () => request<CloudflareStatus>("remote/cloudflare/restart", { method: "POST" }),
+  testCloudflare: () => request<CloudflareTestResult>("remote/cloudflare/test", { method: "POST" }),
   /** `base_url` (LAN pairing) is used by the hub when the relay is not connected. */
   pair: (name: string, baseUrl?: string) =>
     request<PairResponse>("remote/pair", {

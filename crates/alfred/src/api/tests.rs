@@ -1119,6 +1119,8 @@ async fn members_only_dismiss_their_own_view_of_notifications() {
 
 /// User-roles phase 2: guest links, view as, scope edits, notification audience.
 mod calendar;
+/// Cloudflare Tunnel: token, client IP, self-test.
+mod cloudflare;
 mod guests;
 mod reset;
 /// Dashboard resources (custom cards).

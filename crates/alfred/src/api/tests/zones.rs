@@ -82,3 +82,54 @@ async fn home_radius_and_map_tiles() {
     let (st, _) = call(&t, "PATCH", "/api/config", Some(&t.admin), Some(json!({ "map_tiles": { "enabled": true, "url": "https://t.example/{z}/{x}/{y}", "attribution": " " } })), None).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn geocode_opt_in_proxy() {
+    let t = setup();
+    // Off by default: 403 with a hub message telling where to turn it on.
+    let (_, c) = call(&t, "GET", "/api/config", Some(&t.user), None, None).await;
+    assert_eq!(c["geocoding"]["enabled"], false, "address search is off by default: {c}");
+    assert_eq!(c["geocoding"]["url"], "https://nominatim.openstreetmap.org");
+    let (st, v) = call(&t, "GET", "/api/geocode?q=Bucharest", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{v}");
+    assert_eq!(v["i18n"]["message"], "geocode.error.disabled");
+
+    // Bad base URLs are refused.
+    for bad in ["ftp://geo.example", "geo.example", "https://u:p@geo.example", "https://geo.example/?x=1"] {
+        let (st, _) = call(&t, "PATCH", "/api/config", Some(&t.admin), Some(json!({ "geocoding": { "enabled": true, "url": bad } })), None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{bad}");
+    }
+
+    let body = r#"[{"lat":"44.43","lon":"26.10","name":"Piața Unirii","display_name":"Piața Unirii, Bucharest, Romania","addresstype":"square","boundingbox":["44.42","44.44","26.09","26.11"]}]"#;
+    let (url, seen) = crate::geocode::testing::fake(200, body, std::time::Duration::ZERO).await;
+    let (st, c) = call(&t, "PATCH", "/api/config", Some(&t.admin), Some(json!({ "geocoding": { "enabled": true, "url": format!("{url}/") } })), None).await;
+    assert_eq!(st, StatusCode::OK, "{c}");
+    assert_eq!(c["geocoding"]["url"], url, "trailing slash trimmed");
+
+    // Admin only.
+    let (st, _) = call(&t, "GET", "/api/geocode?q=Unirii", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, v) = call(&t, "GET", "/api/geocode?q=ab", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert_eq!(v["i18n"]["message"], "geocode.error.query_short");
+
+    let (st, v) = call(&t, "GET", "/api/geocode?q=Pia%C8%9Ba%20Unirii&lang=ro-RO", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let r = &v["results"][0];
+    assert_eq!(r["name"], "Piața Unirii");
+    assert_eq!(r["lat"], 44.43);
+    assert_eq!(r["kind"], "square");
+    assert_eq!(r["bbox"], json!([44.42, 26.09, 44.44, 26.11]));
+    let req = seen.lock()[0].clone();
+    let line = req.lines().next().unwrap().to_owned();
+    assert!(line.contains("accept-language=ro") && line.contains("format=jsonv2"), "{line}");
+    // Only the query leaves the hub: no home location, no names, no token.
+    let home = t.state.hub.core_config();
+    for leak in [format!("{}", home.latitude), home.location_name.clone(), "Bearer".into(), "admin".into()] {
+        assert!(!req.contains(&leak), "request leaks {leak}: {req}");
+    }
+    // Cached: a second identical search does not reach the server.
+    let (st, _) = call(&t, "GET", "/api/geocode?q=pia%C8%9Ba%20unirii&lang=ro", Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(seen.lock().len(), 1);
+}

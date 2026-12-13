@@ -15,6 +15,7 @@ pub mod explain;
 pub mod hints;
 pub mod labels;
 pub mod notifications;
+pub mod places;
 pub mod presence;
 pub mod schema;
 pub mod state;
@@ -423,6 +424,13 @@ fn specs() -> Vec<Spec> {
              Visibility only declutters: what each user may see is enforced by their permission scope.",
             obj(json!({"id": str_(), "dashboard": {"type": "object"}, "add_cards": {"type": "array", "items": {"type": "object"}}, "view": {"type": ["integer", "string"], "description": "add_cards target: view index or title"}}), &["id"])),
         spec!("delete_dashboard", "Delete dashboard", Admin, false, true, "Delete a dashboard.", obj(json!({"id": str_()}), &["id"])),
+        // --------------------------------------------------------------------- zones
+        spec!("find_place", "Find a place", Admin, true, false,
+            "Look up an address or place name for a zone: up to 5 matches {name, display_name, lat, lon, kind?, bbox?}. Only works when an admin has turned on address search (off by default: it sends the search text to an OpenStreetMap Nominatim server; Settings › Zones › Address search); otherwise ask for coordinates or a map link. language? = result language (default the hub's).",
+            obj(json!({"query": str_(), "language": str_()}), &["query"])),
+        spec!("save_zone", "Save zone", Admin, false, false,
+            "Create a zone (a place like work or school, used by presence and zone triggers) or update one by id. Location: latitude + longitude, or address (first find_place match; needs address search on). radius metres 1-100000 (default 100), icon?, passive? (never a person's state; automations only). Undoable.",
+            obj(json!({"id": str_(), "name": str_(), "latitude": {"type": "number"}, "longitude": {"type": "number"}, "address": str_(), "radius": {"type": "number"}, "icon": str_(), "passive": {"type": "boolean"}, "language": str_()}), &[])),
         // -------------------------------------------------------------- users/tokens
         spec!("list_users", "List users", Admin, true, false, "Users (no secrets).", obj(json!({}), &[])),
         spec!("list_tokens", "List access tokens", Admin, true, false, "Access tokens (long-lived, MCP and OAuth) of all users — metadata only.", obj(json!({}), &[])),
@@ -515,7 +523,7 @@ impl Toolbox {
                 read_only: s.read_only,
                 destructive: s.destructive,
                 idempotent: s.read_only,
-                open_world: s.name == "import_blueprint" || s.name == "scan_integration",
+                open_world: matches!(s.name, "import_blueprint" | "scan_integration" | "find_place" | "save_zone"),
             })
             .collect();
         if grant.level >= Level::Control {
@@ -656,6 +664,7 @@ impl Toolbox {
             n if explain::handles(n) => explain::run(self, grant, n, args).await,
             n if presence::handles(n) => presence::run(self, grant, n, args, &ctx, opts).await,
             n if notifications::handles(n) => notifications::run(self, grant, n, args).await,
+            n if places::handles(n) => places::run(self, grant, n, args).await,
             n => config::run(self, grant, n, args, &ctx, opts).await,
         };
         match r {
