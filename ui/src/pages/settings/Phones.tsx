@@ -20,6 +20,7 @@ import { FIELD, FormDialog, Loaded, Panel, useLoad } from "../../components/comm
 import { confirm } from "../../components/confirm.tsx";
 import { Pick } from "../../components/Pick.tsx";
 import { Tip } from "../../components/Tip.tsx";
+import { copy } from "../../lib/clipboard.ts";
 import { dateTime, relativeTime } from "../../lib/format.ts";
 import { t } from "../../lib/i18n.ts";
 
@@ -115,6 +116,9 @@ function AddPhone(props: { onAdded: () => void }) {
         <Modal.Footer>
           <Button variant="secondary" isPending={busy()} onPress={make}>
             {t("settings.phones.new_code")}
+          </Button>
+          <Button variant="tertiary" isDisabled={!code()?.qr} onPress={() => void copy(code()?.qr ?? "")}>
+            {t("settings.phones.copy_code")}
           </Button>
           <Button
             variant="primary"

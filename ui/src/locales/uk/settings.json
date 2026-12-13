@@ -187,5 +187,6 @@
   "phones.env_sandbox": "Пісочниця (збірки Xcode)",
   "phones.key_p8": "Push-ключ (.p8)",
   "phones.key_stored": "Ключ збережено. Вставте новий, щоб замінити його.",
-  "phones.key_placeholder": "Вставте вміст AuthKey_XXXXXXXXXX.p8"
+  "phones.key_placeholder": "Вставте вміст AuthKey_XXXXXXXXXX.p8",
+  "phones.copy_code": "Копіювати код"
 }

@@ -187,5 +187,6 @@
   "phones.env_sandbox": "सैंडबॉक्स (Xcode बिल्ड)",
   "phones.key_p8": "पुश कुंजी (.p8)",
   "phones.key_stored": "एक कुंजी सहेजी गई है। बदलने के लिए नई चिपकाएँ।",
-  "phones.key_placeholder": "AuthKey_XXXXXXXXXX.p8 की सामग्री चिपकाएँ"
+  "phones.key_placeholder": "AuthKey_XXXXXXXXXX.p8 की सामग्री चिपकाएँ",
+  "phones.copy_code": "कोड कॉपी करें"
 }

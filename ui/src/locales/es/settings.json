@@ -187,5 +187,6 @@
   "phones.env_sandbox": "Sandbox (compilaciones de Xcode)",
   "phones.key_p8": "Clave push (.p8)",
   "phones.key_stored": "Hay una clave guardada. Pega otra para sustituirla.",
-  "phones.key_placeholder": "Pega el contenido de AuthKey_XXXXXXXXXX.p8"
+  "phones.key_placeholder": "Pega el contenido de AuthKey_XXXXXXXXXX.p8",
+  "phones.copy_code": "Copiar código"
 }

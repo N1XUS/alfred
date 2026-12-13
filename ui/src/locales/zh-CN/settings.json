@@ -187,5 +187,6 @@
   "phones.env_sandbox": "沙盒（Xcode 构建）",
   "phones.key_p8": "推送密钥 (.p8)",
   "phones.key_stored": "已保存密钥。粘贴新密钥即可替换。",
-  "phones.key_placeholder": "粘贴 AuthKey_XXXXXXXXXX.p8 的内容"
+  "phones.key_placeholder": "粘贴 AuthKey_XXXXXXXXXX.p8 的内容",
+  "phones.copy_code": "复制代码"
 }

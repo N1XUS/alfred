@@ -1,0 +1,8 @@
+// Signing defaults. Do not edit: put your own values in Signing.local.xcconfig (git-ignored),
+// copied from Signing.local.xcconfig.example. See apps/ios/README.md.
+ALFRED_BUNDLE_ID = pro.alfred.app
+ALFRED_TEAM_ID =
+// Compile-time flags, e.g. ALFRED_PUSH (paid account only).
+ALFRED_FLAGS =
+
+#include? "Signing.local.xcconfig"

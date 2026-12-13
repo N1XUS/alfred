@@ -1,0 +1,591 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		05F98557450064352E511115 /* OfflineQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDFBC6C090EB7DCF2DEBBFA8 /* OfflineQueue.swift */; };
+		29D9DE3D9C220314E0929BF3 /* AlfredApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F380B8755D0993EACD1614D /* AlfredApp.swift */; };
+		2AEF293E546A7059C6F2241A /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 6B93B88547DCB6316705C335 /* InfoPlist.xcstrings */; };
+		2B343D70DE21075CCE85BBF8 /* MessageCounter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AEDB3ED8289248467F1948B /* MessageCounter.swift */; };
+		55A048EF3E61862987DBA4B2 /* HubClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A923F2906A81B8F32D841E31 /* HubClient.swift */; };
+		5A46151F2D93FB5ACA9F4392 /* Base64URL.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF11ACF9B775D1BA55A9BBE5 /* Base64URL.swift */; };
+		5F7BDA0C3416EB95B25367FD /* CryptoVectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5116D0719E13C0FC0C324D94 /* CryptoVectorTests.swift */; };
+		6516028FE9C0951CAC135F60 /* StateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1D66051A407713FCE0FA962 /* StateTests.swift */; };
+		66B81ABD4ABDC26EF25D09BE /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F58D56BB276E1406504AC5A6 /* OnboardingView.swift */; };
+		71C6D78F892402C0667597F2 /* LocationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A887CD0C70EA8624ABC97D3E /* LocationService.swift */; };
+		71D65313E9E8C71723E34593 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 8D82183512F640B0E13DA314 /* Localizable.xcstrings */; };
+		7448943DCD4B976880AE5939 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F37F51E6691D3D85450214A3 /* SettingsView.swift */; };
+		753E2FABA52A318FF9B9CE41 /* E2EHooks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56C384BFC1153B1B561CB989 /* E2EHooks.swift */; };
+		8674E40883B780AA5EAC05D4 /* EndpointSelector.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBB07AE36A7496BA9F8543C1 /* EndpointSelector.swift */; };
+		8C909D2FAC2F69F07831992D /* Credentials.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8AD36DBF99E589E95C4B75C /* Credentials.swift */; };
+		A2C8165EAE500B672D3F9ECB /* SensorService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A07215E124BACE58C25F8A14 /* SensorService.swift */; };
+		A42F4839EBE906D64DBD29DA /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89D7B5A44ECEB12134C0743C /* AppModel.swift */; };
+		AF0C103F25FB51B747C1EE77 /* MobileCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC9ACB7810226DE6F2B2D399 /* MobileCrypto.swift */; };
+		BA398D01491F392A41B9C380 /* Pairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = B780FB4095D865FD92026485 /* Pairing.swift */; };
+		BDCF091FD21BB374C4C94909 /* Webhook.swift in Sources */ = {isa = PBXBuildFile; fileRef = 080DCAB838670F8749EDC164 /* Webhook.swift */; };
+		C69A968441489ADA1608E56D /* DebugLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB9E3175A3575D781A546431 /* DebugLog.swift */; };
+		C92FFBAB6D435BCCB699F813 /* MessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 927A0EF0EB1A0884760EA018 /* MessageTests.swift */; };
+		D09F2FAD550ECA9FB7B0BB93 /* SecureStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0783CD9FC06F312ABD3535F5 /* SecureStore.swift */; };
+		E23762D646297223AA2D4C37 /* PushSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C66CE027DD3944A6300DC6F /* PushSupport.swift */; };
+		E44EBA8E720116BB43CD3281 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A4FAF78BD2D33E3524D2A47 /* Models.swift */; };
+		F037E9F665CC4E587CCFB625 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CEA2BDA9DDD68ECF837517E /* HomeView.swift */; };
+		F6FB64E30FFF866817CB3305 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6114ECE99FE3305CE12FA7A8 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		F5B0967E64CDF77DA20A173A /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E4BF00C90039EBF33F03F908 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AAF1984BEE10C328B80D85E8;
+			remoteInfo = Alfred;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		0783CD9FC06F312ABD3535F5 /* SecureStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecureStore.swift; sourceTree = "<group>"; };
+		080DCAB838670F8749EDC164 /* Webhook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Webhook.swift; sourceTree = "<group>"; };
+		0CEA2BDA9DDD68ECF837517E /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		2F380B8755D0993EACD1614D /* AlfredApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlfredApp.swift; sourceTree = "<group>"; };
+		3A4FAF78BD2D33E3524D2A47 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		5116D0719E13C0FC0C324D94 /* CryptoVectorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CryptoVectorTests.swift; sourceTree = "<group>"; };
+		56C384BFC1153B1B561CB989 /* E2EHooks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EHooks.swift; sourceTree = "<group>"; };
+		5C66CE027DD3944A6300DC6F /* PushSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushSupport.swift; sourceTree = "<group>"; };
+		6114ECE99FE3305CE12FA7A8 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		6B93B88547DCB6316705C335 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
+		7AEDB3ED8289248467F1948B /* MessageCounter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageCounter.swift; sourceTree = "<group>"; };
+		89D7B5A44ECEB12134C0743C /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		8D82183512F640B0E13DA314 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		927A0EF0EB1A0884760EA018 /* MessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageTests.swift; sourceTree = "<group>"; };
+		945907892AF3CCFAB4ABAAB2 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+		9EB37ECBBD6DE2B70AC7CF83 /* AlfredTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = AlfredTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A07215E124BACE58C25F8A14 /* SensorService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensorService.swift; sourceTree = "<group>"; };
+		A887CD0C70EA8624ABC97D3E /* LocationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationService.swift; sourceTree = "<group>"; };
+		A923F2906A81B8F32D841E31 /* HubClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubClient.swift; sourceTree = "<group>"; };
+		AEF09DBE8AF6BE8A3D7A35B4 /* Alfred.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Alfred.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B780FB4095D865FD92026485 /* Pairing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pairing.swift; sourceTree = "<group>"; };
+		B8AD36DBF99E589E95C4B75C /* Credentials.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Credentials.swift; sourceTree = "<group>"; };
+		BB9E3175A3575D781A546431 /* DebugLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugLog.swift; sourceTree = "<group>"; };
+		BF11ACF9B775D1BA55A9BBE5 /* Base64URL.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Base64URL.swift; sourceTree = "<group>"; };
+		CA6E565901C584244F85FF11 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		DBB07AE36A7496BA9F8543C1 /* EndpointSelector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EndpointSelector.swift; sourceTree = "<group>"; };
+		DDFBC6C090EB7DCF2DEBBFA8 /* OfflineQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineQueue.swift; sourceTree = "<group>"; };
+		E1D66051A407713FCE0FA962 /* StateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StateTests.swift; sourceTree = "<group>"; };
+		F37F51E6691D3D85450214A3 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		F58D56BB276E1406504AC5A6 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
+		FC9ACB7810226DE6F2B2D399 /* MobileCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileCrypto.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		09AF1D7BBEC2F4A77629FB17 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				AEF09DBE8AF6BE8A3D7A35B4 /* Alfred.app */,
+				9EB37ECBBD6DE2B70AC7CF83 /* AlfredTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		1623C2B4DBAE311E4753202E /* Push */ = {
+			isa = PBXGroup;
+			children = (
+				5C66CE027DD3944A6300DC6F /* PushSupport.swift */,
+			);
+			path = Push;
+			sourceTree = "<group>";
+		};
+		1FC763DC2F891D503F280750 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				945907892AF3CCFAB4ABAAB2 /* Signing.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		33DF6AFEA7FF7A5677B4C454 /* AlfredTests */ = {
+			isa = PBXGroup;
+			children = (
+				5116D0719E13C0FC0C324D94 /* CryptoVectorTests.swift */,
+				927A0EF0EB1A0884760EA018 /* MessageTests.swift */,
+				E1D66051A407713FCE0FA962 /* StateTests.swift */,
+			);
+			path = AlfredTests;
+			sourceTree = "<group>";
+		};
+		5DA993EFCF75BAC4FE2754CC /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				A923F2906A81B8F32D841E31 /* HubClient.swift */,
+				A887CD0C70EA8624ABC97D3E /* LocationService.swift */,
+				A07215E124BACE58C25F8A14 /* SensorService.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		75AB096BBE254A78D0EF2E5E /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				BF11ACF9B775D1BA55A9BBE5 /* Base64URL.swift */,
+				B8AD36DBF99E589E95C4B75C /* Credentials.swift */,
+				BB9E3175A3575D781A546431 /* DebugLog.swift */,
+				DBB07AE36A7496BA9F8543C1 /* EndpointSelector.swift */,
+				7AEDB3ED8289248467F1948B /* MessageCounter.swift */,
+				FC9ACB7810226DE6F2B2D399 /* MobileCrypto.swift */,
+				3A4FAF78BD2D33E3524D2A47 /* Models.swift */,
+				DDFBC6C090EB7DCF2DEBBFA8 /* OfflineQueue.swift */,
+				B780FB4095D865FD92026485 /* Pairing.swift */,
+				0783CD9FC06F312ABD3535F5 /* SecureStore.swift */,
+				080DCAB838670F8749EDC164 /* Webhook.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		864E61A59FAE420F83AECBFF /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				6114ECE99FE3305CE12FA7A8 /* Assets.xcassets */,
+				6B93B88547DCB6316705C335 /* InfoPlist.xcstrings */,
+				8D82183512F640B0E13DA314 /* Localizable.xcstrings */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		885CEE4D9500899BDA4AF5D6 = {
+			isa = PBXGroup;
+			children = (
+				B4E31580944504CC969A819B /* Alfred */,
+				33DF6AFEA7FF7A5677B4C454 /* AlfredTests */,
+				1FC763DC2F891D503F280750 /* Config */,
+				09AF1D7BBEC2F4A77629FB17 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		B4E31580944504CC969A819B /* Alfred */ = {
+			isa = PBXGroup;
+			children = (
+				CDCD54DA0E2F46D8407760C5 /* App */,
+				75AB096BBE254A78D0EF2E5E /* Core */,
+				1623C2B4DBAE311E4753202E /* Push */,
+				864E61A59FAE420F83AECBFF /* Resources */,
+				5DA993EFCF75BAC4FE2754CC /* Services */,
+				D0C4ED80120422A8C6EB3EE0 /* UI */,
+				CA6E565901C584244F85FF11 /* Info.plist */,
+			);
+			path = Alfred;
+			sourceTree = "<group>";
+		};
+		CDCD54DA0E2F46D8407760C5 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				2F380B8755D0993EACD1614D /* AlfredApp.swift */,
+				89D7B5A44ECEB12134C0743C /* AppModel.swift */,
+				56C384BFC1153B1B561CB989 /* E2EHooks.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		D0C4ED80120422A8C6EB3EE0 /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				0CEA2BDA9DDD68ECF837517E /* HomeView.swift */,
+				F58D56BB276E1406504AC5A6 /* OnboardingView.swift */,
+				F37F51E6691D3D85450214A3 /* SettingsView.swift */,
+			);
+			path = UI;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		798EAB7E643596DD0642E0A1 /* AlfredTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 70CC5D70ECE7364DB2B21286 /* Build configuration list for PBXNativeTarget "AlfredTests" */;
+			buildPhases = (
+				78C9BB5B910404D93CB796F3 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				984B725C6E2086F0D30F0828 /* PBXTargetDependency */,
+			);
+			name = AlfredTests;
+			packageProductDependencies = (
+			);
+			productName = AlfredTests;
+			productReference = 9EB37ECBBD6DE2B70AC7CF83 /* AlfredTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		AAF1984BEE10C328B80D85E8 /* Alfred */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 715D7773513B5EF4CF7D9ACB /* Build configuration list for PBXNativeTarget "Alfred" */;
+			buildPhases = (
+				72B62E17AA08E9EC7FAB4FA5 /* Sources */,
+				F8C38CE5E6B3B37201D08047 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Alfred;
+			packageProductDependencies = (
+			);
+			productName = Alfred;
+			productReference = AEF09DBE8AF6BE8A3D7A35B4 /* Alfred.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E4BF00C90039EBF33F03F908 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					AAF1984BEE10C328B80D85E8 = {
+						DevelopmentTeam = "$(ALFRED_TEAM_ID)";
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = AAAD7709BA5183B6BCEE1737 /* Build configuration list for PBXProject "Alfred" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				ar,
+				en,
+				es,
+				he,
+				hi,
+				it,
+				ja,
+				pl,
+				pt,
+				ro,
+				ru,
+				uk,
+				"zh-Hans",
+				"zh-Hant",
+			);
+			mainGroup = 885CEE4D9500899BDA4AF5D6;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 09AF1D7BBEC2F4A77629FB17 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				AAF1984BEE10C328B80D85E8 /* Alfred */,
+				798EAB7E643596DD0642E0A1 /* AlfredTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		F8C38CE5E6B3B37201D08047 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F6FB64E30FFF866817CB3305 /* Assets.xcassets in Resources */,
+				2AEF293E546A7059C6F2241A /* InfoPlist.xcstrings in Resources */,
+				71D65313E9E8C71723E34593 /* Localizable.xcstrings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		72B62E17AA08E9EC7FAB4FA5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				29D9DE3D9C220314E0929BF3 /* AlfredApp.swift in Sources */,
+				A42F4839EBE906D64DBD29DA /* AppModel.swift in Sources */,
+				5A46151F2D93FB5ACA9F4392 /* Base64URL.swift in Sources */,
+				8C909D2FAC2F69F07831992D /* Credentials.swift in Sources */,
+				C69A968441489ADA1608E56D /* DebugLog.swift in Sources */,
+				753E2FABA52A318FF9B9CE41 /* E2EHooks.swift in Sources */,
+				8674E40883B780AA5EAC05D4 /* EndpointSelector.swift in Sources */,
+				F037E9F665CC4E587CCFB625 /* HomeView.swift in Sources */,
+				55A048EF3E61862987DBA4B2 /* HubClient.swift in Sources */,
+				71C6D78F892402C0667597F2 /* LocationService.swift in Sources */,
+				2B343D70DE21075CCE85BBF8 /* MessageCounter.swift in Sources */,
+				AF0C103F25FB51B747C1EE77 /* MobileCrypto.swift in Sources */,
+				E44EBA8E720116BB43CD3281 /* Models.swift in Sources */,
+				05F98557450064352E511115 /* OfflineQueue.swift in Sources */,
+				66B81ABD4ABDC26EF25D09BE /* OnboardingView.swift in Sources */,
+				BA398D01491F392A41B9C380 /* Pairing.swift in Sources */,
+				E23762D646297223AA2D4C37 /* PushSupport.swift in Sources */,
+				D09F2FAD550ECA9FB7B0BB93 /* SecureStore.swift in Sources */,
+				A2C8165EAE500B672D3F9ECB /* SensorService.swift in Sources */,
+				7448943DCD4B976880AE5939 /* SettingsView.swift in Sources */,
+				BDCF091FD21BB374C4C94909 /* Webhook.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		78C9BB5B910404D93CB796F3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5F7BDA0C3416EB95B25367FD /* CryptoVectorTests.swift in Sources */,
+				C92FFBAB6D435BCCB699F813 /* MessageTests.swift in Sources */,
+				6516028FE9C0951CAC135F60 /* StateTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		984B725C6E2086F0D30F0828 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = AAF1984BEE10C328B80D85E8 /* Alfred */;
+			targetProxy = F5B0967E64CDF77DA20A173A /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		10C33B92CE14C3789E6B37D7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = pro.alfred.app.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Alfred.app/Alfred";
+			};
+			name = Debug;
+		};
+		6B57B04CD1B33909B2844DDD /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = pro.alfred.app.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Alfred.app/Alfred";
+			};
+			name = Release;
+		};
+		78B0A7E7093057B00E2DAFC6 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 945907892AF3CCFAB4ABAAB2 /* Signing.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "$(ALFRED_TEAM_ID)";
+				INFOPLIST_FILE = Alfred/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ALFRED_BUNDLE_ID)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(ALFRED_FLAGS)";
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		827E2B6D1F2336B949848CF6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		AE65F01A849F7271B41AFF29 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		DDB42CAF7AEB0AC90B790FC6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 945907892AF3CCFAB4ABAAB2 /* Signing.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "$(ALFRED_TEAM_ID)";
+				INFOPLIST_FILE = Alfred/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ALFRED_BUNDLE_ID)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(ALFRED_FLAGS)";
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		70CC5D70ECE7364DB2B21286 /* Build configuration list for PBXNativeTarget "AlfredTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				10C33B92CE14C3789E6B37D7 /* Debug */,
+				6B57B04CD1B33909B2844DDD /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		715D7773513B5EF4CF7D9ACB /* Build configuration list for PBXNativeTarget "Alfred" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				78B0A7E7093057B00E2DAFC6 /* Debug */,
+				DDB42CAF7AEB0AC90B790FC6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		AAAD7709BA5183B6BCEE1737 /* Build configuration list for PBXProject "Alfred" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AE65F01A849F7271B41AFF29 /* Debug */,
+				827E2B6D1F2336B949848CF6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = E4BF00C90039EBF33F03F908 /* Project object */;
+}

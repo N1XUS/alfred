@@ -187,5 +187,6 @@
   "phones.env_sandbox": "Piaskownica (kompilacje Xcode)",
   "phones.key_p8": "Klucz push (.p8)",
   "phones.key_stored": "Klucz jest zapisany. Wklej nowy, aby go zastąpić.",
-  "phones.key_placeholder": "Wklej zawartość AuthKey_XXXXXXXXXX.p8"
+  "phones.key_placeholder": "Wklej zawartość AuthKey_XXXXXXXXXX.p8",
+  "phones.copy_code": "Kopiuj kod"
 }

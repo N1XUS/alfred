@@ -187,5 +187,6 @@
   "phones.env_sandbox": "Sandbox (versiuni Xcode)",
   "phones.key_p8": "Cheie push (.p8)",
   "phones.key_stored": "O cheie este stocată. Lipește una nouă pentru a o înlocui.",
-  "phones.key_placeholder": "Lipește conținutul AuthKey_XXXXXXXXXX.p8"
+  "phones.key_placeholder": "Lipește conținutul AuthKey_XXXXXXXXXX.p8",
+  "phones.copy_code": "Copiază codul"
 }

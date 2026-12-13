@@ -187,5 +187,6 @@
   "phones.env_sandbox": "بيئة الاختبار (إصدارات Xcode)",
   "phones.key_p8": "مفتاح الإشعارات (.p8)",
   "phones.key_stored": "يوجد مفتاح محفوظ. الصق مفتاحًا جديدًا لاستبداله.",
-  "phones.key_placeholder": "الصق محتوى AuthKey_XXXXXXXXXX.p8"
+  "phones.key_placeholder": "الصق محتوى AuthKey_XXXXXXXXXX.p8",
+  "phones.copy_code": "نسخ الرمز"
 }

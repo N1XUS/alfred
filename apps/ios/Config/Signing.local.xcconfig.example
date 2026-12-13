@@ -1,0 +1,8 @@
+// Copy to Signing.local.xcconfig (same folder) and fill in.
+// Team ID: Xcode › Settings › Accounts › your Apple ID › Personal Team (10 characters),
+// or pick the team in the target's Signing & Capabilities tab and copy it from there.
+ALFRED_TEAM_ID = ABCDE12345
+// Must be unique to you with a free Apple ID (e.g. reverse your own domain or name).
+ALFRED_BUNDLE_ID = com.yourname.alfred
+// Paid Apple Developer account only (push notifications): ALFRED_FLAGS = ALFRED_PUSH
+ALFRED_FLAGS =

@@ -187,5 +187,6 @@
   "phones.env_sandbox": "サンドボックス（Xcode ビルド）",
   "phones.key_p8": "プッシュキー (.p8)",
   "phones.key_stored": "キーは保存済みです。置き換えるには新しいキーを貼り付けます。",
-  "phones.key_placeholder": "AuthKey_XXXXXXXXXX.p8 の内容を貼り付け"
+  "phones.key_placeholder": "AuthKey_XXXXXXXXXX.p8 の内容を貼り付け",
+  "phones.copy_code": "コードをコピー"
 }

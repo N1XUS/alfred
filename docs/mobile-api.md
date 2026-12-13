@@ -24,6 +24,7 @@ Spec for Alfred's own phone app (iPhone first, Android later). Hub code: `crates
 ```
 
 - `v`: payload version (1). `hub_id`: stable random id of this hub (12 bytes, base64url). `name`: home name. `remote_url`: only when remote access is on.
+- Settings › Phones › Add phone › Copy code: copies this JSON (for a phone / simulator without a camera; the app has a paste field).
 - `pair_code`: 16 random bytes, base64url; single use; expires after 10 min; bound to the user it was made for (registration attaches the phone to that user, whoever scans it). Kept in memory (a hub restart voids open codes).
 - `hub_pub`: hub's static X25519 public key, 32 bytes, base64url without padding. Pin it: it must match on every later exchange.
 
@@ -262,8 +263,18 @@ Automation example (door left open → Lock action → lock):
 - Pause tracking is phone-side: stop sending fixes and report `tracking_paused: true`.
 - Prefer `remote_url` when `local_url` is unreachable; the webhook is safe over either (TLS may end at Cloudflare).
 - Background budget: one webhook call per event; batch sensors into one `update_sensors`.
-- Keep the phone private key in the Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) so background launches can sign.
+- Keep the phone private key in the Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) so background launches can encrypt.
 - Re-pair on 404 from the webhook or 401 from the API.
+- Reference app: `apps/ios` (README there). Implementation notes:
+  - Crypto vectors above pass in CryptoKit (`AlfredTests/CryptoVectorTests.swift`): first cross-implementation check, Rust ↔ CryptoKit agree.
+  - Counter: persist before sending; the hub advances its counter for any message that decrypts (also when the payload is then refused as `invalid`), so never reuse one. Reset to 1 only for a new registration.
+  - Envelope `ts` may be fractional; the app sends whole seconds.
+  - Registration reply `hub_pub` must equal the QR's `hub_pub` (the app aborts otherwise).
+  - Web UI in the app: the UI keeps its bearer token in `localStorage["alfred.token"]`; the phone token works there (same rights as the user). `POST /api/auth/logout` with the phone token revokes the phone (token + webhook) — the app intercepts the UI's sign-out.
+  - Sign out from the phone: `DELETE /api/mobile/devices/<own device_id>` with the phone token (200; afterwards 401 / webhook 404).
+  - `CLMonitor`: name alphanumeric, one instance per name; initial "outside" states are not sent as `exit`.
+  - Free Apple ID builds: `push_platform: "none"`, never `register_push`; push code behind the `ALFRED_PUSH` flag.
+- Notification Service Extension (paid account, sketch): shared Keychain group for the credentials; on `mutable-content` decrypt `alfred_enc` with `push` key + AAD `push:<device_id>`; set title / body; register `ALFRED_ACTIONS` from `data.actions`; download `data.image` from the hub with the phone token; on any failure keep the fallback text.
 
 ## Android notes (later)
 

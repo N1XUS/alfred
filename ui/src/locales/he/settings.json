@@ -187,5 +187,6 @@
   "phones.env_sandbox": "ארגז חול (גרסאות Xcode)",
   "phones.key_p8": "מפתח Push ‏(.p8)",
   "phones.key_stored": "מפתח שמור. הדבק מפתח חדש כדי להחליף אותו.",
-  "phones.key_placeholder": "הדבק את התוכן של AuthKey_XXXXXXXXXX.p8"
+  "phones.key_placeholder": "הדבק את התוכן של AuthKey_XXXXXXXXXX.p8",
+  "phones.copy_code": "העתקת הקוד"
 }

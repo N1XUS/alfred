@@ -1,0 +1,78 @@
+# XcodeGen spec for the Alfred iPhone app. Regenerate after editing: `xcodegen generate` (in apps/ios).
+# The generated Alfred.xcodeproj is committed too, so Xcode alone is enough to build.
+# Your Team / bundle id: Config/Signing.local.xcconfig (see README.md), never this file.
+name: Alfred
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+  groupSortPosition: top
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    SWIFT_EMIT_LOC_STRINGS: YES
+targets:
+  Alfred:
+    type: application
+    platform: iOS
+    configFiles:
+      Debug: Config/Signing.xcconfig
+      Release: Config/Signing.xcconfig
+    sources:
+      - path: Alfred
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(ALFRED_BUNDLE_ID)
+        DEVELOPMENT_TEAM: $(ALFRED_TEAM_ID)
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        # Push is off (free Apple ID). Paid account: add ALFRED_PUSH in Signing.local.xcconfig (README).
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(ALFRED_FLAGS)
+    info:
+      path: Alfred/Info.plist
+      properties:
+        CFBundleDisplayName: Alfred
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: en
+        CFBundleAllowMixedLocalizations: true
+        CFBundleLocalizations: [en, es, uk, ru, zh-Hans, zh-Hant, hi, he, pt, pl, ro, it, ja, ar]
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIBackgroundModes: [location]
+        NSLocationWhenInUseUsageDescription: Alfred uses your location to tell your home whether you are home, so it can run your away and arrival automations.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Alfred needs Always access so your home knows when you arrive or leave, even when the app is closed. Locations go only to your own hub, end-to-end encrypted.
+        NSCameraUsageDescription: Alfred uses the camera only to scan the pairing code shown by your hub.
+        NSLocalNetworkUsageDescription: Alfred connects to your hub on your home network.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+  AlfredTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: AlfredTests
+    dependencies:
+      - target: Alfred
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: pro.alfred.app.tests
+schemes:
+  Alfred:
+    build:
+      targets:
+        Alfred: all
+        AlfredTests: [test]
+    test:
+      targets:
+        - AlfredTests
+      gatherCoverageData: false

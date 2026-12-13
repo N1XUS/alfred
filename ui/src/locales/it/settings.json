@@ -187,5 +187,6 @@
   "phones.env_sandbox": "Sandbox (build di Xcode)",
   "phones.key_p8": "Chiave push (.p8)",
   "phones.key_stored": "Una chiave è salvata. Incolla una nuova per sostituirla.",
-  "phones.key_placeholder": "Incolla il contenuto di AuthKey_XXXXXXXXXX.p8"
+  "phones.key_placeholder": "Incolla il contenuto di AuthKey_XXXXXXXXXX.p8",
+  "phones.copy_code": "Copia codice"
 }

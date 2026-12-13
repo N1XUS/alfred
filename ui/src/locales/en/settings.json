@@ -187,5 +187,6 @@
   "phones.env_sandbox": "Sandbox (Xcode builds)",
   "phones.key_p8": "Push key (.p8)",
   "phones.key_stored": "A key is stored. Paste a new one to replace it.",
-  "phones.key_placeholder": "Paste the contents of AuthKey_XXXXXXXXXX.p8"
+  "phones.key_placeholder": "Paste the contents of AuthKey_XXXXXXXXXX.p8",
+  "phones.copy_code": "Copy code"
 }

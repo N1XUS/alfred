@@ -1,0 +1,446 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "CFBundleDisplayName": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred"
+          }
+        }
+      }
+    },
+    "NSCameraUsageDescription": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستخدم Alfred الكاميرا فقط لمسح رمز الإقران الذي يعرضه الموزّع."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred uses the camera only to scan the pairing code shown by your hub."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred usa la cámara solo para escanear el código de emparejamiento que muestra tu hub."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred משתמש במצלמה רק כדי לסרוק את קוד הצימוד שמוצג ברכזת שלך."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred कैमरे का उपयोग केवल आपके हब पर दिखाए गए पेयरिंग कोड को स्कैन करने के लिए करता है।"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred usa la fotocamera solo per scansionare il codice di abbinamento mostrato dal tuo hub."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred はハブに表示されたペアリングコードをスキャンするためだけにカメラを使用します。"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred używa aparatu tylko do skanowania kodu parowania wyświetlanego przez Twój hub."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Alfred usa a câmara apenas para ler o código de emparelhamento mostrado pelo seu hub."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred folosește camera doar pentru a scana codul de asociere afișat de hubul tău."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred использует камеру только для сканирования кода сопряжения, который показывает ваш хаб."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred використовує камеру лише для сканування коду сполучення, який показує ваш хаб."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred 仅使用相机扫描中枢显示的配对码。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred 僅使用相機掃描中樞顯示的配對碼。"
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يتصل Alfred بالموزّع عبر شبكة منزلك."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred connects to your hub on your home network."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred se conecta a tu hub en la red de tu casa."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred מתחבר לרכזת שלך ברשת הביתית."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred आपके घर के नेटवर्क पर आपके हब से कनेक्ट होता है।"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred si connette al tuo hub sulla rete di casa."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred は自宅のネットワーク上のハブに接続します。"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred łączy się z Twoim hubem w sieci domowej."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Alfred liga-se ao seu hub na rede de casa."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred se conectează la hubul tău în rețeaua de acasă."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred подключается к вашему хабу в домашней сети."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred під’єднується до вашого хаба в домашній мережі."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred 通过家庭网络连接到您的中枢。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred 透過家用網路連線到您的中樞。"
+          }
+        }
+      }
+    },
+    "NSLocationAlwaysAndWhenInUseUsageDescription": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يحتاج Alfred إلى الوصول «دائمًا» ليعرف منزلك متى تصل أو تغادر، حتى عندما يكون التطبيق مغلقًا. تُرسل المواقع إلى الموزّع الخاص بك فقط، بتشفير تام بين الطرفين."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred needs Always access so your home knows when you arrive or leave, even when the app is closed. Locations go only to your own hub, end-to-end encrypted."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred necesita acceso Siempre para que tu casa sepa cuándo llegas o te vas, incluso con la app cerrada. Las ubicaciones solo van a tu propio hub, con cifrado de extremo a extremo."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred צריך גישה \"תמיד\" כדי שהבית יידע מתי אתה מגיע או יוצא, גם כשהאפליקציה סגורה. המיקומים נשלחים רק לרכזת שלך, בהצפנה מקצה לקצה."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred को \"हमेशा\" पहुँच चाहिए ताकि ऐप बंद होने पर भी आपके घर को पता चले कि आप कब आते या जाते हैं। स्थान केवल आपके अपने हब तक एंड-टू-एंड एन्क्रिप्टेड रूप में जाते हैं।"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred ha bisogno dell'accesso Sempre perché la tua casa sappia quando arrivi o esci, anche ad app chiusa. Le posizioni vanno solo al tuo hub, crittografate end-to-end."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリを閉じていても到着や出発を家に知らせるため、Alfred には「常に」のアクセスが必要です。位置情報はあなた自身のハブにのみ、エンドツーエンド暗号化で送信されます。"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred potrzebuje dostępu „Zawsze”, aby dom wiedział, kiedy przychodzisz lub wychodzisz, nawet gdy aplikacja jest zamknięta. Lokalizacje trafiają tylko do Twojego huba, z szyfrowaniem end-to-end."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Alfred precisa de acesso Sempre para que a sua casa saiba quando chega ou sai, mesmo com a app fechada. As localizações vão apenas para o seu próprio hub, com encriptação ponto a ponto."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred are nevoie de acces „Întotdeauna” pentru ca locuința să știe când ajungi sau pleci, chiar și când aplicația e închisă. Localizările ajung doar la propriul tău hub, criptate integral."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred нужен доступ «Всегда», чтобы дом знал, когда вы приходите или уходите, даже при закрытом приложении. Местоположение передаётся только на ваш собственный хаб со сквозным шифрованием."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred потрібен доступ «Завжди», щоб дім знав, коли ви приходите чи йдете, навіть коли застосунок закрито. Місцезнаходження надходить лише на ваш власний хаб, наскрізно зашифроване."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred 需要“始终”访问权限，这样即使应用已关闭，家也能知道您何时到达或离开。位置仅发送到您自己的中枢，并经过端到端加密。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred 需要「永遠」取用權限，讓家在應用程式關閉時也能知道您何時抵達或離開。位置只會傳送到您自己的中樞，並經過端對端加密。"
+          }
+        }
+      }
+    },
+    "NSLocationWhenInUseUsageDescription": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستخدم Alfred موقعك ليُعلم منزلك ما إذا كنت في المنزل، ليتمكن من تشغيل أتمتة المغادرة والوصول."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred uses your location to tell your home whether you are home, so it can run your away and arrival automations."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred usa tu ubicación para indicar a tu casa si estás en ella, y así ejecutar tus automatizaciones de ausencia y llegada."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred משתמש במיקום שלך כדי לעדכן את הבית אם אתה בבית, כך שיוכל להפעיל את האוטומציות של יציאה והגעה."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred आपके स्थान का उपयोग करके आपके घर को बताता है कि आप घर पर हैं या नहीं, ताकि वह बाहर जाने और लौटने के ऑटोमेशन चला सके।"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred usa la tua posizione per far sapere alla casa se sei a casa, così può eseguire le automazioni di uscita e arrivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred は位置情報を使って在宅かどうかを家に知らせ、外出時や帰宅時のオートメーションを実行します。"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred używa Twojej lokalizacji, aby informować dom, czy jesteś w domu, i uruchamiać automatyzacje wyjścia i powrotu."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Alfred usa a sua localização para indicar à casa se está em casa, para poder executar as automatizações de ausência e chegada."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred folosește localizarea ta pentru a-i spune casei dacă ești acasă, ca să poată rula automatizările de plecare și sosire."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred использует ваше местоположение, чтобы сообщать дому, дома ли вы, и запускать автоматизации ухода и возвращения."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred використовує ваше місцезнаходження, щоб повідомляти дому, чи ви вдома, і запускати автоматизації відходу та повернення."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred 使用您的位置告诉家您是否在家，以便运行离家和到家自动化。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alfred 會使用您的位置告訴家您是否在家，以便執行離家與到家自動化。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}
