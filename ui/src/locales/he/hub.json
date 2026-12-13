@@ -898,5 +898,12 @@
   "dashboards.invalid.grid_columns": "{path}: חייב להיות מספר שלם בין 1 ל-12, או full",
   "dashboards.invalid.grid_rows": "{path}: חייב להיות מספר שלם בין 1 ל-{max}, או auto",
   "dashboards.invalid.boolean": "{path}: חייב להיות true או false",
-  "dashboards.invalid.too_deep": "{path}: הכרטיסים מקוננים עמוק מדי (לכל היותר {max} רמות)"
+  "dashboards.invalid.too_deep": "{path}: הכרטיסים מקוננים עמוק מדי (לכל היותר {max} רמות)",
+  "mobile.pair.invalid": "קוד הצימוד הזה אינו תקף. הצג קוד QR חדש בהגדרות › טלפונים.",
+  "mobile.pair.expired": "תוקף קוד הצימוד פג (קודים תקפים 10 דקות). הצג קוד QR חדש.",
+  "mobile.pair.others_admin_only": "רק מנהלים יכולים להוסיף טלפון עבור מישהו אחר.",
+  "mobile.push.fallback_title": "Alfred",
+  "mobile.push.fallback_body": "התראה חדשה",
+  "mobile.push.test": "התראת בדיקה: הטלפון שלך מקבל התראות מ-Alfred.",
+  "integrations.person.field.user_id": "חשבון משתמש (אפליקציית טלפון, פרטיות מיקום)"
 }

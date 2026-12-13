@@ -898,5 +898,12 @@
   "dashboards.invalid.grid_columns": "{path}: must be a whole number from 1 to 12, or full",
   "dashboards.invalid.grid_rows": "{path}: must be a whole number from 1 to {max}, or auto",
   "dashboards.invalid.boolean": "{path}: must be true or false",
-  "dashboards.invalid.too_deep": "{path}: cards are nested too deep (at most {max} levels)"
+  "dashboards.invalid.too_deep": "{path}: cards are nested too deep (at most {max} levels)",
+  "mobile.pair.invalid": "This pairing code is not valid. Show a new QR code in Settings › Phones.",
+  "mobile.pair.expired": "This pairing code has expired (codes last 10 minutes). Show a new QR code.",
+  "mobile.pair.others_admin_only": "Only admins can add a phone for someone else.",
+  "mobile.push.fallback_title": "Alfred",
+  "mobile.push.fallback_body": "New notification",
+  "mobile.push.test": "Test notification: your phone receives notifications from Alfred.",
+  "integrations.person.field.user_id": "User account (phone app, location privacy)"
 }

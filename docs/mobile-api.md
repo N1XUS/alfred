@@ -1,0 +1,262 @@
+# Phone app API (hub side)
+
+Spec for Alfred's own phone app (iPhone first, Android later). Hub code: `crates/alfred/src/mobile/` (`crypto.rs`, `push.rs`, `webhook.rs`), HTTP: `crates/alfred/src/api/mobile.rs`, UI: Settings › Phones (`ui/src/pages/settings/Phones.tsx`). Tests: `mobile/tests.rs` (crypto, vectors, payloads), `api/tests/mobile.rs` (flows, fake APNs).
+
+## Overview
+
+- Pair by QR (Settings › Phones › Add phone) → `POST /api/mobile/register` → long-lived phone token + `webhook_id`.
+- Phone → hub: `POST /api/mobile/webhook/<webhook_id>`, always end-to-end encrypted (location, sensors, zones, push registration, notification actions). TLS may end at Cloudflare (remote access); the payload stays sealed.
+- Hub → phone: APNs push (token auth, HTTP/2, direct to Apple, no relay); payload encrypted by default.
+- Normal REST / WebSocket API: usable with the phone token as the paired user (docs/api.md).
+- Per phone: device registry entry (`mobile_app_<device_id>`, platform `mobile_app`), `device_tracker.<slug>`, sensors, `notify.mobile_<slug>`; tracker attached to the user's `person`.
+
+## Pairing QR
+
+- Created by `POST /api/mobile/pair` (signed-in user), body `{user_id?, local_url?}`.
+  - Own phone: any user. For another user: admins only (403, `i18n.message = mobile.pair.others_admin_only`).
+  - `local_url` default: `<X-Forwarded-Proto|http>://<Host>` of the request (UI sends `location.origin`).
+  - Response `{qr, payload, expires_at, user_id}`; `qr` = the JSON text to encode.
+- QR payload (JSON text):
+
+```json
+{"v":1,"hub_id":"Zb3…","name":"Home","local_url":"http://alfred.local:8123","remote_url":"https://home.example.com","pair_code":"m1Q…","hub_pub":"e06Qm75__kTEZaIgA31gjuNYl9Me-XLwf3SJLLD3PxM"}
+```
+
+- `v`: payload version (1). `hub_id`: stable random id of this hub (12 bytes, base64url). `name`: home name. `remote_url`: only when remote access is on.
+- `pair_code`: 16 random bytes, base64url; single use; expires after 10 min; bound to the user it was made for (registration attaches the phone to that user, whoever scans it). Kept in memory (a hub restart voids open codes).
+- `hub_pub`: hub's static X25519 public key, 32 bytes, base64url without padding. Pin it: it must match on every later exchange.
+
+## Register
+
+`POST /api/mobile/register` (no bearer), rate limit 10/min per client IP (429).
+
+```json
+{
+  "pair_code": "m1Q…", "device_name": "Anna's iPhone", "model": "iPhone16,2", "os": "iOS", "os_version": "18.2",
+  "app_version": "1.0.0", "app_id": "app.alfred.ios", "push_platform": "apns", "push_token": "a1b2…",
+  "phone_pub": "<X25519 public key, base64url or base64>", "push_e2e": true
+}
+```
+
+- `device_name` 1–64 chars; other strings ≤ 128. `push_platform`: `apns` | `fcm` | `none` (default none). `push_token`: hex (APNs) or URL-safe text ≤ 4096; optional (send later with `register_push`). `push_e2e` default true (the app ships a Notification Service Extension).
+- Input is validated before the code is used up (a bad `phone_pub` keeps the code valid).
+- 200:
+
+```json
+{"device_id":"01jf…","token":"<64 hex>","webhook_id":"<43 chars>","hub_pub":"…","user":{"id":"…","name":"Anna"},
+ "device_tracker":"device_tracker.anna_s_iphone","person":"person.anna","notify_service":"notify.mobile_anna_s_iphone","push_e2e":true}
+```
+
+- Errors: 400 invalid input; 403 `i18n.message` `mobile.pair.invalid` (unknown / used) or `mobile.pair.expired`; 429.
+- Store `token` (Keychain), `webhook_id`, `device_id`, `hub_pub`, the phone private key (Keychain / Secure Enclave-wrapped).
+- Person link: entry with `user_id` = the user → else a person named like the user without a user → else a new person `{name, user_id}`; the tracker is appended to its `device_trackers`.
+
+## Phone token
+
+- Token kind `mobile`: valid on the whole REST / WS API as the paired user (same rights; `local_only` users refused via the relay). Never expires; revoked with the phone (Settings › Phones, or the user's "sign out everywhere").
+- Not listed under Settings › Account & tokens.
+- Phone-only: `GET /api/mobile/registration` → the phone's own record (no secrets) + `hub_id` + `settings.min_accuracy_m`; a browser session gets 403.
+
+## Crypto
+
+- Keys: X25519 static–static. Phone: generate once at pairing (CryptoKit `Curve25519.KeyAgreement.PrivateKey`), send the raw 32-byte public key.
+- Shared secret: `X25519(phone_priv, hub_pub)` (= `X25519(hub_priv, phone_pub)`); all-zero (low-order key) refused.
+- Key derivation: HKDF-SHA256, `ikm` = shared secret, `salt` = ASCII `alfred-mobile-v1`, output 32 bytes, three keys:
+
+| key | `info` (ASCII) | use |
+|---|---|---|
+| `phone_to_hub` | `alfred phone-to-hub` | webhook request bodies |
+| `hub_to_phone` | `alfred hub-to-phone` | webhook responses |
+| `push` | `alfred push` | `alfred_enc` in push payloads |
+
+- CryptoKit: `shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data("alfred-mobile-v1".utf8), sharedInfo: Data("alfred phone-to-hub".utf8), outputByteCount: 32)`.
+- AEAD: ChaCha20-Poly1305 (IETF, 12-byte nonce, 16-byte tag), fresh random nonce per message.
+- Wire: `base64(nonce[12] ‖ ciphertext ‖ tag[16])`, standard base64 with padding = CryptoKit `ChaChaPoly.SealedBox.combined`.
+- AAD (ASCII):
+  - webhook request: `<webhook_id>:<type>` (e.g. `Xy…:update_location`)
+  - webhook response: `<webhook_id>:<type>:response`
+  - push: `push:<device_id>`
+
+### Test vectors
+
+From `mobile/tests.rs::published_test_vectors` (hex unless noted):
+
+- hub private `11` × 32 → `hub_pub` `7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13` (base64url `e06Qm75__kTEZaIgA31gjuNYl9Me-XLwf3SJLLD3PxM`)
+- phone private `22` × 32 → `phone_pub` `0faa684ed28867b97f4a6a2dee5df8ce974e76b7018e3f22a1c4cf2678570f20`
+- shared `9e004098efc091d4ec2663b4e9f5cfd4d7064571690b4bea97ab146ab9f35056`
+- `phone_to_hub` `f8075789f622f2351d177fbba02b2a0b977ece6e8590a4a0a759e81cb17e7fc5`
+- `hub_to_phone` `5e60b062a80386b3d53f65b57893aca9db74caed2e38960424e07f1946e23a16`
+- `push` `8c59504ef54a4a899cdcea916c452b81786daedbb7af83c61e84976e32f9cb3f`
+- seal with `phone_to_hub`, nonce `33` × 12, AAD `WEBHOOKID:get_zones`, plaintext `{"counter":1,"ts":1765000000,"payload":{}}` → `MzMzMzMzMzMzMzMzCaBPb852sUMJ4dKvzyMKlofUtfkldBadtO+eMVqs9ZT1ssFlFZS3Ljw0uOsSt6neoS/SDEsU6sMXZQ==`
+
+## Webhook
+
+`POST /api/mobile/webhook/<webhook_id>`; no bearer (the 32-byte random id + the key are the credentials). Body ≤ 64 KiB.
+
+- Envelope: `{"type":"update_location","encrypted":true,"data":"<base64 sealed>"}`. Plain bodies are always refused (`encryption_required`).
+- Plaintext: `{"counter": <u64>, "ts": <Unix seconds>, "payload": {…}}`
+  - `counter`: strictly increasing per phone (persist it; start at 1). Equal / lower → 409 `replay`.
+  - `ts`: within ±300 s of the hub clock → else 400 `stale`.
+- Success: 200 `{"type":…, "encrypted":true, "data":"<sealed with hub_to_phone, AAD …:response>"}`; decrypted body per type below.
+- Errors (plain JSON `{error, message}`):
+
+| HTTP | `error` | when |
+|---|---|---|
+| 400 | `invalid` | not JSON, missing fields, bad payload values |
+| 400 | `encryption_required` | `encrypted` not true |
+| 400 | `decryption_failed` | wrong key / AAD (type) / corrupted |
+| 400 | `stale` | `ts` outside ±300 s |
+| 400 | `unknown_type` | unsupported `type` |
+| 404 | `not_found` | unknown or revoked webhook (stop; re-pair) |
+| 409 | `replay` | counter not above the last one |
+| 429 | `rate_limited` | > 120 calls/min per phone; unknown ids: 30/min per IP |
+
+### `update_location`
+
+```json
+{"lat":52.3702,"lon":4.8952,"accuracy_m":12,"altitude":3.2,"speed":0,"course":-1,"vertical_accuracy":4,
+ "battery":81,"source":"gps","ts":"2026-12-13T10:15:02Z","zone_event":{"zone_id":"home","event":"enter"}}
+```
+
+- Required: `lat`, `lon`, `accuracy_m`, `ts` (RFC 3339 or Unix seconds; the fix time). `source`: `gps` | `significant_change` | `region` | `visit`. `zone_event` optional (`zone_id` from `get_zones`).
+- Reply `{"result":"updated","state":"home"}`, or `{"result":"ignored","reason":"out_of_order"|"inaccurate"}`, `{"result":"rejected","reason":"too_old"|"future"}`.
+- Rules:
+  - fix older than the last applied fix → ignored (`out_of_order`)
+  - fix older than 12 h → `too_old`; more than 5 min ahead → `future`
+  - `accuracy_m` > threshold (Settings › Phones, default 200 m) and no `zone_event` → `inaccurate`
+  - state: `zone_event` enter → that zone (`home` for home); exit → computed without that zone; else the smallest non-passive zone containing the fix (distance − accuracy ≤ radius), or `not_home`
+  - on a home Wi-Fi network (see sensors) a `not_home` fix stays `home`
+- Tracker attributes (HA-style): `latitude`, `longitude`, `gps_accuracy`, `altitude`, `speed`, `course`, `vertical_accuracy`, `battery_level`, `source_type: gps`, `location_source`, `in_home_wifi`, `last_fix`, `device_id`.
+- The person follows (docs/presence.md); zone counters update (zone hits feed `get_zones`).
+
+### `update_sensors`
+
+Any subset; unknown keys → 400:
+
+```json
+{"battery_level":81,"battery_state":"charging","wifi_ssid":"HomeNet","next_alarm":"2026-12-14T06:30:00+01:00","activity":"walking","tracking_paused":false}
+```
+
+| key | entity | notes |
+|---|---|---|
+| `battery_level` | `sensor.<slug>_battery_level` | 0–100, `device_class: battery`, `%` |
+| `battery_state` | `sensor.<slug>_battery_state` | `charging` \| `full` \| `unplugged` \| `unknown` (enum) |
+| `wifi_ssid` | `sensor.<slug>_wifi_ssid` | SSID ≤ 32 bytes or `null` → `not_connected`; BSSID never sent |
+| `next_alarm` | `sensor.<slug>_next_alarm` | ISO 8601 or `null`; stored UTC, `device_class: timestamp` |
+| `activity` | `sensor.<slug>_activity` | `stationary` \| `walking` \| `running` \| `cycling` \| `automotive` \| `unknown` |
+| `tracking_paused` | `binary_sensor.<slug>_tracking_paused` | the user paused location sharing in the app; send `true` and stop sending fixes |
+
+- Home SSID hint: `wifi_ssid` in Settings › Phones › Home Wi-Fi networks → tracker `home` (`in_home_wifi: true`); leaving → back to the zone of the last fix.
+- Reply `{"result":"updated","sensors":[…]}`.
+
+### `get_zones`
+
+Payload `{}`. Reply:
+
+```json
+{"zones":[{"id":"home","name":"Home","lat":52.37,"lon":4.89,"radius":100,"priority":1},
+          {"id":"work","name":"Work","lat":52.0,"lon":4.0,"radius":200,"priority":2}],"total":7}
+```
+
+- Non-passive zones; at most 20 (iOS region monitoring limit); order: home, then most entered by this phone, then nearest to its last fix. `priority` 1 = most important. Re-fetch after significant moves / on app launch.
+
+### `register_push` / `update_registration`
+
+Same handler; any of `push_platform`, `push_token` (`null` clears), `app_version`, `os_version`, `model`, `push_e2e`. Reply `{"result":"updated","push":true,"push_e2e":true}`. Send on every token change and app update.
+
+### `notification_action`
+
+```json
+{"action":"LOCK","tag":"front_door","data":{"entity_id":"lock.front"},"reply_text":null}
+```
+
+Fires event `mobile_notification_action` with `{action, device_id, user_id, tag, data, reply_text?}` (context user = the phone's user). Reply `{"result":"fired"}`.
+
+Automation example (door left open → Lock action → lock):
+
+```yaml
+- alias: Front door left open
+  triggers: [{trigger: state, entity_id: binary_sensor.front_door, to: "on", for: "00:05:00"}]
+  actions:
+    - action: notify.mobile_anna_s_iphone
+      data:
+        title: Front door
+        message: The front door has been open for 5 minutes
+        data: {tag: front_door, url: "#/entity/lock.front", actions: [{id: LOCK, title: Lock, auth_required: true}]}
+- alias: Lock from the phone
+  triggers: [{trigger: event, event_type: mobile_notification_action, event_data: {action: LOCK}}]
+  actions: [{action: lock.lock, target: {entity_id: lock.front}}]
+```
+
+## Push notifications
+
+- Services: `notify.mobile_<slug>` per phone, `notify.mobile_all` (every phone with a push token; reply `{sent, errors}`). Settings › Phones › bell = test push (`POST /api/mobile/devices/<id>/test`).
+- Service data: `message` (required), `title`, `data`:
+  - `url`: app link `#/…` (deep link); `actions`: ≤ 4 `{id ≤ 64, title, destructive?, auth_required?}`; `sound` (name, default `default`); `critical` (bool); `thread_id`; `tag` (≤ 64 bytes; `apns-collapse-id`, echoed in actions); `image`: hub path `/api/…` only (fetched by the app with its token; external URLs refused); other keys → `alfred.data`.
+- APNs request: `POST /3/device/<token>` over HTTP/2; headers `authorization: bearer <JWT>`, `apns-topic: <bundle id>`, `apns-push-type: alert`, `apns-priority: 10`, `apns-collapse-id: <tag>`.
+- Provider JWT: ES256 (P-256 `.p8`), header `{"alg":"ES256","kid":"<Key ID>"}`, claims `{"iss":"<Team ID>","iat":<now>}`; cached ≤ 50 min.
+- Hosts: `api.push.apple.com` (production: App Store, TestFlight) / `api.sandbox.push.apple.com` (Xcode builds).
+- Responses: 200 sent; 410 (Unregistered) or 400 `BadDeviceToken` / `DeviceTokenNotForTopic` → token dropped (`push: false`) until the app sends `register_push`; 429 → error "rate limit"; 403 `*ProviderToken` → JWT cache cleared, error.
+- Plain payload (`push_e2e: false`):
+
+```json
+{"aps":{"alert":{"title":"Front door","body":"Open for 5 minutes"},"sound":"default","thread-id":"doors","category":"ALFRED_ACTIONS"},
+ "alfred":{"url":"#/entity/lock.front","tag":"front_door","actions":[{"id":"LOCK","title":"Lock","auth_required":true}],"data":{}}}
+```
+
+- Encrypted payload (default):
+
+```json
+{"aps":{"alert":{"title":"Alfred","body":"New notification","title-loc-key":"ALFRED_FALLBACK_TITLE","loc-key":"ALFRED_FALLBACK_BODY"},
+        "mutable-content":1,"sound":"default","category":"ALFRED_ACTIONS"},
+ "alfred_enc":"<base64(nonce ‖ ct ‖ tag), key push, AAD push:<device_id>>"}
+```
+
+  - Plaintext of `alfred_enc`: `{"title":…,"body":…,"data":{url, actions, tag, image, data}}`.
+  - Notification Service Extension: decrypt, set `title` / `body`, register category from `data.actions`, attach image; on failure keep the localized fallback (`ALFRED_FALLBACK_*` in the app's `Localizable.strings`).
+  - Visible to Apple: fallback text, sound, thread id, category, interruption level, collapse id (= `tag`: keep tags non-descriptive).
+- Actions: `category` `ALFRED_ACTIONS` whenever actions exist; the app builds `UNNotificationAction`s from `actions` (`destructive` → `.destructive`, `auth_required` → `.authenticationRequired`) and registers the category before display; tap → `notification_action` webhook.
+- Critical: `critical: true` → `aps.interruption-level: critical` + `sound: {critical: 1, name, volume: 1}`; needs Apple's critical-alerts entitlement, otherwise iOS shows a normal notification.
+- FCM (Android): `push::PushProvider` trait + `Fcm` stub (returns "not implemented"); Android work: FCM HTTP v1 with a service-account key, same encrypted body in a data message.
+
+## Settings › Phones
+
+- Everyone: own phones (name, model, OS, app version, battery, last seen, push on/off) → rename, test push, remove; own location visibility.
+- Admins: every phone (with owner), add a phone for any user, phone settings.
+- REST:
+
+| method | path | who | |
+|---|---|---|---|
+| GET | `/api/mobile/devices` | user | own phones (admins: all) |
+| PATCH | `/api/mobile/devices/{id}` | owner / admin | `{name?, push_e2e?}` |
+| DELETE | `/api/mobile/devices/{id}` | owner / admin | revoke |
+| POST | `/api/mobile/devices/{id}/test` | owner / admin | test push |
+| GET / PUT | `/api/mobile/settings` | admin | `{home_ssids[], min_accuracy_m 10–5000, location_retention_days 1–3650, apns {key_id, team_id, bundle_id, environment production\|sandbox, key_p8?}, clear_key?}` |
+| GET / PUT | `/api/mobile/privacy` | user | `{visibility: everyone\|admins\|only_me}` (own) |
+
+- `.p8` key: write-only (GET shows `key_set`, `configured`); empty `key_p8` keeps the stored key; validated as a P-256 PKCS#8 key on save.
+- Revoke: token deleted, push token deleted, webhook dead (404), `notify.mobile_<slug>` removed, tracker `unavailable` without coordinates; the person keeps its other trackers.
+- Assistant / MCP: `list_phones` (read; own phones, admins all; no tokens, keys, webhook ids or push tokens).
+
+## Location privacy
+
+- Per user: who sees the coordinates of their person, that person's trackers and their phone trackers — `everyone` (default) | `admins` | `only_me`. The owner always sees their own.
+- Others still see the state (`home`, `not_home`, zone name); stripped: `latitude`, `longitude`, `gps_accuracy`, `altitude`, `speed`, `course`, `vertical_accuracy`, `gps`.
+- Applied on: REST `/api/states`, `/api/states/{id}`, `/api/history`; WebSocket `get_states`, `get_state`, `subscribe_entities`, `subscribe_events` (`state_changed`); map (uses the WebSocket); assistant / MCP `get_state`. Automations and templates run as the hub and still see coordinates.
+- Viewing a person / tracker at all still needs the usual permission (members: listed or granted, docs/users.md).
+- Retention: every 6 h, phone tracker history older than `location_retention_days` (default 30) is deleted; the linked persons' older history points lose their coordinates (home / away kept). The recorder's global `keep_days` still applies.
+
+## iOS app notes
+
+- Location: "Always" permission; significant-change service (~500 m, wakes the app), region monitoring for `get_zones` (≤ 20, priority order; `zone_event` + `source: region`), visits (`source: visit`); standard updates only while foreground. Send fixes as they come (the hub drops stale / out-of-order ones). Queue offline, send oldest first with increasing `counter`.
+- Pause tracking is phone-side: stop sending fixes and report `tracking_paused: true`.
+- Prefer `remote_url` when `local_url` is unreachable; the webhook is safe over either (TLS may end at Cloudflare).
+- Background budget: one webhook call per event; batch sensors into one `update_sensors`.
+- Keep the phone private key in the Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) so background launches can sign.
+- Re-pair on 404 from the webhook or 401 from the API.
+
+## Android notes (later)
+
+- Same QR, registration, crypto (X25519 via Tink / BouncyCastle or `java.security` XDH on API 33+; HKDF-SHA256; ChaCha20-Poly1305 `nonce ‖ ct ‖ tag`).
+- Location: fused provider + geofences (100 limit; use the same priority list), `ACCESS_BACKGROUND_LOCATION`.
+- Push: FCM data messages carrying `alfred_enc`; hub implementation pending (`push::Fcm`).

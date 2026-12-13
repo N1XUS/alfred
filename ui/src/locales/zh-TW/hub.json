@@ -898,5 +898,12 @@
   "dashboards.invalid.grid_columns": "{path}：必須是 1 到 12 之間的整數，或 full",
   "dashboards.invalid.grid_rows": "{path}：必須是 1 到 {max} 之間的整數，或 auto",
   "dashboards.invalid.boolean": "{path}：必須是 true 或 false",
-  "dashboards.invalid.too_deep": "{path}：卡片巢狀過深（最多 {max} 層）"
+  "dashboards.invalid.too_deep": "{path}：卡片巢狀過深（最多 {max} 層）",
+  "mobile.pair.invalid": "此配對碼無效。請在 設定 › 手機 中顯示新的 QR 碼。",
+  "mobile.pair.expired": "此配對碼已過期（有效期 10 分鐘）。請顯示新的 QR 碼。",
+  "mobile.pair.others_admin_only": "只有管理員可以為他人新增手機。",
+  "mobile.push.fallback_title": "Alfred",
+  "mobile.push.fallback_body": "新通知",
+  "mobile.push.test": "測試通知：您的手機可以收到 Alfred 的通知。",
+  "integrations.person.field.user_id": "使用者帳戶（手機應用程式、位置隱私）"
 }

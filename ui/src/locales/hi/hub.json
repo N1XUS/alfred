@@ -898,5 +898,12 @@
   "dashboards.invalid.grid_columns": "{path}: 1 से 12 तक की पूर्ण संख्या या full होना चाहिए",
   "dashboards.invalid.grid_rows": "{path}: 1 से {max} तक की पूर्ण संख्या या auto होना चाहिए",
   "dashboards.invalid.boolean": "{path}: true या false होना चाहिए",
-  "dashboards.invalid.too_deep": "{path}: कार्ड बहुत गहराई तक नेस्ट हैं (अधिकतम {max} स्तर)"
+  "dashboards.invalid.too_deep": "{path}: कार्ड बहुत गहराई तक नेस्ट हैं (अधिकतम {max} स्तर)",
+  "mobile.pair.invalid": "यह पेयरिंग कोड मान्य नहीं है। सेटिंग्स › फ़ोन में नया QR कोड दिखाएँ।",
+  "mobile.pair.expired": "इस पेयरिंग कोड की अवधि समाप्त हो गई है (कोड 10 मिनट तक चलते हैं)। नया QR कोड दिखाएँ।",
+  "mobile.pair.others_admin_only": "केवल व्यवस्थापक किसी और के लिए फ़ोन जोड़ सकते हैं।",
+  "mobile.push.fallback_title": "Alfred",
+  "mobile.push.fallback_body": "नई सूचना",
+  "mobile.push.test": "परीक्षण सूचना: आपके फ़ोन को Alfred से सूचनाएँ मिलती हैं।",
+  "integrations.person.field.user_id": "उपयोगकर्ता खाता (फ़ोन ऐप, स्थान गोपनीयता)"
 }

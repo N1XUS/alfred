@@ -898,5 +898,12 @@
   "dashboards.invalid.grid_columns": "{path}: должно быть целым числом от 1 до 12 или full",
   "dashboards.invalid.grid_rows": "{path}: должно быть целым числом от 1 до {max} или auto",
   "dashboards.invalid.boolean": "{path}: должно быть true или false",
-  "dashboards.invalid.too_deep": "{path}: карточки вложены слишком глубоко (не более {max} уровней)"
+  "dashboards.invalid.too_deep": "{path}: карточки вложены слишком глубоко (не более {max} уровней)",
+  "mobile.pair.invalid": "Этот код сопряжения недействителен. Покажите новый QR-код в Настройки › Телефоны.",
+  "mobile.pair.expired": "Срок действия кода сопряжения истёк (коды действуют 10 минут). Покажите новый QR-код.",
+  "mobile.pair.others_admin_only": "Только администраторы могут добавить телефон для другого человека.",
+  "mobile.push.fallback_title": "Alfred",
+  "mobile.push.fallback_body": "Новое уведомление",
+  "mobile.push.test": "Тестовое уведомление: ваш телефон получает уведомления от Alfred.",
+  "integrations.person.field.user_id": "Учётная запись пользователя (приложение на телефоне, приватность местоположения)"
 }

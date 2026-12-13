@@ -898,5 +898,12 @@
   "dashboards.invalid.grid_columns": "{path}: debe ser un número entero de 1 a 12, o full",
   "dashboards.invalid.grid_rows": "{path}: debe ser un número entero de 1 a {max}, o auto",
   "dashboards.invalid.boolean": "{path}: debe ser true o false",
-  "dashboards.invalid.too_deep": "{path}: las tarjetas están anidadas demasiado (como máximo {max} niveles)"
+  "dashboards.invalid.too_deep": "{path}: las tarjetas están anidadas demasiado (como máximo {max} niveles)",
+  "mobile.pair.invalid": "Este código de emparejamiento no es válido. Muestra un nuevo código QR en Ajustes › Teléfonos.",
+  "mobile.pair.expired": "Este código de emparejamiento ha caducado (duran 10 minutos). Muestra un nuevo código QR.",
+  "mobile.pair.others_admin_only": "Solo los administradores pueden añadir un teléfono para otra persona.",
+  "mobile.push.fallback_title": "Alfred",
+  "mobile.push.fallback_body": "Nueva notificación",
+  "mobile.push.test": "Notificación de prueba: tu teléfono recibe notificaciones de Alfred.",
+  "integrations.person.field.user_id": "Cuenta de usuario (app del teléfono, privacidad de ubicación)"
 }

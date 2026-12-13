@@ -898,5 +898,12 @@
   "dashboards.invalid.grid_columns": "{path}: musi być liczbą całkowitą od 1 do 12 lub full",
   "dashboards.invalid.grid_rows": "{path}: musi być liczbą całkowitą od 1 do {max} lub auto",
   "dashboards.invalid.boolean": "{path}: musi być true lub false",
-  "dashboards.invalid.too_deep": "{path}: karty są zagnieżdżone zbyt głęboko (najwyżej {max} poziomów)"
+  "dashboards.invalid.too_deep": "{path}: karty są zagnieżdżone zbyt głęboko (najwyżej {max} poziomów)",
+  "mobile.pair.invalid": "Ten kod parowania jest nieprawidłowy. Pokaż nowy kod QR w Ustawienia › Telefony.",
+  "mobile.pair.expired": "Ten kod parowania wygasł (kody są ważne 10 minut). Pokaż nowy kod QR.",
+  "mobile.pair.others_admin_only": "Tylko administratorzy mogą dodać telefon dla innej osoby.",
+  "mobile.push.fallback_title": "Alfred",
+  "mobile.push.fallback_body": "Nowe powiadomienie",
+  "mobile.push.test": "Powiadomienie testowe: twój telefon odbiera powiadomienia z Alfreda.",
+  "integrations.person.field.user_id": "Konto użytkownika (aplikacja na telefonie, prywatność lokalizacji)"
 }

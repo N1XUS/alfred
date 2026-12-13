@@ -316,7 +316,8 @@ impl Integration for Person {
             "properties": {
                 "name": { "type": "string", "title": "Name" },
                 "device_trackers": { "type": "string", "title": "Device trackers (comma separated entity ids)", "examples": ["device_tracker.phone_anna"] },
-                "picture": { "type": "string", "title": "Picture URL" }
+                "picture": { "type": "string", "title": "Picture URL" },
+                "user_id": { "type": "string", "title": "User account (phone app, location privacy)" }
             }
         })
     }

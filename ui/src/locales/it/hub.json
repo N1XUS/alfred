@@ -898,5 +898,12 @@
   "dashboards.invalid.grid_columns": "{path}: deve essere un numero intero da 1 a 12, oppure full",
   "dashboards.invalid.grid_rows": "{path}: deve essere un numero intero da 1 a {max}, oppure auto",
   "dashboards.invalid.boolean": "{path}: deve essere true o false",
-  "dashboards.invalid.too_deep": "{path}: le schede sono annidate troppo in profondità (al massimo {max} livelli)"
+  "dashboards.invalid.too_deep": "{path}: le schede sono annidate troppo in profondità (al massimo {max} livelli)",
+  "mobile.pair.invalid": "Questo codice di abbinamento non è valido. Mostra un nuovo codice QR in Impostazioni › Telefoni.",
+  "mobile.pair.expired": "Questo codice di abbinamento è scaduto (i codici durano 10 minuti). Mostra un nuovo codice QR.",
+  "mobile.pair.others_admin_only": "Solo gli amministratori possono aggiungere un telefono per un'altra persona.",
+  "mobile.push.fallback_title": "Alfred",
+  "mobile.push.fallback_body": "Nuova notifica",
+  "mobile.push.test": "Notifica di prova: il tuo telefono riceve le notifiche di Alfred.",
+  "integrations.person.field.user_id": "Account utente (app del telefono, privacy della posizione)"
 }

@@ -898,5 +898,12 @@
   "dashboards.invalid.grid_columns": "{path}: 1〜12 の整数または full である必要があります",
   "dashboards.invalid.grid_rows": "{path}: 1〜{max} の整数または auto である必要があります",
   "dashboards.invalid.boolean": "{path}: true または false である必要があります",
-  "dashboards.invalid.too_deep": "{path}: カードの入れ子が深すぎます（最大 {max} 階層）"
+  "dashboards.invalid.too_deep": "{path}: カードの入れ子が深すぎます（最大 {max} 階層）",
+  "mobile.pair.invalid": "このペアリングコードは無効です。設定 › スマートフォン で新しい QR コードを表示してください。",
+  "mobile.pair.expired": "このペアリングコードは期限切れです（有効期間は 10 分）。新しい QR コードを表示してください。",
+  "mobile.pair.others_admin_only": "他の人のスマートフォンを追加できるのは管理者だけです。",
+  "mobile.push.fallback_title": "Alfred",
+  "mobile.push.fallback_body": "新しい通知",
+  "mobile.push.test": "テスト通知：このスマートフォンは Alfred からの通知を受け取れます。",
+  "integrations.person.field.user_id": "ユーザーアカウント（スマートフォンアプリ、位置情報のプライバシー）"
 }

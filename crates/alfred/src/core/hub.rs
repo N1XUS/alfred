@@ -151,6 +151,8 @@ pub struct Hub {
     /// state snapshot every minute and on shutdown). `None` on first boot.
     /// The gap to now is the outage that automations may catch up on.
     pub previous_alive: Option<DateTime<Utc>>,
+    /// Who may see whose coordinates (phone app trackers and their persons).
+    pub location_privacy: super::privacy::LocationPrivacy,
     shutdown_tx: watch::Sender<bool>,
     /// Hub-owned attributes merged into an entity's state on every write:
     /// entity id → source (e.g. "climate_schedule") → attributes.
@@ -192,6 +194,7 @@ impl Hub {
             started_at: Instant::now(),
             version: env!("CARGO_PKG_VERSION"),
             previous_alive,
+            location_privacy: Default::default(),
             shutdown_tx,
             overlays: RwLock::new(Default::default()),
             commands: RwLock::new(Default::default()),

@@ -14,6 +14,7 @@ pub mod context;
 pub mod explain;
 pub mod hints;
 pub mod labels;
+pub mod mobile;
 pub mod notifications;
 pub mod presence;
 pub mod schema;
@@ -438,6 +439,9 @@ fn specs() -> Vec<Spec> {
         spec!("configure_backups", "Configure backups", Admin, false, false,
             "Change scheduled backups. every daily|weekly, at local HH:MM, weekday 0=Mon…6=Sun (weekly), keep 1-100 archives (also on copy targets), copy_to absolute folder (e.g. a mounted NAS) or null, webdav {url, username} or null. Encryption and WebDAV passwords are set by the user in Settings → System → Backups, not here.",
             obj(json!({"enabled": {"type": "boolean"}, "every": {"type": "string", "enum": ["daily", "weekly"]}, "at": str_(), "weekday": {"type": "integer", "minimum": 0, "maximum": 6}, "keep": {"type": "integer", "minimum": 1, "maximum": 100}, "copy_to": {"type": ["string", "null"]}, "webdav": {"type": ["object", "null"], "properties": {"url": str_(), "username": str_()}}}), &[])),
+        spec!("list_phones", "List phones", Read, true, false,
+            "Phones paired with the Alfred app: name, owner, model, OS / app version, last seen, battery, push on/off, their device_tracker and notify.mobile_* service. Users see their own phones, admins all. Never shows tokens or keys.",
+            obj(json!({}), &[])),
         spec!("list_notifications", "List notifications", Read, true, false,
             "Messages in the Alfred inbox (persistent notifications from integrations, automations and the hub), newest first, with unread count. unread_only limits to unread ones.",
             obj(json!({"unread_only": {"type": "boolean"}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}}), &[])),
@@ -656,6 +660,7 @@ impl Toolbox {
             n if explain::handles(n) => explain::run(self, grant, n, args).await,
             n if presence::handles(n) => presence::run(self, grant, n, args, &ctx, opts).await,
             n if notifications::handles(n) => notifications::run(self, grant, n, args).await,
+            n if mobile::handles(n) => mobile::run(self, grant, n, args).await,
             n => config::run(self, grant, n, args, &ctx, opts).await,
         };
         match r {

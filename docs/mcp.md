@@ -172,6 +172,7 @@ Generated from the registry (`alfred mcp --list-tools`); a test keeps this list 
 | `create_backup` | admin | Make a full backup now (database + config files) into .backups/, encrypted and copied off-device per the backup settings. Returns its name. |
 | `list_backups` | admin | Backup archives on the hub (newest first), backup settings (schedule, retention, encryption on/off, copy targets, next run) and the last result. |
 | `configure_backups` | admin | Change scheduled backups (every daily\|weekly, at HH:MM, weekday, keep, copy_to folder, webdav {url, username}). Passwords are set by the user in Settings, not by agents. |
+| `list_phones` | read | Phones paired with the Alfred app (own phones; admins all): name, owner, model, OS / app version, last seen, battery, push on/off, device_tracker, notify service. No tokens or keys (docs/mobile-api.md). |
 | `list_notifications` | read | Messages in the Alfred inbox (persistent notifications), newest first, with the unread count; unread_only filters. |
 | `dismiss_notification` | control | Remove an inbox message by notification_id, or all with all: true. |
 | `system_health` | admin | Version, uptime, memory, database and disk space, failed integrations, unavailable entities and the number of open repairs. |

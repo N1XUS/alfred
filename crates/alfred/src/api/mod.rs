@@ -15,6 +15,7 @@ mod brief;
 mod calendar;
 mod interview;
 mod media;
+mod mobile;
 mod notifications;
 mod oauth2;
 mod repairs;
@@ -101,6 +102,8 @@ pub fn router(state: AppState) -> axum::Router {
         remote: state.remote.clone(),
         allow_private_blueprints: state.cfg.blueprints.allow_private_hosts,
     });
+    // Phone app: notify services of paired phones, location privacy rules, retention purge.
+    crate::mobile::Mobile::init(&state.hub, state.integrations.clone(), state.auth.clone());
     let mcp = crate::mcp::routes(&state);
     rest::routes()
         .merge(mcp)
@@ -123,6 +126,7 @@ pub fn router(state: AppState) -> axum::Router {
         .merge(brief::routes())
         .merge(calendar::routes())
         .merge(media::routes())
+        .merge(mobile::routes())
         .merge(notifications::routes())
         .merge(oauth2::routes())
         .merge(voice::routes())

@@ -629,12 +629,15 @@ async fn patch_config(State(s): State<AppState>, _a: Admin, Json(patch): Json<Ma
 }
 
 async fn states(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
-    Json(json!(s.principal(&u.0).filter_states(s.hub.states.all())))
+    let p = s.principal(&u.0);
+    Json(json!(s.hub.location_privacy.redact_all(&p, p.filter_states(s.hub.states.all()))))
 }
 
 async fn get_state(State(s): State<AppState>, u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    let st = s.hub.states.get(&id).filter(|_| s.principal(&u.0).can_view(&id));
-    Ok(Json(json!(st.ok_or_else(|| not_found("entity"))?)))
+    let p = s.principal(&u.0);
+    let mut st = s.hub.states.get(&id).filter(|_| p.can_view(&id)).ok_or_else(|| not_found("entity"))?;
+    s.hub.location_privacy.redact(&p, &mut st);
+    Ok(Json(json!(st)))
 }
 
 #[derive(Deserialize)]
@@ -714,11 +717,19 @@ async fn history(State(s): State<AppState>, u: CurrentUser, Query(q): Query<Rang
         return Err(ApiError(StatusCode::BAD_REQUEST, "entity_id required".into()));
     }
     let ids: Vec<String> = ids.into_iter().filter(|id| p.can_view(id)).collect();
+    // Coordinates of someone who keeps them private are stripped (docs/mobile-api.md).
+    let hidden: std::collections::HashSet<String> = ids.iter().filter(|id| !s.hub.location_privacy.allowed(Some(&p), id)).cloned().collect();
     let storage = s.hub.storage.clone();
     let out = tokio::task::spawn_blocking(move || -> anyhow::Result<Map<String, Value>> {
         let mut m = Map::new();
         for id in ids {
-            m.insert(id.clone(), json!(storage.history(&id, start, end, 20_000)?));
+            let mut points = storage.history(&id, start, end, 20_000)?;
+            if hidden.contains(&id) {
+                for pt in &mut points {
+                    crate::core::privacy::strip(&mut pt.attributes);
+                }
+            }
+            m.insert(id.clone(), json!(points));
         }
         Ok(m)
     })

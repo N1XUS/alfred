@@ -628,6 +628,36 @@ impl Storage {
         Ok((kept, dropped))
     }
 
+    /// Per-entity retention: history points of `entity_id` older than `before` are deleted,
+    /// or (with `strip`) kept without those attributes (e.g. coordinates). Returns rows touched.
+    pub fn history_prune_entity(&self, entity_id: &str, before: DateTime<Utc>, strip: Option<&[&str]>) -> Result<usize> {
+        let cutoff = before.timestamp_millis();
+        let w = self.db.begin_write()?;
+        let mut n = 0;
+        {
+            let mut t = w.open_table(HISTORY)?;
+            let old: Vec<(i64, Vec<u8>)> = t.range((entity_id, i64::MIN)..(entity_id, cutoff))?.filter_map(|i| i.ok()).map(|(k, v)| (k.value().1, v.value().to_vec())).collect();
+            for (ts, bytes) in old {
+                match strip {
+                    None => {
+                        t.remove((entity_id, ts))?;
+                        n += 1;
+                    }
+                    Some(keys) => {
+                        let Ok(mut p) = serde_json::from_slice::<HistoryPoint>(&bytes) else { continue };
+                        let removed = keys.iter().filter(|k| p.attributes.remove(**k).is_some()).count();
+                        if removed > 0 {
+                            t.insert((entity_id, ts), serde_json::to_vec(&p)?.as_slice())?;
+                            n += 1;
+                        }
+                    }
+                }
+            }
+        }
+        commit(w, &self.writes, Durability::Immediate)?;
+        Ok(n)
+    }
+
     /// Remove history + logbook older than `before`. Returns rows removed.
     pub fn purge(&self, before: DateTime<Utc>) -> Result<usize> {
         let cutoff = before.timestamp_millis();

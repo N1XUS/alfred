@@ -1,0 +1,320 @@
+// i18n: strict
+// Settings › Phones (docs/mobile-api.md): pair the Alfred app with a QR code, the paired phones (rename, test
+// notification, revoke), who may see your location, and the phone settings admins manage (home Wi-Fi, accuracy,
+// history retention, Apple push key).
+import { Icon } from "@rivetjs/kit/icon";
+import { computed, signal } from "@rivetjs/reactivity";
+import { For, Show } from "@rivetjs/runtime/dom";
+import { Button } from "@rivetjs/ui/button";
+import { Chip } from "@rivetjs/ui/chip";
+import { Modal } from "@rivetjs/ui/modal";
+import { QRCode } from "@rivetjs/ui/qr-code";
+import { TextArea } from "@rivetjs/ui/textarea";
+import { TextField } from "@rivetjs/ui/textfield";
+import { BellRing, Pencil, Plus, Save, Smartphone, Trash2 } from "lucide";
+import { api } from "../../api/client.ts";
+import { mobileApi, type LocationVisibility, type PairCode, type Phone } from "../../api/mobile.ts";
+import { attempt, isAdmin, user } from "../../api/store.ts";
+import type { User } from "../../api/types.ts";
+import { FIELD, FormDialog, Loaded, Panel, useLoad } from "../../components/common.tsx";
+import { confirm } from "../../components/confirm.tsx";
+import { Pick } from "../../components/Pick.tsx";
+import { Tip } from "../../components/Tip.tsx";
+import { dateTime, relativeTime } from "../../lib/format.ts";
+import { t } from "../../lib/i18n.ts";
+
+export function PhonesSection() {
+  const loader = useLoad(() => mobileApi.phones());
+  const { data: list, reload } = loader;
+  return (
+    <div class="flex flex-col gap-5">
+      <AddPhone onAdded={() => void reload()} />
+      <Loaded of={loader} empty={() => <p class="text-sm text-muted">{t("settings.phones.none")}</p>}>
+        {(phones) => (
+          <ul class="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface shadow-xs">
+            <For each={phones()} by={(p) => p.id}>
+              {(p) => <PhoneRow phone={p()} onChange={() => void reload()} onRemoved={(id) => list.update((l) => (l ?? []).filter((x) => x.id !== id))} />}
+            </For>
+          </ul>
+        )}
+      </Loaded>
+      <Privacy />
+      {isAdmin() && <PhoneSettingsPanel />}
+    </div>
+  );
+}
+
+function AddPhone(props: { onAdded: () => void }) {
+  const open = signal(false);
+  const code = signal<PairCode | null>(null);
+  const busy = signal(false);
+  const forUser = signal("");
+  const users = signal<User[]>([]);
+  const start = async () => {
+    if (isAdmin() && users().length === 0) {
+      const u = await attempt(() => api.users(), t("settings.phones.pair_failed"));
+      if (u) users.set(u);
+    }
+    if (!forUser()) forUser.set(user()?.id ?? "");
+    await make();
+  };
+  const make = async () => {
+    const c = await attempt(() => mobileApi.pair(forUser() || undefined), t("settings.phones.pair_failed"), undefined, busy);
+    if (!c) return;
+    code.set(c);
+    open.set(true);
+  };
+  const userItems = computed(() => users().map((u) => ({ value: u.id, label: u.name || u.username })));
+  return (
+    <Panel>
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-[14rem] flex-1">
+          <h2 class="mb-1 font-semibold">{t("settings.phones.app_title")}</h2>
+          <p class="text-sm text-muted">{t("settings.phones.app_hint")}</p>
+        </div>
+        <Button variant="primary" isPending={busy()} onPress={start}>
+          <Icon icon={Plus} size={16} />
+          {t("settings.phones.add")}
+        </Button>
+      </div>
+      <Modal.Content isOpen={open} size="md">
+        <Modal.Header>
+          <Modal.Heading>{t("settings.phones.add_title")}</Modal.Heading>
+        </Modal.Header>
+        <Modal.Body>
+          <div class="flex flex-col items-center gap-4">
+            {isAdmin() && userItems().length > 1 && (
+              <Pick
+                class="w-full"
+                label={t("settings.phones.for_user")}
+                items={userItems()}
+                value={forUser}
+                onChange={() => void make()}
+              />
+            )}
+            <Show when={code()?.qr} keyed>
+              {(qr) => (
+                <div class="rounded-xl bg-white p-2">
+                  <QRCode value={qr()} size={208} aria-label={t("settings.phones.qr")} />
+                </div>
+              )}
+            </Show>
+            <ol class="list-decimal self-stretch ps-5 text-sm text-muted">
+              <li>{t("settings.phones.step1")}</li>
+              <li>{t("settings.phones.step2")}</li>
+              <li>{t("settings.phones.step3")}</li>
+            </ol>
+            <p class="text-xs text-muted">{t("settings.phones.expires", { time: dateTime(code()?.expires_at ?? "") })}</p>
+          </div>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" isPending={busy()} onPress={make}>
+            {t("settings.phones.new_code")}
+          </Button>
+          <Button
+            variant="primary"
+            onPress={() => {
+              open.set(false);
+              code.set(null);
+              props.onAdded();
+            }}
+          >
+            {t("common.action.done")}
+          </Button>
+        </Modal.Footer>
+      </Modal.Content>
+    </Panel>
+  );
+}
+
+function PhoneRow(props: { phone: Phone; onChange: () => void; onRemoved: (id: string) => void }) {
+  const renameOpen = signal(false);
+  const name = signal("");
+  const saving = signal(false);
+  const testing = signal(false);
+  const p = () => props.phone;
+  const details = () =>
+    [
+      p().model,
+      p().os && `${p().os} ${p().os_version}`.trim(),
+      p().app_version && t("settings.phones.app_version", { version: p().app_version }),
+      p().battery != null && t("settings.phones.battery", { n: p().battery ?? 0 }),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  const rename = async () => {
+    const n = name().trim();
+    if (!n) return;
+    const ok = await attempt(() => mobileApi.rename(p().id, n), t("settings.phones.rename_failed"), undefined, saving);
+    if (ok) {
+      renameOpen.set(false);
+      props.onChange();
+    }
+  };
+  const revoke = async () => {
+    const yes = await confirm({
+      title: t("settings.phones.revoke_q", { name: p().name }),
+      body: t("settings.phones.revoke_body"),
+      confirmLabel: t("settings.phones.revoke"),
+    });
+    if (!yes) return;
+    const ok = await attempt(() => mobileApi.revoke(p().id), t("settings.phones.revoke_failed"), t("settings.phones.revoked"));
+    if (ok) props.onRemoved(p().id);
+  };
+  const test = () => attempt(() => mobileApi.test(p().id), t("settings.phones.test_failed"), t("settings.phones.test_sent"), testing);
+  return (
+    <li class="flex flex-wrap items-center gap-3 px-4 py-3">
+      <Icon icon={Smartphone} size={18} class="shrink-0 text-muted" />
+      <div class="min-w-0 flex-1">
+        <p class="truncate text-sm font-medium">
+          {p().name}
+          {isAdmin() && p().user_name && <span class="ms-2 text-xs font-normal text-muted">{p().user_name}</span>}
+        </p>
+        <p class="truncate text-xs text-muted">{details()}</p>
+        <p class="truncate text-xs text-muted">
+          {p().last_seen ? t("settings.phones.last_seen", { when: relativeTime(p().last_seen) }) : t("settings.phones.never_seen")}
+        </p>
+      </div>
+      <Chip size="sm" variant="soft" color={p().push ? "success" : "default"}>
+        {p().push ? t("settings.phones.push_on") : t("settings.phones.push_off")}
+      </Chip>
+      <Tip label={t("settings.phones.test")}>
+        <Button isIconOnly size="sm" variant="ghost" aria-label={t("settings.phones.test")} isDisabled={!p().push} isPending={testing()} onPress={test}>
+          <Icon icon={BellRing} size={14} />
+        </Button>
+      </Tip>
+      <Tip label={t("settings.phones.rename")}>
+        <Button
+          isIconOnly
+          size="sm"
+          variant="ghost"
+          aria-label={t("settings.phones.rename")}
+          onPress={() => {
+            name.set(p().name);
+            renameOpen.set(true);
+          }}
+        >
+          <Icon icon={Pencil} size={14} />
+        </Button>
+      </Tip>
+      <Tip label={t("settings.phones.revoke")}>
+        <Button isIconOnly size="sm" variant="ghost" aria-label={t("settings.phones.revoke_named", { name: p().name })} onPress={revoke}>
+          <Icon icon={Trash2} size={14} />
+        </Button>
+      </Tip>
+      <FormDialog open={renameOpen} title={t("settings.phones.rename")} pending={saving()} isDisabled={!name().trim()} onSave={rename}>
+        <TextField variant={FIELD} label={t("settings.phones.name")} value={name} autoComplete="off" />
+      </FormDialog>
+    </li>
+  );
+}
+
+function Privacy() {
+  const vis = signal<string>("everyone");
+  useLoad(() => mobileApi.privacy(), { onLoad: (v) => vis.set(v.visibility) });
+  const items = [
+    { value: "everyone", label: t("settings.phones.vis_everyone") },
+    { value: "admins", label: t("settings.phones.vis_admins") },
+    { value: "only_me", label: t("settings.phones.vis_only_me") },
+  ];
+  return (
+    <Panel>
+      <h2 class="mb-1 font-semibold">{t("settings.phones.privacy_title")}</h2>
+      <p class="mb-3 text-sm text-muted">{t("settings.phones.privacy_hint")}</p>
+      <Pick
+        aria-label={t("settings.phones.privacy_title")}
+        items={items}
+        value={vis}
+        onChange={(v) => void attempt(() => mobileApi.setPrivacy(v as LocationVisibility), t("settings.phones.save_failed"), t("settings.phones.saved"))}
+      />
+    </Panel>
+  );
+}
+
+function PhoneSettingsPanel() {
+  const ssids = signal("");
+  const accuracy = signal("200");
+  const retention = signal("30");
+  const keyId = signal("");
+  const teamId = signal("");
+  const bundleId = signal("");
+  const env = signal("production");
+  const keyP8 = signal("");
+  const keySet = signal(false);
+  const saving = signal(false);
+  const fill = (s: Awaited<ReturnType<typeof mobileApi.settings>>) => {
+    ssids.set(s.home_ssids.join(", "));
+    accuracy.set(String(s.min_accuracy_m));
+    retention.set(String(s.location_retention_days));
+    keyId.set(s.apns.key_id);
+    teamId.set(s.apns.team_id);
+    bundleId.set(s.apns.bundle_id);
+    env.set(s.apns.environment);
+    keySet.set(s.apns.key_set);
+    keyP8.set("");
+  };
+  useLoad(() => mobileApi.settings(), { onLoad: fill });
+  const save = async () => {
+    const s = await attempt(
+      () =>
+        mobileApi.saveSettings({
+          home_ssids: ssids()
+            .split(",")
+            .map((x) => x.trim())
+            .filter(Boolean),
+          min_accuracy_m: Number(accuracy()) || 200,
+          location_retention_days: Math.round(Number(retention()) || 30),
+          apns: { key_id: keyId(), team_id: teamId(), bundle_id: bundleId(), environment: env(), key_p8: keyP8().trim() || undefined },
+        }),
+      t("settings.phones.save_failed"),
+      t("settings.phones.saved"),
+      saving,
+    );
+    if (s) fill(s);
+  };
+  return (
+    <Panel>
+      <h2 class="mb-1 font-semibold">{t("settings.phones.settings_title")}</h2>
+      <p class="mb-3 text-sm text-muted">{t("settings.phones.settings_hint")}</p>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <div class="sm:col-span-2">
+          <TextField variant={FIELD} label={t("settings.phones.home_ssids")} description={t("settings.phones.home_ssids_hint")} value={ssids} autoComplete="off" />
+        </div>
+        <TextField variant={FIELD} type="number" label={t("settings.phones.accuracy")} description={t("settings.phones.accuracy_hint")} value={accuracy} />
+        <TextField variant={FIELD} type="number" label={t("settings.phones.retention")} description={t("settings.phones.retention_hint")} value={retention} />
+      </div>
+      <h3 class="mb-1 mt-5 text-sm font-semibold">{t("settings.phones.apns_title")}</h3>
+      <p class="mb-3 text-sm text-muted">{t("settings.phones.apns_hint")}</p>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <TextField variant={FIELD} label={t("settings.phones.key_id")} value={keyId} autoComplete="off" />
+        <TextField variant={FIELD} label={t("settings.phones.team_id")} value={teamId} autoComplete="off" />
+        <TextField variant={FIELD} label={t("settings.phones.bundle_id")} value={bundleId} autoComplete="off" />
+        <Pick
+          label={t("settings.phones.environment")}
+          items={[
+            { value: "production", label: t("settings.phones.env_production") },
+            { value: "sandbox", label: t("settings.phones.env_sandbox") },
+          ]}
+          value={env}
+        />
+        <div class="flex flex-col gap-1 sm:col-span-2">
+          <span class="text-sm font-medium">{t("settings.phones.key_p8")}</span>
+          <TextArea
+            variant={FIELD}
+            aria-label={t("settings.phones.key_p8")}
+            class="min-h-[6rem] w-full font-mono text-xs"
+            placeholder={keySet() ? t("settings.phones.key_stored") : t("settings.phones.key_placeholder")}
+            value={() => keyP8()}
+            onInput={(e) => keyP8.set(e.currentTarget.value)}
+          />
+        </div>
+      </div>
+      <div class="mt-4">
+        <Button variant="primary" isPending={saving()} onPress={save}>
+          <Icon icon={Save} size={16} />
+          {t("common.action.save")}
+        </Button>
+      </div>
+    </Panel>
+  );
+}

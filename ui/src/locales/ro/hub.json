@@ -898,5 +898,12 @@
   "dashboards.invalid.grid_columns": "{path}: trebuie să fie un număr întreg de la 1 la 12 sau full",
   "dashboards.invalid.grid_rows": "{path}: trebuie să fie un număr întreg de la 1 la {max} sau auto",
   "dashboards.invalid.boolean": "{path}: trebuie să fie true sau false",
-  "dashboards.invalid.too_deep": "{path}: cardurile sunt imbricate prea adânc (cel mult {max} niveluri)"
+  "dashboards.invalid.too_deep": "{path}: cardurile sunt imbricate prea adânc (cel mult {max} niveluri)",
+  "mobile.pair.invalid": "Acest cod de asociere nu este valid. Afișează un cod QR nou în Setări › Telefoane.",
+  "mobile.pair.expired": "Acest cod de asociere a expirat (codurile sunt valabile 10 minute). Afișează un cod QR nou.",
+  "mobile.pair.others_admin_only": "Doar administratorii pot adăuga un telefon pentru altcineva.",
+  "mobile.push.fallback_title": "Alfred",
+  "mobile.push.fallback_body": "Notificare nouă",
+  "mobile.push.test": "Notificare de test: telefonul tău primește notificări de la Alfred.",
+  "integrations.person.field.user_id": "Cont de utilizator (aplicația de telefon, confidențialitatea locației)"
 }

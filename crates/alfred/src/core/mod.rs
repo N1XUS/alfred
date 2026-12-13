@@ -6,6 +6,7 @@ pub mod features;
 pub mod firmware;
 pub mod hub;
 pub mod notifications;
+pub mod privacy;
 pub mod recorder;
 pub mod registry;
 pub mod reset;

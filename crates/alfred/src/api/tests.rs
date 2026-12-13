@@ -1130,6 +1130,8 @@ mod i18n;
 mod themes;
 /// Zones API, home radius and map tile settings.
 mod zones;
+/// Phone app: pairing, webhook, push, location privacy.
+mod mobile;
 
 #[tokio::test]
 async fn statistics_period_param() {

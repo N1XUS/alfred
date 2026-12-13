@@ -210,6 +210,9 @@ pub enum TokenKind {
     OauthAccess,
     /// OAuth 2.1 refresh token; never valid as a bearer token.
     OauthRefresh,
+    /// A paired phone app (docs/mobile-api.md): the normal API as its user plus the
+    /// phone-only endpoints; revoked with the phone in Settings › Phones.
+    Mobile,
 }
 
 /// Restricted grant of a scoped token (MCP). Tokens with a grant are only accepted by
@@ -1129,7 +1132,7 @@ impl Auth {
     }
 
     pub fn tokens(&self, user_id: &str) -> Vec<TokenInfo> {
-        let mut v: Vec<TokenInfo> = self.tokens_raw().into_iter().map(|(_, t)| t).filter(|t| t.user_id == user_id && t.kind != TokenKind::OauthRefresh).collect();
+        let mut v: Vec<TokenInfo> = self.tokens_raw().into_iter().map(|(_, t)| t).filter(|t| t.user_id == user_id && !matches!(t.kind, TokenKind::OauthRefresh | TokenKind::Mobile)).collect();
         v.sort_by_key(|t| std::cmp::Reverse(t.created_at));
         v
     }

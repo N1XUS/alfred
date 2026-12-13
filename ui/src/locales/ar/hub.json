@@ -898,5 +898,12 @@
   "dashboards.invalid.grid_columns": "{path}: يجب أن يكون عددًا صحيحًا من 1 إلى 12، أو full",
   "dashboards.invalid.grid_rows": "{path}: يجب أن يكون عددًا صحيحًا من 1 إلى {max}، أو auto",
   "dashboards.invalid.boolean": "{path}: يجب أن يكون true أو false",
-  "dashboards.invalid.too_deep": "{path}: البطاقات متداخلة بعمق كبير (بحد أقصى {max} مستويات)"
+  "dashboards.invalid.too_deep": "{path}: البطاقات متداخلة بعمق كبير (بحد أقصى {max} مستويات)",
+  "mobile.pair.invalid": "رمز الإقران هذا غير صالح. اعرض رمز QR جديدًا في الإعدادات › الهواتف.",
+  "mobile.pair.expired": "انتهت صلاحية رمز الإقران هذا (تدوم الرموز 10 دقائق). اعرض رمز QR جديدًا.",
+  "mobile.pair.others_admin_only": "يمكن للمسؤولين فقط إضافة هاتف لشخص آخر.",
+  "mobile.push.fallback_title": "Alfred",
+  "mobile.push.fallback_body": "إشعار جديد",
+  "mobile.push.test": "إشعار تجريبي: يتلقى هاتفك الإشعارات من Alfred.",
+  "integrations.person.field.user_id": "حساب المستخدم (تطبيق الهاتف، خصوصية الموقع)"
 }

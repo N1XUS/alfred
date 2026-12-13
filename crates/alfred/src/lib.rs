@@ -20,6 +20,7 @@ pub mod intents;
 pub mod learning;
 pub mod logbuf;
 pub mod mcp;
+pub mod mobile;
 pub mod moves;
 pub mod savings;
 pub mod onboarding;

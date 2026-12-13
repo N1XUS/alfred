@@ -72,7 +72,10 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> R
         "get_state" => {
             let id = s("entity_id").unwrap_or_default();
             check_visible(t, grant, &id)?;
-            let st = hub.states.get(&id).ok_or_else(|| anyhow!("entity not found"))?;
+            let mut st = hub.states.get(&id).ok_or_else(|| anyhow!("entity not found"))?;
+            if let Some(p) = &grant.who {
+                hub.location_privacy.redact(p, &mut st);
+            }
             let mut v = serde_json::to_value(&st)?;
             v["area"] = json!(hub.registry.entity_area(&id));
             v["labels"] = json!(super::labels::entity_labels(hub, &id));

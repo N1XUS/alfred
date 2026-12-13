@@ -898,5 +898,12 @@
   "dashboards.invalid.grid_columns": "{path}: deve ser um número inteiro de 1 a 12, ou full",
   "dashboards.invalid.grid_rows": "{path}: deve ser um número inteiro de 1 a {max}, ou auto",
   "dashboards.invalid.boolean": "{path}: deve ser true ou false",
-  "dashboards.invalid.too_deep": "{path}: os cartões estão aninhados demais (no máximo {max} níveis)"
+  "dashboards.invalid.too_deep": "{path}: os cartões estão aninhados demais (no máximo {max} níveis)",
+  "mobile.pair.invalid": "Este código de emparelhamento não é válido. Mostre um novo código QR em Definições › Telemóveis.",
+  "mobile.pair.expired": "Este código de emparelhamento expirou (os códigos duram 10 minutos). Mostre um novo código QR.",
+  "mobile.pair.others_admin_only": "Só os administradores podem adicionar um telemóvel para outra pessoa.",
+  "mobile.push.fallback_title": "Alfred",
+  "mobile.push.fallback_body": "Nova notificação",
+  "mobile.push.test": "Notificação de teste: o seu telemóvel recebe notificações do Alfred.",
+  "integrations.person.field.user_id": "Conta de utilizador (app do telemóvel, privacidade da localização)"
 }
