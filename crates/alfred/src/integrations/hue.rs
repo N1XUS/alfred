@@ -1023,7 +1023,8 @@ impl Integration for Hue {
             bridge.scenes.lock().insert(id, sc);
         }
 
-        ctx.add_service(
+        ctx.add_service_access(
+            crate::core::Access::Control,
             "hue",
             "set_gradient",
             "Set gradient",

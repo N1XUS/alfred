@@ -457,7 +457,10 @@ fn sel_num(desc: &str, required: bool) -> Value {
 pub fn register_services(hub: &Arc<Hub>) {
     type Op = fn(&Hub, &Value, Context) -> Result<Value>;
     let reg = |svc: &str, name: &str, desc: &str, fields: Value, op: Op| {
-        hub.register_service(
+        // Reading the plan is for everyone; editing it is admin-only.
+        let access = if matches!(svc, "get" | "describe" | "validate") { crate::core::Access::Control } else { crate::core::Access::Admin };
+        hub.register_service_access(
+            access,
             "house",
             svc,
             name,

@@ -742,7 +742,8 @@ impl Integration for Zigbee2Mqtt {
             ..Default::default()
         };
         let w = Arc::downgrade(&bridge);
-        let permit_owner: Arc<dyn EntityOwner> = Arc::new(FnOwner {
+        // Opening the network is an admin action, whatever the caller's scope (#1).
+        let permit_owner: Arc<dyn EntityOwner> = Arc::new(crate::core::services::AdminOnlyOwner(Arc::new(FnOwner {
             name: DOMAIN.into(),
             f: move |_hub: Arc<Hub>, call: ServiceCall| {
                 let w = w.clone();
@@ -758,7 +759,7 @@ impl Integration for Zigbee2Mqtt {
                     Ok(Value::Null)
                 }
             },
-        });
+        })));
         let ents = BridgeEntities {
             state: Some(ctx.add_entity("bridge_state", "sensor", "Zigbee2MQTT bridge state", Some(device.clone()), None, None)),
             coordinator: Some(ctx.add_entity("coordinator", "sensor", "Zigbee2MQTT coordinator", Some(device.clone()), None, None)),

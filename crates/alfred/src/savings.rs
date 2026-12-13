@@ -577,7 +577,8 @@ impl Savings {
 }
 
 pub fn register_services(hub: &Arc<Hub>) {
-    hub.register_service(
+    hub.register_service_access(
+        crate::core::Access::Control,
         DOMAIN,
         "report",
         "Savings report",
@@ -593,7 +594,8 @@ pub fn register_services(hub: &Arc<Hub>) {
         json!({}),
         Arc::new(|hub: Arc<Hub>, _call: crate::core::ServiceCall| Box::pin(async move { Ok(json!(analyze::analyze(&hub, Utc::now()).await?)) })),
     );
-    hub.register_service(
+    hub.register_service_access(
+        crate::core::Access::Control,
         DOMAIN,
         "dismiss_tip",
         "Hide a savings tip",

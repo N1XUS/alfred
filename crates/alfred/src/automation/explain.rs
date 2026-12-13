@@ -16,7 +16,8 @@ pub fn register(hub: &Arc<Hub>, engine: &Arc<Engine>) {
         return;
     }
     let eng = Arc::downgrade(engine);
-    hub.register_service(
+    hub.register_service_access(
+        crate::core::Access::Control,
         "automation",
         "explain",
         "Explain automation",

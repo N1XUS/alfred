@@ -286,7 +286,8 @@ fn register_services(hub: &Arc<Hub>) {
             })
         })
     };
-    hub.register_service(
+    hub.register_service_access(
+        crate::core::Access::Control,
         DOMAIN,
         "start_irrigation",
         "Start irrigation",
@@ -294,7 +295,8 @@ fn register_services(hub: &Arc<Hub>) {
         json!({ "entity_id": { "description": "Zone switch", "required": true }, "duration": { "description": "Minutes (1–100)", "example": 10 } }),
         fwd("switch", "turn_on", "duration"),
     );
-    hub.register_service(
+    hub.register_service_access(
+        crate::core::Access::Control,
         DOMAIN,
         "set_rain_delay",
         "Set rain delay",

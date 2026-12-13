@@ -138,7 +138,8 @@ fn notify_ui(hub: &Arc<Hub>, m: &Message) {
 fn register_persistent_notification_services(hub: &Arc<Hub>) {
     use crate::core::notifications::NewNotification;
     let id_field = || json!({ "description": "Id: a new notification with the same id replaces the old one", "example": "washer_done" });
-    hub.register_service(
+    hub.register_service_access(
+        crate::core::Access::Control,
         "persistent_notification",
         "create",
         "Create notification",
@@ -198,7 +199,8 @@ fn register_base_services(hub: &Arc<Hub>) {
         return;
     }
     register_persistent_notification_services(hub);
-    hub.register_service(
+    hub.register_service_access(
+        crate::core::Access::Control,
         "notify",
         "persistent_notification",
         "Persistent notification",
@@ -210,7 +212,8 @@ fn register_base_services(hub: &Arc<Hub>) {
             Ok(Value::Null)
         }),
     );
-    hub.register_service(
+    hub.register_service_access(
+        crate::core::Access::Control,
         "notify",
         "notify",
         "Notify everywhere",
@@ -346,7 +349,8 @@ impl Integration for Notify {
             let _guard = guard;
             futures::future::pending::<()>().await;
         });
-        ctx.add_service(
+        ctx.add_service_access(
+            crate::core::Access::Control,
             "notify",
             &service,
             &format!("Notify {name}"),

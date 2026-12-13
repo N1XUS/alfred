@@ -253,3 +253,74 @@ fn templates_see_only_the_viewers_entities() {
     assert_eq!(r(&format!("{{{{ area_entities('{kid}') | length }}}}"), Some(k.clone())), "2");
     assert_eq!(r("{{ area_entities('Hall') | length }}", Some(k)), "0");
 }
+
+fn noop_service() -> crate::core::ServiceFn {
+    Arc::new(|_h, _c| Box::pin(async { Ok(Value::Null) }))
+}
+
+/// #1 / #6: a registered service that declares nothing is admin-only (deny by
+/// default), for members, restricted users and agents alike.
+#[test]
+fn registered_services_are_admin_only_unless_declared() {
+    let (hub, _d, ..) = home();
+    for svc in ["remove", "permit_join", "ota_update", "restart", "group_remove", "rename", "bind", "unbind", "device_options"] {
+        hub.register_service("zigbee2mqtt", svc, "", "", json!({}), noop_service());
+    }
+    hub.register_service_access(Access::Control, "notify", "notify", "", "", json!({}), noop_service());
+    let m = member(&hub, &[]);
+    let admin = principal(&hub, Role::Admin, Scope::for_role(Role::Admin));
+    for svc in ["remove", "permit_join", "ota_update", "restart", "group_remove", "rename", "bind", "unbind", "device_options"] {
+        let e = call(&m, &hub, &format!("zigbee2mqtt.{svc}"), Target::default()).unwrap_err();
+        assert!(e.0.contains("requires an admin"), "{svc}: {e}");
+        assert!(call(&admin, &hub, &format!("zigbee2mqtt.{svc}"), Target::default()).is_ok());
+        assert!(service_admin_only(&hub, "zigbee2mqtt", svc));
+    }
+    // Declared member services stay open; entity services without a handler act on their targets.
+    assert!(call(&m, &hub, "notify.notify", Target::default()).is_ok());
+    assert!(call(&m, &hub, "light.turn_on", Target::entities(["light.hall".to_string()])).is_ok());
+    assert_eq!(service_access(&hub, "light", "turn_on"), Access::Control);
+    // The tables still raise the level (a handler declared Control cannot lower it).
+    hub.register_service_access(Access::Control, "mqtt", "publish", "", "", json!({}), noop_service());
+    assert_eq!(service_access(&hub, "mqtt", "publish"), Access::Sensitive);
+    assert!(call(&m, &hub, "mqtt.publish", Target::default()).is_err());
+    // ai.ask runs the assistant as the caller.
+    assert_eq!(service_access(&hub, "ai", "ask"), Access::Control);
+}
+
+/// Plugins declare the level in their service description; undeclared = admin.
+#[test]
+fn plugin_service_descriptions_default_to_admin() {
+    let d: crate::core::ServiceDesc = serde_json::from_value(json!({ "domain": "p", "service": "s" })).unwrap();
+    assert_eq!(d.access, Access::Admin);
+    let d: crate::core::ServiceDesc = serde_json::from_value(json!({ "domain": "p", "service": "s", "access": "control" })).unwrap();
+    assert_eq!(d.access, Access::Control);
+}
+
+/// #1: the Zigbee "permit join" switch and firmware updates are admin-only entities.
+#[test]
+fn admin_only_entities_refuse_non_admins() {
+    let (hub, _d, ..) = home();
+    struct Sw;
+    #[async_trait::async_trait]
+    impl crate::core::EntityOwner for Sw {
+        fn owner_name(&self) -> String {
+            "zigbee2mqtt".into()
+        }
+        async fn handle_service(&self, _h: Arc<Hub>, _c: crate::core::ServiceCall) -> anyhow::Result<Value> {
+            Ok(Value::Null)
+        }
+    }
+    hub.states.set("switch.zigbee2mqtt_permit_join", "off", Default::default(), false, Context::new());
+    hub.services.set_owner("switch.zigbee2mqtt_permit_join", Arc::new(crate::core::services::AdminOnlyOwner(Arc::new(Sw))));
+    hub.states.set("update.bulb_firmware", "on", Default::default(), false, Context::new());
+    let m = member(&hub, &[]);
+    let admin = principal(&hub, Role::Admin, Scope::for_role(Role::Admin));
+    for (svc, id) in [("switch.turn_on", "switch.zigbee2mqtt_permit_join"), ("homeassistant.turn_on", "switch.zigbee2mqtt_permit_join"), ("update.install", "update.bulb_firmware")] {
+        assert!(call(&m, &hub, svc, Target::entities([id.to_string()])).is_err(), "{svc} {id}");
+        assert!(call(&admin, &hub, svc, Target::entities([id.to_string()])).is_ok());
+        assert!(m.can_view(id), "still visible");
+    }
+    // Area targets expand to the entity too.
+    assert!(!m.can_control(&hub, "switch.zigbee2mqtt_permit_join", "turn_on"));
+    assert!(m.can_control(&hub, "switch.pump", "turn_on"));
+}

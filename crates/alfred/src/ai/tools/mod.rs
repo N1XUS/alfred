@@ -685,7 +685,8 @@ impl Toolbox {
                 if grant.restricted() && resolved.is_empty() {
                     anyhow::bail!("tokens with an allowlist must target entities explicitly");
                 }
-                if (crate::api::is_sensitive_service(&domain, &service) || crate::api::is_admin_only_service(&domain, &service)) && grant.level < Level::Admin {
+                // Declared access (deny by default) plus the legacy tables.
+                if crate::auth::perm::service_admin_only(&self.hub, &domain, &service) && grant.level < Level::Admin {
                     anyhow::bail!("{domain}.{service} requires an admin");
                 }
                 if domain == "ai" {
@@ -696,7 +697,7 @@ impl Toolbox {
                     p.check_call(&self.hub, &domain, &service, &target, &data)?;
                 }
                 let doms: Vec<&str> = resolved.iter().filter_map(|e| split_entity_id(e).map(|x| x.0)).collect();
-                if super::ai_sensitive_action(&domain, &service, &doms) {
+                if super::ai_sensitive_action(&domain, &service, &doms) || crate::auth::perm::service_sensitive(&self.hub, &domain, &service) {
                     let names: Vec<String> = resolved.iter().take(4).map(|e| self.hub.states.get(e).map(|st| st.name()).unwrap_or_else(|| e.clone())).collect();
                     let target = if names.is_empty() { String::new() } else { format!(" on {}", names.join(", ")) };
                     Some(format!("{}: {domain}.{service}{target}", grant.who()))

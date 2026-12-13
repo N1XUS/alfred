@@ -466,7 +466,8 @@ pub(crate) fn register_domain_services(hub: &Arc<Hub>, domain: &'static str, spe
             continue;
         }
         let prefix = format!("{domain}:");
-        hub.register_service(
+        hub.register_service_access(
+            crate::core::Access::Control,
             domain,
             svc,
             name,
@@ -654,7 +655,8 @@ impl Integration for WebOsTv {
         // `notify.<tv>` (HA webostv notify platform): toast on the screen.
         let weak = Arc::downgrade(&tv);
         let svc = crate::core::slugify(&tv.name);
-        ctx.add_service(
+        ctx.add_service_access(
+            crate::core::Access::Control,
             "notify",
             &svc,
             &format!("Notify {}", tv.name),

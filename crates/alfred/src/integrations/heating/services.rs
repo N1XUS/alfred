@@ -46,7 +46,9 @@ where
 {
     let rt = rt.clone();
     let f = Arc::new(f);
-    ctx.add_service(
+    let access = if ADMIN_ONLY.contains(&service) { crate::core::Access::Admin } else { crate::core::Access::Control };
+    ctx.add_service_access(
+        access,
         super::DOMAIN,
         service,
         name,

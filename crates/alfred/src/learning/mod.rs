@@ -1070,7 +1070,11 @@ impl Learning {
     fn register_services(&self) {
         let reg = |svc: &str, name: &str, desc: &str, fields: Value, f: fn(Arc<Learning>, ServiceCall) -> Result<Value>| {
             let me = self.me.clone();
-            self.hub.register_service(
+            // Reading suggestions / routines is for everyone; accepting (creates an
+            // automation), settings and resets are admin-only (the default).
+            let access = if matches!(svc, "get_suggestions" | "explain_entity" | "routines" | "anomalies" | "pending_summary" | "explain_automation") { crate::core::Access::Control } else { crate::core::Access::Admin };
+            self.hub.register_service_access(
+                access,
                 "learning",
                 svc,
                 name,

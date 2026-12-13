@@ -7,7 +7,7 @@
 //! registry changes (the registry's write generation is the cache key). A check is a
 //! few hash lookups; owner / admin short-circuit and store nothing.
 
-use crate::core::{split_entity_id, Hub, State, Target};
+use crate::core::{split_entity_id, Access, Hub, State, Target};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::HashSet;
@@ -283,10 +283,50 @@ pub fn is_configure_service(domain: &str, service: &str) -> bool {
         || (domain == "homeassistant" && !matches!(service, "turn_on" | "turn_off" | "toggle" | "update_entity"))
 }
 
-/// The service needs an admin whatever it targets (`ai.ask` excepted: it runs the
-/// assistant as the caller, whose own grant applies).
+/// The service needs an admin whatever it targets, by the tables above (`ai.ask`
+/// excepted: it runs the assistant as the caller, whose own grant applies). The
+/// registry's declaration counts too: see [`service_access`].
 pub fn service_needs_admin(domain: &str, service: &str) -> bool {
     (is_sensitive_service(domain, service) || is_admin_only_service(domain, service) || is_configure_service(domain, service)) && !(domain == "ai" && service == "ask")
+}
+
+/// Who may call `domain.service`: the level declared where the service was
+/// registered (deny by default: undeclared registered services are admin-only;
+/// services without a handler act on their targets), raised by the tables above.
+pub fn service_access(hub: &Hub, domain: &str, service: &str) -> Access {
+    if domain == "ai" && service == "ask" {
+        return Access::Control;
+    }
+    let table = if is_sensitive_service(domain, service) {
+        Access::Sensitive
+    } else if is_admin_only_service(domain, service) {
+        Access::Admin
+    } else if is_configure_service(domain, service) {
+        Access::Configure
+    } else {
+        Access::Control
+    };
+    table.max(hub.services.access(domain, service))
+}
+
+/// The service is admin-only ([`service_access`]).
+pub fn service_admin_only(hub: &Hub, domain: &str, service: &str) -> bool {
+    service_access(hub, domain, service).needs_admin()
+}
+
+/// The assistant / agents need `ai.allow_sensitive` for it ([`service_access`]).
+pub fn service_sensitive(hub: &Hub, domain: &str, service: &str) -> bool {
+    service_access(hub, domain, service) == Access::Sensitive
+}
+
+/// Entity domains only admins may operate: firmware updates (`update.install`
+/// flashes a device; a bad image bricks it).
+pub const ADMIN_ENTITY_DOMAINS: &[&str] = &["update"];
+
+/// Only admins may operate this entity: [`ADMIN_ENTITY_DOMAINS`] or an owner that
+/// declares its entities admin-only ([`crate::core::EntityOwner::admin_only`]).
+pub fn admin_entity(hub: &Hub, entity_id: &str) -> bool {
+    ADMIN_ENTITY_DOMAINS.contains(&domain_of(entity_id)) || hub.services.owner(entity_id).is_some_and(|o| o.admin_only())
 }
 
 // ------------------------------------------------------------------ targets
@@ -561,6 +601,9 @@ impl Principal {
         if self.is_admin() {
             return true;
         }
+        if admin_entity(hub, entity_id) {
+            return false;
+        }
         self.perms.control(entity_id, service, hub.states.get(entity_id).as_ref())
     }
 
@@ -579,7 +622,7 @@ impl Principal {
         if self.is_admin() {
             return Ok(());
         }
-        if service_needs_admin(domain, service) {
+        if service_admin_only(hub, domain, service) {
             return Err(Deny(format!("{domain}.{service} requires an admin")));
         }
         if !self.perms.all && target.entity_id.iter().any(|e| e == "all") {

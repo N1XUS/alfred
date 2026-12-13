@@ -427,6 +427,7 @@ class Plugin:
         description: str = "",
         fields: Optional[dict] = None,
         register: Optional[bool] = None,
+        access: Optional[str] = None,
     ) -> Callable[[Handler], Handler]:
         """Handle ``domain.service``. ``service="*"`` matches any service of the
         domain. ``async def handler(call: ServiceCall) -> any``; the return value
@@ -435,7 +436,10 @@ class Plugin:
         ``register`` controls whether the service is announced to the hub
         (initialize result ``services``). Default: announce unless ``domain`` is
         a standard entity domain (``light.turn_on`` for your own lights is
-        routed to you anyway)."""
+        routed to you anyway).
+
+        ``access``: who may call it. Omitted = admins only (deny by default); pass
+        ``"control"`` for services household members may call."""
 
         def deco(fn: Handler) -> Handler:
             announce = register if register is not None else (domain not in ENTITY_DOMAINS and service != "*")
@@ -446,6 +450,10 @@ class Plugin:
                 "description": description,
                 "fields": fields or {},
             }
+            # Who may call it: "control" (anyone who may operate its targets),
+            # "configure", "admin" (the hub's default when omitted) or "sensitive".
+            if access is not None:
+                desc["access"] = access
             self._services[(domain, service)] = {"fn": fn, "desc": desc, "announce": announce}
             return fn
 

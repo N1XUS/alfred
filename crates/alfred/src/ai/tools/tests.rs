@@ -491,8 +491,10 @@ async fn read_services_show_their_card_instead_of_changed_chips() {
     let (t, _d) = toolbox();
     set_state(&t, "weather.home", "sunny", json!({}));
     set_state(&t, "sensor.price", "0.2", json!({}));
-    t.hub.register_service("weather", "get_forecasts", "Get forecasts", "test", json!({}), crate::service_fn!(|_hub, call| Ok(json!({ call.entity_ids[0].clone(): { "forecast": [] } }))));
-    t.hub.register_service(
+    t.hub.register_service_access(crate::core::Access::Control, "weather", "get_forecasts", "Get forecasts", "test", json!({}), crate::service_fn!(|_hub, call| Ok(json!({ call.entity_ids[0].clone(): { "forecast": [] } }))));
+    // Declared like the real price integrations' read service (member-callable).
+    t.hub.register_service_access(
+        crate::core::Access::Control,
         "energy",
         "cheapest_window",
         "Cheapest window",

@@ -23,6 +23,30 @@ pub trait EntityOwner: Send + Sync {
     fn as_any(&self) -> Option<&(dyn std::any::Any + Send + Sync)> {
         None
     }
+    /// Only admins may operate these entities (e.g. a switch that opens the Zigbee
+    /// network to new devices): a configuration control dressed as a device.
+    fn admin_only(&self) -> bool {
+        false
+    }
+}
+
+/// Wraps an owner whose entities only admins may operate ([`EntityOwner::admin_only`]).
+pub struct AdminOnlyOwner(pub Arc<dyn EntityOwner>);
+
+#[async_trait]
+impl EntityOwner for AdminOnlyOwner {
+    fn owner_name(&self) -> String {
+        self.0.owner_name()
+    }
+    async fn handle_service(&self, hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
+        self.0.handle_service(hub, call).await
+    }
+    fn as_any(&self) -> Option<&(dyn std::any::Any + Send + Sync)> {
+        self.0.as_any()
+    }
+    fn admin_only(&self) -> bool {
+        true
+    }
 }
 
 #[derive(Default)]
@@ -42,6 +66,12 @@ impl ServiceRegistry {
 
     pub fn handler(&self, domain: &str, service: &str) -> Option<ServiceFn> {
         self.handlers.get(&(domain.to_owned(), service.to_owned())).map(|h| h.0.clone())
+    }
+
+    /// Who may call `domain.service`: what its registration declared; services
+    /// without a registered handler are routed to the entities they target (`Control`).
+    pub fn access(&self, domain: &str, service: &str) -> Access {
+        self.handlers.get(&(domain.to_owned(), service.to_owned())).map_or(Access::Control, |h| h.1.access)
     }
 
     pub fn has(&self, domain: &str, service: &str) -> bool {
@@ -78,6 +108,7 @@ impl ServiceRegistry {
                     name: desc.0.to_owned(),
                     description: entity_service_description(d, svc).to_owned(),
                     fields: fields_map(desc.1),
+                    access: Access::Control,
                 });
             }
         }

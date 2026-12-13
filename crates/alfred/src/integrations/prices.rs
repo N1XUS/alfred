@@ -261,7 +261,8 @@ fn register_services(hub: &Arc<Hub>, domain: &str) {
     if hub.services.handler(domain, "get_prices").is_some() {
         return;
     }
-    hub.register_service(
+    hub.register_service_access(
+        crate::core::Access::Control,
         domain,
         "get_prices",
         "Get prices",
@@ -273,7 +274,8 @@ fn register_services(hub: &Arc<Hub>, domain: &str) {
             Ok(json!({ "entity_id": p.id, "unit": format!("{}/kWh", p.currency), "prices": slots.iter().map(slot_json).collect::<Vec<_>>() }))
         }),
     );
-    hub.register_service(
+    hub.register_service_access(
+        crate::core::Access::Control,
         domain,
         "cheapest_window",
         "Cheapest window",

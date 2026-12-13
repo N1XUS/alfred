@@ -198,7 +198,8 @@ pub(crate) fn register_forwarding_service(hub: &Arc<Hub>, domain: &str, service:
     if hub.services.handler(domain, service).is_some() {
         return;
     }
-    hub.register_service(
+    hub.register_service_access(
+        crate::core::Access::Control,
         domain,
         service,
         name,

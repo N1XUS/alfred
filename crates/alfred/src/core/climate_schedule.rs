@@ -746,7 +746,8 @@ impl ClimateScheduler {
 
     pub fn register_services(self: &Arc<Self>) {
         let me: Weak<Self> = Arc::downgrade(self);
-        self.hub.register_service(
+        self.hub.register_service_access(
+            crate::core::Access::Control,
             "climate",
             "set_schedule",
             "Set schedule",
@@ -774,7 +775,8 @@ impl ClimateScheduler {
             }),
         );
         let me: Weak<Self> = Arc::downgrade(self);
-        self.hub.register_service(
+        self.hub.register_service_access(
+            crate::core::Access::Control,
             "climate",
             "clear_schedule",
             "Clear schedule",

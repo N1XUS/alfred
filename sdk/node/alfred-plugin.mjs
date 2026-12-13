@@ -277,8 +277,9 @@ export class Plugin {
   /**
    * Handle domain.service ('*' = any service of the domain). fn(call) where
    * call = { domain, service, entity_ids, data, context }; the return value is the response.
-   * opts: { name, description, fields, register } — register defaults to true unless the
-   * domain is a standard entity domain.
+   * opts: { name, description, fields, register, access } — register defaults to true unless the
+   * domain is a standard entity domain. access: who may call it — 'control' (anyone who may
+   * operate its targets), 'configure', 'admin' (the hub's default when omitted) or 'sensitive'.
    */
   service(domain, service, fn, opts = {}) {
     const announce = opts.register ?? (!ENTITY_DOMAINS.has(domain) && service !== '*');
@@ -288,6 +289,7 @@ export class Plugin {
       description: opts.description ?? '',
       fields: opts.fields ?? {},
     };
+    if (opts.access) desc.access = opts.access;
     this._services.set(`${domain}.${service}`, { fn, desc, announce });
     return this;
   }

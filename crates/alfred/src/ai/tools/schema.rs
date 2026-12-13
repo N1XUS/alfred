@@ -25,7 +25,7 @@ fn candidates(hub: &Hub, grant: &Grant) -> Vec<ServiceDesc> {
     hub.describe_services()
         .into_iter()
         .filter(|d| !SKIP_DOMAINS.contains(&d.domain.as_str()))
-        .filter(|d| grant.level >= Level::Admin || !(crate::api::is_sensitive_service(&d.domain, &d.service) || crate::api::is_admin_only_service(&d.domain, &d.service)))
+        .filter(|d| grant.level >= Level::Admin || !crate::auth::perm::service_admin_only(hub, &d.domain, &d.service))
         .filter(|d| !grant.restricted() || hub.states.all().iter().any(|s| s.domain() == d.domain && grant.allows(hub, &s.entity_id)))
         .collect()
 }

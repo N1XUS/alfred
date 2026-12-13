@@ -918,7 +918,9 @@ fn answer_from(call: &crate::core::ServiceCall) -> Answer {
 pub fn register_services(hub: &Arc<Hub>) {
     type Fut = futures::future::BoxFuture<'static, Result<Value>>;
     let reg = |svc: &str, name: &str, desc: &str, fields: Value, op: fn(Arc<Hub>, crate::core::ServiceCall) -> Fut| {
-        hub.register_service("onboarding", svc, name, desc, fields, Arc::new(move |hub: Arc<Hub>, call: crate::core::ServiceCall| op(hub, call)));
+        // Reading the interview is for everyone; answering it rebuilds the house plan.
+        let access = if svc == "get" { crate::core::Access::Control } else { crate::core::Access::Admin };
+        hub.register_service_access(access, "onboarding", svc, name, desc, fields, Arc::new(move |hub: Arc<Hub>, call: crate::core::ServiceCall| op(hub, call)));
     };
     reg(
         "get",

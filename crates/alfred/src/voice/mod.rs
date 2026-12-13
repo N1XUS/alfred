@@ -457,7 +457,8 @@ pub fn gate_for(hub: &Arc<Hub>, cfg: &crate::ai::AiConfig, caller: &Caller) -> c
             doms.extend(h.resolve_target(&Target::entities(ids.iter().cloned())).iter().filter_map(|i| split_entity_id(i).map(|d| d.0.to_owned())));
         }
         let d: Vec<&str> = doms.iter().map(String::as_str).collect();
-        if crate::ai::ai_sensitive_action(domain, service, &d) && !allow_sensitive {
+        let declared = hub.upgrade().is_some_and(|h| crate::auth::perm::service_sensitive(&h, domain, service));
+        if (crate::ai::ai_sensitive_action(domain, service, &d) || declared) && !allow_sensitive {
             return Err(format!("{domain}.{service} is a sensitive action the assistant can't do (voice or chat). Use the app."));
         }
         Ok(())
@@ -470,7 +471,8 @@ fn opt_str(data: &Map<String, Value>, k: &str) -> Option<String> {
 
 /// `tts.speak`: synthesize via a TTS provider and play on media players.
 fn register_services(hub: &Arc<Hub>) {
-    hub.register_service(
+    hub.register_service_access(
+        crate::core::Access::Control,
         "tts",
         "speak",
         "Speak",

@@ -357,7 +357,8 @@ impl SmartCharge {
         let w = Arc::downgrade(self);
         let me = move || w.upgrade().ok_or_else(|| anyhow!("smart charging gone"));
         let m = me.clone();
-        self.hub.register_service(
+        self.hub.register_service_access(
+            crate::core::Access::Control,
             DOMAIN,
             "get",
             "Smart charging",

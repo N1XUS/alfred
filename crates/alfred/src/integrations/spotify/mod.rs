@@ -706,7 +706,8 @@ fn register_services(hub: &Arc<Hub>) {
         })
     };
     let player = json!({ "description": "Spotify player (media_player.spotify_…); optional with one linked account", "required": false });
-    hub.register_service(
+    hub.register_service_access(
+        crate::core::Access::Control,
         DOMAIN,
         "play_on",
         "Play on a speaker",
@@ -720,7 +721,8 @@ fn register_services(hub: &Arc<Hub>) {
         }),
         handler("play_on"),
     );
-    hub.register_service(
+    hub.register_service_access(
+        crate::core::Access::Control,
         DOMAIN,
         "get_queue",
         "Get queue",
@@ -728,7 +730,8 @@ fn register_services(hub: &Arc<Hub>) {
         json!({ "entity_id": player, "limit": { "description": "Upcoming items to return (1–50, default 10)", "example": 10 } }),
         handler("get_queue"),
     );
-    hub.register_service(
+    hub.register_service_access(
+        crate::core::Access::Control,
         DOMAIN,
         "skip",
         "Skip tracks",
@@ -741,8 +744,8 @@ fn register_services(hub: &Arc<Hub>) {
         "media_content_id": { "description": "spotify: URI or open.spotify.com link (track, album, playlist, episode, podcast, audiobook); empty = what is playing", "required": false },
         "item": { "description": "Without media_content_id: track (default), album (of the current track) or playlist (the one playing)", "example": "track" }
     });
-    hub.register_service(DOMAIN, "like", "Like / save", "Like the current track, or save an album / podcast / episode / audiobook to the library, or follow a playlist", lib.clone(), handler("like"));
-    hub.register_service(DOMAIN, "unlike", "Unlike / remove", "Remove a track, album, podcast, episode or audiobook from the library, or unfollow a playlist (default: the current track)", lib, handler("unlike"));
+    hub.register_service_access(crate::core::Access::Control,DOMAIN, "like", "Like / save", "Like the current track, or save an album / podcast / episode / audiobook to the library, or follow a playlist", lib.clone(), handler("like"));
+    hub.register_service_access(crate::core::Access::Control,DOMAIN, "unlike", "Unlike / remove", "Remove a track, album, podcast, episode or audiobook from the library, or unfollow a playlist (default: the current track)", lib, handler("unlike"));
 }
 
 struct Owner(Arc<Player>);

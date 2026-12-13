@@ -244,6 +244,31 @@ pub struct ServiceField {
     pub required: bool,
 }
 
+/// Who may call a service, declared where it is registered (deny by default:
+/// a registered service that declares nothing is admin-only).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Access {
+    /// Operates the entities it targets: anyone who may control them. Untargeted
+    /// calls need a whole-home scope (members by default).
+    Control,
+    /// Changes configuration (switching automations, reloads…): admins.
+    Configure,
+    /// Admins only. The default for every registered service.
+    #[default]
+    Admin,
+    /// Reaches outside the home's entity model (network requests, raw MQTT, shell,
+    /// device networks): admins; the assistant only with `ai.allow_sensitive`.
+    Sensitive,
+}
+
+impl Access {
+    /// Only owners / admins may call it.
+    pub fn needs_admin(self) -> bool {
+        self != Access::Control
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServiceDesc {
     pub domain: String,
@@ -254,6 +279,9 @@ pub struct ServiceDesc {
     pub description: String,
     #[serde(default)]
     pub fields: Map<String, Value>,
+    /// Who may call it (default: admins only).
+    #[serde(default)]
+    pub access: Access,
 }
 
 #[cfg(test)]

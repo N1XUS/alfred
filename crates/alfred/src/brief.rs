@@ -862,7 +862,8 @@ impl Brief {
         let w = Arc::downgrade(self);
         let me = move || w.upgrade().ok_or_else(|| anyhow!("brief gone"));
         let m = me.clone();
-        self.hub.register_service(
+        self.hub.register_service_access(
+            crate::core::Access::Control,
             "brief",
             "get",
             "Get daily brief",
@@ -889,7 +890,8 @@ impl Brief {
             }),
         );
         let m = me.clone();
-        self.hub.register_service(
+        self.hub.register_service_access(
+            crate::core::Access::Control,
             "brief",
             "seen",
             "Mark brief seen",

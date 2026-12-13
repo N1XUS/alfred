@@ -186,6 +186,7 @@ Errors: JSON-RPC error object `{ "code": -32000, "message": "..." }`.
 - `log` levels: `debug|info|warn|warning|error`.
 - `register_entity` without `state` keeps existing state. `set_state` merges attributes by default (`merge: false` replaces).
 - `remove_entity` fires `state_changed` with `new_state: null`.
+- `ServiceDesc.access` — who may call the service: `control` (anyone who may operate the entities it targets; untargeted calls need a whole-home scope), `configure`, `admin` or `sensitive` (admins; the assistant only with `ai.allow_sensitive`). **Omitted = `admin`** (deny by default). SDKs: `service(..., access="control")` / `{ access: 'control' }`.
 - `register_service` for an entity domain (light, switch, …) is not registered globally — calls route to the plugin via entity ownership (`call_service` request to plugin with only plugin-owned `entity_id`s).
 - `call_service` hub → plugin params: `{ domain, service, entity_ids: [...], data, context }` — targets already resolved to plugin-owned entity ids.
 - `call_service` plugin → hub: `target` uses Target shape (`entity_id`/`area_id`/`device_id`); top-level `entity_id` also accepted.

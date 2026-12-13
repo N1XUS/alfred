@@ -701,7 +701,7 @@ impl Engine {
         let me = self.me.clone();
         let sid = s.id.clone();
         self.hub.services.register(
-            crate::core::ServiceDesc { domain: "script".into(), service: s.id.clone(), name: s.alias.clone(), description: s.description.clone(), fields: s.fields.clone() },
+            crate::core::ServiceDesc { domain: "script".into(), service: s.id.clone(), name: s.alias.clone(), description: s.description.clone(), fields: s.fields.clone(), access: crate::core::Access::Control },
             Arc::new(move |_hub, call: ServiceCall| {
                 let me = me.clone();
                 let sid = sid.clone();

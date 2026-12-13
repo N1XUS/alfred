@@ -388,10 +388,20 @@ impl Hub {
 
     // ---------------- services ----------------
 
+    /// Register an admin-only service (deny by default). Services members may call
+    /// declare it with [`Hub::register_service_access`]. Well-known entity services
+    /// (`light.turn_on`, `weather.get_forecasts`…) act on their targets: `Control`.
     pub fn register_service(&self, domain: &str, service: &str, name: &str, description: &str, fields: Value, f: ServiceFn) {
+        let access = if super::services::entity_service_desc(domain, service).is_some() { Access::Control } else { Access::Admin };
+        self.register_service_access(access, domain, service, name, description, fields, f)
+    }
+
+    /// Register a service with its access level ([`Access`]).
+    #[allow(clippy::too_many_arguments)]
+    pub fn register_service_access(&self, access: Access, domain: &str, service: &str, name: &str, description: &str, fields: Value, f: ServiceFn) {
         let fields = fields.as_object().cloned().unwrap_or_default();
         self.services.register(
-            ServiceDesc { domain: domain.into(), service: service.into(), name: name.into(), description: description.into(), fields },
+            ServiceDesc { domain: domain.into(), service: service.into(), name: name.into(), description: description.into(), fields, access },
             f,
         );
         self.bus.fire(Event::new(EVENT_SERVICE_REGISTERED, json!({"domain": domain, "service": service}), Context::new()));

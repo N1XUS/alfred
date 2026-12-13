@@ -290,8 +290,16 @@ impl SetupCtx {
         self.entities.push(entity_id.to_owned());
     }
 
+    /// Register an admin-only service owned by this entry (deny by default; see
+    /// [`SetupCtx::add_service_access`]).
     pub fn add_service(&mut self, domain: &str, service: &str, name: &str, description: &str, fields: Value, f: crate::core::ServiceFn) {
-        self.hub.register_service(domain, service, name, description, fields, f);
+        self.add_service_access(crate::core::Access::Admin, domain, service, name, description, fields, f)
+    }
+
+    /// Register a service owned by this entry with its access level.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_service_access(&mut self, access: crate::core::Access, domain: &str, service: &str, name: &str, description: &str, fields: Value, f: crate::core::ServiceFn) {
+        self.hub.register_service_access(access, domain, service, name, description, fields, f);
         self.services.push((domain.into(), service.into()));
     }
 }

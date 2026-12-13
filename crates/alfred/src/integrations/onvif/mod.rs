@@ -216,7 +216,7 @@ fn ptz_fields() -> Value {
 
 fn register_ptz_service(hub: &Arc<Hub>) {
     let f: ServiceFn = Arc::new(|hub, call| handle_ptz(hub, call).boxed());
-    hub.register_service(DOMAIN, "ptz", "PTZ", "Pan / tilt / zoom an ONVIF camera, or move it to a preset", ptz_fields(), f);
+    hub.register_service_access(crate::core::Access::Control,DOMAIN, "ptz", "PTZ", "Pan / tilt / zoom an ONVIF camera, or move it to a preset", ptz_fields(), f);
 }
 
 // ---------------- discovery (integration scan + `onvif.scan` service) ----------------
