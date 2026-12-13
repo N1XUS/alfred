@@ -418,18 +418,18 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
 - `GET /api/system` → `{ "version","uptime_s","memory_rss_kb","cpu_count","arch","os","entities":n,"automations":n,"plugins":n,"db_size_bytes","config_dir" }` (`config_dir` admin only)
 - `POST /api/system/restart` (admin), `GET /api/system/logs?limit=200` → `[{ "time","level","target","message" }]` newest first.
 - `POST /api/import/homeassistant` (admin) `{ "automations"?: yaml, "scripts"?: yaml, "scenes"?: yaml, "blueprints"?: { "automation/<path>.yaml": yaml }, "config_dir"?: "/path/to/ha/config", "dry_run": bool }` → `{ "blueprints"|"automations"|"scripts"|"scenes": { "imported": [id], "skipped": [{id,alias,reason}], "errors": [{index,alias,error}] }, "warnings": [string] }`. Accepts HA automations.yaml (old `platform`/`service` and new `trigger`/`action` keys), scripts.yaml, scenes.yaml. Numeric HA ids → id from alias. Blueprint files imported first (existing paths skipped), then `use_blueprint` automations/scripts validated against them. `config_dir` reads automations.yaml, scripts.yaml, scenes.yaml and `blueprints/{automation,script}/**` from the hub's disk. `!secret`/`!include` → literal + warning. Existing ids skipped.
-- `GET /api/backup` → fresh unencrypted `.tar.gz` of config dir (streamed, not stored).
+- `GET /api/backup` (owner) → fresh unencrypted `.tar.gz` of config dir (streamed, not stored).
 
-### Backups (admin)
+### Backups (admin; settings, download, upload, restore: owner only)
 
 - `GET /api/backups` → `{ config, status, backups: [{ name, size_bytes, encrypted, created }] }` (newest first)
   - `config`: `{ enabled, every: "daily"|"weekly", at: "HH:MM" (hub local), weekday: 0=Mon…6=Sun, keep, encrypted: bool, copy_to?, webdav?: { url, username, has_password }, next }` — passwords never returned
   - `status`: `{ last_attempt, last_ok, last_name, last_size, last_error, warnings: [copy/upload problems], failures, retry_at }`
-- `PUT /api/backups/config` partial patch → overview. `password` / `webdav.password`: string sets, `null` clears, omitted keeps. Encryption password ≥ 8 chars; `copy_to` absolute; `keep` 1–100.
+- `PUT /api/backups/config` (owner) partial patch → overview. `password` / `webdav.password`: string sets, `null` clears, omitted keeps. Encryption password ≥ 8 chars; `copy_to` absolute; `keep` 1–100.
 - `POST /api/backups` → make one now → overview (500 + notification on failure)
-- `GET /api/backups/{name}` → download (streamed); `DELETE /api/backups/{name}`; names `alfred-backup-<stamp>.tar.gz[.enc]` only
-- `POST /api/backups/upload` raw body (`.tar.gz` / `.tar.gz.enc`, ≤ 1 GiB) → overview + `uploaded` name
-- `POST /api/backups/{name}/restore` `{ password? }` → decrypts + checks now (422 on wrong password / not a backup), stages `.restore-pending.tar.gz`, restarts; the hub restores it before opening the DB; old DB kept as `alfred.redb.pre-restore`
+- `GET /api/backups/{name}` (owner) → download (streamed); `DELETE /api/backups/{name}`; names `alfred-backup-<stamp>.tar.gz[.enc]` only
+- `POST /api/backups/upload` (owner) raw body (`.tar.gz` / `.tar.gz.enc`, ≤ 1 GiB) → overview + `uploaded` name
+- `POST /api/backups/{name}/restore` (owner) `{ password? }` → decrypts + checks now (422 on wrong password / not a backup), stages `.restore-pending.tar.gz`, restarts; the hub restores it before opening the DB; old DB kept as `alfred.redb.pre-restore`
 - Behaviour:
   - Scheduler checks every minute (hub timezone); a slot missed while the hub was off runs at start; failed scheduled backup retries hourly, max 3; notification "Backup failed" / "Backup not copied"
   - Retention: newest `keep` in `.backups/`, in `copy_to`, and on WebDAV (uploads tracked, older ones DELETEd)
