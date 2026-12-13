@@ -33,7 +33,7 @@ Tier 1 — switching blockers
 - ✅ P3 Weather: built-in met.no default (`met`, auto-set up, coords rounded to ~1 km, Expires/If-Modified-Since), `weather.get_forecasts` daily/hourly
 - ☑ P4 Router presence (2026-12-09): UniFi (account or API key), FRITZ!Box (TR-064, SSDP discovery), OpenWrt (ubus) on a shared core with Xiaomi; docs/presence.md. Open: BLE presence
 - ☐ Integration breadth strategy: HA-integration bridge (run HA Python integrations as plugin) vs SDK push; plugin store with community index
-- ☐ Native radios: ZHA-style coordinator (EZSP/ZNP), Thread border router
+- ✗ Native radios (ZHA-style coordinator, Thread border router): dropped 2026-12-11 — Zigbee stays via external Zigbee2MQTT; Matter controller deferred (#16 closed)
 
 Tier 2 — daily polish
 - ◐ Automations: ✅ zone, tag, calendar, conversation triggers (sentence templates with optional / alternatives / slots; a matched sentence runs the automation instead of the AI, reply via `set_conversation_response`, never sent to the cloud); ✅ device triggers/conditions/actions (2026-12-09: pick a device → plain-language steps; `automation/device.rs`, `device_automations` tool)
