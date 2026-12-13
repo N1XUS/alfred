@@ -16,6 +16,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - `why`: other users' names only for admins
 - `get_state`: camera / image `access_token` and tokenized `entity_picture` removed
 - OAuth consent / refresh: members and above (not restricted / guest)
+- OAuth DCR (`/oauth/register`, unauthenticated by spec): clients with a live grant never evicted; never-approved ones kept 1 h (consent in progress), then evicted oldest first only when the 200-client table is full; ≤20 fresh pending per IP; full of approved / fresh → 429 `temporarily_unavailable` (#50)
 
 ## Accounts
 - Password change: current password required, throttled (`stepup|user`), audited; guests and guest-link sessions refused
@@ -74,5 +75,5 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 
 ## Open items (GitHub, label `bug`)
 - P1: #44 scripts / scenes / automations vs sensitive grants + step-up · #45 template memory DoS
-- P2: #46 webhooks · #47 plugin JSON-RPC scope · #48 HomeKit default exposure · #49 SSRF in admin-configured fetchers (also tunnel self-test, geocoding URL) · #50 OAuth client eviction · #51 admin → owner via unsigned update upload (also tunnel `binary_path`) · #52 in-memory uploads · #53 members' critical pushes to every phone · #54 `CF-Connecting-IP` from any loopback peer
+- P2: #46 webhooks · #47 plugin JSON-RPC scope · #48 HomeKit default exposure · #49 SSRF in admin-configured fetchers (also tunnel self-test, geocoding URL) · #51 admin → owner via unsigned update upload (also tunnel `binary_path`) · #52 in-memory uploads · #53 members' critical pushes to every phone · #54 `CF-Connecting-IP` from any loopback peer
 - #6: move the legacy tables in `auth/perm.rs` into registrations
