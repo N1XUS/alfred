@@ -514,3 +514,33 @@ async fn read_services_show_their_card_instead_of_changed_chips() {
     let h = hints::read_hint(&t.hub, &grant(Level::Admin), "get_diagnostics", &json!({ "kind": "hub" }), &json!({})).unwrap();
     assert_eq!(h, json!({ "kind": "diagnostics", "scope": "hub", "id": null }));
 }
+
+/// Entities named in a script's variables are targets: an allowlisted token cannot
+/// aim a helper script at a lock outside its allowlist (run_script or call_service).
+#[tokio::test]
+async fn script_variables_count_as_targets_for_allowlists() {
+    let (t, _d) = toolbox();
+    t.hub.states.set("lock.front", "locked", Default::default(), false, Context::new());
+    t.hub.states.set("light.hall", "off", Default::default(), false, Context::new());
+    t.engine.save_script(serde_json::from_value(json!({ "id": "door_helper", "alias": "Door helper", "fields": { "target": {} }, "sequence": [] })).unwrap()).unwrap();
+    let mut g = grant(Level::Control);
+    g.entities = vec!["script.door_helper".into(), "light.*".into()];
+    for (tool, args) in [
+        ("run_script", json!({ "id": "door_helper", "variables": { "target": "lock.front" } })),
+        ("call_service", json!({ "domain": "script", "service": "door_helper", "data": { "target": "lock.front" } })),
+    ] {
+        let out = t.call(&g, tool, args, CallOpts::default()).await;
+        assert!(matches!(&out, Outcome::Failed(_, m) if m.contains("allowlist")), "{tool}: {out:?}");
+    }
+    let out = t.call(&g, "run_script", json!({ "id": "door_helper", "variables": { "target": "light.hall" } }), CallOpts::default()).await;
+    assert!(matches!(out, Outcome::Done(_)), "{out:?}");
+}
+
+#[tokio::test]
+async fn get_state_never_hands_camera_tokens_to_the_model() {
+    let (t, _d) = toolbox();
+    set_state(&t, "camera.door", "idle", json!({ "access_token": "abc123", "entity_picture": "/api/camera_proxy/camera.door?token=abc123", "friendly_name": "Door" }));
+    let v = done_call(&t, &grant(Level::Admin), "get_state", json!({ "entity_id": "camera.door" })).await;
+    assert!(!v.to_string().contains("abc123"), "{v}");
+    assert_eq!(v["attributes"]["friendly_name"], "Door");
+}

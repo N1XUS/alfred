@@ -724,8 +724,8 @@ pub fn visibility(hub: &Hub, p: &Principal) -> Value {
     })
 }
 
-/// Strings anywhere in `v` that are known entity ids.
-fn entity_values(hub: &Hub, v: &Value, out: &mut Vec<String>) {
+/// Strings anywhere in `v` that are known entity ids (script fields naming targets).
+pub fn entity_values(hub: &Hub, v: &Value, out: &mut Vec<String>) {
     match v {
         Value::String(s) => {
             for part in s.split(',').map(str::trim) {

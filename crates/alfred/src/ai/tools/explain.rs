@@ -156,7 +156,16 @@ async fn why(t: &Arc<Toolbox>, grant: &Grant, args: &Value) -> Result<Value> {
     let n = args.get("changes").and_then(Value::as_u64).unwrap_or(3).clamp(1, 10) as usize;
     let st = t.hub.states.get(&id).ok_or_else(|| anyhow!("entity not found"))?;
     let auth = t.ext().ok().map(|e| e.auth.clone());
-    let user_name = |uid: &Option<String>| uid.as_ref().and_then(|u| auth.as_ref().and_then(|a| a.user(u)).map(|u| u.name));
+    // Who acted: admins see everyone, others only themselves (as in the logbook).
+    let sees_all = grant.who.as_ref().is_none_or(|p| p.is_admin());
+    let me = grant.who.as_ref().and_then(|p| p.user_id.clone());
+    let user_name = |uid: &Option<String>| {
+        let u = uid.as_ref()?;
+        if !sees_all && me.as_ref() != Some(u) {
+            return Some("another household member".to_owned());
+        }
+        auth.as_ref().and_then(|a| a.user(u)).map(|u| u.name)
+    };
     let explain_ctx = |ctx: &crate::core::Context| {
         let chain = t.contexts.chain(&ctx.id);
         let parent_chain = if chain.is_empty() { ctx.parent_id.as_deref().map(|p| t.contexts.chain(p)).unwrap_or_default() } else { vec![] };

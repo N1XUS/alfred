@@ -74,6 +74,13 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> R
             check_visible(t, grant, &id)?;
             let st = hub.states.get(&id).ok_or_else(|| anyhow!("entity not found"))?;
             let mut v = serde_json::to_value(&st)?;
+            // Camera / image access tokens are credentials: never sent to a model provider.
+            if let Some(a) = v.get_mut("attributes").and_then(Value::as_object_mut) {
+                a.remove("access_token");
+                if a.get("entity_picture").and_then(Value::as_str).is_some_and(|p| p.contains("token=")) {
+                    a.remove("entity_picture");
+                }
+            }
             v["area"] = json!(hub.registry.entity_area(&id));
             v["labels"] = json!(super::labels::entity_labels(hub, &id));
             v["device_id"] = json!(hub.registry.entity(&id).and_then(|e| e.device_id));

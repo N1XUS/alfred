@@ -676,7 +676,12 @@ impl Toolbox {
                 // What the call acts on: explicit ids as listed, area / device targets only
                 // in the service's domain (unless it is cross-domain), as in the app.
                 let (target, data) = state::call_target(args);
-                let resolved = crate::auth::perm::call_targets(&self.hub, &domain, &service, &target);
+                let mut resolved = crate::auth::perm::call_targets(&self.hub, &domain, &service, &target);
+                // A script's fields may name entities it acts on: they count as targets
+                // for the allowlist too (the user's scope is checked by check_call).
+                if domain == "script" {
+                    crate::auth::perm::entity_values(&self.hub, &Value::Object(data.clone()), &mut resolved);
+                }
                 for e in &resolved {
                     if !grant.allows(&self.hub, e) {
                         anyhow::bail!("{e} is outside this token's allowlist");
@@ -718,6 +723,16 @@ impl Toolbox {
                 }
                 if !grant.may_control(&self.hub, &eid, "turn_on") {
                     anyhow::bail!("not allowed to run {eid}");
+                }
+                // Entities named in the variables are targets too (as for REST run_script).
+                let vars = args.get("variables").and_then(Value::as_object).cloned().unwrap_or_default();
+                let mut named = vec![];
+                crate::auth::perm::entity_values(&self.hub, &Value::Object(vars.clone()), &mut named);
+                if let Some(e) = named.iter().find(|e| !grant.allows(&self.hub, e)) {
+                    anyhow::bail!("{e} is outside this token's allowlist");
+                }
+                if let Some(p) = &grant.who {
+                    p.check_call(&self.hub, "script", "turn_on", &crate::core::Target::entities([eid.clone()]), &vars)?;
                 }
                 let sid = eid.trim_start_matches("script.");
                 let seq = self.engine.scripts().into_iter().find(|x| x.id == sid).and_then(|x| self.engine.resolve_script(&x).ok()).map(|x| x.sequence).unwrap_or_default();
