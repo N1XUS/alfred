@@ -1038,5 +1038,6 @@
   "mobile.push.fallback_title": "Alfred",
   "mobile.push.fallback_body": "Нове сповіщення",
   "mobile.push.test": "Тестове сповіщення: ваш телефон отримує сповіщення від Alfred.",
-  "integrations.person.field.user_id": "Обліковий запис користувача (застосунок на телефоні, приватність місцезнаходження)"
+  "integrations.person.field.user_id": "Обліковий запис користувача (застосунок на телефоні, приватність місцезнаходження)",
+  "mobile.pair.not_manageable": "Лише власник може додати телефон для власника або адміністратора."
 }

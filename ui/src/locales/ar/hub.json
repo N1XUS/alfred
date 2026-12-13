@@ -1038,5 +1038,6 @@
   "mobile.push.fallback_title": "Alfred",
   "mobile.push.fallback_body": "إشعار جديد",
   "mobile.push.test": "إشعار تجريبي: يتلقى هاتفك الإشعارات من Alfred.",
-  "integrations.person.field.user_id": "حساب المستخدم (تطبيق الهاتف، خصوصية الموقع)"
+  "integrations.person.field.user_id": "حساب المستخدم (تطبيق الهاتف، خصوصية الموقع)",
+  "mobile.pair.not_manageable": "يمكن للمالك فقط إضافة هاتف للمالك أو لمسؤول."
 }

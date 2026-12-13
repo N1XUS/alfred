@@ -197,7 +197,7 @@ impl NewUser {
 
 /// May `actor` manage `target` at all? Owner: everyone; admin: members and below,
 /// plus their own name / password.
-fn may_manage(actor: &User, target: &User) -> bool {
+pub(crate) fn may_manage(actor: &User, target: &User) -> bool {
     actor.role == Role::Owner || (actor.role == Role::Admin && (target.role <= Role::Member || actor.id == target.id))
 }
 
@@ -1156,6 +1156,16 @@ impl Auth {
         let mut v: Vec<TokenInfo> = self.tokens_raw().into_iter().map(|(_, t)| t).filter(|t| t.user_id == user_id && !matches!(t.kind, TokenKind::OauthRefresh | TokenKind::Mobile)).collect();
         v.sort_by_key(|t| std::cmp::Reverse(t.created_at));
         v
+    }
+
+    /// The live token with this id and its (unexpired) user; `None` once revoked or expired.
+    pub fn token_user(&self, token_id: &str) -> Option<(User, TokenInfo)> {
+        let t = self.tokens_raw().into_iter().map(|(_, t)| t).find(|t| t.id == token_id)?;
+        if t.expires_at.is_some_and(|e| e < Utc::now()) {
+            return None;
+        }
+        let u = self.user(&t.user_id).filter(|u| !u.expired())?;
+        Some((u, t))
     }
 
     pub fn revoke(&self, user_id: &str, token_id: &str) -> Result<bool> {

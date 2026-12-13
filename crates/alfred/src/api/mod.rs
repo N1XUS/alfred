@@ -502,6 +502,10 @@ impl FromRequestParts<AppState> for CurrentUser {
                 return Err(ApiError(StatusCode::FORBIDDEN, "not available with this guest link".into()));
             }
         }
+        // A phone's token is revoked with the phone: it must not mint credentials that outlive it.
+        if info.kind == crate::auth::TokenKind::Mobile && mints_credential(parts.uri.path()) {
+            return Err(ApiError(StatusCode::FORBIDDEN, "not available with a phone token; use the web app".into()));
+        }
         Ok(CurrentUser(u))
     }
 }
@@ -542,11 +546,17 @@ async fn audit_refusal(parts: &mut Parts, state: &AppState, u: &User, reason: &s
 /// the assistant (chat, voice) unless the link allows chat. Everything else is
 /// already limited by the guest's role and scope.
 pub fn link_allows_path(l: &crate::auth::LinkSession, path: &str) -> bool {
-    const ACCOUNT: &[&str] = &["/api/auth/password", "/api/auth/mfa", "/api/auth/tokens", "/api/auth/revoke_all", "/api/oauth/", "/api/mcp/tokens"];
-    if ACCOUNT.iter().any(|p| path.starts_with(p)) {
+    if mints_credential(path) {
         return false;
     }
     l.chat || !(path.starts_with("/api/ai/") || path.starts_with("/api/services/ai/") || path.starts_with("/api/voice/"))
+}
+
+/// Account changes that create or reset credentials (password, two-factor, tokens, OAuth
+/// consent, MCP tokens, phone pairing). Refused for guest-link sessions and phone tokens.
+pub fn mints_credential(path: &str) -> bool {
+    const ACCOUNT: &[&str] = &["/api/auth/password", "/api/auth/mfa", "/api/auth/tokens", "/api/auth/revoke_all", "/api/oauth/", "/api/mcp/tokens", "/api/mobile/pair"];
+    ACCOUNT.iter().any(|p| path.starts_with(p))
 }
 
 /// Request came through the remote-access relay (the hub-side tunnel stamps every

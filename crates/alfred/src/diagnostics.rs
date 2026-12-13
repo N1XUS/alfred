@@ -172,7 +172,11 @@ fn entry_summary(st: &crate::integrations::EntryStatus, kind: &str) -> Value {
 /// One entity: registry entry + current state + attributes.
 fn entity_detail(hub: &Hub, id: &str) -> Value {
     let reg = hub.registry.entity(id);
-    let st = hub.states.get(id);
+    let mut st = hub.states.get(id);
+    // A person's whereabouts are not needed in a bug report (bundles get shared).
+    if let Some(s) = st.as_mut().filter(|_| hub.location_privacy.rule(id).is_some()) {
+        crate::core::privacy::strip(&mut s.attributes);
+    }
     json!({
         "entity_id": id,
         "platform": reg.as_ref().map(|r| r.platform.clone()),

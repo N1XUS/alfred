@@ -40,7 +40,8 @@ async fn token_is_write_only_and_admin_only() {
     for tok in [&t.admin, &t.user] {
         let (st, v) = call(&t, "GET", "/api/remote/cloudflare", Some(tok), None, None).await;
         assert_eq!(st, StatusCode::OK);
-        assert_eq!(v["token_set"], true);
+        // Members get the summary (no token flag, paths, versions or logs).
+        assert_eq!(v.get("token_set").is_some(), tok == &t.admin, "{v}");
         assert_eq!(v["status"], "not_installed");
         assert!(!v.to_string().contains(TOKEN));
         assert_eq!(v.get("logs").is_some(), tok == &t.admin, "logs for admins only");

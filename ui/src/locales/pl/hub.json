@@ -1038,5 +1038,6 @@
   "mobile.push.fallback_title": "Alfred",
   "mobile.push.fallback_body": "Nowe powiadomienie",
   "mobile.push.test": "Powiadomienie testowe: twój telefon odbiera powiadomienia z Alfreda.",
-  "integrations.person.field.user_id": "Konto użytkownika (aplikacja na telefonie, prywatność lokalizacji)"
+  "integrations.person.field.user_id": "Konto użytkownika (aplikacja na telefonie, prywatność lokalizacji)",
+  "mobile.pair.not_manageable": "Tylko właściciel może dodać telefon dla właściciela lub administratora."
 }

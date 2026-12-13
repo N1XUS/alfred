@@ -365,6 +365,7 @@ async fn registration_update_and_action_event() {
     let (st, _) = hook(&t, &mut ph, "update_registration", json!({ "push_token": "bad token!" })).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
 
+    push_actions(&t, &ph, json!([{ "id": "LOCK", "title": "Lock" }])).await;
     let mut rx = t.state.hub.bus.subscribe();
     let (_, v) = hook(&t, &mut ph, "notification_action", json!({ "action": "LOCK", "tag": "front_door", "data": { "entity_id": "lock.front" } })).await;
     assert_eq!(v["result"], "fired");
@@ -385,7 +386,7 @@ async fn registration_update_and_action_event() {
 #[tokio::test]
 async fn action_event_triggers_an_automation() {
     let t = mobile_setup();
-    let mut ph = add_phone(&t, &t.user, "Bob's iPhone", None).await;
+    let mut ph = add_phone(&t, &t.user, "Bob's iPhone", Some("aa11")).await;
     let hub = t.state.hub.clone();
     hub.set_state("input_boolean.locked", "off", Default::default(), crate::core::Context::new());
     t.state.engine.start().await.unwrap();
@@ -405,6 +406,8 @@ async fn action_event_triggers_an_automation() {
     }));
     let (st, v) = call(&t, "POST", "/api/automations", Some(&t.admin), Some(auto), None).await;
     assert!(st.is_success(), "{v}");
+    push_actions(&t, &ph, json!([{ "id": "OTHER", "title": "Other" }])).await;
+    push_actions(&t, &ph, json!([{ "id": "LOCK", "title": "Lock" }])).await;
     hook(&t, &mut ph, "notification_action", json!({ "action": "OTHER" })).await;
     hook(&t, &mut ph, "notification_action", json!({ "action": "LOCK", "tag": "door" })).await;
     assert!(wait_for(|| *calls.lock() == 1).await, "the LOCK action ran the automation once");
@@ -563,4 +566,167 @@ async fn retention_purge_drops_old_tracker_points_and_strips_persons() {
     assert_eq!(p.len(), 2, "person history kept (home / away) …");
     assert!(p[0].attributes.get("latitude").is_none() && p[0].attributes["source"] == "x", "… without old coordinates");
     assert!(p[1].attributes.get("latitude").is_some());
+}
+
+// ------------------------------------------------------------------ security review 2026-12-13
+
+fn owner(t: &T) -> (crate::auth::User, String) {
+    let auth = &t.state.auth;
+    let mut o = auth.create_user("olga", "password123", "Olga", true).unwrap();
+    o.role = crate::auth::Role::Owner;
+    auth.save_user(&o).unwrap();
+    let tok = auth.issue(&o.id, "t", TokenKind::Session).unwrap();
+    (o, tok)
+}
+
+/// A phone token acts as its user: an admin must not mint one for the owner (or manage the owner's phones).
+#[tokio::test]
+async fn admins_cannot_pair_or_manage_the_owners_phones() {
+    let t = mobile_setup();
+    let (o, otok) = owner(&t);
+    let (st, v) = pair_code(&t, &t.admin, Some(&o.id)).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{v}");
+    assert_eq!(v["i18n"]["message"], "mobile.pair.not_manageable");
+    let ph = add_phone(&t, &otok, "Olga's iPhone", None).await;
+    let (_, l) = call(&t, "GET", "/api/mobile/devices", Some(&t.admin), None, None).await;
+    assert!(!l.to_string().contains(&ph.device_id), "admin does not list the owner's phone: {l}");
+    for (m, uri, body) in [("DELETE", format!("/api/mobile/devices/{}", ph.device_id), None), ("PATCH", format!("/api/mobile/devices/{}", ph.device_id), Some(json!({ "name": "x" })))] {
+        let (st, _) = call(&t, m, &uri, Some(&t.admin), body, None).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "{m}");
+    }
+    assert!(Mobile::of(&t.state.hub).device(&ph.device_id).is_some());
+    // The owner manages everyone's phones; admins still pair members' phones.
+    let bobs = add_phone(&t, &t.user, "Bob's iPhone", None).await;
+    let (_, l) = call(&t, "GET", "/api/mobile/devices", Some(&otok), None, None).await;
+    assert_eq!(l.as_array().unwrap().len(), 2);
+    let (st, _) = call(&t, "DELETE", &format!("/api/mobile/devices/{}", bobs.device_id), Some(&t.admin), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+}
+
+/// One member cannot use up the hub-wide cap of open pair codes.
+#[tokio::test]
+async fn open_pair_codes_are_capped_per_user() {
+    let t = mobile_setup();
+    for _ in 0..5 {
+        assert_eq!(pair_code(&t, &t.user, None).await.0, StatusCode::OK);
+    }
+    assert_eq!(pair_code(&t, &t.user, None).await.0, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(pair_code(&t, &t.admin, None).await.0, StatusCode::OK, "others still pair");
+}
+
+/// "Sign out everywhere", a deleted account: the phone's token is gone, so is its webhook.
+#[tokio::test]
+async fn webhook_dies_with_the_phone_token() {
+    let t = mobile_setup();
+    let mut ph = add_phone(&t, &t.user, "Bob's iPhone", None).await;
+    let (st, _) = hook(&t, &mut ph, "get_zones", json!({})).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _) = call(&t, "POST", "/api/auth/revoke_all", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _) = call(&t, "GET", "/api/states", Some(&ph.token), None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, v) = hook(&t, &mut ph, "notification_action", json!({ "action": "UNLOCK" })).await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "{v}");
+    let (st, _) = hook(&t, &mut ph, "update_location", fix(HOME.0, HOME.1, 10.0, Utc::now())).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}
+
+/// Phone tokens and guest-link sessions cannot mint credentials that outlive them.
+#[tokio::test]
+async fn phone_tokens_and_guest_links_cannot_mint_credentials() {
+    let t = mobile_setup();
+    let ph = add_phone(&t, &t.user, "Bob's iPhone", None).await;
+    let (st, _) = call(&t, "POST", "/api/auth/tokens", Some(&ph.token), Some(json!({ "name": "keep" })), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "a stolen phone must not mint a token that survives revoking it");
+    let (st, _) = pair_code(&t, &ph.token, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = call(&t, "POST", "/api/auth/revoke_all", Some(&ph.token), None, None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    // The normal API still works.
+    let (st, _) = call(&t, "GET", "/api/states", Some(&ph.token), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+
+    let exp = (Utc::now() + chrono::Duration::days(2)).to_rfc3339();
+    let (st, r) = call(&t, "POST", "/api/guest_links", Some(&t.admin), Some(json!({ "name": "Sitter", "expires_at": exp })), None).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    let (st, r) = call(&t, "POST", "/api/guest/redeem", None, Some(json!({ "code": r["code"] })), Some("192.168.1.30:5000")).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    let (st, _) = pair_code(&t, r["token"].as_str().unwrap(), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "a guest link must not turn into a phone that outlives it");
+}
+
+/// Configure the fake APNs and push `actions` to `ph` through its notify service.
+async fn push_actions(t: &T, ph: &Phone, actions: Value) {
+    let m = Mobile::of(&t.state.hub);
+    let (base, _seen) = fake_apns().await;
+    m.set_apns_base_for_tests(Some(base));
+    let (pem, _) = crate::mobile::tests::test_p8();
+    let (st, v) = call(t, "PUT", "/api/mobile/settings", Some(&t.admin), Some(json!({ "apns": { "key_id": "K1", "team_id": "T1", "bundle_id": "app.alfred.ios", "environment": "sandbox", "key_p8": pem } })), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let svc = format!("mobile_{}", m.device(&ph.device_id).unwrap().slug);
+    let data = json!({ "message": "Front door open", "data": { "actions": actions, "tag": "door" } }).as_object().cloned().unwrap();
+    t.state.hub.call_service("notify", &svc, Default::default(), data, crate::core::Context::new()).await.unwrap();
+}
+
+/// Members cannot fire arbitrary events; a phone may only answer actions of notifications it got.
+#[tokio::test]
+async fn notification_actions_must_answer_a_sent_notification() {
+    let t = mobile_setup();
+    let mut ph = add_phone(&t, &t.user, "Bob's iPhone", Some("aa11bb22")).await;
+    let (st, v) = hook(&t, &mut ph, "notification_action", json!({ "action": "UNLOCK" })).await;
+    assert_eq!((st, v["error"].as_str()), (StatusCode::BAD_REQUEST, Some("unknown_action")), "{v}");
+    push_actions(&t, &ph, json!([{ "id": "LOCK", "title": "Lock" }, { "id": "IGNORE", "title": "Ignore" }])).await;
+    let (st, v) = hook(&t, &mut ph, "notification_action", json!({ "action": "UNLOCK" })).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "not offered: {v}");
+    let (st, v) = hook(&t, &mut ph, "notification_action", json!({ "action": "LOCK", "tag": "door" })).await;
+    assert_eq!((st, v["result"].as_str()), (StatusCode::OK, Some("fired")), "{v}");
+    let (st, _) = hook(&t, &mut ph, "notification_action", json!({ "action": "IGNORE" })).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "one answer per notification");
+    // Another phone cannot answer Bob's notification.
+    let mut other = add_phone(&t, &t.admin, "Admin phone", Some("cc33")).await;
+    let (st, _) = hook(&t, &mut other, "notification_action", json!({ "action": "LOCK" })).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}
+
+/// Templates are a read path too: coordinates of someone who chose "only me" stay hidden.
+#[tokio::test]
+async fn templates_respect_location_privacy() {
+    let t = mobile_setup();
+    let mut ph = add_phone(&t, &t.user, "Bob's iPhone", None).await;
+    let hub = t.state.hub.clone();
+    hook(&t, &mut ph, "update_location", fix(HOME.0 + 0.05, HOME.1, 20.0, Utc::now())).await;
+    assert!(wait_for(|| hub.states.get("person.bob").is_some_and(|p| p.attributes.contains_key("latitude"))).await);
+    let tpl = format!(
+        "{{{{ state_attr('person.bob', 'latitude') }}}}|{{{{ states.person.bob.attributes.latitude }}}}|{{{{ expand('{0}') | map(attribute='attributes') | map(attribute='longitude') | list }}}}|{{{{ states.device_tracker | map(attribute='attributes') | map(attribute='gps_accuracy') | select('defined') | list }}}}|{{{{ is_state_attr('{0}', 'gps_accuracy', 20.0) }}}}",
+        ph.tracker
+    );
+    let render = || {
+        let (t, tpl) = (&t, tpl.clone());
+        async move {
+            let (st, v) = call(t, "POST", "/api/template", Some(&t.admin), Some(json!({ "template": tpl })), None).await;
+            assert_eq!(st, StatusCode::OK, "{v}");
+            v["result"].as_str().unwrap().to_owned()
+        }
+    };
+    let out = render().await;
+    assert!(out.contains("52.4") && out.contains("4.89") && out.contains("20.0") && out.ends_with("True"), "default (everyone): {out}");
+    let (st, _) = call(&t, "PUT", "/api/mobile/privacy", Some(&t.user), Some(json!({ "visibility": "only_me" })), None).await;
+    assert_eq!(st, StatusCode::OK);
+    let out = render().await;
+    assert!(!out.contains("52.4") && !out.contains("4.89") && !out.contains("20.0") && out.ends_with("False"), "only me: {out}");
+    // Automations (the hub itself) still see everything.
+    let all = crate::template::render(&hub, &format!("{{{{ state_attr('{}', 'latitude') }}}}", ph.tracker), &Default::default()).unwrap();
+    assert!(all.starts_with("52.4"), "{all}");
+}
+
+#[tokio::test]
+async fn cloudflare_status_for_non_admins_is_a_summary() {
+    let t = mobile_setup();
+    let (_, v) = call(&t, "GET", "/api/remote/cloudflare", Some(&t.user), None, None).await;
+    for k in ["binary", "binary_path", "arch", "version", "restarts", "logs"] {
+        assert!(v.get(k).is_none(), "{k}: {v}");
+    }
+    assert!(v.get("status").is_some());
+    let (_, v) = call(&t, "GET", "/api/remote/cloudflare", Some(&t.admin), None, None).await;
+    assert!(v.get("arch").is_some() && v.get("logs").is_some());
 }

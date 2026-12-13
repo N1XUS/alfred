@@ -86,6 +86,11 @@ async fn device_and_hub_bundles_are_redacted() {
     assert_eq!(e["attributes"]["access_token"], REDACTED);
     assert_eq!(e["attributes"]["latitude"], 48.9);
     assert!(e["history_24h"].is_object(), "{e}");
+    // Someone's whereabouts (a phone tracker / person with a privacy rule) leave no coordinates at all.
+    hub.location_privacy.set_rules([(eid.clone(), crate::core::privacy::Rule { owner: "u1".into(), visibility: crate::core::privacy::Visibility::OnlyMe })].into_iter().collect());
+    let v = device(&hub, &engine, &im, "dev1").expect("device bundle");
+    assert!(v["entities"][0]["attributes"].get("latitude").is_none(), "{v}");
+    hub.location_privacy.set_rules(Default::default());
     let s = v.to_string();
     assert!(!s.contains("hunter22") && !s.contains("tok123456"), "{s}");
     assert!(device(&hub, &engine, &im, "nope").is_none());

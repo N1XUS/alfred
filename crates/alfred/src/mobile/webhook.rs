@@ -31,19 +31,41 @@ fn err(status: u16, code: &str, message: &str) -> Reply {
     Reply { status, body: json!({ "error": code, "message": message }) }
 }
 
-/// Process one webhook request. `client` is the caller's IP (rate limit of unknown ids).
-pub async fn handle(m: &Arc<Mobile>, webhook_id: &str, body: &[u8], client: &str) -> Reply {
-    if !m.webhook_limit.allow(webhook_id) {
-        return err(429, "rate_limited", "too many requests");
+/// A tap on an action this phone was not offered (or already answered).
+#[derive(Debug)]
+struct UnknownAction;
+
+impl std::fmt::Display for UnknownAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("no recent notification on this phone offered that action")
     }
-    let _g = m.lock.lock().await;
-    let Some(mut d) = m.by_webhook(webhook_id).filter(|_| webhook_id.len() >= 32) else {
-        // Unknown ids cost the caller's IP budget too (guessing).
+}
+
+impl std::error::Error for UnknownAction {}
+
+/// Process one webhook request. `client` is the caller's IP (rate limit of unknown ids);
+/// `remote`: the request came through the relay / Cloudflare (home-only accounts refused).
+pub async fn handle(m: &Arc<Mobile>, webhook_id: &str, body: &[u8], client: &str, remote: bool) -> Reply {
+    let unknown = || {
+        // Unknown ids cost the caller's IP budget (guessing); they never touch the phone lock.
         if !m.unknown_limit.allow(client) {
             return err(429, "rate_limited", "too many requests");
         }
-        return err(404, "not_found", "unknown webhook");
+        err(404, "not_found", "unknown webhook")
     };
+    let Some(found) = m.by_webhook(webhook_id).filter(|_| webhook_id.len() >= 32) else { return unknown() };
+    // The phone's token is its life: revoked ("sign out everywhere", password reset, account
+    // deleted or expired) → the webhook is dead too.
+    let Some((user, _)) = m.auth().ok().and_then(|a| a.token_user(&found.token_id)).filter(|(u, _)| u.id == found.user_id) else { return unknown() };
+    if remote && user.local_only {
+        return err(403, "local_only", "this account only works at home");
+    }
+    if !m.webhook_limit.allow(&found.id) {
+        return err(429, "rate_limited", "too many requests");
+    }
+    let _g = m.lock.lock().await;
+    // Fresh copy under the lock (counter); gone if revoked meanwhile.
+    let Some(mut d) = m.device(&found.id) else { return unknown() };
     let Ok(env) = serde_json::from_slice::<Value>(body) else { return err(400, "invalid", "body must be JSON") };
     let ty = env.get("type").and_then(Value::as_str).unwrap_or("").to_owned();
     if ty.is_empty() || ty.len() > 64 {
@@ -75,7 +97,7 @@ pub async fn handle(m: &Arc<Mobile>, webhook_id: &str, body: &[u8], client: &str
         "update_sensors" => update_sensors(m, &mut d, &payload),
         "get_zones" => Ok(get_zones(m, &d)),
         "register_push" | "update_registration" => update_registration(m, &mut d, &payload),
-        "notification_action" => notification_action(m, &d, &payload),
+        "notification_action" => notification_action(m, &mut d, &payload, now),
         _ => {
             let _ = m.save_lazy(&d);
             return err(400, "unknown_type", "unknown webhook type");
@@ -87,6 +109,7 @@ pub async fn handle(m: &Arc<Mobile>, webhook_id: &str, body: &[u8], client: &str
             let enc = crypto::seal_b64(&keys.hub_to_phone, &crypto::aad(webhook_id, &ty, true), v.to_string().as_bytes());
             Reply { status: 200, body: json!({ "type": ty, "encrypted": true, "data": enc }) }
         }
+        Err(e) if e.is::<UnknownAction>() => err(400, "unknown_action", &e.to_string()),
         Err(e) => err(400, "invalid", &format!("{e:#}")),
     }
 }
@@ -410,8 +433,11 @@ fn update_registration(m: &Mobile, d: &mut Device, p: &Value) -> Result<Value> {
     Ok(json!({ "result": "updated", "push": d.push_token.is_some(), "push_e2e": d.push_e2e }))
 }
 
-fn notification_action(m: &Mobile, d: &Device, p: &Value) -> Result<Value> {
+fn notification_action(m: &Mobile, d: &mut Device, p: &Value, now: DateTime<Utc>) -> Result<Value> {
     let action = p.get("action").and_then(Value::as_str).map(str::trim).filter(|a| !a.is_empty() && a.len() <= 64).ok_or_else(|| anyhow!("action required"))?;
+    if !super::take_pending_action(d, action, now) {
+        return Err(anyhow::Error::new(UnknownAction));
+    }
     let mut data = Map::new();
     data.insert("action".into(), json!(action));
     data.insert("device_id".into(), json!(d.id));

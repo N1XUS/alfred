@@ -40,6 +40,12 @@ pub const PLATFORM: &str = "mobile_app";
 pub const WEBHOOK_PER_MIN: u32 = 120;
 /// Registration attempts per minute per client IP.
 pub const REGISTER_PER_MIN: u32 = 10;
+/// Most keys a rate-limit table holds (keys are client-chosen: ids, addresses).
+pub const LIMITER_KEYS: usize = 4096;
+/// Notifications with action buttons remembered per phone (a tap must answer one of them) …
+const PENDING_ACTIONS: usize = 20;
+/// … for this long.
+const PENDING_ACTIONS_DAYS: i64 = 7;
 
 /// A paired phone.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -96,6 +102,17 @@ pub struct Device {
     /// Zone id → times entered (zone priority for region monitoring).
     #[serde(default)]
     pub zone_hits: BTreeMap<String, u32>,
+    /// Action buttons of recent notifications pushed to this phone: a `notification_action`
+    /// must answer one of them (members cannot fire arbitrary events).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_actions: Vec<PendingActions>,
+}
+
+/// The action ids of one notification sent to a phone.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PendingActions {
+    pub ids: Vec<String>,
+    pub at: DateTime<Utc>,
 }
 
 fn yes() -> bool {
@@ -187,8 +204,13 @@ pub struct RegisterReq {
 
 struct Pair {
     user_id: String,
+    /// Who made the code (open codes per user are capped).
+    by: String,
     expires_at: DateTime<Utc>,
 }
+
+/// Open pair codes per user (one member cannot use up the hub-wide cap).
+const PAIRS_PER_USER: usize = 5;
 
 /// Fixed-window per-key rate limiter.
 pub struct Limiter {
@@ -203,8 +225,12 @@ impl Limiter {
     pub fn allow(&self, key: &str) -> bool {
         let minute = Utc::now().timestamp() / 60;
         let mut w = self.w.lock();
-        if w.len() > 10_000 {
+        if w.len() >= LIMITER_KEYS && !w.contains_key(key) {
             w.retain(|_, (m, _)| *m == minute);
+            // Still full within this minute (a flood of new keys): refuse new keys, keep the memory bounded.
+            if w.len() >= LIMITER_KEYS {
+                return false;
+            }
         }
         let e = w.entry(key.to_owned()).or_insert((minute, 0));
         if e.0 != minute {
@@ -228,7 +254,8 @@ pub struct Mobile {
     pub webhook_limit: Limiter,
     pub unknown_limit: Limiter,
     pub register_limit: Limiter,
-    /// Serializes webhook processing (counter / out-of-order checks).
+    /// Serializes changes to stored phones (webhook counter / out-of-order checks, revoke,
+    /// rename, push bookkeeping): a stale copy must never be written back.
     pub(crate) lock: tokio::sync::Mutex<()>,
     started: std::sync::atomic::AtomicBool,
 }
@@ -420,13 +447,24 @@ impl Mobile {
         self.hub.storage.set_lazy(&format!("{K_DEVICE}{}", d.id), d)
     }
 
-    /// The phones `user` may see and manage: their own; admins all.
+    /// The phones `user` may see and manage: their own; admins those of the users they manage
+    /// (the owner: all; admins: not the owner's or other admins').
     pub fn visible_to(&self, user: &User) -> Vec<Device> {
-        self.devices().into_iter().filter(|d| user.role.is_admin() || d.user_id == user.id).collect()
+        self.devices().into_iter().filter(|d| self.may_manage(user, d)).collect()
     }
 
-    pub fn may_manage(user: &User, d: &Device) -> bool {
-        user.role.is_admin() || d.user_id == user.id
+    pub fn may_manage(&self, user: &User, d: &Device) -> bool {
+        if d.user_id == user.id {
+            return true;
+        }
+        if !user.role.is_admin() {
+            return false;
+        }
+        match self.auth().ok().map(|a| a.user(&d.user_id)) {
+            Some(Some(owner)) => crate::auth::may_manage(user, &owner),
+            // The account is gone: any admin may clean up.
+            _ => true,
+        }
     }
 
     // ------------------------------------------------------------ pairing
@@ -437,16 +475,20 @@ impl Mobile {
         if actor.id != for_user.id && !actor.role.is_admin() {
             return Err(crate::i18n::error(crate::i18n::Msg::new("mobile.pair.others_admin_only")).context(crate::auth::Forbidden("only admins can add a phone for someone else".into())));
         }
+        // The phone's token acts as `for_user`: never for someone the actor cannot manage (an admin → the owner).
+        if actor.id != for_user.id && !crate::auth::may_manage(actor, for_user) {
+            return Err(crate::i18n::error(crate::i18n::Msg::new("mobile.pair.not_manageable")).context(crate::auth::Forbidden("only the owner can add a phone for the owner or an admin".into())));
+        }
         let code = crypto::random_id(16);
         let expires_at = Utc::now() + Duration::seconds(PAIR_TTL_S);
         {
             let mut p = self.pairs.lock();
             let now = Utc::now();
             p.retain(|_, x| x.expires_at > now);
-            if p.len() > 100 {
+            if p.len() > 100 || p.values().filter(|x| x.by == actor.id).count() >= PAIRS_PER_USER {
                 bail!("too many open pairing codes; try again in a few minutes");
             }
-            p.insert(code.clone(), Pair { user_id: for_user.id.clone(), expires_at });
+            p.insert(code.clone(), Pair { user_id: for_user.id.clone(), by: actor.id.clone(), expires_at });
         }
         let mut qr = json!({
             "v": 1,
@@ -619,8 +661,19 @@ impl Mobile {
         Ok(im.entry_entities(&entry).into_iter().find(|e| e.starts_with("person.")))
     }
 
+    /// Read-modify-write a stored phone under the phone lock. `None`: no such phone.
+    pub async fn update_device<R>(&self, id: &str, f: impl FnOnce(&mut Device) -> Result<R>) -> Result<Option<(Device, R)>> {
+        let _g = self.lock.lock().await;
+        let Some(mut d) = self.device(id) else { return Ok(None) };
+        let r = f(&mut d)?;
+        self.save(&d)?;
+        Ok(Some((d, r)))
+    }
+
     /// Revoke a phone: token, push token, notify service, webhook; the tracker becomes unavailable.
-    pub fn revoke(&self, id: &str) -> Result<bool> {
+    pub async fn revoke(&self, id: &str) -> Result<bool> {
+        // Under the phone lock: a webhook call in flight must not write the phone back.
+        let _g = self.lock.lock().await;
         let Some(d) = self.device(id) else { return Ok(false) };
         if let Ok(a) = self.auth() {
             a.revoke_id(&d.token_id)?;
@@ -636,14 +689,16 @@ impl Mobile {
         Ok(true)
     }
 
-    pub fn rename(&self, id: &str, name: &str) -> Result<Device> {
+    pub async fn rename(&self, id: &str, name: &str) -> Result<Device> {
         let name = name.trim();
         if name.is_empty() || name.chars().count() > 64 {
             bail!("name required (at most 64 characters)");
         }
-        let mut d = self.device(id).ok_or_else(|| anyhow!("phone not found"))?;
-        d.name = name.to_owned();
-        self.save(&d)?;
+        let rename = |d: &mut Device| {
+            d.name = name.to_owned();
+            Ok(())
+        };
+        let (d, _) = self.update_device(id, rename).await?.ok_or_else(|| anyhow!("phone not found"))?;
         self.hub.registry.update_device(&d.device_registry_id(), |x| x.name = d.name.clone());
         if let Some(s) = self.hub.states.get(&d.tracker) {
             let mut a = s.attributes.clone();
@@ -653,11 +708,12 @@ impl Mobile {
         Ok(d)
     }
 
-    pub fn set_push_e2e(&self, id: &str, on: bool) -> Result<Device> {
-        let mut d = self.device(id).ok_or_else(|| anyhow!("phone not found"))?;
-        d.push_e2e = on;
-        self.save(&d)?;
-        Ok(d)
+    pub async fn set_push_e2e(&self, id: &str, on: bool) -> Result<Device> {
+        let set = |d: &mut Device| {
+            d.push_e2e = on;
+            Ok(())
+        };
+        Ok(self.update_device(id, set).await?.ok_or_else(|| anyhow!("phone not found"))?.0)
     }
 
     // ------------------------------------------------------------ privacy + retention
@@ -798,13 +854,26 @@ impl Mobile {
             note.apns_plain()
         };
         let opts = SendOpts { collapse_id: note.tag.clone(), critical: note.critical };
+        if !note.actions.is_empty() {
+            // Remember the buttons: a tap on this phone may answer them (once).
+            let ids: Vec<String> = note.actions.iter().map(|a| a.id.clone()).collect();
+            self.update_device(&d.id, |cur| {
+                let cutoff = Utc::now() - Duration::days(PENDING_ACTIONS_DAYS);
+                cur.pending_actions.retain(|p| p.at > cutoff);
+                cur.pending_actions.push(PendingActions { ids, at: Utc::now() });
+                let extra = cur.pending_actions.len().saturating_sub(PENDING_ACTIONS);
+                cur.pending_actions.drain(..extra);
+                Ok(())
+            })
+            .await?;
+        }
         match provider.send(&token, &payload, &opts).await {
             Delivery::Sent => Ok(json!({ "sent": true, "device_id": d.id })),
             Delivery::TokenInvalid(reason) => {
-                if let Some(mut cur) = self.device(&d.id) {
+                self.update_device(&d.id, |cur| {
                     cur.push_token = None;
-                    self.save(&cur)?;
-                }
+                    Ok(())
+                }).await?;
                 bail!("{}: push token rejected ({reason}); it was removed until the app registers again", d.name)
             }
             Delivery::RateLimited => bail!("Apple push rate limit reached; try again later"),
@@ -836,4 +905,18 @@ pub(crate) fn tracker_attrs(d: &Device) -> Attributes {
     a.insert("icon".into(), json!("cellphone"));
     a.insert("device_id".into(), json!(d.id));
     a
+}
+
+/// Consume the newest remembered notification offering `action` (all of its buttons).
+/// `false`: this phone was not offered that action (recently).
+pub(crate) fn take_pending_action(d: &mut Device, action: &str, now: DateTime<Utc>) -> bool {
+    let cutoff = now - Duration::days(PENDING_ACTIONS_DAYS);
+    d.pending_actions.retain(|p| p.at > cutoff);
+    match d.pending_actions.iter().rposition(|p| p.ids.iter().any(|i| i == action)) {
+        Some(i) => {
+            d.pending_actions.remove(i);
+            true
+        }
+        None => false,
+    }
 }

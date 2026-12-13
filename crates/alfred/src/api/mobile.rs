@@ -107,7 +107,7 @@ async fn devices(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> Json
 
 fn managed(s: &AppState, u: &crate::auth::User, id: &str) -> ApiResult<crate::mobile::Device> {
     match mobile(s).device(id) {
-        Some(d) if Mobile::may_manage(u, &d) => Ok(d),
+        Some(d) if mobile(s).may_manage(u, &d) => Ok(d),
         _ => Err(ApiError(StatusCode::NOT_FOUND, "phone not found".into())),
     }
 }
@@ -124,17 +124,17 @@ async fn update(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id)
     let mut d = managed(&s, &u, &id)?;
     let m = mobile(&s);
     if let Some(n) = r.name {
-        d = m.rename(&id, &n)?;
+        d = m.rename(&id, &n).await?;
     }
     if let Some(e) = r.push_e2e {
-        d = m.set_push_e2e(&id, e)?;
+        d = m.set_push_e2e(&id, e).await?;
     }
     Ok(Json(d.public(s.auth.user(&d.user_id).map(|x| x.display_name()))))
 }
 
 async fn revoke(State(s): State<AppState>, CurrentUser(u): CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     managed(&s, &u, &id)?;
-    mobile(&s).revoke(&id)?;
+    mobile(&s).revoke(&id).await?;
     Ok(Json(json!({ "revoked": true })))
 }
 
@@ -175,7 +175,7 @@ async fn put_privacy(State(s): State<AppState>, CurrentUser(u): CurrentUser, Jso
     Ok(Json(json!({ "visibility": r.visibility })))
 }
 
-async fn webhook(State(s): State<AppState>, ip: ClientIp, Path(webhook_id): Path<String>, body: Bytes) -> impl IntoResponse {
-    let r = crate::mobile::handle_webhook(&mobile(&s), &webhook_id, &body, &ip.0).await;
+async fn webhook(State(s): State<AppState>, ip: ClientIp, headers: HeaderMap, Path(webhook_id): Path<String>, body: Bytes) -> impl IntoResponse {
+    let r = crate::mobile::handle_webhook(&mobile(&s), &webhook_id, &body, &ip.0, via_relay(&headers)).await;
     (StatusCode::from_u16(r.status).unwrap_or(StatusCode::BAD_REQUEST), Json(r.body))
 }

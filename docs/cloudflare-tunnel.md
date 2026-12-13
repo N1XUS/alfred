@@ -67,6 +67,7 @@ sudo chmod +x /usr/local/bin/cloudflared
 - Real client IP: `CF-Connecting-IP` is used only when the TCP peer is loopback (cloudflared on the hub), the tunnel is enabled and the request did not come through the Alfred relay (`x-alfred-via`). From any other peer it is ignored. Used for sign-in throttling, bans, the access log.
 - Any request carrying `CF-Connecting-IP` counts as **remote** (same as the relay): never a trusted home network, `local_only` users refused, guest links only if "Works away from home", step-up from away, no reset, first-run setup needs the setup code. On the LAN, sending the header only makes the hub stricter.
 - `X-Forwarded-For` still works for `http.trusted_proxies` (default loopback); `CF-Connecting-IP` takes precedence when trusted.
+- Limit: any process on the hub (or a local reverse proxy that forwards client headers) can set `CF-Connecting-IP` while the tunnel is on → chosen client IP for per-IP throttles / the access log (account throttles still apply; the request counts as remote). Tracked in GitHub issues.
 - Token: write-only (`PUT` only), never in API responses, diagnostics (only `enabled`/`status`/`connections`), AI tools or logs; stored in the hub database (owner-only file permissions) like the relay secret. "Remove token" turns the tunnel off.
 
 ## Privacy
@@ -76,6 +77,6 @@ sudo chmod +x /usr/local/bin/cloudflared
 
 ## API / AI
 
-- `GET/PUT /api/remote/cloudflare`, `POST …/restart`, `POST …/test` (docs/api.md). `GET /api/remote` → `cloudflare` summary.
+- `GET/PUT /api/remote/cloudflare`, `POST …/restart`, `POST …/test` (docs/api.md). `GET` for non-admins: the summary only (`enabled`, `status`, `connections`, `installed`, `public_url`, `last_error`; no paths, version, arch, logs). `GET /api/remote` → `cloudflare` summary.
 - AI/MCP: `system_health` includes the remote summary (relay + tunnel status, no token, no secrets).
 - Hub code: `crates/alfred/src/remote/cloudflare.rs`; tests with a fake cloudflared script + fake metrics server (`remote/cloudflare/tests.rs`, `api/tests/cloudflare.rs`).

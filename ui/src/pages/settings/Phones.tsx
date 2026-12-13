@@ -64,7 +64,12 @@ function AddPhone(props: { onAdded: () => void }) {
     code.set(c);
     open.set(true);
   };
-  const userItems = computed(() => users().map((u) => ({ value: u.id, label: u.name || u.username })));
+  // The phone acts as its user: admins add phones only for users they manage (the owner: anyone).
+  const manageable = (u: User) => {
+    const me = user();
+    return u.id === me?.id || me?.role === "owner" || (u.role !== "owner" && u.role !== "admin" && !u.is_admin);
+  };
+  const userItems = computed(() => users().filter(manageable).map((u) => ({ value: u.id, label: u.name || u.username })));
   return (
     <Panel>
       <div class="flex flex-wrap items-start justify-between gap-3">

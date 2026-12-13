@@ -103,6 +103,10 @@ fn notes_from_service_data() {
     assert!(bad(json!({ "url": "https://example.com" })));
     assert!(bad(json!({ "actions": [{ "id": "", "title": "x" }] })));
     assert!(!bad(json!({ "image": "/api/camera_proxy/camera.door" })));
+    // The app fetches the image with its token: stay under /api/ on this hub.
+    for p in ["/api/../auth/x", "/api/..%2fx", "/api\\..\\x", "/api/x?y=../z", "/api/x y", "/api/x\ny"] {
+        assert!(bad(json!({ "image": p })), "{p}");
+    }
     assert!(Note::from_call(&Map::new()).is_err(), "message required");
 }
 
@@ -173,4 +177,16 @@ fn provider_token_is_es256_and_cached() {
     assert_eq!(c["iss"], "TEAM456");
     assert!((c["iat"].as_i64().unwrap() - chrono::Utc::now().timestamp()).abs() < 5);
     assert_eq!(cfg.base_url(), APNS_SANDBOX);
+}
+
+/// Rate-limit tables keyed by attacker-chosen ids / addresses stay bounded within a minute.
+#[test]
+fn limiter_table_is_bounded() {
+    let l = super::Limiter::new(5);
+    for i in 0..(super::LIMITER_KEYS + 500) {
+        l.allow(&format!("k{i}"));
+    }
+    assert!(l.w.lock().len() <= super::LIMITER_KEYS);
+    assert!(!l.allow("brand-new"), "full table: new keys refused");
+    assert!(l.allow("k1"), "known keys keep their budget");
 }

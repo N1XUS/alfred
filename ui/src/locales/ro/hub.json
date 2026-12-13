@@ -1038,5 +1038,6 @@
   "mobile.push.fallback_title": "Alfred",
   "mobile.push.fallback_body": "Notificare nouă",
   "mobile.push.test": "Notificare de test: telefonul tău primește notificări de la Alfred.",
-  "integrations.person.field.user_id": "Cont de utilizator (aplicația de telefon, confidențialitatea locației)"
+  "integrations.person.field.user_id": "Cont de utilizator (aplicația de telefon, confidențialitatea locației)",
+  "mobile.pair.not_manageable": "Doar proprietarul poate adăuga un telefon pentru proprietar sau un administrator."
 }

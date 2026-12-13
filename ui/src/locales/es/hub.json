@@ -1038,5 +1038,6 @@
   "mobile.push.fallback_title": "Alfred",
   "mobile.push.fallback_body": "Nueva notificación",
   "mobile.push.test": "Notificación de prueba: tu teléfono recibe notificaciones de Alfred.",
-  "integrations.person.field.user_id": "Cuenta de usuario (app del teléfono, privacidad de ubicación)"
+  "integrations.person.field.user_id": "Cuenta de usuario (app del teléfono, privacidad de ubicación)",
+  "mobile.pair.not_manageable": "Solo el propietario puede añadir un teléfono para el propietario o un administrador."
 }

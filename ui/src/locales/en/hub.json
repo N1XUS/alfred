@@ -1038,5 +1038,6 @@
   "mobile.push.fallback_title": "Alfred",
   "mobile.push.fallback_body": "New notification",
   "mobile.push.test": "Test notification: your phone receives notifications from Alfred.",
-  "integrations.person.field.user_id": "User account (phone app, location privacy)"
+  "integrations.person.field.user_id": "User account (phone app, location privacy)",
+  "mobile.pair.not_manageable": "Only the owner can add a phone for the owner or an admin."
 }

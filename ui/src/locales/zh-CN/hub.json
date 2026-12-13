@@ -1038,5 +1038,6 @@
   "mobile.push.fallback_title": "Alfred",
   "mobile.push.fallback_body": "新通知",
   "mobile.push.test": "测试通知：您的手机可以收到 Alfred 的通知。",
-  "integrations.person.field.user_id": "用户账户（手机应用、位置隐私）"
+  "integrations.person.field.user_id": "用户账户（手机应用、位置隐私）",
+  "mobile.pair.not_manageable": "只有所有者可以为所有者或管理员添加手机。"
 }

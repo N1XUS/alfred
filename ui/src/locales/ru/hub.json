@@ -1038,5 +1038,6 @@
   "mobile.push.fallback_title": "Alfred",
   "mobile.push.fallback_body": "Новое уведомление",
   "mobile.push.test": "Тестовое уведомление: ваш телефон получает уведомления от Alfred.",
-  "integrations.person.field.user_id": "Учётная запись пользователя (приложение на телефоне, приватность местоположения)"
+  "integrations.person.field.user_id": "Учётная запись пользователя (приложение на телефоне, приватность местоположения)",
+  "mobile.pair.not_manageable": "Только владелец может добавить телефон для владельца или администратора."
 }

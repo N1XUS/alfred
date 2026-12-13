@@ -21,7 +21,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Password change: current password required, throttled (`stepup|user`), audited; guests and guest-link sessions refused
 - MFA disable / new recovery codes: same step-up throttle
 - Login: per-IP + per-account throttle (`user|name`, 30 free failures, backoff ≤5 min) — rotating addresses cannot brute-force one account; throttle-table overflow evicts oldest address entries, never account entries
-- Guest-link sessions cannot reach `/api/auth/{password,mfa,tokens,revoke_all}`, `/api/oauth/`, `/api/mcp/tokens`
+- Guest-link sessions and phone tokens cannot reach `/api/auth/{password,mfa,tokens,revoke_all}`, `/api/oauth/`, `/api/mcp/tokens`, `/api/mobile/pair` (`api::mints_credential`): nothing that outlives the link / the phone
 - Admins cannot revoke tokens of users they cannot manage (owner)
 
 ## Reads (non-admins)
@@ -43,6 +43,28 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 
 ## Templates
 - User-supplied (`/api/template`, WS, AI): source ≤32 KiB, ≤2 concurrent renders (slot held until a timed-out render really ends), 5 s timeout, fuel + 256 KiB output cap
+- Rendered as the caller: hidden entities = missing; location privacy applied (admins too); automations render as the hub
+- Editor help / completion: static reference + the client's own (already filtered) states; hints built with `textContent`
+- Raw dashboard YAML: admin only; serde_yaml refuses alias bombs / deep nesting (regression test)
+
+## Phone app (docs/mobile-api.md)
+- Pairing: 128-bit single-use code, 10 min, bound to the target user; 5 open codes per user; admins pair only for users they manage (never the owner / other admins: the token acts as that user)
+- Phone list / rename / revoke / test push and `list_phones`: own phones; admins those of users they manage
+- Phone token (`mobile`): normal API as its user; no credential endpoints (above); revoked with the phone
+- Webhook: dead once the token is gone (revoke, sign out everywhere, password reset, account deleted / expired); home-only accounts refused remotely; unknown ids rate-limited per IP without taking the phone lock; per-phone limit keyed by device; limiter tables capped (4096 keys)
+- Phone writes (counter, revoke, rename, push bookkeeping) under one lock: no resurrected phones, no counter rollback
+- `notification_action`: only actions pushed to that phone (7 days, 20 notifications, one answer each) — no arbitrary events from members
+- Push `data.image`: plain `/api/…` path only; `.p8` key write-only (owner-only backups)
+- Location privacy also in templates and diagnostics bundles; admins can still exfiltrate via automations (documented limit)
+
+## Cloudflare tunnel (docs/cloudflare-tunnel.md)
+- Every request with `CF-Connecting-IP` is remote (`via_relay`): onboarding code, `local_only`, trusted networks, guest links, step-up
+- Token write-only (env, never argv; scrubbed from logs); `GET /api/remote/cloudflare` for non-admins: summary only
+- `binary_path` (admin) runs any executable: same trust as plugin / update installs (#51)
+
+## Address search
+- Off by default; admin only (REST + AI); query 3–200 chars, cache 100 × 24 h, 1 req/s with ≤2 s queue, 8 s timeout, 512 KiB body, no redirects; sends only the text + language
+- `geocoding.url` is admin-set and may point at the LAN (self-hosted Nominatim): no SSRF guard by design (#49)
 
 ## HTTP headers (every response)
 - `X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: frame-ancestors 'self'; object-src 'none'; base-uri 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`; handlers may set stricter ones
@@ -50,5 +72,5 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 
 ## Open items (GitHub, label `bug`)
 - P1: #44 scripts / scenes / automations vs sensitive grants + step-up · #45 template memory DoS
-- P2: #46 webhooks · #47 plugin JSON-RPC scope · #48 HomeKit default exposure · #49 SSRF in admin-configured fetchers · #50 OAuth client eviction · #51 admin → owner via unsigned update upload · #52 in-memory uploads
+- P2: #46 webhooks · #47 plugin JSON-RPC scope · #48 HomeKit default exposure · #49 SSRF in admin-configured fetchers (also tunnel self-test, geocoding URL) · #50 OAuth client eviction · #51 admin → owner via unsigned update upload (also tunnel `binary_path`) · #52 in-memory uploads · #53 members' critical pushes to every phone · #54 `CF-Connecting-IP` from any loopback peer
 - #6: move the legacy tables in `auth/perm.rs` into registrations

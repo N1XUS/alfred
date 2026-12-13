@@ -1038,5 +1038,6 @@
   "mobile.push.fallback_title": "Alfred",
   "mobile.push.fallback_body": "नई सूचना",
   "mobile.push.test": "परीक्षण सूचना: आपके फ़ोन को Alfred से सूचनाएँ मिलती हैं।",
-  "integrations.person.field.user_id": "उपयोगकर्ता खाता (फ़ोन ऐप, स्थान गोपनीयता)"
+  "integrations.person.field.user_id": "उपयोगकर्ता खाता (फ़ोन ऐप, स्थान गोपनीयता)",
+  "mobile.pair.not_manageable": "केवल स्वामी ही स्वामी या किसी व्यवस्थापक के लिए फ़ोन जोड़ सकता है।"
 }

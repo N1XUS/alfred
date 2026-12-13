@@ -754,4 +754,20 @@ mod tests {
         // Nested inside a stack-like card too.
         assert!(validate(&json!({ "cards": [{ "type": "vertical-stack", "cards": [{ "type": "iframe", "url": "data:x" }] }] })).is_err());
     }
+
+    /// Raw YAML from the editor: alias bombs ("billion laughs") and deep nesting fail fast.
+    #[test]
+    fn yaml_alias_bombs_and_deep_nesting_are_refused() {
+        let mut y = String::from("a0: &a0 [x, x, x, x, x, x, x, x, x]\n");
+        for i in 1..10 {
+            let p = i - 1;
+            y.push_str(&format!("a{i}: &a{i} [*a{p}, *a{p}, *a{p}, *a{p}, *a{p}, *a{p}, *a{p}, *a{p}, *a{p}]\n"));
+        }
+        y.push_str("views: *a9\n");
+        let t = std::time::Instant::now();
+        assert!(from_yaml(&y).is_err());
+        let deep = format!("views: {}{}", "[".repeat(10_000), "]".repeat(10_000));
+        assert!(from_yaml(&deep).is_err());
+        assert!(t.elapsed() < std::time::Duration::from_secs(2));
+    }
 }

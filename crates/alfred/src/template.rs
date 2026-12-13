@@ -118,7 +118,8 @@ pub async fn render_untrusted(hub: &Arc<Hub>, template: String, vars: Map<String
         return Err(anyhow!("template error: template longer than {} KiB", MAX_UNTRUSTED_SOURCE / 1024));
     }
     let hub = hub.clone();
-    let viewer = viewer.filter(|p| !p.is_admin()).map(Arc::new);
+    // Admins too: they see every entity, but not the coordinates of someone who chose "only me".
+    let viewer = viewer.map(Arc::new);
     let deadline = tokio::time::Instant::now() + UNTRUSTED_TIMEOUT;
     let slot = tokio::time::timeout_at(deadline, UNTRUSTED_SLOTS.clone().acquire_owned()).await.map_err(|_| anyhow!("template error: too many templates rendering, try again"))?.map_err(|e| anyhow!("template: {e}"))?;
     let task = tokio::task::spawn_blocking(move || {
@@ -199,7 +200,19 @@ fn hub_of(state: &State) -> Result<Arc<Hub>, Error> {
 /// An entity's state as the template's viewer sees it.
 fn get_state(state: &State, id: &str) -> Result<Option<EntityState>, Error> {
     let o = states_of(state)?;
-    Ok(o.visible(id).then(|| o.0.states.get(id)).flatten())
+    Ok(viewed(&o.0, o.1.as_deref(), id))
+}
+
+/// `id`'s state for `viewer` (`None`: the hub itself): hidden entities are missing, location
+/// attributes the viewer may not see are stripped (location privacy).
+fn viewed(hub: &Hub, viewer: Option<&Principal>, id: &str) -> Option<EntityState> {
+    let Some(p) = viewer else { return hub.states.get(id) };
+    if !p.can_view(id) {
+        return None;
+    }
+    let mut s = hub.states.get(id)?;
+    hub.location_privacy.redact(p, &mut s);
+    Some(s)
 }
 
 fn state_value(s: &EntityState) -> Value {
@@ -240,13 +253,15 @@ impl Object for DomainObj {
     }
     fn get_value(self: &Arc<Self>, key: &Value) -> Option<Value> {
         let id = format!("{}.{}", self.1, key.as_str()?);
-        if self.2.as_ref().is_some_and(|p| !p.can_view(&id)) {
-            return None;
-        }
-        self.0.states.get(&id).map(|s| state_value(&s))
+        viewed(&self.0, self.2.as_deref(), &id).map(|s| state_value(&s))
     }
     fn enumerate(self: &Arc<Self>) -> minijinja::value::Enumerator {
-        let v: Vec<Value> = self.0.states.domain(&self.1).iter().filter(|s| self.2.as_ref().is_none_or(|p| p.can_view(&s.entity_id))).map(state_value).collect();
+        let mut states = self.0.states.domain(&self.1);
+        if let Some(p) = &self.2 {
+            states.retain(|s| p.can_view(&s.entity_id));
+            states = self.0.location_privacy.redact_all(p, states);
+        }
+        let v: Vec<Value> = states.iter().map(state_value).collect();
         minijinja::value::Enumerator::Values(v)
     }
 }

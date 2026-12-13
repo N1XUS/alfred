@@ -13,7 +13,8 @@ Spec for Alfred's own phone app (iPhone first, Android later). Hub code: `crates
 ## Pairing QR
 
 - Created by `POST /api/mobile/pair` (signed-in user), body `{user_id?, local_url?}`.
-  - Own phone: any user. For another user: admins only (403, `i18n.message = mobile.pair.others_admin_only`).
+  - Own phone: any user. For another user: admins only (403, `i18n.message = mobile.pair.others_admin_only`), and only for users they manage (owner: anyone; admins: members and below — never the owner or another admin, 403): the phone token acts as that user.
+  - At most 5 open codes per user (100 per hub) → 429. Not from a guest-link session or a phone token (403).
   - `local_url` default: `<X-Forwarded-Proto|http>://<Host>` of the request (UI sends `location.origin`).
   - Response `{qr, payload, expires_at, user_id}`; `qr` = the JSON text to encode.
 - QR payload (JSON text):
@@ -54,6 +55,8 @@ Spec for Alfred's own phone app (iPhone first, Android later). Hub code: `crates
 ## Phone token
 
 - Token kind `mobile`: valid on the whole REST / WS API as the paired user (same rights; `local_only` users refused via the relay). Never expires; revoked with the phone (Settings › Phones, or the user's "sign out everywhere").
+- Cannot mint or reset credentials (403): `/api/auth/{password,mfa,tokens,revoke_all}`, `/api/oauth/`, `/api/mcp/tokens`, `/api/mobile/pair` — a stolen phone must not leave a credential behind that survives removing it.
+- Token gone (removed phone, "sign out everywhere", password reset, account deleted / expired) → the webhook is dead too (404).
 - Not listed under Settings › Account & tokens.
 - Phone-only: `GET /api/mobile/registration` → the phone's own record (no secrets) + `hub_id` + `settings.min_accuracy_m`; a browser session gets 403.
 
@@ -107,7 +110,9 @@ From `mobile/tests.rs::published_test_vectors` (hex unless noted):
 | 400 | `decryption_failed` | wrong key / AAD (type) / corrupted |
 | 400 | `stale` | `ts` outside ±300 s |
 | 400 | `unknown_type` | unsupported `type` |
-| 404 | `not_found` | unknown or revoked webhook (stop; re-pair) |
+| 400 | `unknown_action` | `notification_action` for an action this phone was not offered (or already answered) |
+| 403 | `local_only` | home-only account, request came through the relay / Cloudflare |
+| 404 | `not_found` | unknown or revoked webhook, or the phone token is gone (stop; re-pair) |
 | 409 | `replay` | counter not above the last one |
 | 429 | `rate_limited` | > 120 calls/min per phone; unknown ids: 30/min per IP |
 
@@ -172,6 +177,8 @@ Same handler; any of `push_platform`, `push_token` (`null` clears), `app_version
 
 Fires event `mobile_notification_action` with `{action, device_id, user_id, tag, data, reply_text?}` (context user = the phone's user). Reply `{"result":"fired"}`.
 
+- Only answers: `action` must be a button of a notification pushed to this phone in the last 7 days (newest 20 remembered); one answer per notification (its other buttons expire with it). Else 400 `unknown_action` — members cannot fire arbitrary events (`fire_event` is admin-only).
+
 Automation example (door left open → Lock action → lock):
 
 ```yaml
@@ -222,12 +229,12 @@ Automation example (door left open → Lock action → lock):
 ## Settings › Phones
 
 - Everyone: own phones (name, model, OS, app version, battery, last seen, push on/off) → rename, test push, remove; own location visibility.
-- Admins: every phone (with owner), add a phone for any user, phone settings.
+- Admins: the phones of the users they manage (owner: every phone; admins: members and below), add a phone for them, phone settings.
 - REST:
 
 | method | path | who | |
 |---|---|---|---|
-| GET | `/api/mobile/devices` | user | own phones (admins: all) |
+| GET | `/api/mobile/devices` | user | own phones (admins: of the users they manage) |
 | PATCH | `/api/mobile/devices/{id}` | owner / admin | `{name?, push_e2e?}` |
 | DELETE | `/api/mobile/devices/{id}` | owner / admin | revoke |
 | POST | `/api/mobile/devices/{id}/test` | owner / admin | test push |
@@ -236,13 +243,16 @@ Automation example (door left open → Lock action → lock):
 
 - `.p8` key: write-only (GET shows `key_set`, `configured`); empty `key_p8` keeps the stored key; validated as a P-256 PKCS#8 key on save.
 - Revoke: token deleted, push token deleted, webhook dead (404), `notify.mobile_<slug>` removed, tracker `unavailable` without coordinates; the person keeps its other trackers.
-- Assistant / MCP: `list_phones` (read; own phones, admins all; no tokens, keys, webhook ids or push tokens).
+- Assistant / MCP: `list_phones` (read; same rule as the list; no tokens, keys, webhook ids or push tokens).
+- `data.image`: a plain hub path under `/api/` (no `..`, `\`, encoded dots / slashes, spaces or control characters) — the app fetches it with its token.
 
 ## Location privacy
 
 - Per user: who sees the coordinates of their person, that person's trackers and their phone trackers — `everyone` (default) | `admins` | `only_me`. The owner always sees their own.
 - Others still see the state (`home`, `not_home`, zone name); stripped: `latitude`, `longitude`, `gps_accuracy`, `altitude`, `speed`, `course`, `vertical_accuracy`, `gps`.
-- Applied on: REST `/api/states`, `/api/states/{id}`, `/api/history`; WebSocket `get_states`, `get_state`, `subscribe_entities`, `subscribe_events` (`state_changed`); map (uses the WebSocket); assistant / MCP `get_state`. Automations and templates run as the hub and still see coordinates.
+- Applied on: REST `/api/states`, `/api/states/{id}`, `/api/history`; WebSocket `get_states`, `get_state`, `subscribe_entities`, `subscribe_events` (`state_changed`); map (uses the WebSocket); assistant / MCP `get_state`; user-rendered templates (`/api/template`, WS `render_template`, assistant `render_template` — admins included); diagnostics bundles (no coordinates for these entities at all). Automations run as the hub and still see coordinates.
+- Limit: an admin can still write an automation that copies coordinates elsewhere; `admins` / `only_me` hide them from everyday views, not from an admin set on finding them.
+- Replay counter is saved lazily (flash wear): after a power cut, messages from the last seconds before it could be replayed within the ±300 s window by someone who captured them (they also need to break TLS).
 - Viewing a person / tracker at all still needs the usual permission (members: listed or granted, docs/users.md).
 - Retention: every 6 h, phone tracker history older than `location_retention_days` (default 30) is deleted; the linked persons' older history points lose their coordinates (home / away kept). The recorder's global `keep_days` still applies.
 

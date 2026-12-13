@@ -65,7 +65,9 @@ impl Note {
         }
         let image = s("image");
         if let Some(i) = &image {
-            if !i.starts_with("/api/") || i.contains("://") || i.starts_with("//") {
+            // The app fetches it with its own token: a plain path under /api/ on this hub only.
+            let plain = i.chars().all(|c| c.is_ascii_graphic() && c != '\\') && !i.contains("..") && !i.to_ascii_lowercase().contains("%2e") && !i.to_ascii_lowercase().contains("%2f") && !i.to_ascii_lowercase().contains("%5c");
+            if !i.starts_with("/api/") || i.contains("://") || i.starts_with("//") || !plain {
                 bail!("data.image must be a hub path (/api/…); external images are not allowed");
             }
         }

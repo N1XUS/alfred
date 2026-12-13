@@ -1038,5 +1038,6 @@
   "mobile.push.fallback_title": "Alfred",
   "mobile.push.fallback_body": "Nova notificação",
   "mobile.push.test": "Notificação de teste: o seu telemóvel recebe notificações do Alfred.",
-  "integrations.person.field.user_id": "Conta de utilizador (app do telemóvel, privacidade da localização)"
+  "integrations.person.field.user_id": "Conta de utilizador (app do telemóvel, privacidade da localização)",
+  "mobile.pair.not_manageable": "Só o proprietário pode adicionar um telemóvel para o proprietário ou um administrador."
 }

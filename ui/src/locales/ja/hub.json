@@ -1038,5 +1038,6 @@
   "mobile.push.fallback_title": "Alfred",
   "mobile.push.fallback_body": "新しい通知",
   "mobile.push.test": "テスト通知：このスマートフォンは Alfred からの通知を受け取れます。",
-  "integrations.person.field.user_id": "ユーザーアカウント（スマートフォンアプリ、位置情報のプライバシー）"
+  "integrations.person.field.user_id": "ユーザーアカウント（スマートフォンアプリ、位置情報のプライバシー）",
+  "mobile.pair.not_manageable": "オーナーまたは管理者のスマートフォンを追加できるのはオーナーだけです。"
 }

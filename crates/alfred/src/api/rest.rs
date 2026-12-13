@@ -1533,8 +1533,10 @@ async fn put_remote(State(s): State<AppState>, _a: Admin, Json(r): Json<RemoteRe
     Ok(Json(s.remote.configure(r.enabled, r.relay_url, r.registration_token)?))
 }
 
+/// Admins: full status with logs; others the summary (no paths, versions or logs).
 async fn cloudflare_info(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
-    Json(s.remote.cloudflare.info(u.0.role >= crate::auth::Role::Admin))
+    let cf = &s.remote.cloudflare;
+    Json(if u.0.role.is_admin() { cf.info(true) } else { cf.summary() })
 }
 
 #[derive(Deserialize)]

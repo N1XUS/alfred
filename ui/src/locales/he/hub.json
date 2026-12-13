@@ -1038,5 +1038,6 @@
   "mobile.push.fallback_title": "Alfred",
   "mobile.push.fallback_body": "התראה חדשה",
   "mobile.push.test": "התראת בדיקה: הטלפון שלך מקבל התראות מ-Alfred.",
-  "integrations.person.field.user_id": "חשבון משתמש (אפליקציית טלפון, פרטיות מיקום)"
+  "integrations.person.field.user_id": "חשבון משתמש (אפליקציית טלפון, פרטיות מיקום)",
+  "mobile.pair.not_manageable": "רק הבעלים יכול להוסיף טלפון עבור הבעלים או מנהל."
 }
