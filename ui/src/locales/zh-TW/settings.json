@@ -198,5 +198,6 @@
   "phones.short_locked": "短代碼已停用至 {time}：此中樞上嘗試的錯誤代碼過多，已取消所有未使用的短代碼。請改為掃描 QR 碼。",
   "phones.step2_short": "點選「掃描 QR 碼」，或點選「輸入代碼」並輸入中樞位址和上方的代碼。",
   "phones.short_expired": "此代碼已過期。請建立新代碼。",
-  "phones.expires_in": "僅可使用一次；{time} 後過期。"
+  "phones.expires_in": "僅可使用一次；{time} 後過期。",
+  "phones.step2_qr": "點選「掃描 QR 碼」並掃描此碼。"
 }

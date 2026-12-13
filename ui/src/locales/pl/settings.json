@@ -198,5 +198,6 @@
   "phones.short_locked": "Krótkie kody są wyłączone do {time}: na tym hubie wpisano zbyt wiele błędnych kodów, więc otwarte krótkie kody anulowano. Zeskanuj kod QR.",
   "phones.step2_short": "Stuknij Zeskanuj kod QR albo Wpisz kod i podaj adres huba oraz kod powyżej.",
   "phones.short_expired": "Ten kod wygasł. Utwórz nowy.",
-  "phones.expires_in": "Działa raz; wygasa za {time}."
+  "phones.expires_in": "Działa raz; wygasa za {time}.",
+  "phones.step2_qr": "Stuknij Zeskanuj kod QR i zeskanuj ten kod."
 }

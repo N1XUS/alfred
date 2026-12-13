@@ -119,6 +119,7 @@ actor HubClient {
         case let .http(status, code, _): return "HTTP \(status) \(code ?? "")"
         case .badReply: return "unreadable reply"
         case .hubKeyMismatch: return "hub key mismatch"
+        case let .tooManyAttempts(s, _): return "too many attempts (\(s) s)"
         }
     }
 }
@@ -132,6 +133,39 @@ enum Registrar {
         var osVersion: String
         var appVersion: String
         var appID: String
+    }
+
+    /// Short code → the pairing payload (what the QR holds), via `POST /api/mobile/pair/lookup` at
+    /// the typed address. Sends only the code's hash. The typed address becomes the home address.
+    static func lookup(base: URL, code: String, session: URLSession = .shared) async throws -> PairingPayload {
+        var req = URLRequest(url: base.appending(path: "api/mobile/pair/lookup"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONEncoder().encode(["lookup": ShortCode.lookupID(code)])
+        req.timeoutInterval = 10
+        let data: Data
+        let resp: URLResponse
+        do { (data, resp) = try await session.data(for: req) } catch { throw HubError.offline }
+        let http = resp as? HTTPURLResponse
+        let status = http?.statusCode ?? 0
+        guard status == 200 else {
+            let e = try? JSONDecoder().decode(ErrorBody.self, from: data)
+            let key = e?.i18n?.message ?? e?.error
+            if status == 429 {
+                let wait = http?.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0) } ?? 60
+                throw HubError.tooManyAttempts(retryAfter: max(1, wait), hubWide: key == "mobile.pair.short_locked")
+            }
+            throw HubError.http(status: status, code: key, message: e?.message ?? e?.error)
+        }
+        guard let text = String(data: data, encoding: .utf8), let p = try? PairingPayload.parse(text) else { throw HubError.badReply }
+        return PairingPayload(v: p.v, hubID: p.hubID, name: p.name, localURL: base, remoteURL: p.remoteURL, pairCode: p.pairCode, hubPub: p.hubPub)
+    }
+
+    private struct ErrorBody: Decodable {
+        struct I: Decodable { let message: String? }
+        let error: String?
+        let message: String?
+        let i18n: I?
     }
 
     /// `POST /api/mobile/register` with a fresh phone key → credentials (not yet saved).

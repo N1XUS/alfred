@@ -4,7 +4,7 @@ Spec for Alfred's own phone app (iPhone first, Android later). Hub code: `crates
 
 ## Overview
 
-- Pair by QR (Settings › Phones › Add phone) → `POST /api/mobile/register` → long-lived phone token + `webhook_id`.
+- Pair by QR or short code (Settings › Phones › Add phone; short code → `POST /api/mobile/pair/lookup`) → `POST /api/mobile/register` → long-lived phone token + `webhook_id`.
 - Phone → hub: `POST /api/mobile/webhook/<webhook_id>`, always end-to-end encrypted (location, sensors, zones, push registration, notification actions). TLS may end at Cloudflare (remote access); the payload stays sealed.
 - Hub → phone: APNs push (token auth, HTTP/2, direct to Apple, no relay); payload encrypted by default.
 - Normal REST / WebSocket API: usable with the phone token as the paired user (docs/api.md).
@@ -27,6 +27,24 @@ Spec for Alfred's own phone app (iPhone first, Android later). Hub code: `crates
 - Settings › Phones › Add phone › Copy code: copies this JSON (for a phone / simulator without a camera; the app has a paste field).
 - `pair_code`: 16 random bytes, base64url; single use; expires after 10 min; bound to the user it was made for (registration attaches the phone to that user, whoever scans it). Kept in memory (a hub restart voids open codes).
 - `hub_pub`: hub's static X25519 public key, 32 bytes, base64url without padding. Pin it: it must match on every later exchange.
+
+## Short code (typed pairing)
+
+- Same session as the QR (single use, 10 min, bound to the target user, same caps). `POST /api/mobile/pair` also returns `short_code` (`K7QM-2XRP`), `check_code` (6 digits), `short_locked_until` (non-null → short codes off: `short_code` / `check_code` null, QR only).
+- Alphabet: Crockford base32 without I L O U 0 1 → `23456789ABCDEFGHJKMNPQRSTVWXYZ` (30); 8 chars ≈ 39 bits; unbiased (rejection sampling). Shown `XXXX-XXXX`; input: case-insensitive, spaces / dashes ignored, other chars refused.
+- Phone sends only `lookup` = hex `SHA-256("alfred-pair-lookup-v1:" ‖ code)` (code canonical: upper case, no dash): a LAN sniffer of the lookup request does not learn the code.
+- `POST /api/mobile/pair/lookup` (no bearer) `{lookup}` → 200 = the QR payload exactly (`v, hub_id, name, local_url, remote_url?, pair_code, hub_pub`; no short / check code). Uses the short code up; the session's `pair_code` stays valid for `register`. Registering by QR first also kills the short code (one session).
+  - 403 `i18n.message = mobile.pair.short_invalid`: unknown / used / expired / malformed / invalidated (one answer, nothing tells them apart). Compare: constant-time against every open code (no early exit).
+  - 429 + `Retry-After` (s): `mobile.pair.short_wait` `{seconds}` (this address) or `mobile.pair.short_locked` `{minutes}` (hub-wide lock).
+- Limits (`mobile/mod.rs`):
+  - any lookup: 10/min per client IP
+  - failures: 5 per client IP per 10 min → that IP waits (blocked even with the right code)
+  - failures hub-wide: 20 per 10 min (any IP) → every open short code invalidated + lookups and new short codes off for 15 min (QR unaffected); warning in the hub log; Add phone dialog polls `GET /api/mobile/pair/status` `{short_locked_until}` and shows it
+  - guess odds: staying under the lock = ≤ 19 guesses / 10 min ≈ 10⁶ / year; with 100 codes open all the time ≈ 1.5·10⁻⁴ per year, with 1 open code (normal) ≈ 1.5·10⁻⁶. Attacker can keep short codes locked (DoS) — QR still works.
+- Check code (key authenticity — over plain LAN http a man in the middle could swap `hub_pub`): `check = u32_be(SHA-256(hub_pub[32 raw bytes] ‖ code[8 ASCII]) [0..4]) mod 10⁶`, zero-padded 6 digits, shown `123 456`. Dialog shows it next to the short code; app shows it after lookup → "Does the hub show the same check code?" → Matches → register; Doesn't match → abort, nothing registered. Shown over https too.
+  - Grinding: an attacker needs the code to compute the check; the phone never sends it (only the salted hash; brute-forcing it offline ≈ 6.6·10¹¹ SHA-256 — far past the phone's 10 s timeout). Still a passive sniffer sees the lookup reply (`pair_code`) as with QR over http: register over the LAN has the same exposure as before.
+- Test vector (`mobile/tests.rs::short_code_published_vectors`, `AlfredTests/ShortCodeTests.swift`): code `K7QM2XRP`, `hub_pub` = vector key below (`7b4e90…3f13`) → `lookup` `50e6766da9f353635298aa54b07efeca3158cd2c2322f4372ea046c6b8b56ddc`, SHA-256(hub_pub ‖ code) starts `314dc0b2` → check `179186`.
+- App: the typed hub address becomes `local_url` (proven reachable); `remote_url` from the reply. Hub has no own mDNS service → no Bonjour discovery; the address is typed (prefilled `alfred.local:8123`; `host[:port]`, IP, `[v6]`, `http(s)://…`; no scheme → http, no port → 8123).
 
 ## Register
 

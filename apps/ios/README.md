@@ -19,12 +19,15 @@ Native SwiftUI companion app: pairs with the hub, shares presence (location, zon
 - Open `Alfred.xcodeproj`, plug in the iPhone (or same Wi-Fi with pairing set up), pick it as run destination, Run (⌘R).
 - First run on the phone: Settings › General › VPN & Device Management › your Apple ID › Trust. iOS 16+: also turn on Settings › Privacy & Security › Developer Mode (restart).
 - Free-account limits: app expires after 7 days → re-run from Xcode weekly (data and pairing survive; the Keychain is kept). Max 3 sideloaded apps per device; 10 app ids per 7 days.
-- Pair: hub web UI › Settings › Phones › Add phone → scan the QR in the app. No camera (simulator): Copy code in that dialog → app › Enter pairing code → paste.
+- Pair: hub web UI › Settings › Phones › Add phone → scan the QR in the app, or app › Enter code → hub address → the 8-character code under the QR → compare the check code → Matches. Long form still there: Copy code in the dialog → app › Paste pairing text.
 - Location: allow "While Using", then accept iOS's later "Change to Always Allow" prompt (or iOS Settings › Alfred › Location › Always). Precise location on.
 
 ## What v1 does
 
 - Pairing: QR (VisionKit) or pasted text (smart quotes tolerated) → confirm hub name / addresses → `POST /api/mobile/register` with a fresh X25519 key → pinned `hub_pub` checked against the reply.
+- Short code (`UI/EnterCodeView.swift`, `Core/ShortCode.swift`; docs/mobile-api.md › Short code): 1 hub address (prefilled `alfred.local:8123`; IP / `[v6]` / `http(s)://`; probed before step 2; unreachable → tips: same Wi-Fi, try the IP) → 2 eight boxes (4 – 4) over one hidden `.oneTimeCode` field: auto-advance, backspace empties the last box, paste / autofill of a whole code (any case, dash / spaces) fills all; I L O U 0 1 and non-Latin keys refused with shake (off with Reduce Motion) + haptic + hint; boxes always LTR; VoiceOver "character n of 8"; Dynamic Type (`@ScaledMetric`); auto-lookup when complete → 3 check code + "Does the hub show the same check code?" → Matches → confirm / Doesn't match → alert, back to welcome. Errors: invalid / expired, too many attempts (wait from `Retry-After`, hub-wide lock), hub unreachable, old hub (404).
+- Navigation: welcome screen owns a `NavigationStack(path:)` of `PairRoute` (abort = clear the path).
+- No Bonjour: the hub advertises no mDNS service of its own (HomeKit's `_hap._tcp` only), so the address is typed.
 - Storage: one Keychain item (token, webhook id, device id, hub key, phone private key) + the counter item; `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (background launches work, never in backups / other devices). Offline queue file: `completeUntilFirstUserAuthentication`.
 - Address: `local_url` probed (2 s), else `remote_url` (6 s, https only); re-checked every 2 min and after network errors.
 - Webhook: ChaCha20-Poly1305 per `docs/mobile-api.md`; counter persisted before each send (never reused, survives kill / reinstall); reset only on a new pairing.
@@ -33,7 +36,7 @@ Native SwiftUI companion app: pairs with the hub, shares presence (location, zon
 - Sensors: `battery_level`, `battery_state` (on change ≥ 5 % / state), `tracking_paused` (Settings toggle; pausing stops location, clears regions and queue).
 - Home tab: the hub web UI in a WKWebView, signed in by injecting the phone token into the UI's `localStorage` (non-persistent web data store; only the hub origin loads, other links → Safari). The UI's own "Sign out" is intercepted (it would revoke the phone token) → hint to use the app's Sign out.
 - Settings: hub, connection (home / remote / unreachable), user, location permission + upgrade, last sent + hub state, zones watched, queue, send now, privacy text, debug log (tokens / ids / coordinates redacted), pair again (local forget), sign out (`DELETE /api/mobile/devices/<own id>` with the phone token + wipe).
-- Localization: String Catalogs `Localizable.xcstrings` + `InfoPlist.xcstrings` (purpose strings), en + es uk ru zh-Hans zh-Hant hi he pt pl ro it ja ar; machine-translated, terms aligned with the hub UI's catalogs; RTL (he / ar) via SwiftUI layout. Portuguese follows the hub (European); Xcode code is `pt`.
+- Localization (short-code strings added 2026-12-13, machine-translated): String Catalogs `Localizable.xcstrings` + `InfoPlist.xcstrings` (purpose strings), en + es uk ru zh-Hans zh-Hant hi he pt pl ro it ja ar; machine-translated, terms aligned with the hub UI's catalogs; RTL (he / ar) via SwiftUI layout. Portuguese follows the hub (European); Xcode code is `pt`.
 
 ## Not in v1 (and why)
 
@@ -56,4 +59,5 @@ Native SwiftUI companion app: pairs with the hub, shares presence (location, zon
   `xcodebuild test -project Alfred.xcodeproj -scheme Alfred -sdk iphonesimulator -destination 'platform=iOS Simulator,name=<iPhone>' CODE_SIGNING_ALLOWED=NO`
 - Unsigned simulator builds have no Keychain (`errSecMissingEntitlement`): the app falls back to a file store (`SimulatorFileStore`, simulator-only code); the Keychain unit test skips.
 - E2E against your own hub (127.0.0.1, other port, discovery off, `ui_dir` pointing at a built `ui/dist`): DEBUG simulator builds read launch env (`E2EHooks.swift`): `SIMCTL_CHILD_ALFRED_E2E_PAIR='<qr json>'`, `SIMCTL_CHILD_ALFRED_E2E_AUTOPAIR=1`, `SIMCTL_CHILD_ALFRED_E2E_TAB=settings`; `xcrun simctl privacy <dev> grant location-always <bundle id>`; move with `xcrun simctl location <dev> set lat,lon`; check `device_tracker.*` via REST.
+  - Short-code flow: `SIMCTL_CHILD_ALFRED_E2E_ENTER=1` (open Enter code), `…_ADDRESS=127.0.0.1:<port>`, `…_CODE=<short code or part>`, `…_ADVANCE=1` (continue past prefilled steps; lookup when complete), `…_MATCH=1` (answer Matches); `-AppleLanguages '(he)'` for RTL. simctl key injection drops repeated keys and keys right after `-` (typing artifact, not the app).
 - `CLMonitor` names must be alphanumeric (it asserts otherwise) and only one instance per name may exist: `ZoneMonitor` creates it single-flight; tests use their own name (the test host is the app).

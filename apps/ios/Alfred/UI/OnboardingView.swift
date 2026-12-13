@@ -6,13 +6,13 @@ struct OnboardingView: View {
     @Environment(AppModel.self) private var model
     @State private var scanning = false
     @State private var pasting = false
-    @State private var payload: PairingPayload?
+    @State private var path: [PairRoute] = []
     @State private var error: String?
 
     private var canScan: Bool { DataScannerViewController.isSupported && DataScannerViewController.isAvailable }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(spacing: 24) {
                     Image("Logo") // the Alfred logo (tools/render-logo.swift from ui/public/icon.svg)
@@ -33,26 +33,41 @@ struct OnboardingView: View {
                             Button {
                                 scanning = true
                             } label: {
-                                Label("Scan pairing code", systemImage: "qrcode.viewfinder")
+                                Label("Scan QR code", systemImage: "qrcode.viewfinder")
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.large)
-                        }
-                        Button {
-                            pasting = true
-                        } label: {
-                            Label("Enter pairing code", systemImage: "doc.on.clipboard")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
-                        if !canScan {
-                            Text("The camera scanner is not available on this device. Copy the pairing code text from the hub instead.")
+                            Button {
+                                path = [.address]
+                            } label: {
+                                Label("Enter code", systemImage: "character.cursor.ibeam")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.large)
+                        } else {
+                            Button {
+                                path = [.address]
+                            } label: {
+                                Label("Enter code", systemImage: "character.cursor.ibeam")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
+                            Text("No camera here: type the short code shown under the QR code on the hub.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
                         }
+                        Button {
+                            pasting = true
+                        } label: {
+                            Label("Paste pairing text", systemImage: "doc.on.clipboard")
+                                .font(.footnote)
+                        }
+                        .buttonStyle(.borderless)
+                        .padding(.top, 4)
                     }
                     if let error {
                         Text(error)
@@ -65,11 +80,17 @@ struct OnboardingView: View {
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
             }
-            .navigationDestination(item: $payload) { p in
-                ConfirmPairView(payload: p)
+            .navigationDestination(for: PairRoute.self) { route in
+                switch route {
+                case .address: HubAddressStep(path: $path)
+                case let .code(base): CodeEntryStep(base: base, path: $path)
+                case let .check(p, check): CheckCodeStep(payload: p, check: check, path: $path)
+                case let .confirm(p): ConfirmPairView(payload: p)
+                }
             }
             .task {
-                if let t = E2EHooks.pairText, payload == nil { accept(t) }
+                if let t = E2EHooks.pairText, path.isEmpty { accept(t) }
+                if E2EHooks.enterCode, path.isEmpty { path = [.address] }
             }
             .sheet(isPresented: $scanning) {
                 QRScanSheet { text in
@@ -88,7 +109,7 @@ struct OnboardingView: View {
 
     private func accept(_ text: String) {
         do {
-            payload = try PairingPayload.parse(text)
+            path = [.confirm(try PairingPayload.parse(text))]
             error = nil
         } catch let e as PairingPayload.ParseError {
             error = e.message

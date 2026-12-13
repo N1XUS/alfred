@@ -1395,88 +1395,6 @@
         }
       }
     },
-    "Enter pairing code": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "إدخال رمز الإقران"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Introducir código de emparejamiento"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הזנת קוד צימוד"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "पेयरिंग कोड दर्ज करें"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inserisci codice di abbinamento"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ペアリングコードを入力"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wpisz kod parowania"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Introduzir código de emparelhamento"
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Introdu codul de asociere"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ввести код сопряжения"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ввести код сполучення"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "输入配对码"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "輸入配對碼"
-          }
-        }
-      }
-    },
     "Every message is end-to-end encrypted with keys made on this iPhone when you paired (X25519, ChaCha20-Poly1305). Remote access through a tunnel cannot read it.": {
       "localizations": {
         "ar": {
@@ -5741,88 +5659,6 @@
         }
       }
     },
-    "The camera scanner is not available on this device. Copy the pairing code text from the hub instead.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ماسح الكاميرا غير متاح على هذا الجهاز. انسخ نص رمز الإقران من الموزّع بدلًا من ذلك."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El escáner de la cámara no está disponible en este dispositivo. Copia el texto del código de emparejamiento desde el hub."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "סורק המצלמה לא זמין במכשיר הזה. במקום זאת, העתק את טקסט קוד הצימוד מהרכזת."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "इस डिवाइस पर कैमरा स्कैनर उपलब्ध नहीं है। इसके बजाय हब से पेयरिंग कोड का टेक्स्ट कॉपी करें।"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lo scanner della fotocamera non è disponibile su questo dispositivo. Copia invece il testo del codice di abbinamento dall'hub."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このデバイスではカメラスキャナを使用できません。代わりにハブからペアリングコードのテキストをコピーしてください。"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skaner aparatu jest niedostępny na tym urządzeniu. Zamiast tego skopiuj tekst kodu parowania z huba."
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O leitor da câmara não está disponível neste dispositivo. Em vez disso, copie o texto do código de emparelhamento a partir do hub."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scanerul camerei nu este disponibil pe acest dispozitiv. Copiază în schimb textul codului de asociere de pe hub."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сканер камеры недоступен на этом устройстве. Вместо этого скопируйте текст кода сопряжения с хаба."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сканер камери недоступний на цьому пристрої. Натомість скопіюйте текст коду сполучення з хаба."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此设备无法使用相机扫描。请改为从中枢复制配对码文本。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此裝置無法使用相機掃描。請改為從中樞複製配對碼文字。"
-          }
-        }
-      }
-    },
     "The hub answered with a different key than the pairing code. Pairing stopped for your safety.": {
       "localizations": {
         "ar": {
@@ -7787,6 +7623,2466 @@
           "stringUnit": {
             "state": "translated",
             "value": "監看的區域"
+          }
+        }
+      }
+    },
+    "Scan QR code": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escanear código QR"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сканувати QR-код"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сканировать QR-код"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描二维码"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "掃描 QR 碼"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR कोड स्कैन करें"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סריקת קוד QR"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ler código QR"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeskanuj kod QR"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scanează codul QR"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scansiona codice QR"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR コードをスキャン"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مسح رمز QR"
+          }
+        }
+      }
+    },
+    "Enter code": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introducir código"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ввести код"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ввести код"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入代码"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入代碼"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कोड दर्ज करें"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הזנת קוד"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introduzir código"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wpisz kod"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introdu codul"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserisci codice"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コードを入力"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إدخال الرمز"
+          }
+        }
+      }
+    },
+    "Paste pairing text": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar texto de emparejamiento"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вставити текст сполучення"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вставить текст сопряжения"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "粘贴配对文本"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "貼上配對文字"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पेयरिंग टेक्स्ट पेस्ट करें"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הדבקת טקסט צימוד"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colar texto de emparelhamento"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wklej tekst parowania"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lipește textul de asociere"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incolla testo di abbinamento"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリングテキストを貼り付け"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لصق نص الإقران"
+          }
+        }
+      }
+    },
+    "No camera here: type the short code shown under the QR code on the hub.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay cámara: escribe el código corto que aparece bajo el código QR en el hub."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Камери немає: введіть короткий код, показаний під QR-кодом на хабі."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Камеры нет: введите короткий код, показанный под QR-кодом на хабе."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有摄像头：请输入中枢上二维码下方显示的短代码。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有相機：請輸入中樞上 QR 碼下方顯示的短代碼。"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यहाँ कैमरा नहीं है: हब पर QR कोड के नीचे दिखाया गया छोटा कोड टाइप करें।"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אין כאן מצלמה: הקלד את הקוד הקצר שמוצג מתחת לקוד ה-QR ברכזת."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem câmara: escreva o código curto mostrado por baixo do código QR no hub."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brak aparatu: wpisz krótki kod widoczny pod kodem QR na hubie."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fără cameră: introdu codul scurt afișat sub codul QR pe hub."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niente fotocamera: digita il codice breve mostrato sotto il codice QR sull'hub."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カメラがありません: ハブの QR コードの下に表示される短いコードを入力してください。"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا توجد كاميرا: اكتب الرمز القصير الظاهر أسفل رمز QR على الموزّع."
+          }
+        }
+      }
+    },
+    "Step 1 of 3": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paso 1 de 3"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Крок 1 з 3"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шаг 1 из 3"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 1 步，共 3 步"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 1 步，共 3 步"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "चरण 1 / 3"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שלב 1 מתוך 3"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passo 1 de 3"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Krok 1 z 3"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasul 1 din 3"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passaggio 1 di 3"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ステップ 1/3"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الخطوة 1 من 3"
+          }
+        }
+      }
+    },
+    "Step 2 of 3": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paso 2 de 3"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Крок 2 з 3"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шаг 2 из 3"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 2 步，共 3 步"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 2 步，共 3 步"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "चरण 2 / 3"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שלב 2 מתוך 3"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passo 2 de 3"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Krok 2 z 3"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasul 2 din 3"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passaggio 2 di 3"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ステップ 2/3"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الخطوة 2 من 3"
+          }
+        }
+      }
+    },
+    "Step 3 of 3": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paso 3 de 3"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Крок 3 з 3"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шаг 3 из 3"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 3 步，共 3 步"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 3 步，共 3 步"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "चरण 3 / 3"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שלב 3 מתוך 3"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passo 3 de 3"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Krok 3 z 3"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasul 3 din 3"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passaggio 3 di 3"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ステップ 3/3"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الخطوة 3 من 3"
+          }
+        }
+      }
+    },
+    "Hub address": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dirección del hub"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Адреса хаба"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Адрес хаба"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中枢地址"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中樞位址"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हब पता"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כתובת הרכזת"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Endereço do hub"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adres huba"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adresa hubului"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indirizzo dell'hub"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ハブのアドレス"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عنوان الموزّع"
+          }
+        }
+      }
+    },
+    "That is not an address. Example: alfred.local:8123 or 192.168.1.20:8123.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eso no es una dirección. Ejemplo: alfred.local:8123 o 192.168.1.20:8123."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Це не адреса. Приклад: alfred.local:8123 або 192.168.1.20:8123."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это не адрес. Пример: alfred.local:8123 или 192.168.1.20:8123."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不是有效地址。例如：alfred.local:8123 或 192.168.1.20:8123。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這不是有效位址。例如：alfred.local:8123 或 192.168.1.20:8123。"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह पता नहीं है। उदाहरण: alfred.local:8123 या 192.168.1.20:8123।"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "זו אינה כתובת. לדוגמה: alfred.local:8123 או 192.168.1.20:8123."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isso não é um endereço. Exemplo: alfred.local:8123 ou 192.168.1.20:8123."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To nie jest adres. Przykład: alfred.local:8123 lub 192.168.1.20:8123."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aceasta nu este o adresă. Exemplu: alfred.local:8123 sau 192.168.1.20:8123."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è un indirizzo. Esempio: alfred.local:8123 o 192.168.1.20:8123."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アドレスではありません。例: alfred.local:8123 または 192.168.1.20:8123"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هذا ليس عنوانًا. مثال: alfred.local:8123 أو 192.168.1.20:8123."
+          }
+        }
+      }
+    },
+    "Usually alfred.local:8123. You can also type the hub's IP address, for example 192.168.1.20:8123, or its https remote address.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normalmente alfred.local:8123. También puedes escribir la dirección IP del hub, por ejemplo 192.168.1.20:8123, o su dirección remota https."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зазвичай alfred.local:8123. Можна також ввести IP-адресу хаба, наприклад 192.168.1.20:8123, або його віддалену адресу https."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обычно alfred.local:8123. Можно также ввести IP-адрес хаба, например 192.168.1.20:8123, или его удалённый адрес https."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通常是 alfred.local:8123。也可以输入中枢的 IP 地址（例如 192.168.1.20:8123）或其 https 远程地址。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通常是 alfred.local:8123。也可以輸入中樞的 IP 位址（例如 192.168.1.20:8123）或其 https 遠端位址。"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आमतौर पर alfred.local:8123। आप हब का IP पता भी टाइप कर सकते हैं, जैसे 192.168.1.20:8123, या उसका https रिमोट पता।"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בדרך כלל alfred.local:8123. אפשר גם להקליד את כתובת ה-IP של הרכזת, למשל 192.168.1.20:8123, או את כתובת ה-https המרוחקת שלה."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normalmente alfred.local:8123. Também pode escrever o endereço IP do hub, por exemplo 192.168.1.20:8123, ou o seu endereço remoto https."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zwykle alfred.local:8123. Możesz też wpisać adres IP huba, np. 192.168.1.20:8123, lub jego zdalny adres https."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De obicei alfred.local:8123. Poți introduce și adresa IP a hubului, de exemplu 192.168.1.20:8123, sau adresa sa https la distanță."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Di solito alfred.local:8123. Puoi anche digitare l'indirizzo IP dell'hub, ad esempio 192.168.1.20:8123, o il suo indirizzo remoto https."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通常は alfred.local:8123 です。ハブの IP アドレス（例: 192.168.1.20:8123）や https のリモートアドレスも入力できます。"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عادةً alfred.local:8123. يمكنك أيضًا كتابة عنوان IP للموزّع، مثل 192.168.1.20:8123، أو عنوانه البعيد https."
+          }
+        }
+      }
+    },
+    "Can't reach a hub at %@. Check that this iPhone is on the same Wi-Fi as the hub, then try the hub's IP address (shown on your router), for example 192.168.1.20:8123.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se puede conectar con un hub en %@. Comprueba que este iPhone está en la misma Wi-Fi que el hub y prueba la dirección IP del hub (aparece en tu router), por ejemplo 192.168.1.20:8123."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не вдається зв’язатися з хабом за адресою %@. Переконайтеся, що цей iPhone у тій самій мережі Wi-Fi, що й хаб, і спробуйте IP-адресу хаба (її видно в роутері), наприклад 192.168.1.20:8123."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удаётся связаться с хабом по адресу %@. Убедитесь, что этот iPhone в той же сети Wi-Fi, что и хаб, и попробуйте IP-адрес хаба (его видно в роутере), например 192.168.1.20:8123."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法连接到 %@ 上的中枢。请确认此 iPhone 与中枢连接同一 Wi-Fi，然后尝试中枢的 IP 地址（可在路由器中查看），例如 192.168.1.20:8123。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法連線到 %@ 上的中樞。請確認此 iPhone 與中樞連接同一個 Wi-Fi，然後嘗試中樞的 IP 位址（可在路由器中查看），例如 192.168.1.20:8123。"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ पर हब तक नहीं पहुँच सकते। जाँचें कि यह iPhone हब वाले ही Wi-Fi पर है, फिर हब का IP पता आज़माएँ (राउटर में दिखता है), जैसे 192.168.1.20:8123।"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אין חיבור לרכזת בכתובת %@. ודא שה-iPhone הזה מחובר לאותה רשת Wi-Fi כמו הרכזת, ואז נסה את כתובת ה-IP של הרכזת (מופיעה בנתב), למשל 192.168.1.20:8123."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não é possível contactar um hub em %@. Verifique se este iPhone está na mesma rede Wi-Fi que o hub e experimente o endereço IP do hub (visível no router), por exemplo 192.168.1.20:8123."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie można połączyć się z hubem pod adresem %@. Sprawdź, czy ten iPhone jest w tej samej sieci Wi-Fi co hub, a potem spróbuj adresu IP huba (widać go w routerze), np. 192.168.1.20:8123."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nu se poate contacta un hub la %@. Verifică dacă acest iPhone este pe aceeași rețea Wi-Fi ca hubul, apoi încearcă adresa IP a hubului (o vezi în router), de exemplu 192.168.1.20:8123."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile raggiungere un hub su %@. Verifica che questo iPhone sia sulla stessa rete Wi-Fi dell'hub, poi prova l'indirizzo IP dell'hub (visibile nel router), ad esempio 192.168.1.20:8123."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ のハブに接続できません。この iPhone がハブと同じ Wi-Fi に接続されているか確認し、ハブの IP アドレス（ルーターで確認できます。例: 192.168.1.20:8123）を試してください。"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر الوصول إلى موزّع على %@. تأكد من أن هذا الـ iPhone على شبكة Wi-Fi نفسها التي عليها الموزّع، ثم جرّب عنوان IP للموزّع (يظهر في الراوتر)، مثل 192.168.1.20:8123."
+          }
+        }
+      }
+    },
+    "This code is not valid or has expired. Check it, or show a new code on the hub.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este código no es válido o ha caducado. Revísalo o muestra un código nuevo en el hub."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цей код недійсний або термін його дії минув. Перевірте його або покажіть новий код на хабі."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот код недействителен или истёк. Проверьте его или покажите новый код на хабе."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此代码无效或已过期。请检查，或在中枢上显示新代码。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此代碼無效或已過期。請檢查，或在中樞上顯示新代碼。"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह कोड मान्य नहीं है या समाप्त हो गया है। इसे जाँचें, या हब पर नया कोड दिखाएँ।"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקוד אינו תקף או שתוקפו פג. בדוק אותו, או הצג קוד חדש ברכזת."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este código não é válido ou expirou. Verifique-o ou mostre um código novo no hub."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ten kod jest nieprawidłowy lub wygasł. Sprawdź go albo pokaż nowy kod na hubie."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acest cod nu este valid sau a expirat. Verifică-l sau afișează un cod nou pe hub."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo codice non è valido o è scaduto. Controllalo o mostra un nuovo codice sull'hub."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このコードは無効か期限切れです。確認するか、ハブで新しいコードを表示してください。"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هذا الرمز غير صالح أو انتهت صلاحيته. تحقق منه، أو اعرض رمزًا جديدًا على الموزّع."
+          }
+        }
+      }
+    },
+    "This hub does not support short codes yet. Update the hub, or scan the QR code.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este hub aún no admite códigos cortos. Actualiza el hub o escanea el código QR."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цей хаб ще не підтримує короткі коди. Оновіть хаб або відскануйте QR-код."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот хаб пока не поддерживает короткие коды. Обновите хаб или отсканируйте QR-код."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此中枢尚不支持短代码。请更新中枢，或扫描二维码。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此中樞尚不支援短代碼。請更新中樞，或掃描 QR 碼。"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह हब अभी छोटे कोड का समर्थन नहीं करता। हब अपडेट करें, या QR कोड स्कैन करें।"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הרכזת הזו עדיין לא תומכת בקודים קצרים. עדכן את הרכזת, או סרוק את קוד ה-QR."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este hub ainda não suporta códigos curtos. Atualize o hub ou leia o código QR."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ten hub nie obsługuje jeszcze krótkich kodów. Zaktualizuj hub albo zeskanuj kod QR."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acest hub nu acceptă încă coduri scurte. Actualizează hubul sau scanează codul QR."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo hub non supporta ancora i codici brevi. Aggiorna l'hub o scansiona il codice QR."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このハブはまだ短いコードに対応していません。ハブを更新するか、QR コードをスキャンしてください。"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هذا الموزّع لا يدعم الرموز القصيرة بعد. حدّث الموزّع، أو امسح رمز QR."
+          }
+        }
+      }
+    },
+    "Too many wrong codes were tried on this hub, so all short codes were cancelled. Try again in %@, or scan the QR code.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se probaron demasiados códigos incorrectos en este hub, así que se cancelaron todos los códigos cortos. Inténtalo de nuevo en %@ o escanea el código QR."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На цьому хабі спробували забагато неправильних кодів, тож усі короткі коди скасовано. Спробуйте ще раз через %@ або відскануйте QR-код."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На этом хабе введено слишком много неверных кодов, поэтому все короткие коды отменены. Повторите через %@ или отсканируйте QR-код."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此中枢上尝试的错误代码过多，所有短代码已被取消。请在 %@ 后重试，或扫描二维码。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此中樞上嘗試的錯誤代碼過多，所有短代碼已被取消。請在 %@ 後重試，或掃描 QR 碼。"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस हब पर बहुत अधिक गलत कोड आज़माए गए, इसलिए सभी छोटे कोड रद्द कर दिए गए। %@ बाद फिर कोशिश करें, या QR कोड स्कैन करें।"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נוסו יותר מדי קודים שגויים ברכזת הזו, ולכן כל הקודים הקצרים בוטלו. נסה שוב בעוד %@, או סרוק את קוד ה-QR."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foram tentados demasiados códigos errados neste hub, por isso todos os códigos curtos foram cancelados. Tente novamente dentro de %@ ou leia o código QR."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na tym hubie wpisano zbyt wiele błędnych kodów, więc wszystkie krótkie kody anulowano. Spróbuj ponownie za %@ albo zeskanuj kod QR."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pe acest hub s-au încercat prea multe coduri greșite, așa că toate codurile scurte au fost anulate. Încearcă din nou peste %@ sau scanează codul QR."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Su questo hub sono stati provati troppi codici errati, quindi tutti i codici brevi sono stati annullati. Riprova tra %@ o scansiona il codice QR."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このハブで誤ったコードが多数試されたため、すべての短いコードを取り消しました。%@ 後にもう一度お試しいただくか、QR コードをスキャンしてください。"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جُرّبت رموز خاطئة كثيرة جدًا على هذا الموزّع، لذا أُلغيت كل الرموز القصيرة. حاول مرة أخرى بعد %@، أو امسح رمز QR."
+          }
+        }
+      }
+    },
+    "Too many wrong codes. Try again in %@.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demasiados códigos incorrectos. Inténtalo de nuevo en %@."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Забагато неправильних кодів. Спробуйте ще раз через %@."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Слишком много неверных кодов. Повторите через %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "错误代码过多。请在 %@ 后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "錯誤代碼過多。請在 %@ 後重試。"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बहुत अधिक गलत कोड। %@ बाद फिर कोशिश करें।"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יותר מדי קודים שגויים. נסה שוב בעוד %@."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demasiados códigos errados. Tente novamente dentro de %@."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zbyt wiele błędnych kodów. Spróbuj ponownie za %@."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prea multe coduri greșite. Încearcă din nou peste %@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Troppi codici errati. Riprova tra %@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "誤ったコードが多すぎます。%@ 後にもう一度お試しください。"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "رموز خاطئة كثيرة جدًا. حاول مرة أخرى بعد %@."
+          }
+        }
+      }
+    },
+    "The hub's answer could not be read. Is this address really your Alfred hub?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo leer la respuesta del hub. ¿Es esta dirección realmente tu hub de Alfred?"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не вдалося прочитати відповідь хаба. Це справді адреса вашого хаба Alfred?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось прочитать ответ хаба. Это действительно адрес вашего хаба Alfred?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取中枢的回复。这个地址确实是你的 Alfred 中枢吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法讀取中樞的回覆。這個位址確實是你的 Alfred 中樞嗎？"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हब का उत्तर पढ़ा नहीं जा सका। क्या यह पता सच में आपका Alfred हब है?"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא ניתן לקרוא את תשובת הרכזת. האם זו באמת הכתובת של רכזת ה-Alfred שלך?"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível ler a resposta do hub. Este endereço é mesmo o seu hub Alfred?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie można odczytać odpowiedzi huba. Czy to na pewno adres Twojego huba Alfred?"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Răspunsul hubului nu a putut fi citit. Este această adresă chiar hubul tău Alfred?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile leggere la risposta dell'hub. Questo indirizzo è davvero il tuo hub Alfred?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ハブの応答を読み取れませんでした。このアドレスは本当にあなたの Alfred ハブですか？"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّرت قراءة رد الموزّع. هل هذا العنوان هو فعلًا موزّع Alfred الخاص بك؟"
+          }
+        }
+      }
+    },
+    "Something went wrong. Try again.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algo salió mal. Inténtalo de nuevo."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Щось пішло не так. Спробуйте ще раз."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что-то пошло не так. Попробуйте ещё раз."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出了点问题。请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "發生問題。請再試一次。"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कुछ गलत हो गया। फिर कोशिश करें।"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "משהו השתבש. נסה שוב."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algo correu mal. Tente novamente."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coś poszło nie tak. Spróbuj ponownie."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ceva nu a mers. Încearcă din nou."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qualcosa è andato storto. Riprova."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "問題が発生しました。もう一度お試しください。"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حدث خطأ ما. حاول مرة أخرى."
+          }
+        }
+      }
+    },
+    "Type the code shown under the QR code on the hub (Settings › Phones › Add phone).": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escribe el código que aparece bajo el código QR en el hub (Ajustes › Teléfonos › Añadir teléfono)."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введіть код, показаний під QR-кодом на хабі (Налаштування › Телефони › Додати телефон)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите код, показанный под QR-кодом на хабе (Настройки › Телефоны › Добавить телефон)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入中枢上二维码下方显示的代码（设置 › 手机 › 添加手机）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入中樞上 QR 碼下方顯示的代碼（設定 › 手機 › 新增手機）。"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हब पर QR कोड के नीचे दिखाया गया कोड टाइप करें (सेटिंग्स › फ़ोन › फ़ोन जोड़ें)।"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקלד את הקוד שמוצג מתחת לקוד ה-QR ברכזת (הגדרות › טלפונים › הוספת טלפון)."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escreva o código mostrado por baixo do código QR no hub (Definições › Telemóveis › Adicionar telemóvel)."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wpisz kod widoczny pod kodem QR na hubie (Ustawienia › Telefony › Dodaj telefon)."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introdu codul afișat sub codul QR pe hub (Setări › Telefoane › Adaugă telefon)."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Digita il codice mostrato sotto il codice QR sull'hub (Impostazioni › Telefoni › Aggiungi telefono)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ハブの QR コードの下に表示されるコードを入力してください（設定 › スマートフォン › スマートフォンを追加）。"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اكتب الرمز الظاهر أسفل رمز QR على الموزّع (الإعدادات › الهواتف › إضافة هاتف)."
+          }
+        }
+      }
+    },
+    "Hub: %@": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hub: %@"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хаб: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хаб: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中枢：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中樞：%@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हब: %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "רכזת: %@"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hub: %@"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hub: %@"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hub: %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hub: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ハブ: %@"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الموزّع: %@"
+          }
+        }
+      }
+    },
+    "Pairing stopped": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emparejamiento detenido"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сполучення зупинено"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сопряжение остановлено"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对已停止"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配對已停止"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पेयरिंग रोकी गई"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הצימוד הופסק"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emparelhamento interrompido"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parowanie zatrzymane"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Asocierea a fost oprită"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abbinamento interrotto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリングを中止しました"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "توقف الإقران"
+          }
+        }
+      }
+    },
+    "Does the hub show the same check code?": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Muestra el hub el mismo código de verificación?"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хаб показує той самий контрольний код?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хаб показывает тот же контрольный код?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中枢显示的校验码相同吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中樞顯示的檢查碼相同嗎？"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "क्या हब वही जाँच कोड दिखा रहा है?"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "האם הרכזת מציגה את אותו קוד אימות?"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O hub mostra o mesmo código de verificação?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Czy hub pokazuje ten sam kod kontrolny?"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hubul afișează același cod de verificare?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'hub mostra lo stesso codice di verifica?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ハブに同じ確認コードが表示されていますか？"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هل يعرض الموزّع رمز التحقق نفسه؟"
+          }
+        }
+      }
+    },
+    "It is in the Add phone dialog, under the short code. If it differs, this iPhone is not talking to your hub directly.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Está en el cuadro Añadir teléfono, bajo el código corto. Si es distinto, este iPhone no está hablando directamente con tu hub."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Він у вікні «Додати телефон», під коротким кодом. Якщо він інший, цей iPhone спілкується не безпосередньо з вашим хабом."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Он в окне «Добавить телефон», под коротким кодом. Если он другой, этот iPhone общается не напрямую с вашим хабом."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它在“添加手机”对话框中，位于短代码下方。如果不同，说明此 iPhone 并未直接与你的中枢通信。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它在「新增手機」對話框中，位於短代碼下方。如果不同，表示此 iPhone 並未直接與你的中樞通訊。"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह फ़ोन जोड़ें डायलॉग में छोटे कोड के नीचे है। अगर यह अलग है, तो यह iPhone सीधे आपके हब से बात नहीं कर रहा।"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הוא מופיע בחלון הוספת טלפון, מתחת לקוד הקצר. אם הוא שונה, ה-iPhone הזה לא מדבר ישירות עם הרכזת שלך."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Está na caixa Adicionar telemóvel, por baixo do código curto. Se for diferente, este iPhone não está a comunicar diretamente com o seu hub."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jest w oknie Dodaj telefon, pod krótkim kodem. Jeśli jest inny, ten iPhone nie łączy się bezpośrednio z Twoim hubem."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este în fereastra Adaugă telefon, sub codul scurt. Dacă diferă, acest iPhone nu comunică direct cu hubul tău."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "È nella finestra Aggiungi telefono, sotto il codice breve. Se è diverso, questo iPhone non sta comunicando direttamente con il tuo hub."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「スマートフォンを追加」ダイアログの短いコードの下にあります。異なる場合、この iPhone はハブと直接通信していません。"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يظهر في مربع «إضافة هاتف» أسفل الرمز القصير. إذا اختلف، فهذا الـ iPhone لا يتصل بموزّعك مباشرة."
+          }
+        }
+      }
+    },
+    "Check code": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Código de verificación"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Контрольний код"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Контрольный код"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "校验码"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢查碼"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जाँच कोड"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קוד אימות"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Código de verificação"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kod kontrolny"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cod de verificare"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codice di verifica"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認コード"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "رمز التحقق"
+          }
+        }
+      }
+    },
+    "Matches": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coincide"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Збігається"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Совпадает"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一致"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相符"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "मेल खाता है"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "זהה"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coincide"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zgadza się"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se potrivește"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corrisponde"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一致する"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مطابق"
+          }
+        }
+      }
+    },
+    "Doesn't match": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No coincide"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не збігається"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не совпадает"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不一致"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不相符"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "मेल नहीं खाता"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא זהה"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não coincide"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie zgadza się"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nu se potrivește"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non corrisponde"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一致しない"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "غير مطابق"
+          }
+        }
+      }
+    },
+    "Nothing was paired. The check codes differ, so the address may belong to another device, or someone on the network is in between. Show a new code on the hub and try again, preferably by scanning the QR code.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se ha emparejado nada. Los códigos de verificación son distintos, así que la dirección puede ser de otro dispositivo o alguien de la red se interpone. Muestra un código nuevo en el hub y vuelve a intentarlo, mejor escaneando el código QR."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нічого не сполучено. Контрольні коди різні, тож адреса може належати іншому пристрою або хтось у мережі втручається. Покажіть новий код на хабі й спробуйте ще раз, краще скануванням QR-коду."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ничего не сопряжено. Контрольные коды разные, значит адрес может принадлежать другому устройству или кто-то в сети вмешивается. Покажите новый код на хабе и попробуйте ещё раз, лучше сканированием QR-кода."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未进行任何配对。校验码不同，说明该地址可能属于其他设备，或网络中有人在中间拦截。请在中枢上显示新代码并重试，最好扫描二维码。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未進行任何配對。檢查碼不同，表示該位址可能屬於其他裝置，或網路中有人在中間攔截。請在中樞上顯示新代碼並重試，最好掃描 QR 碼。"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कुछ भी पेयर नहीं हुआ। जाँच कोड अलग हैं, इसलिए पता किसी दूसरे डिवाइस का हो सकता है, या नेटवर्क पर कोई बीच में है। हब पर नया कोड दिखाएँ और फिर कोशिश करें, बेहतर हो QR कोड स्कैन करके।"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא בוצע צימוד. קודי האימות שונים, כך שייתכן שהכתובת שייכת למכשיר אחר, או שמישהו ברשת נמצא באמצע. הצג קוד חדש ברכזת ונסה שוב, עדיף בסריקת קוד ה-QR."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada foi emparelhado. Os códigos de verificação são diferentes, por isso o endereço pode pertencer a outro dispositivo ou alguém na rede está pelo meio. Mostre um código novo no hub e tente novamente, de preferência lendo o código QR."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nic nie zostało sparowane. Kody kontrolne się różnią, więc adres może należeć do innego urządzenia albo ktoś w sieci się wtrąca. Pokaż nowy kod na hubie i spróbuj ponownie, najlepiej skanując kod QR."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nu s-a asociat nimic. Codurile de verificare diferă, deci adresa poate aparține altui dispozitiv sau cineva din rețea se interpune. Afișează un cod nou pe hub și încearcă din nou, de preferat scanând codul QR."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è stato abbinato nulla. I codici di verifica sono diversi, quindi l'indirizzo potrebbe appartenere a un altro dispositivo o qualcuno nella rete si sta interponendo. Mostra un nuovo codice sull'hub e riprova, preferibilmente scansionando il codice QR."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "何もペアリングされていません。確認コードが異なるため、アドレスが別のデバイスのものか、ネットワーク上で誰かが割り込んでいる可能性があります。ハブで新しいコードを表示してもう一度お試しください。QR コードのスキャンをおすすめします。"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يتم إقران أي شيء. رمزا التحقق مختلفان، لذا قد يعود العنوان إلى جهاز آخر، أو أن أحدًا على الشبكة يتوسط الاتصال. اعرض رمزًا جديدًا على الموزّع وحاول مرة أخرى، ويُفضّل بمسح رمز QR."
+          }
+        }
+      }
+    },
+    "Codes use the digits 2–9 and the letters A–Z without I, L, O and U.": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los códigos usan los dígitos 2–9 y las letras A–Z sin I, L, O ni U."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Коди складаються з цифр 2–9 і латинських літер A–Z без I, L, O та U."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Коды состоят из цифр 2–9 и латинских букв A–Z без I, L, O и U."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代码使用数字 2–9 和字母 A–Z（不含 I、L、O、U）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代碼使用數字 2–9 和字母 A–Z（不含 I、L、O、U）。"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कोड में अंक 2–9 और अक्षर A–Z होते हैं, I, L, O और U को छोड़कर।"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקודים משתמשים בספרות 2 עד 9 ובאותיות A עד Z, ללא I, L, O ו-U."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os códigos usam os dígitos 2–9 e as letras A–Z sem I, L, O e U."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kody składają się z cyfr 2–9 i liter A–Z bez I, L, O i U."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codurile folosesc cifrele 2–9 și literele A–Z fără I, L, O și U."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I codici usano le cifre 2–9 e le lettere A–Z senza I, L, O e U."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コードには数字 2〜9 と、I・L・O・U を除く英字 A〜Z を使います。"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تستخدم الرموز الأرقام من 2 إلى 9 والحروف من A إلى Z دون I وL وO وU."
+          }
+        }
+      }
+    },
+    "8 characters, letters and digits": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8 caracteres, letras y dígitos"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8 символів, літери й цифри"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8 символов, буквы и цифры"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8 个字符，字母和数字"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8 個字元，字母和數字"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8 अक्षर, अक्षर और अंक"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8 תווים, אותיות וספרות"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8 caracteres, letras e dígitos"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8 znaków, litery i cyfry"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8 caractere, litere și cifre"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8 caratteri, lettere e cifre"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8 文字、英字と数字"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8 أحرف، حروف وأرقام"
+          }
+        }
+      }
+    },
+    "Character %lld of 8": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carácter %lld de 8"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Символ %lld з 8"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Символ %lld из 8"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 %lld 个字符，共 8 个"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 %lld 個字元，共 8 個"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अक्षर %lld / 8"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תו %lld מתוך 8"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carácter %lld de 8"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Znak %lld z 8"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caracterul %lld din 8"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carattere %lld di 8"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8 文字中 %lld 文字目"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الحرف %lld من 8"
+          }
+        }
+      }
+    },
+    "empty": {
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vacío"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "порожньо"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "пусто"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空白"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "खाली"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ריק"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vazio"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "puste"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gol"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vuoto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فارغ"
           }
         }
       }

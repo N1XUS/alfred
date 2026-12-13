@@ -198,5 +198,6 @@
   "phones.short_locked": "I codici brevi sono disattivati fino alle {time}: su questo hub sono stati provati troppi codici errati, quindi i codici brevi aperti sono stati annullati. Scansiona il codice QR.",
   "phones.step2_short": "Tocca Scansiona codice QR, oppure Inserisci codice e digita l'indirizzo dell'hub e il codice qui sopra.",
   "phones.short_expired": "Questo codice è scaduto. Creane uno nuovo.",
-  "phones.expires_in": "Vale una volta; scade tra {time}."
+  "phones.expires_in": "Vale una volta; scade tra {time}.",
+  "phones.step2_qr": "Tocca Scansiona codice QR e scansiona questo codice."
 }

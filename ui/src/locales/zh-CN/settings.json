@@ -198,5 +198,6 @@
   "phones.short_locked": "短代码已停用至 {time}：此中枢上尝试的错误代码过多，已取消所有未使用的短代码。请改为扫描二维码。",
   "phones.step2_short": "点击“扫描二维码”，或点击“输入代码”并输入中枢地址和上方的代码。",
   "phones.short_expired": "此代码已过期。请创建新代码。",
-  "phones.expires_in": "仅可使用一次；{time} 后过期。"
+  "phones.expires_in": "仅可使用一次；{time} 后过期。",
+  "phones.step2_qr": "点击“扫描二维码”并扫描此码。"
 }

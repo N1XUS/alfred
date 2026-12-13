@@ -11,6 +11,7 @@
 		29D9DE3D9C220314E0929BF3 /* AlfredApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F380B8755D0993EACD1614D /* AlfredApp.swift */; };
 		2AEF293E546A7059C6F2241A /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 6B93B88547DCB6316705C335 /* InfoPlist.xcstrings */; };
 		2B343D70DE21075CCE85BBF8 /* MessageCounter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AEDB3ED8289248467F1948B /* MessageCounter.swift */; };
+		3AD73CD31B5ACAE7EBD10836 /* EnterCodeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17A7143CFBB07BE95AD0F34E /* EnterCodeView.swift */; };
 		55A048EF3E61862987DBA4B2 /* HubClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A923F2906A81B8F32D841E31 /* HubClient.swift */; };
 		5A46151F2D93FB5ACA9F4392 /* Base64URL.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF11ACF9B775D1BA55A9BBE5 /* Base64URL.swift */; };
 		5F7BDA0C3416EB95B25367FD /* CryptoVectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5116D0719E13C0FC0C324D94 /* CryptoVectorTests.swift */; };
@@ -22,10 +23,12 @@
 		753E2FABA52A318FF9B9CE41 /* E2EHooks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56C384BFC1153B1B561CB989 /* E2EHooks.swift */; };
 		8674E40883B780AA5EAC05D4 /* EndpointSelector.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBB07AE36A7496BA9F8543C1 /* EndpointSelector.swift */; };
 		8C909D2FAC2F69F07831992D /* Credentials.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8AD36DBF99E589E95C4B75C /* Credentials.swift */; };
+		916EAE3B296B31C672755493 /* ShortCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B444E88E4EEA9FA9FD9B613 /* ShortCode.swift */; };
 		A2C8165EAE500B672D3F9ECB /* SensorService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A07215E124BACE58C25F8A14 /* SensorService.swift */; };
 		A42F4839EBE906D64DBD29DA /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89D7B5A44ECEB12134C0743C /* AppModel.swift */; };
 		AF0C103F25FB51B747C1EE77 /* MobileCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC9ACB7810226DE6F2B2D399 /* MobileCrypto.swift */; };
 		BA398D01491F392A41B9C380 /* Pairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = B780FB4095D865FD92026485 /* Pairing.swift */; };
+		BD4ECD2021D14F0DAA213FF0 /* ShortCodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF3B47C72A147E111482D90B /* ShortCodeTests.swift */; };
 		BDCF091FD21BB374C4C94909 /* Webhook.swift in Sources */ = {isa = PBXBuildFile; fileRef = 080DCAB838670F8749EDC164 /* Webhook.swift */; };
 		C69A968441489ADA1608E56D /* DebugLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB9E3175A3575D781A546431 /* DebugLog.swift */; };
 		C92FFBAB6D435BCCB699F813 /* MessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 927A0EF0EB1A0884760EA018 /* MessageTests.swift */; };
@@ -50,6 +53,7 @@
 		0783CD9FC06F312ABD3535F5 /* SecureStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecureStore.swift; sourceTree = "<group>"; };
 		080DCAB838670F8749EDC164 /* Webhook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Webhook.swift; sourceTree = "<group>"; };
 		0CEA2BDA9DDD68ECF837517E /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		17A7143CFBB07BE95AD0F34E /* EnterCodeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnterCodeView.swift; sourceTree = "<group>"; };
 		2F380B8755D0993EACD1614D /* AlfredApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlfredApp.swift; sourceTree = "<group>"; };
 		3A4FAF78BD2D33E3524D2A47 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		5116D0719E13C0FC0C324D94 /* CryptoVectorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CryptoVectorTests.swift; sourceTree = "<group>"; };
@@ -58,6 +62,7 @@
 		6114ECE99FE3305CE12FA7A8 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		6B93B88547DCB6316705C335 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		7AEDB3ED8289248467F1948B /* MessageCounter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageCounter.swift; sourceTree = "<group>"; };
+		7B444E88E4EEA9FA9FD9B613 /* ShortCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortCode.swift; sourceTree = "<group>"; };
 		89D7B5A44ECEB12134C0743C /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		8D82183512F640B0E13DA314 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		927A0EF0EB1A0884760EA018 /* MessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageTests.swift; sourceTree = "<group>"; };
@@ -67,6 +72,7 @@
 		A887CD0C70EA8624ABC97D3E /* LocationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationService.swift; sourceTree = "<group>"; };
 		A923F2906A81B8F32D841E31 /* HubClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubClient.swift; sourceTree = "<group>"; };
 		AEF09DBE8AF6BE8A3D7A35B4 /* Alfred.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Alfred.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AF3B47C72A147E111482D90B /* ShortCodeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortCodeTests.swift; sourceTree = "<group>"; };
 		B780FB4095D865FD92026485 /* Pairing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pairing.swift; sourceTree = "<group>"; };
 		B8AD36DBF99E589E95C4B75C /* Credentials.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Credentials.swift; sourceTree = "<group>"; };
 		BB9E3175A3575D781A546431 /* DebugLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugLog.swift; sourceTree = "<group>"; };
@@ -111,6 +117,7 @@
 			children = (
 				5116D0719E13C0FC0C324D94 /* CryptoVectorTests.swift */,
 				927A0EF0EB1A0884760EA018 /* MessageTests.swift */,
+				AF3B47C72A147E111482D90B /* ShortCodeTests.swift */,
 				E1D66051A407713FCE0FA962 /* StateTests.swift */,
 			);
 			path = AlfredTests;
@@ -139,6 +146,7 @@
 				DDFBC6C090EB7DCF2DEBBFA8 /* OfflineQueue.swift */,
 				B780FB4095D865FD92026485 /* Pairing.swift */,
 				0783CD9FC06F312ABD3535F5 /* SecureStore.swift */,
+				7B444E88E4EEA9FA9FD9B613 /* ShortCode.swift */,
 				080DCAB838670F8749EDC164 /* Webhook.swift */,
 			);
 			path = Core;
@@ -191,6 +199,7 @@
 		D0C4ED80120422A8C6EB3EE0 /* UI */ = {
 			isa = PBXGroup;
 			children = (
+				17A7143CFBB07BE95AD0F34E /* EnterCodeView.swift */,
 				0CEA2BDA9DDD68ECF837517E /* HomeView.swift */,
 				F58D56BB276E1406504AC5A6 /* OnboardingView.swift */,
 				F37F51E6691D3D85450214A3 /* SettingsView.swift */,
@@ -310,6 +319,7 @@
 				C69A968441489ADA1608E56D /* DebugLog.swift in Sources */,
 				753E2FABA52A318FF9B9CE41 /* E2EHooks.swift in Sources */,
 				8674E40883B780AA5EAC05D4 /* EndpointSelector.swift in Sources */,
+				3AD73CD31B5ACAE7EBD10836 /* EnterCodeView.swift in Sources */,
 				F037E9F665CC4E587CCFB625 /* HomeView.swift in Sources */,
 				55A048EF3E61862987DBA4B2 /* HubClient.swift in Sources */,
 				71C6D78F892402C0667597F2 /* LocationService.swift in Sources */,
@@ -323,6 +333,7 @@
 				D09F2FAD550ECA9FB7B0BB93 /* SecureStore.swift in Sources */,
 				A2C8165EAE500B672D3F9ECB /* SensorService.swift in Sources */,
 				7448943DCD4B976880AE5939 /* SettingsView.swift in Sources */,
+				916EAE3B296B31C672755493 /* ShortCode.swift in Sources */,
 				BDCF091FD21BB374C4C94909 /* Webhook.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -333,6 +344,7 @@
 			files = (
 				5F7BDA0C3416EB95B25367FD /* CryptoVectorTests.swift in Sources */,
 				C92FFBAB6D435BCCB699F813 /* MessageTests.swift in Sources */,
+				BD4ECD2021D14F0DAA213FF0 /* ShortCodeTests.swift in Sources */,
 				6516028FE9C0951CAC135F60 /* StateTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

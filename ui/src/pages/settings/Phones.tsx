@@ -176,7 +176,7 @@ function AddPhone(props: { onAdded: () => void }) {
             </Show>
             <ol class="list-decimal self-stretch ps-5 text-sm text-muted">
               <li>{t("settings.phones.step1")}</li>
-              <li>{shortCode() ? t("settings.phones.step2_short") : t("settings.phones.step2")}</li>
+              <li>{shortCode() ? t("settings.phones.step2_short") : t("settings.phones.step2_qr")}</li>
               <li>{t("settings.phones.step3")}</li>
             </ol>
             <p class="text-xs text-muted">

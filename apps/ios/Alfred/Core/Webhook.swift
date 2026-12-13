@@ -23,6 +23,8 @@ enum HubError: Error, Equatable, Sendable {
     case badReply
     /// The hub's key changed since pairing (pinned `hub_pub`).
     case hubKeyMismatch
+    /// Short-code lookup refused for a while (429): `hubWide` = every short code was cancelled.
+    case tooManyAttempts(retryAfter: Int, hubWide: Bool)
 
     /// The phone was removed on the hub (or its token is gone): pair again.
     var needsRepair: Bool {

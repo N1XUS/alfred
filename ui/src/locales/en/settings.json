@@ -198,5 +198,6 @@
   "phones.short_locked": "Short codes are off until {time}: too many wrong codes were tried on this hub, so open short codes were cancelled. Scan the QR code instead.",
   "phones.step2_short": "Tap Scan QR code, or tap Enter code and type the hub address and the code above.",
   "phones.short_expired": "This code has expired. Create a new one.",
-  "phones.expires_in": "Works once; expires in {time}."
+  "phones.expires_in": "Works once; expires in {time}.",
+  "phones.step2_qr": "Tap Scan QR code and scan this code."
 }
