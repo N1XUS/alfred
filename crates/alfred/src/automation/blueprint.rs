@@ -922,6 +922,16 @@ pub fn is_public_ip(ip: std::net::IpAddr) -> bool {
         }
         IpAddr::V6(v6) => {
             let s = v6.segments();
+            // 6to4 (2002::/16) embeds an IPv4 address: judge that one.
+            if s[0] == 0x2002 {
+                let [a, b] = s[1].to_be_bytes();
+                let [c, d] = s[2].to_be_bytes();
+                return is_public_ip(IpAddr::V4(std::net::Ipv4Addr::new(a, b, c, d)));
+            }
+            // Site-local (fec0::/10, deprecated but routed by some stacks) and Teredo (2001::/32).
+            if (s[0] & 0xffc0) == 0xfec0 || (s[0] == 0x2001 && s[1] == 0) {
+                return false;
+            }
             !(v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80 || (s[0] == 0x2001 && s[1] == 0x0db8) || s[0] == 0x0064 || s[0] == 0x0100)
         }
     }
@@ -1397,10 +1407,10 @@ h: &h [*g,*g,*g,*g,*g,*g,*g,*g,*g,*g]
     #[test]
     fn ssrf_guard() {
         use std::net::IpAddr;
-        for ip in ["127.0.0.1", "10.0.0.1", "192.168.1.1", "172.16.0.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fe80::1", "fd00::1", "::ffff:127.0.0.1", "::ffff:192.168.0.1"] {
+        for ip in ["127.0.0.1", "10.0.0.1", "192.168.1.1", "172.16.0.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fe80::1", "fd00::1", "::ffff:127.0.0.1", "::ffff:192.168.0.1", "2002:c0a8:0101::1", "2002:7f00:0001::", "fec0::1", "2001:0:4136:e378::1", "64:ff9b::7f00:1"] {
             assert!(!is_public_ip(ip.parse::<IpAddr>().unwrap()), "{ip}");
         }
-        for ip in ["1.1.1.1", "140.82.112.3", "2606:4700::1111"] {
+        for ip in ["1.1.1.1", "140.82.112.3", "2606:4700::1111", "2002:0101:0101::1"] {
             assert!(is_public_ip(ip.parse::<IpAddr>().unwrap()), "{ip}");
         }
         let u = |s: &str| url::Url::parse(s).unwrap();
