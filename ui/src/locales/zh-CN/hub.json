@@ -1042,5 +1042,7 @@
   "mobile.pair.not_manageable": "只有所有者可以为所有者或管理员添加手机。",
   "mobile.pair.short_invalid": "此代码无效或已过期。请检查，或在 设置 › 手机 中显示新代码。",
   "mobile.pair.short_wait": "此设备输入错误代码次数过多。请在 {seconds} 秒后重试。",
-  "mobile.pair.short_locked": "此中枢上尝试的错误代码过多，所有短代码已被取消。请在 {minutes} 分钟后重试，或扫描二维码。"
+  "mobile.pair.short_locked": "此中枢上尝试的错误代码过多，所有短代码已被取消。请在 {minutes} 分钟后重试，或扫描二维码。",
+  "mobile.notify.critical_admin_only": "只有管理员和自动化可以发送紧急提醒（它们会绕过静音和勿扰模式）。",
+  "mobile.notify.not_your_phone": "你只能向自己的手机发送通知。"
 }

@@ -1042,5 +1042,7 @@
   "mobile.pair.not_manageable": "Só o proprietário pode adicionar um telemóvel para o proprietário ou um administrador.",
   "mobile.pair.short_invalid": "Este código não é válido ou expirou. Verifique-o ou mostre um código novo em Definições › Telemóveis.",
   "mobile.pair.short_wait": "Demasiados códigos errados a partir deste dispositivo. Tente novamente dentro de {seconds} segundos.",
-  "mobile.pair.short_locked": "Foram tentados demasiados códigos errados neste hub, por isso todos os códigos curtos foram cancelados. Tente novamente dentro de {minutes} minutos ou leia o código QR."
+  "mobile.pair.short_locked": "Foram tentados demasiados códigos errados neste hub, por isso todos os códigos curtos foram cancelados. Tente novamente dentro de {minutes} minutos ou leia o código QR.",
+  "mobile.notify.critical_admin_only": "Apenas administradores e automações podem enviar alertas críticos (ignoram o modo Silencioso e Não perturbe).",
+  "mobile.notify.not_your_phone": "Você só pode enviar notificações para os seus próprios telefones."
 }

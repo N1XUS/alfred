@@ -1042,5 +1042,7 @@
   "mobile.pair.not_manageable": "Solo il proprietario può aggiungere un telefono per il proprietario o un amministratore.",
   "mobile.pair.short_invalid": "Questo codice non è valido o è scaduto. Controllalo o mostra un nuovo codice in Impostazioni › Telefoni.",
   "mobile.pair.short_wait": "Troppi codici errati da questo dispositivo. Riprova tra {seconds} secondi.",
-  "mobile.pair.short_locked": "Su questo hub sono stati provati troppi codici errati, quindi tutti i codici brevi sono stati annullati. Riprova tra {minutes} minuti o scansiona il codice QR."
+  "mobile.pair.short_locked": "Su questo hub sono stati provati troppi codici errati, quindi tutti i codici brevi sono stati annullati. Riprova tra {minutes} minuti o scansiona il codice QR.",
+  "mobile.notify.critical_admin_only": "Solo gli amministratori e le automazioni possono inviare avvisi critici (ignorano Silenzioso e Non disturbare).",
+  "mobile.notify.not_your_phone": "Puoi inviare notifiche solo ai tuoi telefoni."
 }

@@ -63,6 +63,8 @@ impl ReqCtx {
 pub enum Gate {
     /// Not allowed (403).
     Forbidden(String),
+    /// Not allowed (403), with a hub message (`i18n` in the error body).
+    Refused(crate::i18n::Msg),
     /// Allowed, but from away it needs a fresh password / code first (401 `step_up_required`).
     StepUp { action: String, minutes: u32, methods: Vec<&'static str> },
 }
@@ -71,6 +73,7 @@ impl Gate {
     pub fn message(&self) -> String {
         match self {
             Gate::Forbidden(m) => m.clone(),
+            Gate::Refused(m) => m.en(),
             Gate::StepUp { action, .. } => format!("{action} from away needs your password or a code from your authenticator app"),
         }
     }
@@ -79,7 +82,7 @@ impl Gate {
     pub fn challenge(&self) -> Option<Value> {
         match self {
             Gate::StepUp { action, minutes, methods } => Some(json!({ "action": action, "window_minutes": minutes, "methods": methods })),
-            Gate::Forbidden(_) => None,
+            Gate::Forbidden(_) | Gate::Refused(_) => None,
         }
     }
 }
@@ -88,6 +91,7 @@ impl IntoResponse for Gate {
     fn into_response(self) -> Response {
         match &self {
             Gate::Forbidden(m) => ApiError(StatusCode::FORBIDDEN, m.clone()).into_response(),
+            Gate::Refused(m) => super::MsgApiError::msg(StatusCode::FORBIDDEN, m.clone()).into_response(),
             Gate::StepUp { .. } => (StatusCode::UNAUTHORIZED, Json(json!({ "error": "step_up_required", "code": "step_up_required", "message": self.message(), "step_up": self.challenge() }))).into_response(),
         }
     }
@@ -113,6 +117,13 @@ pub fn needs_step_up(app: &App, relay: bool, token: Option<&str>) -> bool {
 #[allow(clippy::too_many_arguments)]
 pub fn gate_call(app: &App, who: &Principal, user: &User, req: &ReqCtx, surface: &str, domain: &str, service: &str, target: &Target, data: &Map<String, Value>) -> Result<Vec<String>, Gate> {
     let svc = format!("{domain}.{service}");
+    // Refusals with a hub message first (the same rule is in `check_call` for other surfaces).
+    if !who.is_admin() {
+        if let Err(m) = crate::mobile::sender_check(&app.hub, who.user_id.as_deref(), domain, service, data) {
+            app.auth.audit.record_limited(&format!("{}|svc|{svc}", user.id), req.entry(kind::SERVICE, Outcome::Denied).user(user).surface(surface).action(&svc).reason(m.en()));
+            return Err(Gate::Refused(m));
+        }
+    }
     if let Err(d) = who.check_call(&app.hub, domain, service, target, data) {
         let e = req.entry(kind::SERVICE, Outcome::Denied).user(user).surface(surface).action(&svc).reason(&d.0);
         let e = match crate::auth::perm::call_targets(&app.hub, domain, service, target).first() {
