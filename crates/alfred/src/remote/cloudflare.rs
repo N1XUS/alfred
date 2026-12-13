@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU16, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -33,6 +33,23 @@ const LINE_MAX: usize = 400;
 const REDACTED: &str = "[redacted]";
 /// A pending "test from outside" nonce is answered for this long.
 const NONCE_TTL: Duration = Duration::from_secs(60);
+/// The tunnel page warns about a misrouted origin for this long after the last such request.
+const MISROUTED_FOR_S: i64 = 15 * 60;
+
+/// Marks requests that arrived on the tunnel origin listener (`http.tunnel_port`, loopback):
+/// the only place `CF-Connecting-IP` is trusted (#54).
+#[derive(Debug, Clone, Copy)]
+pub struct TunnelOrigin;
+
+/// The hub's router as served on the tunnel origin listener.
+pub fn origin_app(app: axum::Router) -> axum::Router {
+    app.layer(axum::Extension(TunnelOrigin))
+}
+
+/// Serve the tunnel origin listener (bind it to 127.0.0.1 only) until `shutdown`.
+pub async fn serve_origin(listener: tokio::net::TcpListener, app: axum::Router, shutdown: impl std::future::Future<Output = ()> + Send + 'static) -> std::io::Result<()> {
+    axum::serve(listener, origin_app(app).into_make_service_with_connect_info::<std::net::SocketAddr>()).with_graceful_shutdown(shutdown).await
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 struct Stored {
@@ -130,6 +147,10 @@ pub struct Cloudflared {
     /// Cached `enabled` (read on every request for the client IP).
     enabled: AtomicBool,
     http: reqwest::Client,
+    /// Port of the tunnel origin listener (0 = not listening).
+    origin_port: AtomicU16,
+    /// Unix time of the last `CF-Connecting-IP` request from loopback on another listener.
+    misrouted_at: AtomicI64,
 }
 
 impl Cloudflared {
@@ -140,7 +161,23 @@ impl Cloudflared {
     pub fn with_tuning(hub: Arc<Hub>, tuning: Tuning) -> Arc<Self> {
         let enabled: bool = hub.storage.get::<Stored>(K).ok().flatten().is_some_and(|s| s.enabled);
         let http = reqwest::Client::builder().timeout(Duration::from_secs(3)).no_proxy().redirect(reqwest::redirect::Policy::none()).build().unwrap_or_default();
-        Arc::new(Self { hub, tuning, live: Mutex::new(Live::default()), task: Mutex::new(None), generation: AtomicU64::new(0), enabled: AtomicBool::new(enabled), http })
+        Arc::new(Self { hub, tuning, live: Mutex::new(Live::default()), task: Mutex::new(None), generation: AtomicU64::new(0), enabled: AtomicBool::new(enabled), http, origin_port: AtomicU16::new(0), misrouted_at: AtomicI64::new(0) })
+    }
+
+    /// The tunnel origin listener is up on `127.0.0.1:port` (main.rs).
+    pub fn set_origin_port(&self, port: u16) {
+        self.origin_port.store(port, Ordering::Relaxed);
+    }
+
+    /// A request with `CF-Connecting-IP` reached another listener from loopback while the tunnel
+    /// is on: cloudflared most likely still points at the main port (header not trusted there).
+    pub fn note_misrouted(&self) {
+        self.misrouted_at.store(Utc::now().timestamp(), Ordering::Relaxed);
+    }
+
+    fn misrouted(&self) -> bool {
+        let at = self.misrouted_at.load(Ordering::Relaxed);
+        at != 0 && Utc::now().timestamp() - at < MISROUTED_FOR_S
     }
 
     fn stored(&self) -> Stored {
@@ -204,6 +241,11 @@ impl Cloudflared {
             "connected_since": l.connected_since,
             "restarts": l.restarts,
             "arch": std::env::consts::ARCH,
+            "origin_url": match self.origin_port.load(Ordering::Relaxed) {
+                0 => Value::Null,
+                p => json!(format!("http://localhost:{p}")),
+            },
+            "origin_misrouted": s.enabled && self.misrouted(),
         });
         if logs {
             v["logs"] = json!(l.logs.iter().collect::<Vec<_>>());
@@ -489,9 +531,13 @@ impl Cloudflared {
         let Some(base) = self.stored().public_url else {
             return Err(i18n::error(Msg::new("remote.cloudflare.error.no_public_url")));
         };
+        // SSRF guard (#49): the tunnel's hostname is public; only a loopback URL (allowed by
+        // `normalize_public_url` for testing) may reach this machine.
+        let loopback = url::Url::parse(&base).is_ok_and(|u| matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")));
+        crate::net_guard::check_str(&base, loopback)?;
         let nonce = hex::encode(rand::random::<[u8; 16]>());
         self.live.lock().nonce = Some((nonce.clone(), Instant::now()));
-        let client = reqwest::Client::builder().timeout(Duration::from_secs(15)).redirect(reqwest::redirect::Policy::none()).user_agent("alfred-hub-tunnel-check").build()?;
+        let client = crate::net_guard::builder(loopback).timeout(Duration::from_secs(15)).redirect(reqwest::redirect::Policy::none()).user_agent("alfred-hub-tunnel-check").build()?;
         let started = Instant::now();
         let res = client.get(format!("{base}/api/health?tunnel_nonce={nonce}")).send().await;
         self.live.lock().nonce = None;
@@ -665,11 +711,13 @@ pub fn parse_metrics(text: &str) -> Option<u32> {
     })
 }
 
-/// Trust `CF-Connecting-IP` only from a loopback peer (cloudflared runs on this machine),
+/// Trust `CF-Connecting-IP` only on the tunnel origin listener (`on_origin`: the loopback port
+/// cloudflared is pointed at, #54), from a loopback peer (cloudflared runs on this machine),
 /// only while the tunnel is enabled, and never for requests the Alfred relay forwarded
-/// (they also arrive on loopback, with client-controlled headers).
-pub fn connecting_ip(headers: &axum::http::HeaderMap, peer: Option<std::net::IpAddr>, enabled: bool) -> Option<std::net::IpAddr> {
-    if !enabled || !peer.is_some_and(|p| p.to_canonical().is_loopback()) || headers.contains_key(alfred_tunnel::proto::VIA_HEADER) {
+/// (they also arrive on loopback, with client-controlled headers). On the main port a local
+/// reverse proxy or plugin could set the header.
+pub fn connecting_ip(headers: &axum::http::HeaderMap, peer: Option<std::net::IpAddr>, enabled: bool, on_origin: bool) -> Option<std::net::IpAddr> {
+    if !on_origin || !enabled || !peer.is_some_and(|p| p.to_canonical().is_loopback()) || headers.contains_key(alfred_tunnel::proto::VIA_HEADER) {
         return None;
     }
     headers.get("cf-connecting-ip")?.to_str().ok()?.trim().parse::<std::net::IpAddr>().ok().map(|ip| ip.to_canonical())

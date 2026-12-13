@@ -1053,5 +1053,9 @@
   "integrations.homekit.withheld.message": "„{name}” nie pokazuje już w Apple Home zamków, alarmów, bram garażowych, bram, zaworów, skryptów ani scen, dopóki nie włączysz każdego z osobna. Otwórz Integracje → HomeKit, aby je dodać z powrotem i wybrać użytkownika, w imieniu którego działa HomeKit.",
   "integrations.homekit.field.include_entities_hint": "Zamki, alarmy, bramy garażowe, bramy, zawory, skrypty i sceny są udostępniane tylko wtedy, gdy są tu wymienione.",
   "integrations.homekit.field.act_as": "HomeKit działa jako",
-  "integrations.homekit.field.act_as_hint": "Użytkownik Alfreda, którego uprawnienia dotyczą działań z Apple Home; są one zapisywane jako jego działania. Wymagany dla zamków, alarmów, bram garażowych, zaworów, skryptów i scen."
+  "integrations.homekit.field.act_as_hint": "Użytkownik Alfreda, którego uprawnienia dotyczą działań z Apple Home; są one zapisywane jako jego działania. Wymagany dla zamków, alarmów, bram garażowych, zaworów, skryptów i scen.",
+  "net.error.local_blocked": "{host} to adres sieci lokalnej. Włącz „Zezwalaj na adresy sieci lokalnej” dla tego połączenia, aby go użyć.",
+  "net.error.never": "{host} to adres link-local lub adres metadanych chmury; Alfred nigdy się z nim nie łączy.",
+  "flows.field.allow_local": "Zezwalaj na adresy sieci lokalnej",
+  "flows.field.allow_local_hint": "Potrzebne dla serwera w sieci domowej lub na tym hubie (NAS, Nextcloud, Radicale). Wyłączone: tylko publiczne adresy internetowe."
 }

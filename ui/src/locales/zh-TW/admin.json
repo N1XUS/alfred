@@ -888,5 +888,12 @@
   "update.allow_unsigned_hint": "將接受沒有 Alfred 發行簽章的建置，因此任何以你的身分登入的人都能在中樞上執行任意程式。測試完成後請關閉。",
   "update.owner_only": "只有擁有者可以安裝或上傳中樞建置。",
   "update.setting_failed": "無法變更此設定",
-  "access.via.homekit": "（透過 HomeKit）"
+  "access.via.homekit": "（透過 HomeKit）",
+  "ai.allow_local": "允許區域網路位址",
+  "ai.allow_local_hint": "伺服器位於家用網路或本中樞上（例如 Ollama 或 LM Studio）。關閉時僅允許公用網際網路位址。",
+  "backups.webdav_allow_local": "允許區域網路位址",
+  "backups.webdav_allow_local_hint": "WebDAV 伺服器位於家用網路或本中樞上（NAS、Nextcloud）。關閉時僅允許公用網際網路位址。",
+  "remote.cf.origin": "在 Cloudflare 中設定的服務",
+  "remote.cf.misrouted.title": "請將通道指向通道連接埠",
+  "remote.cf.misrouted.body": "來自 Cloudflare 的請求到達了中樞的主要連接埠，因此 Alfred 不信任其中攜帶的訪客位址（登入限制和存取記錄只會看到中樞本身）。請在 Cloudflare 主控台中將公用主機名稱的服務設為 {url}。"
 }

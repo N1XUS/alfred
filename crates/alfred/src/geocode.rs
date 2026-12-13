@@ -34,11 +34,14 @@ pub struct Geocoding {
     pub enabled: bool,
     /// Nominatim base URL (http or https; a self-hosted server works); `/search` is appended.
     pub url: String,
+    /// SSRF guard (#49): `url` may be a local network address (self-hosted Nominatim on the
+    /// LAN or this machine). Off by default; migrated on for saved local URLs.
+    pub allow_local: bool,
 }
 
 impl Default for Geocoding {
     fn default() -> Self {
-        Self { enabled: false, url: NOMINATIM.into() }
+        Self { enabled: false, url: NOMINATIM.into(), allow_local: false }
     }
 }
 
@@ -47,7 +50,8 @@ impl Geocoding {
     /// query or fragment, ≤ 300 chars.
     pub fn normalize(&mut self) -> Result<(), String> {
         self.url = self.url.trim().trim_end_matches('/').to_owned();
-        valid_base(&self.url)
+        valid_base(&self.url)?;
+        crate::net_guard::check_str(&self.url, self.allow_local).map_err(|e| e.to_string())
     }
 }
 
@@ -122,7 +126,8 @@ pub struct Geocoder {
     cache: Mutex<HashMap<Key, Entry>>,
     tick: std::sync::atomic::AtomicU64,
     timeout: Duration,
-    client: OnceLock<reqwest::Client>,
+    /// Guarded clients: [public only, local addresses allowed].
+    client: [OnceLock<reqwest::Client>; 2],
 }
 
 impl Default for Geocoder {
@@ -133,7 +138,7 @@ impl Default for Geocoder {
 
 impl Geocoder {
     pub fn with_timeout(timeout: Duration) -> Self {
-        Self { next: Mutex::new(HashMap::new()), cache: Mutex::new(HashMap::new()), tick: Default::default(), timeout, client: OnceLock::new() }
+        Self { next: Mutex::new(HashMap::new()), cache: Mutex::new(HashMap::new()), tick: Default::default(), timeout, client: [OnceLock::new(), OnceLock::new()] }
     }
 
     pub fn global() -> &'static Geocoder {
@@ -141,9 +146,9 @@ impl Geocoder {
         G.get_or_init(Geocoder::default)
     }
 
-    fn client(&self) -> &reqwest::Client {
-        self.client.get_or_init(|| {
-            let b = reqwest::Client::builder()
+    fn client(&self, allow_local: bool) -> &reqwest::Client {
+        self.client[usize::from(allow_local)].get_or_init(|| {
+            let b = crate::net_guard::builder(allow_local)
                 .timeout(self.timeout)
                 .connect_timeout(self.timeout.min(Duration::from_secs(5)))
                 .redirect(reqwest::redirect::Policy::none())
@@ -169,12 +174,15 @@ impl Geocoder {
         if valid_base(&base).is_err() {
             return Err(Error::Failed(Msg::new("geocode.error.bad_url")));
         }
+        if let Err(e) = crate::net_guard::check_str(&base, cfg.allow_local) {
+            return Err(Error::Failed(crate::i18n::msg_of(&e).cloned().unwrap_or_else(|| Msg::new("geocode.error.bad_url"))));
+        }
         let key = (base.clone(), lang.to_owned(), q.to_lowercase());
         if let Some(hit) = self.cached(&key) {
             return Ok(hit);
         }
         self.wait_turn(&base).await?;
-        let places = self.fetch(&base, &q, lang).await?;
+        let places = self.fetch(&base, &q, lang, cfg.allow_local).await?;
         self.store(key, places.clone());
         Ok(places)
     }
@@ -224,11 +232,15 @@ impl Geocoder {
         Ok(())
     }
 
-    async fn fetch(&self, base: &str, q: &str, lang: &str) -> Result<Vec<Place>, Error> {
+    async fn fetch(&self, base: &str, q: &str, lang: &str, allow_local: bool) -> Result<Vec<Place>, Error> {
         let fail = |k: &'static str| Error::Failed(Msg::new(k));
         let limit = LIMIT.to_string();
-        let req = self.client().get(format!("{base}/search")).query(&[("q", q), ("format", "jsonv2"), ("limit", limit.as_str()), ("accept-language", lang)]);
-        let mut res = req.send().await.map_err(|e| if e.is_timeout() { fail("geocode.error.timeout") } else { fail("geocode.error.unreachable") })?;
+        let req = self.client(allow_local).get(format!("{base}/search")).query(&[("q", q), ("format", "jsonv2"), ("limit", limit.as_str()), ("accept-language", lang)]);
+        let mut res = req.send().await.map_err(|e| match crate::net_guard::msg_in(&e) {
+            Some(m) => Error::Failed(m),
+            None if e.is_timeout() => fail("geocode.error.timeout"),
+            None => fail("geocode.error.unreachable"),
+        })?;
         if !res.status().is_success() {
             let status = res.status().as_u16();
             return Err(if status == 429 { Error::Busy(INTERVAL.as_secs().max(1)) } else { Error::Failed(Msg::new("geocode.error.server").p("status", status)) });
@@ -338,7 +350,26 @@ mod tests {
     const ONE: &str = r#"[{"lat":"44.4268","lon":"26.1025","name":"Bucharest","display_name":"Bucharest, Romania","addresstype":"city","boundingbox":["44.33","44.54","25.96","26.23"]},{"lat":"x","lon":"1","display_name":"bad"},{"lat":"48.1","lon":"11.5","name":"","display_name":"Marienplatz 1, Munich, Germany","type":"house"}]"#;
 
     fn on(url: &str) -> Geocoding {
-        Geocoding { enabled: true, url: url.into() }
+        Geocoding { enabled: true, url: url.into(), allow_local: true }
+    }
+
+    /// SSRF guard (#49): a local server only with "Allow local network addresses".
+    #[tokio::test]
+    async fn local_server_needs_opt_in() {
+        let (url, seen) = fake(200, ONE, Duration::ZERO).await;
+        let g = Geocoder::default();
+        let public_only = Geocoding { allow_local: false, ..on(&url) };
+        assert!(matches!(g.search(&public_only, "Bucharest", "en").await, Err(Error::Failed(m)) if m.key == "net.error.local_blocked"));
+        let by_name = Geocoding { allow_local: false, ..on(&url.replace("127.0.0.1", "localhost")) };
+        assert!(matches!(g.search(&by_name, "Bucharest", "en").await, Err(Error::Failed(m)) if m.key == "net.error.local_blocked"));
+        assert!(seen.lock().is_empty());
+        let meta = Geocoding { enabled: true, url: "http://169.254.169.254".into(), allow_local: true };
+        assert!(matches!(g.search(&meta, "Bucharest", "en").await, Err(Error::Failed(m)) if m.key == "net.error.never"));
+        let mut lan = Geocoding { enabled: true, url: "http://192.168.1.5:8080".into(), allow_local: false };
+        assert!(lan.normalize().is_err(), "saving a local URL without the opt-in is refused");
+        lan.allow_local = true;
+        assert!(lan.normalize().is_ok());
+        assert!(Geocoding::default().normalize().is_ok(), "public default");
     }
 
     #[tokio::test]
@@ -417,12 +448,12 @@ mod tests {
         assert!(matches!(g.search(&on("http://127.0.0.1:9"), &"x".repeat(201), "en").await, Err(Error::Query(m)) if m.key == "geocode.error.query_long"));
         assert!(matches!(g.search(&on("ftp://example.org"), "Bucharest", "en").await, Err(Error::Failed(m)) if m.key == "geocode.error.bad_url"));
         for bad in ["ftp://x.org", "nominatim.org", "https://u:p@x.org", "https://x.org/?q=1", "https://x.org/#a", "https://", "https://x.org/a b", "javascript:alert(1)"] {
-            assert!(Geocoding { enabled: true, url: bad.into() }.normalize().is_err(), "{bad}");
+            assert!(Geocoding { enabled: true, url: bad.into(), allow_local: true }.normalize().is_err(), "{bad}");
         }
-        let mut ok = Geocoding { enabled: true, url: " https://geo.example.org/nominatim/ ".into() };
+        let mut ok = Geocoding { enabled: true, url: " https://geo.example.org/nominatim/ ".into(), allow_local: false };
         ok.normalize().unwrap();
         assert_eq!(ok.url, "https://geo.example.org/nominatim");
-        assert!(Geocoding { enabled: false, url: "http://192.168.1.5:8080".into() }.normalize().is_ok());
+        assert!(Geocoding { enabled: false, url: "http://192.168.1.5:8080".into(), allow_local: true }.normalize().is_ok());
     }
 
     #[tokio::test]

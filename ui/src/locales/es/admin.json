@@ -888,5 +888,12 @@
   "update.allow_unsigned_hint": "Se aceptan compilaciones sin la firma de versiones de Alfred, así que cualquiera que haya iniciado sesión como tú podría ejecutar cualquier programa en el hub. Desactívalo cuando termines de probar.",
   "update.owner_only": "Solo el propietario puede instalar o subir compilaciones del hub.",
   "update.setting_failed": "No se pudo cambiar el ajuste",
-  "access.via.homekit": " mediante HomeKit"
+  "access.via.homekit": " mediante HomeKit",
+  "ai.allow_local": "Permitir direcciones de la red local",
+  "ai.allow_local_hint": "El servidor está en tu red doméstica o en este hub (por ejemplo, Ollama o LM Studio). Desactivado: solo direcciones públicas de internet.",
+  "backups.webdav_allow_local": "Permitir direcciones de la red local",
+  "backups.webdav_allow_local_hint": "El servidor WebDAV está en tu red doméstica o en este hub (NAS, Nextcloud). Desactivado: solo direcciones públicas de internet.",
+  "remote.cf.origin": "Servicio que debes poner en Cloudflare",
+  "remote.cf.misrouted.title": "Apunta el túnel al puerto del túnel",
+  "remote.cf.misrouted.body": "Las solicitudes de Cloudflare llegan al puerto principal del hub, así que Alfred no confía en las direcciones de visitante que traen (los límites de inicio de sesión y el registro de acceso ven al propio hub). En el panel de Cloudflare, pon como servicio del nombre de host público {url}."
 }

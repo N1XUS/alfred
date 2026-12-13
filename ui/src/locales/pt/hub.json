@@ -1053,5 +1053,9 @@
   "integrations.homekit.withheld.message": "“{name}” deixou de mostrar fechaduras, alarmes, portões de garagem, portões, válvulas, scripts e cenas no Apple Home, a não ser que os ative um a um. Abra Integrações → HomeKit para os voltar a adicionar e escolher o utilizador com que o HomeKit atua.",
   "integrations.homekit.field.include_entities_hint": "Fechaduras, alarmes, portões de garagem, portões, válvulas, scripts e cenas só são expostos se estiverem nesta lista.",
   "integrations.homekit.field.act_as": "O HomeKit atua como",
-  "integrations.homekit.field.act_as_hint": "Utilizador do Alfred cujas permissões se aplicam às ações vindas do Apple Home; ficam registadas em seu nome. Necessário para fechaduras, alarmes, portões de garagem, válvulas, scripts e cenas."
+  "integrations.homekit.field.act_as_hint": "Utilizador do Alfred cujas permissões se aplicam às ações vindas do Apple Home; ficam registadas em seu nome. Necessário para fechaduras, alarmes, portões de garagem, válvulas, scripts e cenas.",
+  "net.error.local_blocked": "{host} é um endereço da rede local. Ative “Permitir endereços da rede local” nesta ligação para o usar.",
+  "net.error.never": "{host} é um endereço link-local ou de metadados da nuvem; o Alfred nunca se liga a ele.",
+  "flows.field.allow_local": "Permitir endereços da rede local",
+  "flows.field.allow_local_hint": "Necessário para um servidor na sua rede doméstica ou neste hub (NAS, Nextcloud, Radicale). Desativado: apenas endereços públicos da internet."
 }

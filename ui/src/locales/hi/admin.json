@@ -888,5 +888,12 @@
   "update.allow_unsigned_hint": "Alfred रिलीज़ हस्ताक्षर के बिना बिल्ड स्वीकार किए जाते हैं, इसलिए आपके रूप में साइन इन कोई भी व्यक्ति हब पर कोई भी प्रोग्राम चला सकता है। परीक्षण पूरा होने पर इसे बंद करें।",
   "update.owner_only": "केवल मालिक ही हब बिल्ड इंस्टॉल या अपलोड कर सकता है।",
   "update.setting_failed": "सेटिंग नहीं बदली जा सकी",
-  "access.via.homekit": " HomeKit के ज़रिए"
+  "access.via.homekit": " HomeKit के ज़रिए",
+  "ai.allow_local": "लोकल नेटवर्क पते की अनुमति दें",
+  "ai.allow_local_hint": "सर्वर आपके घरेलू नेटवर्क या इसी हब पर है (जैसे Ollama या LM Studio)। बंद: केवल सार्वजनिक इंटरनेट पते।",
+  "backups.webdav_allow_local": "लोकल नेटवर्क पते की अनुमति दें",
+  "backups.webdav_allow_local_hint": "WebDAV सर्वर आपके घरेलू नेटवर्क या इसी हब पर है (NAS, Nextcloud)। बंद: केवल सार्वजनिक इंटरनेट पते।",
+  "remote.cf.origin": "Cloudflare में सेट करने वाली सेवा",
+  "remote.cf.misrouted.title": "टनल को टनल पोर्ट पर पॉइंट करें",
+  "remote.cf.misrouted.body": "Cloudflare से आने वाले अनुरोध हब के मुख्य पोर्ट पर पहुँच रहे हैं, इसलिए Alfred उनमें आए विज़िटर पतों पर भरोसा नहीं करता (साइन-इन सीमाएँ और एक्सेस लॉग हब को ही देखते हैं)। Cloudflare डैशबोर्ड में पब्लिक होस्टनेम की सेवा {url} पर सेट करें।"
 }

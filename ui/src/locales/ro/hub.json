@@ -1053,5 +1053,9 @@
   "integrations.homekit.withheld.message": "„{name}” nu mai afișează în Apple Home încuietori, alarme, uși de garaj, porți, robinete, scripturi și scene decât dacă le activezi pe fiecare. Deschide Integrări → HomeKit ca să le adaugi din nou și să alegi utilizatorul în numele căruia acționează HomeKit.",
   "integrations.homekit.field.include_entities_hint": "Încuietorile, alarmele, ușile de garaj, porțile, robinetele, scripturile și scenele sunt expuse doar dacă sunt listate aici.",
   "integrations.homekit.field.act_as": "HomeKit acționează ca",
-  "integrations.homekit.field.act_as_hint": "Utilizatorul Alfred ale cărui permisiuni se aplică acțiunilor din Apple Home; acestea sunt înregistrate în numele lui. Necesar pentru încuietori, alarme, uși de garaj, robinete, scripturi și scene."
+  "integrations.homekit.field.act_as_hint": "Utilizatorul Alfred ale cărui permisiuni se aplică acțiunilor din Apple Home; acestea sunt înregistrate în numele lui. Necesar pentru încuietori, alarme, uși de garaj, robinete, scripturi și scene.",
+  "net.error.local_blocked": "{host} este o adresă din rețeaua locală. Activează „Permite adrese din rețeaua locală” pentru această conexiune ca să o folosești.",
+  "net.error.never": "{host} este o adresă link-local sau de metadate cloud; Alfred nu se conectează niciodată acolo.",
+  "flows.field.allow_local": "Permite adrese din rețeaua locală",
+  "flows.field.allow_local_hint": "Necesar pentru un server din rețeaua de acasă sau de pe acest hub (NAS, Nextcloud, Radicale). Dezactivat: doar adrese publice de internet."
 }

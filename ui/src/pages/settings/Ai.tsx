@@ -32,6 +32,7 @@ export function AiSection() {
   const apiKey = signal("");
   const allowControl = signal(false);
   const allowSensitive = signal(false);
+  const allowLocal = signal(false);
   const extra = signal("");
   const effort = signal("");
   const saving = signal(false);
@@ -50,6 +51,7 @@ export function AiSection() {
       const r = await api.aiModels({
         provider: p,
         base_url: baseUrl().trim(),
+        allow_local: allowLocal(),
         ...(apiKey().trim() ? { api_key: apiKey().trim() } : {}),
       });
       if (provider() !== p) return; // provider changed while loading
@@ -81,6 +83,7 @@ export function AiSection() {
       baseUrl.set(c.base_url ?? "");
       allowControl.set(c.allow_control);
       allowSensitive.set(!!c.allow_sensitive);
+      allowLocal.set(!!c.allow_local);
       extra.set(c.system_prompt_extra ?? "");
       effort.set(c.effort ?? "");
       void loadModels();
@@ -95,6 +98,7 @@ export function AiSection() {
       provider: provider() as AiProvider,
       model: model().trim(),
       base_url: baseUrl().trim(),
+      allow_local: allowLocal(),
       api_key_set: cfg()?.api_key_set ?? false,
       allow_control: allowControl(),
       allow_sensitive: allowControl() && allowSensitive(),
@@ -217,6 +221,12 @@ export function AiSection() {
                         }
                         description={t("admin.ai.base_url_hint")}
                       />
+                    )}
+                    {provider() !== "anthropic" && isAdmin() && baseUrl().trim() !== "" && (
+                      <div class="flex flex-col gap-1">
+                        <Switch isSelected={allowLocal} label={t("admin.ai.allow_local")} />
+                        <p class="text-xs text-muted">{t("admin.ai.allow_local_hint")}</p>
+                      </div>
                     )}
                     {provider() !== "ollama" && (
                       <TextField

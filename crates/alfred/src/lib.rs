@@ -23,6 +23,7 @@ pub mod logbuf;
 pub mod mcp;
 pub mod mobile;
 pub mod moves;
+pub mod net_guard;
 pub mod savings;
 pub mod onboarding;
 pub mod plugins;

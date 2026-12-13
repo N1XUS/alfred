@@ -888,5 +888,12 @@
   "update.allow_unsigned_hint": "גרסאות ללא חתימת הגרסאות של Alfred יתקבלו, כך שכל מי שמחובר בשמכם יוכל להריץ כל תוכנה ברכזת. כבו את זה בסיום הבדיקות.",
   "update.owner_only": "רק הבעלים יכולים להתקין או להעלות גרסאות של הרכזת.",
   "update.setting_failed": "לא ניתן לשנות את ההגדרה",
-  "access.via.homekit": " דרך HomeKit"
+  "access.via.homekit": " דרך HomeKit",
+  "ai.allow_local": "לאפשר כתובות ברשת המקומית",
+  "ai.allow_local_hint": "השרת נמצא ברשת הביתית או ברכזת הזו (למשל Ollama או LM Studio). כבוי: רק כתובות אינטרנט ציבוריות.",
+  "backups.webdav_allow_local": "לאפשר כתובות ברשת המקומית",
+  "backups.webdav_allow_local_hint": "שרת ה-WebDAV נמצא ברשת הביתית או ברכזת הזו (NAS, Nextcloud). כבוי: רק כתובות אינטרנט ציבוריות.",
+  "remote.cf.origin": "השירות להגדרה ב-Cloudflare",
+  "remote.cf.misrouted.title": "כוונו את המנהרה ליציאת המנהרה",
+  "remote.cf.misrouted.body": "בקשות מ-Cloudflare מגיעות ליציאה הראשית של הרכזת, ולכן Alfred לא סומך על כתובות המבקרים שהן נושאות (מגבלות הכניסה ויומן הגישה רואים את הרכזת עצמה). בלוח הבקרה של Cloudflare, הגדירו את השירות של שם המארח הציבורי ל-{url}."
 }

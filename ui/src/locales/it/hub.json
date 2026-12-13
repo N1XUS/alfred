@@ -1053,5 +1053,9 @@
   "integrations.homekit.withheld.message": "«{name}» non mostra più in Apple Home serrature, allarmi, porte del garage, cancelli, valvole, script e scene, a meno che non li attivi uno per uno. Apri Integrazioni → HomeKit per aggiungerli di nuovo e scegliere l'utente con cui agisce HomeKit.",
   "integrations.homekit.field.include_entities_hint": "Serrature, allarmi, porte del garage, cancelli, valvole, script e scene vengono esposti solo se sono elencati qui.",
   "integrations.homekit.field.act_as": "HomeKit agisce come",
-  "integrations.homekit.field.act_as_hint": "Utente di Alfred i cui permessi valgono per le azioni da Apple Home; vengono registrate a suo nome. Necessario per serrature, allarmi, porte del garage, valvole, script e scene."
+  "integrations.homekit.field.act_as_hint": "Utente di Alfred i cui permessi valgono per le azioni da Apple Home; vengono registrate a suo nome. Necessario per serrature, allarmi, porte del garage, valvole, script e scene.",
+  "net.error.local_blocked": "{host} è un indirizzo della rete locale. Attiva «Consenti indirizzi della rete locale» per questa connessione per usarlo.",
+  "net.error.never": "{host} è un indirizzo link-local o di metadati cloud; Alfred non si collega mai lì.",
+  "flows.field.allow_local": "Consenti indirizzi della rete locale",
+  "flows.field.allow_local_hint": "Serve per un server nella rete di casa o su questo hub (NAS, Nextcloud, Radicale). Disattivato: solo indirizzi internet pubblici."
 }

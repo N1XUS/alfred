@@ -388,13 +388,13 @@ Integration secrets are write-only: `options` values of secret fields (schema pr
 - Nested `"********"` restored from the stored value: list elements matched by `device_id` / `id` / `unique_id` / `entity_id` / `mac` / `host` / `name`, else by position; untouched text kept verbatim.
 
 - `GET /api/plugins/registry?refresh=1`: refresh (fetch all registries) for admins only; non-admins always get the cached listing, without `errors`.
-- Plugin store: archive/registry downloads must be https (http only to localhost) on every redirect hop; archives capped at 256 MiB extracted / 20 000 entries; git sources must be `https://` or ssh (`http://` only for localhost; `git://` refused).
+- Plugin store: archive/registry downloads must be https (http only to localhost) on every redirect hop; public addresses only (SSRF guard, docs/security.md), except entries of a registry on localhost; archives capped at 256 MiB extracted / 20 000 entries; git sources must be `https://` or ssh (`http://` only for localhost; `git://` refused).
 
 ### AI
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/api/ai/config` | – | `{ "provider":"anthropic"\|"openai"\|"ollama"\|"none","model","base_url","api_key_set":bool,"allow_control":bool,"allow_sensitive":bool,"system_prompt_extra" }`; `base_url` and `system_prompt_extra` omitted for non-admins |
+| GET | `/api/ai/config` | – | `{ "provider":"anthropic"\|"openai"\|"ollama"\|"none","model","base_url","api_key_set":bool,"allow_control":bool,"allow_sensitive":bool,"system_prompt_extra","allow_local":bool }`; `base_url` and `system_prompt_extra` omitted for non-admins; `allow_local`: custom `base_url` may be a local network address (SSRF guard, docs/security.md) |
 | PUT | `/api/ai/config` (admin) | same + `"api_key"?` | same |
 | POST | `/api/ai/conversation` | `{ "text","conversation_id"? }` | `{ "conversation_id","reply","tool_calls":[{ "name","input","output" }] }` |
 | POST | `/api/ai/conversation/stream` | same | `text/event-stream`: `event: delta` `data: {"text":"..."}`; `event: tool` `data: {name,input,output}`; `event: done` `data: {conversation_id, reply}` |
@@ -412,7 +412,7 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
 |---|---|---|---|
 | GET | `/api/remote` | – | `{ "enabled","relay_url","hub_id","status":"connected"\|"connecting"\|"disconnected"\|"disabled","public_url","shared_origin":bool,"registration_token_set":bool,"last_error" }`; `public_url` = URL advertised by the relay (own origin `https://<hub_id>.<domain>/` when the relay has a domain), else `<relay>/h/<hub_id>/`; `shared_origin` true for the path form |
 | PUT | `/api/remote` (admin) | `{ "enabled","relay_url","registration_token"? }` (token: omit = keep, `""` = clear) | same |
-| GET | `/api/remote/cloudflare` | – | `{ "enabled","status":"not_installed"\|"stopped"\|"connecting"\|"connected"\|"error","connections","installed","binary","binary_path","version","token_set","public_url","last_error","down_since","connected_since","restarts","arch","logs"? }`; token never returned; `logs` (scrubbed, last 80 lines) for admins only. `GET /api/remote` carries a summary under `cloudflare` (docs/cloudflare-tunnel.md) |
+| GET | `/api/remote/cloudflare` | – | `{ "enabled","status":"not_installed"\|"stopped"\|"connecting"\|"connected"\|"error","connections","installed","binary","binary_path","version","token_set","public_url","last_error","down_since","connected_since","restarts","arch","origin_url","origin_misrouted","logs"? }` (`origin_url`: service to set in Cloudflare, the loopback tunnel origin, null = not listening; `origin_misrouted`: Cloudflare requests hit another port in the last 15 min); token never returned; `logs` (scrubbed, last 80 lines) for admins only. `GET /api/remote` carries a summary under `cloudflare` (docs/cloudflare-tunnel.md) |
 | PUT | `/api/remote/cloudflare` (admin) | `{ "enabled"?, "token"?, "public_url"?, "binary_path"? }` (omit = keep, `""` = clear; token may be the pasted install command) | same; 400 with `i18n.message` `remote.cloudflare.error.*` (token required / invalid, URL not https, path not absolute) |
 | POST | `/api/remote/cloudflare/restart` (admin) | – | status |
 | POST | `/api/remote/cloudflare/test` (admin) | – | `{ "ok","reason":"ok"\|"unreachable"\|"http_error"\|"other_server","status"?,"error"?,"via_cloudflare"?,"ms" }`: hub requests `<public_url>/api/health?tunnel_nonce=<random>`; `/api/health` echoes the nonce (and `via_cloudflare`) only while that self-test runs |
@@ -433,9 +433,9 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
 ### Backups (admin; settings, download, upload, restore: owner only)
 
 - `GET /api/backups` → `{ config, status, backups: [{ name, size_bytes, encrypted, created }] }` (newest first)
-  - `config`: `{ enabled, every: "daily"|"weekly", at: "HH:MM" (hub local), weekday: 0=Mon…6=Sun, keep, encrypted: bool, copy_to?, webdav?: { url, username, has_password }, next }` — passwords never returned
+  - `config`: `{ enabled, every: "daily"|"weekly", at: "HH:MM" (hub local), weekday: 0=Mon…6=Sun, keep, encrypted: bool, copy_to?, webdav?: { url, username, has_password, allow_local }, next }` — passwords never returned
   - `status`: `{ last_attempt, last_ok, last_name, last_size, last_error, warnings: [copy/upload problems], failures, retry_at }`
-- `PUT /api/backups/config` (owner) partial patch → overview. `password` / `webdav.password`: string sets, `null` clears, omitted keeps. Encryption password ≥ 8 chars; `copy_to` absolute; `keep` 1–100.
+- `PUT /api/backups/config` (owner) partial patch → overview. `password` / `webdav.password`: string sets, `null` clears, omitted keeps; `webdav.allow_local` (local network URL allowed, SSRF guard) omitted keeps. Encryption password ≥ 8 chars; `copy_to` absolute; `keep` 1–100.
 - `POST /api/backups` → make one now → overview (500 + notification on failure)
 - `GET /api/backups/{name}` (owner) → download (streamed); `DELETE /api/backups/{name}`; names `alfred-backup-<stamp>.tar.gz[.enc]` only
 - `POST /api/backups/upload` (owner) raw body (`.tar.gz` / `.tar.gz.enc`, ≤ 1 GiB, streamed to disk; over → 413) → overview + `uploaded` name

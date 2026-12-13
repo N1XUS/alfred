@@ -1053,5 +1053,9 @@
   "integrations.homekit.withheld.message": "„{name}” כבר לא מציג ב-Apple Home מנעולים, אזעקות, דלתות מוסך, שערים, ברזים, סקריפטים וסצנות אלא אם תאשרו כל אחד בנפרד. פתחו שילובים ← HomeKit כדי להוסיף אותם שוב ולבחור את המשתמש ש-HomeKit פועל בשמו.",
   "integrations.homekit.field.include_entities_hint": "מנעולים, אזעקות, דלתות מוסך, שערים, ברזים, סקריפטים וסצנות נחשפים רק כשהם מופיעים כאן.",
   "integrations.homekit.field.act_as": "HomeKit פועל בשם",
-  "integrations.homekit.field.act_as_hint": "משתמש Alfred שההרשאות שלו חלות על פעולות מ-Apple Home; הפעולות נרשמות בשמו. נדרש עבור מנעולים, אזעקות, דלתות מוסך, ברזים, סקריפטים וסצנות."
+  "integrations.homekit.field.act_as_hint": "משתמש Alfred שההרשאות שלו חלות על פעולות מ-Apple Home; הפעולות נרשמות בשמו. נדרש עבור מנעולים, אזעקות, דלתות מוסך, ברזים, סקריפטים וסצנות.",
+  "net.error.local_blocked": "{host} היא כתובת ברשת המקומית. כדי להשתמש בה, הפעילו „לאפשר כתובות ברשת המקומית” בחיבור הזה.",
+  "net.error.never": "{host} היא כתובת link-local או כתובת מטא-נתונים של ענן; Alfred לעולם לא מתחבר אליה.",
+  "flows.field.allow_local": "לאפשר כתובות ברשת המקומית",
+  "flows.field.allow_local_hint": "נדרש לשרת ברשת הביתית או ברכזת הזו (NAS, Nextcloud, Radicale). כבוי: רק כתובות אינטרנט ציבוריות."
 }

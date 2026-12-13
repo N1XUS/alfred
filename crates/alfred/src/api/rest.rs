@@ -134,7 +134,8 @@ async fn health(State(s): State<AppState>, Query(q): Query<HashMap<String, Strin
     let cf = &s.remote.cloudflare;
     if let Some(n) = q.get("tunnel_nonce").filter(|n| cf.answer_nonce(n)) {
         v["tunnel_nonce"] = json!(n);
-        v["via_cloudflare"] = json!(crate::remote::cloudflare::connecting_ip(headers, peer, cf.enabled()).is_some());
+        let on_origin = req.extensions().get::<crate::remote::cloudflare::TunnelOrigin>().is_some();
+        v["via_cloudflare"] = json!(crate::remote::cloudflare::connecting_ip(headers, peer, cf.enabled(), on_origin).is_some());
     }
     Json(v)
 }
@@ -1416,12 +1417,13 @@ struct ModelsReq {
     provider: Option<String>,
     base_url: Option<String>,
     api_key: Option<String>,
+    allow_local: Option<bool>,
 }
 
 /// Models the provider offers (admin: may use the stored API key).
 async fn ai_models(State(s): State<AppState>, _a: Admin, body: Option<Json<ModelsReq>>) -> ApiResult<Json<Value>> {
     let r = body.map(|Json(r)| r).unwrap_or_default();
-    let models = s.ai.list_models(r.provider, r.base_url, r.api_key).await?;
+    let models = s.ai.list_models(r.provider, r.base_url, r.api_key, r.allow_local).await?;
     Ok(Json(json!({ "models": models })))
 }
 

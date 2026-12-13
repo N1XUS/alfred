@@ -888,5 +888,12 @@
   "update.allow_unsigned_hint": "Builds without the Alfred release signature are accepted, so anyone signed in as you could run any program on the hub. Turn this off when you are done testing.",
   "update.owner_only": "Only the owner can install or upload hub builds.",
   "update.setting_failed": "Could not change the setting",
-  "access.via.homekit": " via HomeKit"
+  "access.via.homekit": " via HomeKit",
+  "ai.allow_local": "Allow local network addresses",
+  "ai.allow_local_hint": "The server is on your home network or on this hub (for example Ollama or LM Studio). Off: public internet addresses only.",
+  "backups.webdav_allow_local": "Allow local network addresses",
+  "backups.webdav_allow_local_hint": "The WebDAV server is on your home network or on this hub (NAS, Nextcloud). Off: public internet addresses only.",
+  "remote.cf.origin": "Service to set in Cloudflare",
+  "remote.cf.misrouted.title": "Point the tunnel at the tunnel port",
+  "remote.cf.misrouted.body": "Requests from Cloudflare arrive on the hub's main port, so Alfred does not trust the visitor addresses they carry (sign-in limits and the access log see the hub itself). In the Cloudflare dashboard, set the public hostname's service to {url}."
 }

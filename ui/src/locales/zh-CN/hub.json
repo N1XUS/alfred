@@ -1053,5 +1053,9 @@
   "integrations.homekit.withheld.message": "“{name}”不再在 Apple 家庭中显示门锁、警报、车库门、大门、阀门、脚本和场景，除非你逐个选择加入。打开 集成 → HomeKit 重新添加，并选择 HomeKit 代表的用户。",
   "integrations.homekit.field.include_entities_hint": "门锁、警报、车库门、大门、阀门、脚本和场景只有在此列出时才会公开。",
   "integrations.homekit.field.act_as": "HomeKit 代表的用户",
-  "integrations.homekit.field.act_as_hint": "Apple 家庭中的操作使用此 Alfred 用户的权限，并以该用户身份记录。门锁、警报、车库门、阀门、脚本和场景需要设置此项。"
+  "integrations.homekit.field.act_as_hint": "Apple 家庭中的操作使用此 Alfred 用户的权限，并以该用户身份记录。门锁、警报、车库门、阀门、脚本和场景需要设置此项。",
+  "net.error.local_blocked": "{host} 是本地网络地址。请为此连接开启“允许本地网络地址”后再使用。",
+  "net.error.never": "{host} 是链路本地地址或云元数据地址；Alfred 从不连接这类地址。",
+  "flows.field.allow_local": "允许本地网络地址",
+  "flows.field.allow_local_hint": "用于家庭网络或本中枢上的服务器（NAS、Nextcloud、Radicale）。关闭时仅允许公网地址。"
 }

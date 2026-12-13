@@ -95,5 +95,7 @@
   "geocode.url_hint": "כתובת שרת Nominatim‏ (http:// או https://). ברירת מחדל: השרת הציבורי של OpenStreetMap; לפרטיות מלאה אפשר להריץ שרת משלך.",
   "geocode.save": "שמירת חיפוש הכתובות",
   "geocode.saved": "הגדרות חיפוש הכתובות נשמרו",
-  "geocode.url_invalid": "כתובת השרת חייבת להתחיל ב-http:// או ב-https://."
+  "geocode.url_invalid": "כתובת השרת חייבת להתחיל ב-http:// או ב-https://.",
+  "geocode.allow_local": "לאפשר כתובות ברשת המקומית",
+  "geocode.allow_local_hint": "שרת החיפוש נמצא ברשת הביתית או ברכזת הזו (Nominatim עצמאי). כבוי: רק כתובות אינטרנט ציבוריות."
 }

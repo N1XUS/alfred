@@ -1053,5 +1053,9 @@
   "integrations.homekit.withheld.message": "“{name}” no longer shows locks, alarms, garage doors, gates, valves, scripts and scenes in Apple Home unless you opt in to each one. Open Integrations → HomeKit to add them back and choose the user HomeKit acts as.",
   "integrations.homekit.field.include_entities_hint": "Locks, alarms, garage doors, gates, valves, scripts and scenes are only exposed when listed here.",
   "integrations.homekit.field.act_as": "HomeKit acts as",
-  "integrations.homekit.field.act_as_hint": "Alfred user whose permissions apply to actions from Apple Home; they are logged as this user. Required for locks, alarms, garage doors, valves, scripts and scenes."
+  "integrations.homekit.field.act_as_hint": "Alfred user whose permissions apply to actions from Apple Home; they are logged as this user. Required for locks, alarms, garage doors, valves, scripts and scenes.",
+  "net.error.local_blocked": "{host} is a local network address. Turn on “Allow local network addresses” for this connection to use it.",
+  "net.error.never": "{host} is a link-local or cloud metadata address; Alfred never connects there.",
+  "flows.field.allow_local": "Allow local network addresses",
+  "flows.field.allow_local_hint": "Needed for a server on your home network or on this hub (NAS, Nextcloud, Radicale). Off: public internet addresses only."
 }

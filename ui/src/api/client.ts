@@ -475,7 +475,7 @@ export const api = {
   // AI
   aiConfig: () => request<AiConfig>("ai/config"),
   saveAiConfig: (body: AiConfig & { api_key?: string }) => request<AiConfig>("ai/config", { method: "PUT", body }),
-  aiModels: (body: { provider: string; base_url?: string; api_key?: string }) => request<{ models: AiModel[] }>("ai/models", { method: "POST", body }),
+  aiModels: (body: { provider: string; base_url?: string; api_key?: string; allow_local?: boolean }) => request<{ models: AiModel[] }>("ai/models", { method: "POST", body }),
   conversations: () => request<ConversationSummary[]>("ai/conversations"),
   conversation: (id: string) => request<Conversation>(`ai/conversations/${enc(id)}`),
   aiAutomation: (prompt: string) =>

@@ -145,20 +145,34 @@ pub fn check_url(u: &str) -> Result<url::Url> {
     }
 }
 
-async fn fetch_limited(url: &str, max: usize) -> Result<Vec<u8>> {
+/// A registry on this machine (local testing): it and its entries may use local addresses.
+/// Any other registry, its archives and repos: public addresses only (SSRF guard, #49).
+fn local_registry(u: &str) -> bool {
+    url::Url::parse(u).is_ok_and(|u| matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")))
+}
+
+/// Repo URL for `git clone`: same scheme policy, literal addresses checked (git resolves
+/// names itself, so a name pointing at the LAN is not caught here).
+fn check_repo(repo: &str, allow_local: bool) -> Result<()> {
+    check_url(repo)?;
+    crate::net_guard::check_str(repo, allow_local)
+}
+
+async fn fetch_limited(url: &str, max: usize, allow_local: bool) -> Result<Vec<u8>> {
     let url = check_url(url)?;
-    // Every redirect hop must pass the same https-only check as the original URL.
-    let policy = reqwest::redirect::Policy::custom(|attempt| {
+    crate::net_guard::check_url(&url, allow_local)?;
+    // Every redirect hop must pass the same https-only check and the address guard.
+    let policy = reqwest::redirect::Policy::custom(move |attempt| {
         if attempt.previous().len() >= 5 {
             attempt.error("too many redirects")
-        } else if let Err(e) = check_url(attempt.url().as_str()) {
+        } else if let Err(e) = check_url(attempt.url().as_str()).and_then(|u| crate::net_guard::check_url(&u, allow_local)) {
             attempt.error(e.to_string())
         } else {
             attempt.follow()
         }
     });
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(60)).redirect(policy).build()?;
-    let mut resp = client.get(url.clone()).header("user-agent", concat!("alfred/", env!("CARGO_PKG_VERSION"))).send().await?.error_for_status()?;
+    let client = crate::net_guard::builder(allow_local).timeout(Duration::from_secs(60)).redirect(policy).build()?;
+    let mut resp = client.get(url.clone()).header("user-agent", concat!("alfred/", env!("CARGO_PKG_VERSION"))).send().await.map_err(|e| anyhow!("{}", crate::integrations::rest::error_chain(&e)))?.error_for_status()?;
     if resp.content_length().is_some_and(|l| l as usize > max) {
         bail!("{url}: response too large");
     }
@@ -233,7 +247,7 @@ impl Registry {
         let mut errors = vec![];
         let fetches = self.registries().into_iter().map(|u| async move {
             let r = async {
-                let bytes = fetch_limited(&u, MAX_INDEX).await?;
+                let bytes = fetch_limited(&u, MAX_INDEX, local_registry(&u)).await?;
                 let idx: Index = serde_json::from_slice(&bytes).context("invalid registry JSON")?;
                 Ok::<_, anyhow::Error>(idx.plugins)
             }
@@ -318,7 +332,7 @@ impl Registry {
         }
         if let Some(a) = &e.archive_url {
             let want = e.sha256.as_deref().map(str::to_lowercase).ok_or_else(|| anyhow!("archive entries must include sha256"))?;
-            let bytes = fetch_limited(a, MAX_ARCHIVE).await?;
+            let bytes = fetch_limited(a, MAX_ARCHIVE, local_registry(&e.registry)).await?;
             let got = hex::encode(Sha256::digest(&bytes));
             if got != want {
                 bail!("checksum mismatch for {}: expected {want}, got {got}", e.id);
@@ -339,7 +353,7 @@ impl Registry {
             return self.plugins.install(&root.to_string_lossy()).await;
         }
         if let Some(repo) = &e.repo {
-            check_url(repo)?;
+            check_repo(repo, local_registry(&e.registry))?;
             return self.plugins.install_git(repo, e.git_ref.as_deref()).await;
         }
         bail!("entry {} has no repo or archive_url", e.id)
@@ -379,6 +393,24 @@ mod tests {
         assert!(newer("1.10.0", "1.9.2"));
         assert!(!newer("1.0.0", "1.0.0"));
         assert!(newer("v2", "1.9"));
+    }
+
+    /// SSRF guard (#49): registries, archives and repos on public addresses only; a registry
+    /// on this machine (local testing) may point at local addresses.
+    #[tokio::test]
+    async fn fetches_are_guarded() {
+        for (u, key) in [("https://192.168.1.2/index.json", "net.error.local_blocked"), ("https://[fd00::1]/a.tgz", "net.error.local_blocked"), ("https://169.254.169.254/x", "net.error.never")] {
+            let e = fetch_limited(u, 1024, false).await.unwrap_err();
+            assert_eq!(crate::i18n::msg_of(&e).map(|m| m.key), Some(key), "{u}: {e:#}");
+        }
+        let e = fetch_limited("http://169.254.169.254/x", 1024, true).await.unwrap_err();
+        assert!(format!("{e:#}").contains("must use https") || crate::i18n::msg_of(&e).is_some_and(|m| m.key == "net.error.never"), "{e:#}");
+        let e = fetch_limited("https://169.254.169.254/x", 1024, true).await.unwrap_err();
+        assert_eq!(crate::i18n::msg_of(&e).map(|m| m.key), Some("net.error.never"), "{e:#}");
+        assert!(local_registry("http://127.0.0.1:9000/i.json") && local_registry("http://localhost/i.json"));
+        assert!(!local_registry("https://example.com/i.json") && !local_registry("https://192.168.1.2/i.json"));
+        assert!(check_repo("https://10.0.0.5/x/y.git", false).is_err());
+        assert!(check_repo("https://github.com/x/y", false).is_ok());
     }
 
     #[test]
