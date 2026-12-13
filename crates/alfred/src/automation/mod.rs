@@ -10,6 +10,7 @@ pub mod explain;
 pub mod import;
 pub mod model;
 pub mod recovery;
+pub mod redact;
 pub mod related;
 pub mod sentence;
 

@@ -136,11 +136,10 @@ async fn integration_secrets_redacted_for_non_admins() {
     };
     t.state.hub.storage.set("config_entries/e1", &entry).unwrap();
     let find = |v: &Value| v.as_array().unwrap().iter().find(|i| i["domain"] == "mqtt").unwrap()["entries"][0].clone();
+    // Non-admins see that it is set up, not how (hosts, accounts…).
     let (_, v) = call(&t, "GET", "/api/integrations", Some(&t.user), None, None).await;
     let e = find(&v);
-    assert_eq!(e["options"]["host"], "broker");
-    assert_eq!(e["options"]["password"], super::REDACTED);
-    assert_eq!(e["options"]["api_token"], super::REDACTED);
+    assert_eq!(e["options"], json!({}), "{e}");
     // Admins too: secrets are write-only.
     let (_, v) = call(&t, "GET", "/api/integrations", Some(&t.admin), None, None).await;
     assert_eq!(find(&v)["options"]["password"], super::REDACTED);
@@ -214,8 +213,12 @@ async fn plugin_secrets_redacted_for_admins_and_kept_on_save() {
     for who in [&t.admin, &t.user] {
         let (st, v) = call(&t, "GET", "/api/plugins", Some(who), None, None).await;
         assert_eq!(st, StatusCode::OK, "{v}");
-        assert_eq!(v[0]["options"]["api_key"], super::REDACTED, "{v}");
-        assert_eq!(v[0]["options"]["host"], "h");
+        if *who == t.admin {
+            assert_eq!(v[0]["options"]["api_key"], super::REDACTED, "{v}");
+            assert_eq!(v[0]["options"]["host"], "h");
+        } else {
+            assert_eq!(v[0]["options"], json!({}), "non-admins: no options at all: {v}");
+        }
         let (_, v) = call(&t, "GET", "/api/integrations", Some(who), None, None).await;
         assert!(!v.to_string().contains("s3cret"), "{v}");
     }
@@ -339,7 +342,7 @@ async fn password_change_and_revoke_all() {
     let t = setup();
     let bob = t.state.auth.users().into_iter().find(|u| u.username == "bob").unwrap();
     let ll = t.state.auth.issue(&bob.id, "phone", TokenKind::LongLived).unwrap();
-    let (st, _) = call(&t, "POST", "/api/auth/password", Some(&t.user), Some(json!({ "password": "newpassword1" })), None).await;
+    let (st, _) = call(&t, "POST", "/api/auth/password", Some(&t.user), Some(json!({ "password": "newpassword1", "current_password": "password123" })), None).await;
     assert_eq!(st, StatusCode::OK);
     assert!(t.state.auth.validate(&t.user).is_some(), "own session kept");
     assert!(t.state.auth.validate(&ll).is_none(), "long-lived token revoked");

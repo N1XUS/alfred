@@ -31,7 +31,8 @@ struct MovesQuery {
 }
 
 /// `GET /api/moves?hours=24&domain=heating`: smart moves (`crate::moves`) with what each saved.
-async fn moves(State(s): State<AppState>, CurrentUser(_): CurrentUser, axum::extract::Query(q): axum::extract::Query<MovesQuery>) -> ApiResult<Json<Value>> {
+async fn moves(State(s): State<AppState>, CurrentUser(u): CurrentUser, axum::extract::Query(q): axum::extract::Query<MovesQuery>) -> ApiResult<Json<Value>> {
+    whole_home(&s, &u)?;
     let hours = q.hours.unwrap_or(24.0).clamp(1.0, (crate::moves::KEEP_DAYS * 24) as f64);
     let now = chrono::Utc::now();
     let list = crate::moves::between(&s.hub, now - chrono::Duration::minutes((hours * 60.0) as i64), now + chrono::Duration::minutes(1), q.domain.as_deref());
@@ -44,7 +45,8 @@ struct SavingsQuery {
 }
 
 /// `GET /api/savings?period=month`: what Alfred saved and tips for saving more (`crate::savings`).
-async fn savings(State(s): State<AppState>, CurrentUser(_): CurrentUser, axum::extract::Query(q): axum::extract::Query<SavingsQuery>) -> ApiResult<Json<Value>> {
+async fn savings(State(s): State<AppState>, CurrentUser(u): CurrentUser, axum::extract::Query(q): axum::extract::Query<SavingsQuery>) -> ApiResult<Json<Value>> {
+    whole_home(&s, &u)?;
     crate::savings::view(&s.hub, q.period.as_deref().unwrap_or("week"), chrono::Utc::now()).map(Json).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))
 }
 
@@ -64,8 +66,27 @@ async fn call(s: &AppState, service: &str, data: Map<String, Value>, user: Strin
         .map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("{e:#}")))
 }
 
+/// The brief, moves and savings describe the whole home: users scoped to some rooms
+/// (restricted users, guests) don't get them.
+fn whole_home(s: &AppState, u: &crate::auth::User) -> ApiResult<()> {
+    if !s.principal(u).all_scope() {
+        return Err(ApiError(StatusCode::FORBIDDEN, "needs access to the whole home".into()));
+    }
+    Ok(())
+}
+
 async fn brief(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> ApiResult<Json<Value>> {
-    call(&s, "get", Map::new(), u.id).await
+    whole_home(&s, &u)?;
+    let p = s.principal(&u);
+    let Json(mut v) = call(&s, "get", Map::new(), u.id.clone()).await?;
+    // Entries that changed something the caller cannot see (a denied room, cameras,
+    // presence) are left out: their text names it.
+    if !p.is_admin() {
+        if let Some(items) = v.get_mut("items").and_then(Value::as_array_mut) {
+            items.retain(|i| i["changes"].as_array().is_none_or(|c| c.iter().all(|c| c["entity_id"].as_str().is_none_or(|e| p.can_view(e)))));
+        }
+    }
+    Ok(Json(v))
 }
 
 async fn seen(State(s): State<AppState>, CurrentUser(u): CurrentUser) -> ApiResult<Json<Value>> {

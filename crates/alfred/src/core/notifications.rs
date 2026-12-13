@@ -145,6 +145,14 @@ impl Notifications {
         self.items.lock().clone()
     }
 
+    /// A user (not the hub, not an admin) may post with this id: no notification has
+    /// it yet, or the one that has it was posted through the API / a service call to
+    /// everyone. Hub notices and targeted ones cannot be replaced (spoofed or wiped).
+    pub fn user_may_replace(&self, id: &str) -> bool {
+        let id = id.trim();
+        self.items.lock().iter().find(|n| n.notification_id == id).is_none_or(|n| matches!(n.source.as_str(), "api" | "service") && n.audience.is_all())
+    }
+
     pub fn unread(&self) -> usize {
         self.items.lock().iter().filter(|n| !n.read).count()
     }

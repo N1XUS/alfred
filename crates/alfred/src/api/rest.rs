@@ -979,8 +979,13 @@ async fn patch_entity(State(s): State<AppState>, _a: Admin, Path(id): Path<Strin
     Ok(Json(json!(e)))
 }
 
-async fn dashboards(State(s): State<AppState>, _u: CurrentUser) -> ApiResult<Json<Value>> {
-    Ok(Json(json!(s.hub.storage.scan::<Value>("dashboards/")?.into_iter().map(|(_, v)| v).collect::<Vec<_>>())))
+async fn dashboards(State(s): State<AppState>, u: CurrentUser) -> ApiResult<Json<Value>> {
+    let mut list: Vec<Value> = s.hub.storage.scan::<Value>("dashboards/")?.into_iter().map(|(_, v)| v).collect();
+    let p = s.principal(&u.0);
+    if !p.is_admin() {
+        list.iter_mut().for_each(|d| crate::core::dashboards::for_viewer(d, &|e| p.can_view(e)));
+    }
+    Ok(Json(json!(list)))
 }
 
 async fn put_dashboard(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Json(mut d): Json<Value>) -> Result<Json<Value>, super::MsgApiError> {
@@ -1051,7 +1056,10 @@ async fn list_automations(State(s): State<AppState>, u: CurrentUser) -> Json<Val
     let p = s.principal(&u.0);
     let mut l = s.engine.list();
     l.retain(|a| p.can_view(&automation_eid(&a.id)));
-    Json(json!(l))
+    if p.is_admin() {
+        return Json(json!(l));
+    }
+    Json(Value::Array(l.iter().map(|a| crate::automation::redact::config_for_viewer(json!(a))).collect()))
 }
 
 async fn create_automation(State(s): State<AppState>, _a: Admin, Json(a): Json<Automation>) -> ApiResult<Json<Value>> {
@@ -1060,8 +1068,9 @@ async fn create_automation(State(s): State<AppState>, _a: Admin, Json(a): Json<A
 }
 
 async fn get_automation(State(s): State<AppState>, u: CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    let a = s.engine.get(&id).filter(|_| s.principal(&u.0).can_view(&automation_eid(&id)));
-    Ok(Json(json!(a.ok_or_else(|| not_found("automation"))?)))
+    let p = s.principal(&u.0);
+    let a = s.engine.get(&id).filter(|_| p.can_view(&automation_eid(&id))).ok_or_else(|| not_found("automation"))?;
+    Ok(Json(if p.is_admin() { json!(a) } else { crate::automation::redact::config_for_viewer(json!(a)) }))
 }
 
 async fn put_automation(State(s): State<AppState>, _a: Admin, Path(id): Path<String>, Json(mut a): Json<Automation>) -> ApiResult<Json<Value>> {
@@ -1093,17 +1102,25 @@ async fn trigger_automation(State(s): State<AppState>, u: CurrentUser, Path(id):
 }
 
 async fn automation_traces(State(s): State<AppState>, u: CurrentUser, Path(id): Path<String>) -> Json<Value> {
-    if !s.principal(&u.0).can_view(&automation_eid(&id)) {
+    let p = s.principal(&u.0);
+    if !p.can_view(&automation_eid(&id)) {
         return Json(json!([]));
     }
-    Json(json!(s.engine.traces(&id)))
+    let traces = s.engine.traces(&id);
+    if p.is_admin() {
+        return Json(json!(traces));
+    }
+    Json(Value::Array(traces.iter().map(|t| crate::automation::redact::trace_for_viewer(json!(t), |e| p.can_view(e))).collect()))
 }
 
 async fn list_scripts(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
     let p = s.principal(&u.0);
     let mut l = s.engine.scripts();
     l.retain(|x| p.can_view(&format!("script.{}", x.id)));
-    Json(json!(l))
+    if p.is_admin() {
+        return Json(json!(l));
+    }
+    Json(Value::Array(l.iter().map(|x| crate::automation::redact::config_for_viewer(json!(x))).collect()))
 }
 
 async fn save_script(State(s): State<AppState>, _a: Admin, Json(sc): Json<Script>) -> ApiResult<Json<Value>> {
@@ -1155,7 +1172,9 @@ async fn delete_scene(State(s): State<AppState>, _a: Admin, Path(id): Path<Strin
 
 // ------------------------------------------------------------------ integrations & plugins
 
-async fn integrations(State(s): State<AppState>, _u: CurrentUser) -> Json<Value> {
+async fn integrations(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
+    // Non-admins see what is set up, not how (hosts, accounts, device lists).
+    let admin = u.0.role.is_admin();
     let entries = s.integrations.entries();
     let mut out: Vec<Value> = s
         .integrations
@@ -1172,6 +1191,9 @@ async fn integrations(State(s): State<AppState>, _u: CurrentUser) -> Json<Value>
                 .map(|e| {
                     let mut st = s.integrations.entry_status(e);
                     super::redact_options(&mut st.entry.options, Some(&schema));
+                    if !admin {
+                        st.entry.options.clear();
+                    }
                     let mut v = json!(st);
                     if oauth.is_some() {
                         v["link_state"] = json!(crate::integrations::oauth2::link_state(&s.hub, &e.entry_id));
@@ -1182,12 +1204,18 @@ async fn integrations(State(s): State<AppState>, _u: CurrentUser) -> Json<Value>
             json!({ "domain": i.domain(), "name": i.name(), "description": i.description(), "kind": "builtin", "config_schema": schema, "single_instance": i.single_instance(), "scannable": i.can_scan(), "config_flow": i.config_flow(), "flows": s.flows.capabilities(i.domain()), "configured": !es.is_empty(), "oauth2": oauth, "entries": es })
         })
         .collect();
-    for p in plugin_list(&s) {
+    for mut p in plugin_list(&s) {
+        if !admin {
+            p.options.clear();
+        }
         // SDK v2 multi-entry plugins list their config entries like built-ins.
         let es: Vec<Value> = if p.multi_entry {
             s.plugins.entries_of(&p.domain).iter().map(|e| {
                 let mut st = s.plugins.entry_status(e);
                 super::redact_options(&mut st.entry.options, p.config_schema.as_ref());
+                if !admin {
+                    st.entry.options.clear();
+                }
                 json!(st)
             }).collect()
         } else {
@@ -1265,8 +1293,12 @@ async fn esphome_discover(State(s): State<AppState>, _a: Admin) -> ApiResult<Jso
     Ok(Json(json!(fresh)))
 }
 
-async fn plugins(State(s): State<AppState>, _u: CurrentUser) -> Json<Value> {
-    Json(json!(plugin_list(&s)))
+async fn plugins(State(s): State<AppState>, u: CurrentUser) -> Json<Value> {
+    let mut l = plugin_list(&s);
+    if !u.0.role.is_admin() {
+        l.iter_mut().for_each(|p| p.options.clear());
+    }
+    Json(json!(l))
 }
 
 #[derive(Deserialize)]

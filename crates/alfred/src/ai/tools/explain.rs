@@ -133,7 +133,14 @@ fn explain(t: &Arc<Toolbox>, grant: &Grant, args: &Value) -> Result<Value> {
     if !a.enabled {
         text.push_str(" It is currently DISABLED.");
     }
-    let traces: Vec<Value> = t.engine.traces(&a.id).into_iter().take(5).map(|tr| serde_json::to_value(tr).unwrap_or_default()).map(|v| json!({ "started": v.get("started"), "finished": v.get("finished"), "error": v.get("error"), "trigger": v.get("trigger") })).collect();
+    let traces: Vec<Value> = t
+        .engine
+        .traces(&a.id)
+        .into_iter()
+        .take(5)
+        .map(|tr| serde_json::to_value(tr).unwrap_or_default())
+        .map(|v| if grant.narrowed() { crate::automation::redact::trace_for_viewer(v, |e| grant.allows(&t.hub, e)) } else { v })
+        .map(|v| json!({ "started": v.get("started"), "finished": v.get("finished"), "error": v.get("error"), "trigger": v.get("trigger") })).collect();
     Ok(json!({
         "id": a.id, "alias": a.alias, "enabled": a.enabled, "mode": r.mode, "last_triggered": a.last_triggered,
         "blueprint": a.use_blueprint.as_ref().map(|b| b.path.clone()),

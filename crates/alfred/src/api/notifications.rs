@@ -60,6 +60,9 @@ async fn create(State(s): State<AppState>, u: CurrentUser, Json(b): Json<Create>
     if b.message.trim().is_empty() {
         return Err(ApiError(StatusCode::BAD_REQUEST, "message required".into()));
     }
+    if !u.0.role.is_admin() && b.notification_id.as_deref().is_some_and(|id| !s.hub.notifications.user_may_replace(id)) {
+        return Err(ApiError(StatusCode::FORBIDDEN, "that notification cannot be replaced".into()));
+    }
     let n = s.hub.notify_with(NewNotification {
         id: b.notification_id,
         title: b.title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| "Notification".into()),

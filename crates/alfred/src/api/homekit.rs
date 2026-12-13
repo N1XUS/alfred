@@ -15,8 +15,19 @@ pub fn routes() -> Router<AppState> {
         .route("/api/homekit/accessory", post(create_accessory))
 }
 
-async fn status(State(_s): State<AppState>, u: CurrentUser, Path(entry_id): Path<String>) -> ApiResult<Json<Value>> {
-    crate::integrations::homekit::status(&entry_id, u.0.role.is_admin()).map(Json).ok_or_else(|| not_found("homekit bridge"))
+async fn status(State(s): State<AppState>, u: CurrentUser, Path(entry_id): Path<String>) -> ApiResult<Json<Value>> {
+    let mut v = crate::integrations::homekit::status(&entry_id, u.0.role.is_admin()).ok_or_else(|| not_found("homekit bridge"))?;
+    // Non-admins: only accessories of entities they can see.
+    let p = s.principal(&u.0);
+    if !p.is_admin() {
+        if let Some(a) = v.get_mut("accessories").and_then(Value::as_array_mut) {
+            a.retain(|x| x["entity_id"].as_str().is_some_and(|e| p.can_view(e)));
+        }
+        if v["entity_id"].as_str().is_some_and(|e| !p.can_view(e)) {
+            return Err(not_found("homekit bridge"));
+        }
+    }
+    Ok(Json(v))
 }
 
 async fn reset(State(_s): State<AppState>, _a: Admin, Path(entry_id): Path<String>) -> ApiResult<Json<Value>> {

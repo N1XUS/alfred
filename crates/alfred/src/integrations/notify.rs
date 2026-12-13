@@ -152,6 +152,10 @@ fn register_persistent_notification_services(hub: &Arc<Hub>) {
         }),
         crate::service_fn!(|hub, call| {
             let m = message_from(&call)?;
+            // A user's call (not an automation) cannot overwrite hub notices.
+            if call.context.user_id.is_some() && call.get_str("notification_id").is_some_and(|id| !hub.notifications.user_may_replace(id)) {
+                anyhow::bail!("that notification cannot be replaced");
+            }
             let (title, i18n) = title_or_default(m.title);
             let n = hub.notify_with(NewNotification {
                 id: call.get_str("notification_id").map(str::to_owned),

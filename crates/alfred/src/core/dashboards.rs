@@ -487,6 +487,28 @@ fn yaml_of(v: &Value) -> serde_yaml::Value {
 }
 
 /// A dashboard as YAML for the raw editor: `type` / `title` first, nested lists last.
+/// A dashboard as a non-admin sees it: cards, badges, rows and elements naming an
+/// entity the viewer cannot see are left out (their config would reveal it: camera
+/// names, a hidden room's lock…); entity lists keep the visible ones.
+pub fn for_viewer(d: &mut Value, can_view: &dyn Fn(&str) -> bool) {
+    fn hidden(v: &Value, can_view: &dyn Fn(&str) -> bool) -> bool {
+        let id_hidden = |s: &str| crate::core::split_entity_id(s).is_some() && !can_view(s);
+        match v {
+            Value::String(s) => id_hidden(s),
+            Value::Object(o) => ["entity", "entity_id", "camera_image"].iter().any(|k| o.get(*k).and_then(Value::as_str).is_some_and(id_hidden)),
+            _ => false,
+        }
+    }
+    match d {
+        Value::Array(a) => {
+            a.retain(|x| !hidden(x, can_view));
+            a.iter_mut().for_each(|x| for_viewer(x, can_view));
+        }
+        Value::Object(o) => o.values_mut().for_each(|x| for_viewer(x, can_view)),
+        _ => {}
+    }
+}
+
 pub fn to_yaml(d: &Value) -> String {
     serde_yaml::to_string(&yaml_of(d)).unwrap_or_default()
 }

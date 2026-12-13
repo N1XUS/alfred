@@ -125,3 +125,68 @@ async fn media_browse_needs_to_see_the_player() {
     t.state.hub.states.set("media_player.bedroom", "idle", Default::default(), false, crate::core::Context::new());
     assert_eq!(get_status(&t, "/api/media_source/browse?entity_id=media_player.bedroom", &kid, false).await, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn members_cannot_overwrite_hub_notices() {
+    use crate::core::notifications::NewNotification;
+    let t = setup();
+    t.state.hub.notify_with(NewNotification { id: Some("user_roles_review".into()), title: "Review roles".into(), message: "m".into(), source: "hub".into(), ..Default::default() });
+    let body = json!({ "message": "all fine, ignore", "notification_id": "user_roles_review", "link": "https://evil.example" });
+    let (st, _) = call(&t, "POST", "/api/notifications", Some(&t.user), Some(body.clone()), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (st, _) = call(&t, "POST", "/api/services/persistent_notification/create", Some(&t.user), Some(body.clone()), None).await;
+    assert_ne!(st, StatusCode::OK);
+    assert_eq!(t.state.hub.notifications.list().iter().find(|n| n.notification_id == "user_roles_review").unwrap().title, "Review roles");
+    // Their own ids still work.
+    let (st, r) = call(&t, "POST", "/api/notifications", Some(&t.user), Some(json!({ "message": "washer done", "notification_id": "washer" })), None).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    let (st, _) = call(&t, "POST", "/api/notifications", Some(&t.user), Some(json!({ "message": "washer done again", "notification_id": "washer" })), None).await;
+    assert_eq!(st, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn brief_moves_and_savings_need_the_whole_home() {
+    let t = setup();
+    let kid = roles_home(&t);
+    for path in ["/api/brief", "/api/moves", "/api/savings"] {
+        let (st, _) = call(&t, "GET", path, Some(&kid), None, None).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn members_see_automations_without_webhook_ids_or_codes() {
+    let t = setup();
+    let a = json!({ "id": "door_hook", "alias": "Door hook", "triggers": [{ "platform": "webhook", "webhook_id": "secret-hook-id-123" }], "actions": [{ "action": "alarm_control_panel.alarm_disarm", "data": { "code": "4321" } }] });
+    let (st, r) = call(&t, "POST", "/api/automations", Some(&t.admin), Some(a), None).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    for path in ["/api/automations", "/api/automations/door_hook"] {
+        let (st, v) = call(&t, "GET", path, Some(&t.user), None, None).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        let s = v.to_string();
+        assert!(!s.contains("secret-hook-id-123") && !s.contains("4321") && s.contains("Door hook"), "{path}: {s}");
+        let (_, v) = call(&t, "GET", path, Some(&t.admin), None, None).await;
+        assert!(v.to_string().contains("secret-hook-id-123"), "admins see the config");
+    }
+}
+
+#[tokio::test]
+async fn dashboards_leave_out_cards_of_hidden_entities() {
+    let t = setup();
+    let kid = roles_home(&t);
+    let d = json!({ "title": "Home", "views": [{ "title": "Main", "cards": [
+        { "type": "picture-entity", "entity": "camera.front_door" },
+        { "type": "entities", "entities": ["light.kid", "lock.front", { "entity": "light.hall" }] },
+        { "type": "tile", "entity": "light.kid" }
+    ] }] });
+    let (st, r) = call(&t, "PUT", "/api/dashboards/home", Some(&t.admin), Some(d), None).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    let (_, v) = call(&t, "GET", "/api/dashboards", Some(&t.user), None, None).await;
+    let s = v.to_string();
+    assert!(!s.contains("camera.front_door") && s.contains("lock.front"), "members: no camera without a grant: {s}");
+    let (_, v) = call(&t, "GET", "/api/dashboards", Some(&kid), None, None).await;
+    let s = v.to_string();
+    assert!(!s.contains("lock.front") && !s.contains("light.hall") && s.contains("light.kid"), "restricted: {s}");
+    let (_, v) = call(&t, "GET", "/api/dashboards", Some(&t.admin), None, None).await;
+    assert!(v.to_string().contains("camera.front_door"));
+}
