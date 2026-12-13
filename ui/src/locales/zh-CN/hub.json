@@ -1046,5 +1046,7 @@
   "backups.error.too_large": "备份过大（最大 {mb} MB）",
   "update.error.unsigned": "此版本未签名：请将发布归档与其 .sig 文件一起上传（或者，对于你自己的开发版本，允许未签名版本）",
   "update.error.bad_signature": "签名与此文件不匹配：不是 Alfred 发布版本，或 .sig 文件不对",
-  "update.error.no_key": "此中枢没有用于校验签名的发布密钥：请在 alfred.toml 中设置 [update] public_key"
+  "update.error.no_key": "此中枢没有用于校验签名的发布密钥：请在 alfred.toml 中设置 [update] public_key",
+  "mobile.notify.critical_admin_only": "只有管理员和自动化可以发送紧急提醒（它们会绕过静音和勿扰模式）。",
+  "mobile.notify.not_your_phone": "你只能向自己的手机发送通知。"
 }

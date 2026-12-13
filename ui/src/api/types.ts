@@ -652,7 +652,7 @@ export type Trigger =
     }
   | { platform: "sun"; event: "sunset" | "sunrise"; offset?: string }
   | { platform: "event"; event_type: string; event_data?: Dict }
-  | { platform: "webhook"; webhook_id: string }
+  | { platform: "webhook"; webhook_id: string; allowed_methods?: string[]; local_only?: boolean }
   | { platform: "homeassistant" | "start" }
   | { platform: "template"; value_template: string }
   | { platform: "mqtt"; topic: string; payload?: string }

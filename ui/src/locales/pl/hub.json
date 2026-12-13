@@ -1046,5 +1046,7 @@
   "backups.error.too_large": "kopia zapasowa jest za duża (maks. {mb} MB)",
   "update.error.unsigned": "ta kompilacja nie jest podpisana: prześlij archiwum wydania razem z plikiem .sig (lub, dla własnych kompilacji deweloperskich, zezwól na niepodpisane kompilacje)",
   "update.error.bad_signature": "podpis nie pasuje do tego pliku: to nie jest wydanie Alfreda lub to niewłaściwy plik .sig",
-  "update.error.no_key": "ten hub nie ma klucza wydań do sprawdzania podpisów: ustaw [update] public_key w alfred.toml"
+  "update.error.no_key": "ten hub nie ma klucza wydań do sprawdzania podpisów: ustaw [update] public_key w alfred.toml",
+  "mobile.notify.critical_admin_only": "Tylko administratorzy i automatyzacje mogą wysyłać alerty krytyczne (omijają tryb cichy i Nie przeszkadzać).",
+  "mobile.notify.not_your_phone": "Możesz wysyłać powiadomienia tylko na własne telefony."
 }

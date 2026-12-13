@@ -508,5 +508,9 @@
   "describe.action.set_variables_none": "تعيين المتغيرات",
   "describe.action.stop": "إيقاف{reason_set, select, yes {: {reason}} other {}}",
   "describe.action.answer": "الرد «{text}»",
-  "describe.action.generic": "إجراء"
+  "describe.action.generic": "إجراء",
+  "step.webhook_weak": "هذا المعرّف قصير وسهل التخمين؛ يمكن لأي شخص يعرفه تشغيل الأتمتة. أنشئ معرّفًا طويلًا عشوائيًا (وحدّث الجهة المستدعية أيضًا).",
+  "step.webhook_regenerate": "إنشاء معرّف جديد",
+  "step.webhook_local_only": "من الشبكة المنزلية فقط (رفض الاستدعاءات عبر الوصول عن بُعد)",
+  "step.webhook_allow_get": "السماح أيضًا بـ GET (يمكن للروابط والمعاينات والصفحات تشغيله)"
 }

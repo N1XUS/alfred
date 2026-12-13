@@ -508,5 +508,9 @@
   "describe.action.set_variables_none": "変数を設定",
   "describe.action.stop": "停止{reason_set, select, yes {: {reason}} other {}}",
   "describe.action.answer": "応答「{text}」",
-  "describe.action.generic": "アクション"
+  "describe.action.generic": "アクション",
+  "step.webhook_weak": "この ID は短く推測されやすいため、知っている人なら誰でもこのオートメーションを実行できます。長いランダムな ID を生成してください（呼び出し側も更新）。",
+  "step.webhook_regenerate": "新しい ID を生成",
+  "step.webhook_local_only": "ホームネットワークからのみ（リモートアクセス経由の呼び出しを拒否）",
+  "step.webhook_allow_get": "GET も許可（リンク、プレビュー、Web ページから実行される可能性があります）"
 }

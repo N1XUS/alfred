@@ -508,5 +508,9 @@
   "describe.action.set_variables_none": "Ustaw zmienne",
   "describe.action.stop": "Zatrzymaj{reason_set, select, yes {: {reason}} other {}}",
   "describe.action.answer": "Odpowiedz „{text}”",
-  "describe.action.generic": "Akcja"
+  "describe.action.generic": "Akcja",
+  "step.webhook_weak": "Ten identyfikator jest krótki i łatwy do odgadnięcia; każdy, kto go zna, może uruchomić automatyzację. Wygeneruj długi losowy (zaktualizuj też wywołującego).",
+  "step.webhook_regenerate": "Wygeneruj nowy identyfikator",
+  "step.webhook_local_only": "Tylko z sieci domowej (odrzucaj wywołania przez dostęp zdalny)",
+  "step.webhook_allow_get": "Zezwalaj też na GET (linki, podglądy i strony mogą go wywołać)"
 }

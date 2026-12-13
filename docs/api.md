@@ -420,7 +420,10 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
 
 ### Webhooks / system
 
-- `POST /api/webhook/:webhook_id` (no auth) → fires `webhook` trigger, body available as `trigger.json`.
+- `POST|PUT /api/webhook/:webhook_id` (no auth) → fires `webhook` triggers, body as `trigger.json` / `trigger.data`, query as `trigger.query`, plus `trigger.method`, `trigger.local`. Always 200 (unknown ids too: not enumerable); 429 over 60 calls/min per id or 120/min per client address.
+  - `GET|HEAD`: 405 unless a webhook trigger for that id lists the method in `allowed_methods`.
+  - Trigger options (HA-compatible): `allowed_methods` (default `[POST, PUT]`; GET / HEAD opt-in), `local_only` (ignore calls via relay / Cloudflare or from public addresses; answer is still 200). Absent `local_only` = `false` so older webhooks keep working remotely; UI and assistant save new webhooks with `true`.
+  - Ids: UI and assistant generate 22-char random ids (128 bits); the assistant generates one when `webhook_id` is omitted and returns `webhook_ids`. Shorter ids work; the trigger editor suggests a new one.
 - `GET /api/system` → `{ "version","uptime_s","memory_rss_kb","cpu_count","arch","os","entities":n,"automations":n,"plugins":n,"db_size_bytes","config_dir" }` (`config_dir` admin only)
 - `POST /api/system/restart` (admin), `GET /api/system/logs?limit=200` → `[{ "time","level","target","message" }]` newest first.
 - Hub update: `GET /api/system/update` (admin) → status + `allow_unsigned`, `upload_key`; `POST /api/system/update/check` (admin); `POST /api/system/update/install` (owner, signed online release); `POST /api/system/update` (owner) raw body = `alfred-linux-<arch>.tar.gz` (or bare `alfred` binary), ≤64 MiB, streamed to disk, header `X-Alfred-Signature: <contents of the .sig>` (else 422 `update.error.unsigned`); `PUT /api/system/update/config {allow_unsigned}` (owner, default off)

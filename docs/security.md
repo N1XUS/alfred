@@ -56,6 +56,13 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Editor help / completion: static reference + the client's own (already filtered) states; hints built with `textContent`
 - Raw dashboard YAML: admin only; serde_yaml refuses alias bombs / deep nesting (regression test)
 
+## Webhook triggers (#46, docs/api.md)
+- `/api/webhook/<id>` unauthenticated (id = credential); POST / PUT fire; GET / HEAD → 405 unless a trigger opts in via `allowed_methods` (no firing from link previews / prefetch / `<img>`)
+- `local_only`: trigger ignores relay / Cloudflare callers (`via_relay`) and public addresses (local = loopback / RFC 1918 / link-local / ULA / trusted networks); same 200 answer
+- Default when absent: `false` (existing remote webhooks keep working); UI + assistant write `true` for new triggers
+- Rate limit: 60/min per id, 120/min per client address; tables capped (4096 keys, shared `mobile::Limiter`)
+- New ids 128-bit random (UI, assistant / MCP when `webhook_id` omitted); short ids still accepted, editor shows "generate new id" hint
+
 ## Phone app (docs/mobile-api.md)
 - Pairing: 128-bit single-use code, 10 min, bound to the target user; 5 open codes per user; admins pair only for users they manage (never the owner / other admins: the token acts as that user)
 - Short code (same session): 8 chars / 30 symbols (≈ 39 bits); phone sends only SHA-256(salt ‖ code); constant-time compare; generic 403; 10 lookups/min/IP, 5 failures/10 min/IP, 20 failures/10 min hub-wide → all open short codes invalidated + 15 min lock (429 + Retry-After; QR unaffected; lock is a DoS lever, accepted)
@@ -64,6 +71,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Phone token (`mobile`): normal API as its user; no credential endpoints (above); revoked with the phone
 - Webhook: dead once the token is gone (revoke, sign out everywhere, password reset, account deleted / expired); home-only accounts refused remotely; unknown ids rate-limited per IP without taking the phone lock; per-phone limit keyed by device; limiter tables capped (4096 keys)
 - Phone writes (counter, revoke, rename, push bookkeeping) under one lock: no resurrected phones, no counter rollback
+- Push (`notify.mobile_*`, #53): members only to their own phones (`mobile_all` allowed, not critical); `data.critical` (bypasses Silent / DND) only admins, automations, scripts; checked at the call gate (REST, WS, assistant, MCP, voice) — automations / scripts run as the hub, so a member-triggered automation keeps full ability
 - `notification_action`: only actions pushed to that phone (7 days, 20 notifications, one answer each) — no arbitrary events from members
 - Push `data.image`: plain `/api/…` path only; `.p8` key write-only (owner-only backups)
 - Location privacy also in templates and diagnostics bundles; admins can still exfiltrate via automations (documented limit)
@@ -83,5 +91,5 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 
 ## Open items (GitHub, label `bug`)
 - P1: #44 scripts / scenes / automations vs sensitive grants + step-up · #45 template memory DoS
-- P2: #46 webhooks · #47 plugin JSON-RPC scope · #48 HomeKit default exposure · #49 SSRF in admin-configured fetchers (also tunnel self-test, geocoding URL) · tunnel `binary_path` (admin runs any executable, see #51) · #53 members' critical pushes to every phone · #54 `CF-Connecting-IP` from any loopback peer
+- P2: rest of #51: plugin installs and tunnel `binary_path` still let an admin run code on the hub (admin ≈ owner); needs owner-only or step-up decision
 - #6: move the legacy tables in `auth/perm.rs` into registrations

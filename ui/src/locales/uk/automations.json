@@ -508,5 +508,9 @@
   "describe.action.set_variables_none": "Задати змінні",
   "describe.action.stop": "Зупинити{reason_set, select, yes {: {reason}} other {}}",
   "describe.action.answer": "Відповісти «{text}»",
-  "describe.action.generic": "Дія"
+  "describe.action.generic": "Дія",
+  "step.webhook_weak": "Цей ID короткий і його легко вгадати; будь-хто, хто його знає, може запустити автоматизацію. Згенеруйте довгий випадковий (оновіть і того, хто викликає).",
+  "step.webhook_regenerate": "Згенерувати новий ID",
+  "step.webhook_local_only": "Лише з домашньої мережі (відхиляти виклики через віддалений доступ)",
+  "step.webhook_allow_get": "Дозволити також GET (посилання, попередні перегляди й сторінки можуть його запустити)"
 }

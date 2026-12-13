@@ -1046,5 +1046,7 @@
   "backups.error.too_large": "il backup è troppo grande (max {mb} MB)",
   "update.error.unsigned": "questa build non è firmata: carica l'archivio della release insieme al suo file .sig (oppure, per le tue build di sviluppo, consenti le build non firmate)",
   "update.error.bad_signature": "la firma non corrisponde a questo file: non è una release di Alfred o il file .sig è sbagliato",
-  "update.error.no_key": "questo hub non ha una chiave di release per verificare le firme: imposta [update] public_key in alfred.toml"
+  "update.error.no_key": "questo hub non ha una chiave di release per verificare le firme: imposta [update] public_key in alfred.toml",
+  "mobile.notify.critical_admin_only": "Solo gli amministratori e le automazioni possono inviare avvisi critici (ignorano Silenzioso e Non disturbare).",
+  "mobile.notify.not_your_phone": "Puoi inviare notifiche solo ai tuoi telefoni."
 }

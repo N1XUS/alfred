@@ -1046,5 +1046,7 @@
   "backups.error.too_large": "備份過大（最大 {mb} MB）",
   "update.error.unsigned": "此版本未簽署：請將發行封存檔與其 .sig 檔案一起上傳（或者，對於你自己的開發版本，允許未簽署版本）",
   "update.error.bad_signature": "簽章與此檔案不符：不是 Alfred 發行版本，或 .sig 檔案不對",
-  "update.error.no_key": "此中樞沒有用於驗證簽章的發行金鑰：請在 alfred.toml 中設定 [update] public_key"
+  "update.error.no_key": "此中樞沒有用於驗證簽章的發行金鑰：請在 alfred.toml 中設定 [update] public_key",
+  "mobile.notify.critical_admin_only": "只有管理員和自動化可以傳送重大警示（它們會略過靜音和勿擾模式）。",
+  "mobile.notify.not_your_phone": "你只能向自己的手機傳送通知。"
 }

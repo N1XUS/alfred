@@ -1046,5 +1046,7 @@
   "backups.error.too_large": "o backup é grande demais (máx. {mb} MB)",
   "update.error.unsigned": "esta compilação não está assinada: envie o arquivo da versão junto com o arquivo .sig (ou, para as suas próprias compilações de desenvolvimento, permita compilações não assinadas)",
   "update.error.bad_signature": "a assinatura não corresponde a este arquivo: não é uma versão do Alfred ou o arquivo .sig está errado",
-  "update.error.no_key": "este hub não tem chave de versão para verificar assinaturas: defina [update] public_key no alfred.toml"
+  "update.error.no_key": "este hub não tem chave de versão para verificar assinaturas: defina [update] public_key no alfred.toml",
+  "mobile.notify.critical_admin_only": "Apenas administradores e automações podem enviar alertas críticos (ignoram o modo Silencioso e Não perturbe).",
+  "mobile.notify.not_your_phone": "Você só pode enviar notificações para os seus próprios telefones."
 }

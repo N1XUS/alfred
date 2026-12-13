@@ -1046,5 +1046,7 @@
   "backups.error.too_large": "backup is too large ({mb} MB max)",
   "update.error.unsigned": "this build is not signed: upload the release archive together with its .sig file (or, for your own development builds, allow unsigned builds)",
   "update.error.bad_signature": "the signature does not match this file: not an Alfred release, or the wrong .sig file",
-  "update.error.no_key": "this hub has no release key to check signatures: set [update] public_key in alfred.toml"
+  "update.error.no_key": "this hub has no release key to check signatures: set [update] public_key in alfred.toml",
+  "mobile.notify.critical_admin_only": "Only admins and automations can send critical alerts (they bypass Silent and Do Not Disturb).",
+  "mobile.notify.not_your_phone": "You can only send notifications to your own phones."
 }

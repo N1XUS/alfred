@@ -249,6 +249,31 @@ pub enum LookupError {
 /// Open pair codes per user (one member cannot use up the hub-wide cap).
 const PAIRS_PER_USER: usize = 5;
 
+/// Who may push what (#53), checked at the service-call gate (REST, WS, assistant, MCP,
+/// voice; `Principal::check_call`) for users who are not admins. Automations and scripts
+/// run as the hub and are not gated. Refused: `data.critical` (bypasses Silent / Do Not
+/// Disturb) on any `notify.mobile_*`, and `notify.mobile_<slug>` of someone else's phone.
+/// `notify.mobile_all` without `critical` stays open to members.
+pub fn sender_check(hub: &Hub, user_id: Option<&str>, domain: &str, service: &str, data: &Map<String, Value>) -> std::result::Result<(), crate::i18n::Msg> {
+    if domain != "notify" || !service.starts_with("mobile_") {
+        return Ok(());
+    }
+    let critical = data.get("data").and_then(|d| d.get("critical")).and_then(Value::as_bool).unwrap_or(false);
+    if critical {
+        return Err(crate::i18n::Msg::new("mobile.notify.critical_admin_only"));
+    }
+    if service == "mobile_all" {
+        return Ok(());
+    }
+    let owner = hub.storage.scan::<Device>(K_DEVICE).unwrap_or_default().into_iter().map(|(_, d)| d).find(|d| d.notify_service() == service).map(|d| d.user_id);
+    match (owner, user_id) {
+        (Some(o), Some(u)) if o == u => Ok(()),
+        // Unknown slug: the call fails as "no such service" anyway.
+        (None, _) => Ok(()),
+        _ => Err(crate::i18n::Msg::new("mobile.notify.not_your_phone")),
+    }
+}
+
 /// Fixed-window per-key rate limiter.
 pub struct Limiter {
     per_min: u32,
@@ -909,8 +934,8 @@ impl Mobile {
     fn register_notify(&self, d: &Device) {
         let id = d.id.clone();
         let w = Arc::downgrade(&Mobile::of(&self.hub));
-        // Like the other notify targets: members may notify (the sensitive-notification
-        // rules in auth/perm.rs still apply).
+        // Members may notify their own phones; other people's phones and critical alerts need
+        // an admin (or an automation / script, which run as the hub) — see `sender_check`.
         self.hub.register_service_access(
             crate::core::Access::Control,
             "notify",
@@ -931,8 +956,7 @@ impl Mobile {
 
     fn register_all_service(&self, me: &Arc<Mobile>) {
         let w = Arc::downgrade(me);
-        // Like the other notify targets: members may notify (the sensitive-notification
-        // rules in auth/perm.rs still apply).
+        // Members may notify every phone, but not with a critical alert (`sender_check`).
         self.hub.register_service_access(
             crate::core::Access::Control,
             "notify",

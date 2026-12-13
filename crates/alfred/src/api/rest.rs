@@ -106,7 +106,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/remote/cloudflare", get(cloudflare_info).put(put_cloudflare))
         .route("/api/remote/cloudflare/restart", post(cloudflare_restart))
         .route("/api/remote/cloudflare/test", post(cloudflare_test))
-        .route("/api/webhook/{id}", post(webhook).get(webhook_get))
+        .route("/api/webhook/{id}", post(webhook).put(webhook).get(webhook).head(webhook))
         .route("/api/system", get(system))
         .route("/api/system/restart", post(restart))
         .route("/api/system/logs", get(system_logs))
@@ -1595,15 +1595,25 @@ async fn remote_pair(State(s): State<AppState>, u: CurrentUser, body: Option<Jso
 
 // ------------------------------------------------------------------ webhooks & system
 
-async fn webhook(State(s): State<AppState>, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>, body: Bytes) -> StatusCode {
+/// Rate limits for `/api/webhook/<id>` (one hub per process).
+static WEBHOOK_GUARD: std::sync::LazyLock<crate::automation::webhook::Guard> = std::sync::LazyLock::new(Default::default);
+
+/// Unauthenticated webhook trigger (see `automation::webhook`): POST / PUT fire the
+/// `webhook` event; GET / HEAD only when a trigger for this id allows them (else 405).
+/// Always 200 otherwise, whether or not a trigger listens (ids are not enumerable).
+async fn webhook(State(s): State<AppState>, method: axum::http::Method, ip: ClientIp, headers: axum::http::HeaderMap, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>, body: Bytes) -> StatusCode {
+    if !WEBHOOK_GUARD.allow(&id, &ip.0) {
+        return StatusCode::TOO_MANY_REQUESTS;
+    }
+    let method = method.as_str().to_ascii_uppercase();
+    if matches!(method.as_str(), "GET" | "HEAD") && !crate::automation::webhook::method_allowed(&s.engine, &id, &method) {
+        return StatusCode::METHOD_NOT_ALLOWED;
+    }
+    let relay = super::via_relay(&headers);
+    let local = !relay && (crate::automation::webhook::is_local_ip(&ip.0) || s.auth.is_trusted_network(&ip.0, relay));
     let text = String::from_utf8_lossy(&body).to_string();
     let json_body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
-    s.hub.bus.fire(Event::new(EVENT_WEBHOOK, json!({ "webhook_id": id, "json": json_body, "data": text, "query": q }), Context::new()));
-    StatusCode::OK
-}
-
-async fn webhook_get(State(s): State<AppState>, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>) -> StatusCode {
-    s.hub.bus.fire(Event::new(EVENT_WEBHOOK, json!({ "webhook_id": id, "json": null, "data": "", "query": q }), Context::new()));
+    s.hub.bus.fire(Event::new(EVENT_WEBHOOK, json!({ "webhook_id": id, "json": json_body, "data": text, "query": q, "method": method, "local": local }), Context::new()));
     StatusCode::OK
 }
 

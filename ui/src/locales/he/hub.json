@@ -1046,5 +1046,7 @@
   "backups.error.too_large": "הגיבוי גדול מדי (עד {mb} MB)",
   "update.error.unsigned": "הגרסה הזו לא חתומה: העלו את ארכיון הגרסה יחד עם קובץ ה-.sig שלו (או, לגרסאות פיתוח משלכם, אפשרו גרסאות לא חתומות)",
   "update.error.bad_signature": "החתימה לא תואמת לקובץ הזה: זו לא גרסת Alfred, או שקובץ ה-.sig שגוי",
-  "update.error.no_key": "לרכזת הזו אין מפתח גרסאות לבדיקת חתימות: הגדירו [update] public_key בקובץ alfred.toml"
+  "update.error.no_key": "לרכזת הזו אין מפתח גרסאות לבדיקת חתימות: הגדירו [update] public_key בקובץ alfred.toml",
+  "mobile.notify.critical_admin_only": "רק מנהלים ואוטומציות יכולים לשלוח התראות קריטיות (הן עוקפות את מצב שקט ואת 'נא לא להפריע').",
+  "mobile.notify.not_your_phone": "אפשר לשלוח התראות רק לטלפונים שלך."
 }

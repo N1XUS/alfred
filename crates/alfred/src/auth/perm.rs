@@ -625,6 +625,8 @@ impl Principal {
         if service_admin_only(hub, domain, service) {
             return Err(Deny(format!("{domain}.{service} requires an admin")));
         }
+        // Phone pushes: no critical alerts, only one's own phones (#53).
+        crate::mobile::sender_check(hub, self.user_id.as_deref(), domain, service, data).map_err(|m| Deny(m.en()))?;
         if !self.perms.all && target.entity_id.iter().any(|e| e == "all") {
             return Err(Deny("targeting all entities is not allowed for this user".into()));
         }

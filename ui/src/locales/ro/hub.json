@@ -1046,5 +1046,7 @@
   "backups.error.too_large": "backupul este prea mare (maximum {mb} MB)",
   "update.error.unsigned": "această versiune nu este semnată: încarcă arhiva versiunii împreună cu fișierul .sig (sau, pentru propriile versiuni de dezvoltare, permite versiuni nesemnate)",
   "update.error.bad_signature": "semnătura nu se potrivește cu acest fișier: nu este o versiune Alfred sau fișierul .sig este greșit",
-  "update.error.no_key": "acest hub nu are o cheie de versiuni pentru verificarea semnăturilor: setează [update] public_key în alfred.toml"
+  "update.error.no_key": "acest hub nu are o cheie de versiuni pentru verificarea semnăturilor: setează [update] public_key în alfred.toml",
+  "mobile.notify.critical_admin_only": "Doar administratorii și automatizările pot trimite alerte critice (ignoră modul Silențios și Nu deranjați).",
+  "mobile.notify.not_your_phone": "Poți trimite notificări doar pe propriile telefoane."
 }
