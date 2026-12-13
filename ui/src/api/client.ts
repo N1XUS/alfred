@@ -2,6 +2,7 @@
 import { signal } from "@rivetjs/reactivity";
 import { hubText, type HubI18n } from "../lib/i18n.ts";
 import type { Appearance } from "../lib/appearance.ts";
+import type { TemplateHelpEntry } from "../lib/templateEditor.ts";
 import type {
   ThemesInfo,
   BackupConfigPatch,
@@ -353,6 +354,8 @@ export const api = {
       method: "POST",
       body: { template },
     }),
+  /** Template functions / filters / tests / globals the hub supports (editor completion, hints, explain). */
+  templateHelp: () => request<{ entries: TemplateHelpEntry[] }>("template/help"),
   areas: () => request<Area[]>("areas"),
   createArea: (body: { name: string; icon?: string | null; floor?: string | null }) => request<Area>("areas", { method: "POST", body }),
   updateArea: (id: string, body: Partial<Area>) => request<Area>(`areas/${enc(id)}`, { method: "PATCH", body }),

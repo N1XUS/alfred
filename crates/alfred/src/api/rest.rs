@@ -52,6 +52,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/history", get(history))
         .route("/api/logbook", get(logbook))
         .route("/api/template", post(render_template))
+        .route("/api/template/help", get(template_help))
         .route("/api/areas", get(areas).post(create_area))
         .route("/api/areas/{id}", axum::routing::patch(patch_area).delete(delete_area))
         .route("/api/devices", get(devices))
@@ -758,8 +759,26 @@ struct TemplateReq {
     variables: Map<String, Value>,
 }
 
-async fn render_template(State(s): State<AppState>, u: CurrentUser, Json(r): Json<TemplateReq>) -> ApiResult<Json<Value>> {
-    Ok(Json(json!({ "result": crate::template::render_untrusted(&s.hub, r.template, r.variables, Some(s.principal(&u.0))).await? })))
+/// Errors with a source position add `line` / `start` / `end` (byte offsets) to the error body.
+async fn render_template(State(s): State<AppState>, u: CurrentUser, Json(r): Json<TemplateReq>) -> Response {
+    match crate::template::render_untrusted(&s.hub, r.template, r.variables, Some(s.principal(&u.0))).await {
+        Ok(out) => Json(json!({ "result": out })).into_response(),
+        Err(e) => match e.downcast_ref::<crate::template::TemplateError>() {
+            Some(te) => {
+                let mut body = json!({ "error": "invalid", "message": te.message });
+                if let (Some(b), Value::Object(pos)) = (body.as_object_mut(), te.position()) {
+                    b.extend(pos);
+                }
+                (super::status_of(&e, &te.message), Json(body)).into_response()
+            }
+            None => ApiError::from(e).into_response(),
+        },
+    }
+}
+
+/// The template reference (functions, filters, tests, globals) for editor completion / hints.
+async fn template_help(_u: CurrentUser) -> Json<Value> {
+    Json(crate::template::help::reference())
 }
 
 // ------------------------------------------------------------------ registry

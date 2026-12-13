@@ -138,7 +138,8 @@ AI SSE stream errors: `event: error`, data `{ "message" }`.
 | GET | `/api/logbook?start=ISO&end=ISO&entity_id=` | – | `[{ "when","entity_id","name","message","domain","context_user_id" }]` |
 | GET | `/api/statistics?entity_id=a,b&start=ISO&end=ISO&period=` | – | `period`: `5minute` (short-term tier, last `short_term_keep_days`) \| `hour` (default) \| `day` \| `week` \| `month`; `{ "<entity_id>": [ { "start","mean","min","max","state" } \| { "start","change","state","sum" } ] }` (docs/statistics.md) |
 | GET | `/api/statistics/meta` | – | `[{ "entity_id","name","unit","state_class","device_class","has_mean","has_sum" }]` |
-| POST | `/api/template` | `{ "template","variables"? }` | `{ "result": string }`; limits: 2 M instructions (fuel), 256 KiB output, 5 s |
+| POST | `/api/template` | `{ "template","variables"? }` | `{ "result": string }`; limits: 2 M instructions (fuel), 256 KiB output, 5 s; errors add `line`, `start`, `end` (byte offsets) when known |
+| GET | `/api/template/help` | — | template reference for editors: `{ entries: [{ kind, name, signature, example, returns, hub, alias_of?, description, i18n }] }` (any signed-in user; docs/templates.md) |
 | GET/POST | `/api/areas` | `{ "name","icon"?,"floor"? }` | `[Area]` / `Area` |
 | PATCH/DELETE | `/api/areas/:id` | partial | `Area` / `{}` |
 | GET/POST | `/api/zones` (admin) | `{ "name","latitude","longitude","radius"? = 100,"icon"?,"passive"? }` | `[Zone + entity_id]` / `Zone` (docs/map.md) |
@@ -596,7 +597,7 @@ C→S {"id":3,"type":"unsubscribe_events","subscription":2}
 C→S {"id":4,"type":"call_service","domain":"light","service":"toggle","service_data":{},"target":{"entity_id":"light.x"}}
 C→S {"id":5,"type":"subscribe_entities"}  → S→C {"id":5,"type":"event","event":{"a":{entity_id:State}}} initially, then {"c":{entity_id:State}} changes, {"r":[entity_id]} removals
 C→S {"id":6,"type":"ping"}                → {"id":6,"type":"pong"}
-C→S {"id":7,"type":"render_template","template":"..."} → result string
+C→S {"id":7,"type":"render_template","template":"..."} → result string (error: `template_error` + `line` / `start` / `end` when known)
 errors: {"id":n,"type":"result","success":false,"error":{"code":"not_found","message":"..."}}
 ```
 
