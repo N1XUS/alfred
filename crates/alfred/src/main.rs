@@ -394,6 +394,22 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     let listener = bind(&cfg.http.bind, cfg.http.port).await?;
     let addr = listener.local_addr()?;
     tracing::info!("listening on http://{addr}");
+    // Cloudflare Tunnel origin (#54): loopback only; the one place CF-Connecting-IP is trusted.
+    if cfg.http.tunnel_port != 0 {
+        match tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, cfg.http.tunnel_port)).await {
+            Ok(l) => {
+                tracing::info!("tunnel origin on http://127.0.0.1:{}", cfg.http.tunnel_port);
+                remote.cloudflare.set_origin_port(cfg.http.tunnel_port);
+                let (app, stop) = (app.clone(), hub.shutdown_wait());
+                tokio::spawn(async move {
+                    if let Err(e) = alfred::remote::cloudflare::serve_origin(l, app, stop).await {
+                        tracing::warn!("tunnel origin listener stopped: {e}");
+                    }
+                });
+            }
+            Err(e) => tracing::warn!("tunnel origin port 127.0.0.1:{} unavailable ({e}); Cloudflare client addresses will not be trusted", cfg.http.tunnel_port),
+        }
+    }
     {
         // Heartbeat touches the state and storage locks a stuck hub would block on.
         let h = hub.clone();

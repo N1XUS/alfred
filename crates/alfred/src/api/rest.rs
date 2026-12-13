@@ -133,7 +133,8 @@ async fn health(State(s): State<AppState>, Query(q): Query<HashMap<String, Strin
     let cf = &s.remote.cloudflare;
     if let Some(n) = q.get("tunnel_nonce").filter(|n| cf.answer_nonce(n)) {
         v["tunnel_nonce"] = json!(n);
-        v["via_cloudflare"] = json!(crate::remote::cloudflare::connecting_ip(headers, peer, cf.enabled()).is_some());
+        let on_origin = req.extensions().get::<crate::remote::cloudflare::TunnelOrigin>().is_some();
+        v["via_cloudflare"] = json!(crate::remote::cloudflare::connecting_ip(headers, peer, cf.enabled(), on_origin).is_some());
     }
     Json(v)
 }

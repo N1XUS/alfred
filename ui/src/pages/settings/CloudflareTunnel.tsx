@@ -234,6 +234,12 @@ export function CloudflareTunnel() {
                   </DescriptionList.Details>
                 </DescriptionList.Item>
                 <DescriptionList.Item>
+                  <DescriptionList.Term>{t("admin.remote.cf.origin")}</DescriptionList.Term>
+                  <DescriptionList.Details class="font-mono text-xs" dir="ltr">
+                    {status()?.origin_url ?? "–"}
+                  </DescriptionList.Details>
+                </DescriptionList.Item>
+                <DescriptionList.Item>
                   <DescriptionList.Term>{t("admin.remote.cf.since")}</DescriptionList.Term>
                   <DescriptionList.Details>
                     {status()?.connected_since
@@ -244,6 +250,17 @@ export function CloudflareTunnel() {
                   </DescriptionList.Details>
                 </DescriptionList.Item>
               </DescriptionList>
+              {status()?.origin_misrouted && (
+                <Alert status="warning">
+                  <Alert.Indicator />
+                  <Alert.Content>
+                    <Alert.Title>{t("admin.remote.cf.misrouted.title")}</Alert.Title>
+                    <Alert.Description>
+                      {t("admin.remote.cf.misrouted.body", { url: status()?.origin_url ?? "–" })}
+                    </Alert.Description>
+                  </Alert.Content>
+                </Alert>
+              )}
               {status()?.last_error && (
                 <p class="break-words rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger-soft-foreground" dir="ltr">
                   {status()!.last_error}

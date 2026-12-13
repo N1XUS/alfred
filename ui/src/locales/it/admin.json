@@ -885,5 +885,8 @@
   "ai.allow_local": "Consenti indirizzi della rete locale",
   "ai.allow_local_hint": "Il server è nella rete di casa o su questo hub (per esempio Ollama o LM Studio). Disattivato: solo indirizzi internet pubblici.",
   "backups.webdav_allow_local": "Consenti indirizzi della rete locale",
-  "backups.webdav_allow_local_hint": "Il server WebDAV è nella rete di casa o su questo hub (NAS, Nextcloud). Disattivato: solo indirizzi internet pubblici."
+  "backups.webdav_allow_local_hint": "Il server WebDAV è nella rete di casa o su questo hub (NAS, Nextcloud). Disattivato: solo indirizzi internet pubblici.",
+  "remote.cf.origin": "Servizio da impostare in Cloudflare",
+  "remote.cf.misrouted.title": "Indirizza il tunnel alla porta del tunnel",
+  "remote.cf.misrouted.body": "Le richieste da Cloudflare arrivano sulla porta principale dell'hub, quindi Alfred non si fida degli indirizzi dei visitatori che contengono (i limiti di accesso e il registro accessi vedono l'hub stesso). Nella dashboard di Cloudflare imposta il servizio del nome host pubblico su {url}."
 }

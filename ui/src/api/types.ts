@@ -933,6 +933,10 @@ export interface CloudflareStatus {
   arch: string;
   /** Recent scrubbed log lines (admins only). */
   logs?: string[];
+  /** Service to set in Cloudflare: the hub's loopback tunnel origin (`http.tunnel_port`); null = not listening. */
+  origin_url?: string | null;
+  /** Cloudflare requests recently reached the main port instead of the origin (client IPs not trusted). */
+  origin_misrouted?: boolean;
 }
 
 export interface CloudflareTestResult {

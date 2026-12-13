@@ -885,5 +885,8 @@
   "ai.allow_local": "Permitir endereços da rede local",
   "ai.allow_local_hint": "O servidor está na sua rede doméstica ou neste hub (por exemplo, Ollama ou LM Studio). Desativado: apenas endereços públicos da internet.",
   "backups.webdav_allow_local": "Permitir endereços da rede local",
-  "backups.webdav_allow_local_hint": "O servidor WebDAV está na sua rede doméstica ou neste hub (NAS, Nextcloud). Desativado: apenas endereços públicos da internet."
+  "backups.webdav_allow_local_hint": "O servidor WebDAV está na sua rede doméstica ou neste hub (NAS, Nextcloud). Desativado: apenas endereços públicos da internet.",
+  "remote.cf.origin": "Serviço a definir no Cloudflare",
+  "remote.cf.misrouted.title": "Aponte o túnel para a porta do túnel",
+  "remote.cf.misrouted.body": "Os pedidos do Cloudflare chegam à porta principal do hub, por isso o Alfred não confia nos endereços de visitante que trazem (os limites de início de sessão e o registo de acessos veem o próprio hub). No painel do Cloudflare, defina o serviço do nome de anfitrião público como {url}."
 }

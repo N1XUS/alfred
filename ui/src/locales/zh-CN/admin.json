@@ -885,5 +885,8 @@
   "ai.allow_local": "允许本地网络地址",
   "ai.allow_local_hint": "服务器位于家庭网络或本中枢上（例如 Ollama 或 LM Studio）。关闭时仅允许公网地址。",
   "backups.webdav_allow_local": "允许本地网络地址",
-  "backups.webdav_allow_local_hint": "WebDAV 服务器位于家庭网络或本中枢上（NAS、Nextcloud）。关闭时仅允许公网地址。"
+  "backups.webdav_allow_local_hint": "WebDAV 服务器位于家庭网络或本中枢上（NAS、Nextcloud）。关闭时仅允许公网地址。",
+  "remote.cf.origin": "在 Cloudflare 中设置的服务",
+  "remote.cf.misrouted.title": "请将隧道指向隧道端口",
+  "remote.cf.misrouted.body": "来自 Cloudflare 的请求到达了中枢的主端口，因此 Alfred 不信任其中携带的访问者地址（登录限制和访问日志只能看到中枢本身）。请在 Cloudflare 控制台中将公共主机名的服务设置为 {url}。"
 }

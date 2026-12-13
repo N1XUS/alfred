@@ -885,5 +885,8 @@
   "ai.allow_local": "السماح بعناوين الشبكة المحلية",
   "ai.allow_local_hint": "الخادم على شبكتك المنزلية أو على هذا المحور (مثل Ollama أو LM Studio). عند الإيقاف: عناوين الإنترنت العامة فقط.",
   "backups.webdav_allow_local": "السماح بعناوين الشبكة المحلية",
-  "backups.webdav_allow_local_hint": "خادم WebDAV على شبكتك المنزلية أو على هذا المحور (NAS أو Nextcloud). عند الإيقاف: عناوين الإنترنت العامة فقط."
+  "backups.webdav_allow_local_hint": "خادم WebDAV على شبكتك المنزلية أو على هذا المحور (NAS أو Nextcloud). عند الإيقاف: عناوين الإنترنت العامة فقط.",
+  "remote.cf.origin": "الخدمة التي يجب ضبطها في Cloudflare",
+  "remote.cf.misrouted.title": "وجّه النفق إلى منفذ النفق",
+  "remote.cf.misrouted.body": "تصل الطلبات من Cloudflare إلى المنفذ الرئيسي للمحور، لذا لا يثق Alfred بعناوين الزوار التي تحملها (حدود تسجيل الدخول وسجل الوصول ترى المحور نفسه). في لوحة تحكم Cloudflare، اضبط خدمة اسم المضيف العام على {url}."
 }

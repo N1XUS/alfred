@@ -885,5 +885,8 @@
   "ai.allow_local": "Zezwalaj na adresy sieci lokalnej",
   "ai.allow_local_hint": "Serwer jest w sieci domowej lub na tym hubie (np. Ollama lub LM Studio). Wyłączone: tylko publiczne adresy internetowe.",
   "backups.webdav_allow_local": "Zezwalaj na adresy sieci lokalnej",
-  "backups.webdav_allow_local_hint": "Serwer WebDAV jest w sieci domowej lub na tym hubie (NAS, Nextcloud). Wyłączone: tylko publiczne adresy internetowe."
+  "backups.webdav_allow_local_hint": "Serwer WebDAV jest w sieci domowej lub na tym hubie (NAS, Nextcloud). Wyłączone: tylko publiczne adresy internetowe.",
+  "remote.cf.origin": "Usługa do ustawienia w Cloudflare",
+  "remote.cf.misrouted.title": "Skieruj tunel na port tunelu",
+  "remote.cf.misrouted.body": "Żądania z Cloudflare trafiają na główny port huba, więc Alfred nie ufa zawartym w nich adresom odwiedzających (limity logowania i dziennik dostępu widzą sam hub). W panelu Cloudflare ustaw usługę publicznej nazwy hosta na {url}."
 }

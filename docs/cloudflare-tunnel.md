@@ -5,7 +5,7 @@ Alongside the Alfred relay (docs/remote.md). Needs: Cloudflare account (Free pla
 ## How it works
 
 - Remotely-managed tunnel (token mode). Hub starts `cloudflared tunnel --no-autoupdate --metrics 127.0.0.1:<random port> run`, token in env `TUNNEL_TOKEN` (never argv → not in `ps` / `/proc/*/cmdline`).
-- Cloudflare edge terminates TLS for `https://home.example.com` → tunnel → cloudflared on the hub → `http://localhost:8123`.
+- Cloudflare edge terminates TLS for `https://home.example.com` → tunnel → cloudflared on the hub → `http://localhost:8124` (tunnel origin: a second hub listener on 127.0.0.1 only, `[http] tunnel_port = 8124`, 0 = off).
 - Hub never downloads cloudflared. Looks for it at the configured path, else `PATH` + `/usr/local/bin`, `/usr/bin`; rechecked every minute when missing.
 - Supervision: restart on exit with backoff 2 s → 120 s (reset after 2 min of uptime); status from `/ready` (`readyConnections`), fallback `/metrics` (`cloudflared_tunnel_ha_connections`), fallback log lines (`Registered` / `Unregistered tunnel connection connIndex=N`).
 - Status: `not_installed` · `stopped` (off) · `connecting` · `connected` (n connections, normally 4) · `error` (last error from the log or exit reason).
@@ -40,7 +40,7 @@ sudo chmod +x /usr/local/bin/cloudflared
 
 1. Zero Trust → Networks → Tunnels → Create a tunnel → Cloudflared → name it (e.g. `alfred`).
 2. Copy the token from the install command (the long `eyJ…` string). Pasting the whole command into Alfred also works.
-3. Public hostname: subdomain `home`, domain `example.com`, service **HTTP** `localhost:8123` (hub port).
+3. Public hostname: subdomain `home`, domain `example.com`, service **HTTP** `localhost:8124` (tunnel origin port, shown on the tunnel page as "Service to set in Cloudflare"; not the main port 8123, see Security).
 4. Alfred: Settings › Remote › Cloudflare Tunnel → token, public address `https://home.example.com`, Enable, Save → status `Connected (4 connections)`.
 5. "Test from outside": hub requests `https://home.example.com/api/health?tunnel_nonce=<random>` and checks its own nonce comes back (proves the hostname reaches this hub, not another server). Hairpin through Cloudflare; no third party involved. Public addresses only (SSRF guard; `http://localhost` kept for testing).
 6. Pair the phone (Settings › Remote › Pair a phone): with the relay off and the tunnel on, the QR code uses the tunnel's public address.
@@ -64,10 +64,12 @@ sudo chmod +x /usr/local/bin/cloudflared
 
 ## Security on the hub
 
-- Real client IP: `CF-Connecting-IP` is used only when the TCP peer is loopback (cloudflared on the hub), the tunnel is enabled and the request did not come through the Alfred relay (`x-alfred-via`). From any other peer it is ignored. Used for sign-in throttling, bans, the access log.
+- Real client IP (#54): `CF-Connecting-IP` is used only on the tunnel origin listener (`127.0.0.1:<tunnel_port>`, default 8124), from a loopback peer, while the tunnel is enabled, and not for requests through the Alfred relay (`x-alfred-via`). On the main port (8123 / HTTPS) it is ignored for the IP. Used for sign-in throttling, bans, the access log.
+  - Why a separate port: the remotely managed (token) tunnel takes its ingress from the dashboard and cloudflared cannot add a secret header, so the hub cannot tell cloudflared from a local reverse proxy (nginx / Caddy forwarding client headers) or a plugin on the main port. Only cloudflared should be pointed at the origin port.
+  - Upgrade: a tunnel still pointing at `localhost:8123` keeps working, but client IPs fall back to the peer (`127.0.0.1`, or `X-Forwarded-For` of a trusted proxy); the tunnel page shows "Point the tunnel at the tunnel port" (Cloudflare requests seen on another listener in the last 15 min) until the service is changed to `http://localhost:8124`.
+  - Remaining limit: any process on the hub can still connect to the origin port and set the header (plugins run as the hub user; no per-process check). Effect is limited: chosen IP for per-IP throttles / the access log; account throttles still apply; the request counts as remote.
 - Any request carrying `CF-Connecting-IP` counts as **remote** (same as the relay): never a trusted home network, `local_only` users refused, guest links only if "Works away from home", step-up from away, no reset, first-run setup needs the setup code. On the LAN, sending the header only makes the hub stricter.
 - `X-Forwarded-For` still works for `http.trusted_proxies` (default loopback); `CF-Connecting-IP` takes precedence when trusted.
-- Limit: any process on the hub (or a local reverse proxy that forwards client headers) can set `CF-Connecting-IP` while the tunnel is on → chosen client IP for per-IP throttles / the access log (account throttles still apply; the request counts as remote). Tracked in GitHub issues.
 - Token: write-only (`PUT` only), never in API responses, diagnostics (only `enabled`/`status`/`connections`), AI tools or logs; stored in the hub database (owner-only file permissions) like the relay secret. "Remove token" turns the tunnel off.
 
 ## Privacy

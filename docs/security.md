@@ -61,6 +61,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 
 ## Cloudflare tunnel (docs/cloudflare-tunnel.md)
 - Every request with `CF-Connecting-IP` is remote (`via_relay`): onboarding code, `local_only`, trusted networks, guest links, step-up
+- Client IP from `CF-Connecting-IP` only on the tunnel origin listener (`127.0.0.1:8124`, `http.tunnel_port`), loopback peer, tunnel on, not via relay (#54); main port: header ignored for the IP, so a local reverse proxy can't pick it. Tunnel page warns when Cloudflare traffic still hits the main port. Left: other processes on the hub can reach the origin port (per-IP throttle / log only)
 - Token write-only (env, never argv; scrubbed from logs); `GET /api/remote/cloudflare` for non-admins: summary only
 - `binary_path` (admin) runs any executable: same trust as plugin / update installs (#51)
 
@@ -88,5 +89,5 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 
 ## Open items (GitHub, label `bug`)
 - P1: #44 scripts / scenes / automations vs sensitive grants + step-up · #45 template memory DoS
-- P2: #46 webhooks · #47 plugin JSON-RPC scope · #48 HomeKit default exposure · #50 OAuth client eviction · #51 admin → owner via unsigned update upload (also tunnel `binary_path`) · #52 in-memory uploads · #53 members' critical pushes to every phone · #54 `CF-Connecting-IP` from any loopback peer
+- P2: #46 webhooks · #47 plugin JSON-RPC scope · #48 HomeKit default exposure · #50 OAuth client eviction · #51 admin → owner via unsigned update upload (also tunnel `binary_path`) · #52 in-memory uploads · #53 members' critical pushes to every phone
 - #6: move the legacy tables in `auth/perm.rs` into registrations
