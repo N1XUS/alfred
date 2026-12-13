@@ -1039,5 +1039,8 @@
   "mobile.push.fallback_body": "新しい通知",
   "mobile.push.test": "テスト通知：このスマートフォンは Alfred からの通知を受け取れます。",
   "integrations.person.field.user_id": "ユーザーアカウント（スマートフォンアプリ、位置情報のプライバシー）",
-  "mobile.pair.not_manageable": "オーナーまたは管理者のスマートフォンを追加できるのはオーナーだけです。"
+  "mobile.pair.not_manageable": "オーナーまたは管理者のスマートフォンを追加できるのはオーナーだけです。",
+  "mobile.pair.short_invalid": "このコードは無効か期限切れです。確認するか、設定 › スマートフォン で新しいコードを表示してください。",
+  "mobile.pair.short_wait": "このデバイスからの誤ったコードが多すぎます。{seconds} 秒後にもう一度お試しください。",
+  "mobile.pair.short_locked": "このハブで誤ったコードが多数試されたため、すべての短いコードを取り消しました。{minutes} 分後にもう一度お試しいただくか、QR コードをスキャンしてください。"
 }

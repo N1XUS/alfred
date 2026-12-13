@@ -1039,5 +1039,8 @@
   "mobile.push.fallback_body": "新通知",
   "mobile.push.test": "測試通知：您的手機可以收到 Alfred 的通知。",
   "integrations.person.field.user_id": "使用者帳戶（手機應用程式、位置隱私）",
-  "mobile.pair.not_manageable": "只有擁有者可以為擁有者或管理員新增手機。"
+  "mobile.pair.not_manageable": "只有擁有者可以為擁有者或管理員新增手機。",
+  "mobile.pair.short_invalid": "此代碼無效或已過期。請檢查，或在 設定 › 手機 中顯示新代碼。",
+  "mobile.pair.short_wait": "此裝置輸入錯誤代碼次數過多。請在 {seconds} 秒後重試。",
+  "mobile.pair.short_locked": "此中樞上嘗試的錯誤代碼過多，所有短代碼已被取消。請在 {minutes} 分鐘後重試，或掃描 QR 碼。"
 }

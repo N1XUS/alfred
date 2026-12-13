@@ -188,5 +188,15 @@
   "phones.key_p8": "Klucz push (.p8)",
   "phones.key_stored": "Klucz jest zapisany. Wklej nowy, aby go zastąpić.",
   "phones.key_placeholder": "Wklej zawartość AuthKey_XXXXXXXXXX.p8",
-  "phones.copy_code": "Kopiuj kod"
+  "phones.copy_code": "Kopiuj kod",
+  "phones.short_title": "Brak aparatu? Wpisz ten kod w aplikacji:",
+  "phones.short_aria": "Kod parowania {code}",
+  "phones.short_copy": "Kopiuj krótki kod",
+  "phones.hub_address": "Adres huba:",
+  "phones.check_label": "Kod kontrolny:",
+  "phones.check_hint": "Po wpisaniu kodu aplikacja pokaże kod kontrolny. Paruj tylko wtedy, gdy zgadza się z tym.",
+  "phones.short_locked": "Krótkie kody są wyłączone do {time}: na tym hubie wpisano zbyt wiele błędnych kodów, więc otwarte krótkie kody anulowano. Zeskanuj kod QR.",
+  "phones.step2_short": "Stuknij Zeskanuj kod QR albo Wpisz kod i podaj adres huba oraz kod powyżej.",
+  "phones.short_expired": "Ten kod wygasł. Utwórz nowy.",
+  "phones.expires_in": "Działa raz; wygasa za {time}."
 }

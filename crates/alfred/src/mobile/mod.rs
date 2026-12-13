@@ -5,6 +5,7 @@
 
 pub mod crypto;
 pub mod push;
+pub mod short_code;
 #[cfg(test)]
 pub mod tests;
 mod webhook;
@@ -22,7 +23,7 @@ use parking_lot::Mutex;
 use push::{Apns, ApnsConfig, Delivery, Note, PushProvider, SendOpts};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Weak};
 
 const K_DEVICE: &str = "mobile/devices/";
@@ -207,6 +208,42 @@ struct Pair {
     /// Who made the code (open codes per user are capped).
     by: String,
     expires_at: DateTime<Utc>,
+    /// `short_code::lookup_id` of the session's short code; `None` once looked up or invalidated.
+    short: Option<[u8; 32]>,
+    /// The QR payload (what a short-code lookup returns).
+    payload: Value,
+}
+
+/// Failed short-code lookups per client IP allowed per window …
+pub const SHORT_IP_FAILS: u32 = 5;
+/// … and hub-wide (any IP): reaching it invalidates every open short code and locks lookups.
+pub const SHORT_GLOBAL_FAILS: usize = 20;
+/// Window for both failure budgets (seconds).
+pub const SHORT_WINDOW_S: i64 = 600;
+/// Short-code lookups (and new short codes) stay off this long after the hub-wide budget is used up.
+pub const SHORT_LOCK_S: i64 = 900;
+/// Lookup requests per minute per client IP (any outcome).
+pub const LOOKUP_PER_MIN: u32 = 10;
+
+/// Failed short-code lookups (docs/mobile-api.md › Short code › Limits).
+#[derive(Default)]
+struct ShortGuard {
+    /// Client IP → (window start, failures).
+    by_ip: HashMap<String, (DateTime<Utc>, u32)>,
+    /// Times of failures hub-wide within the window.
+    recent: VecDeque<DateTime<Utc>>,
+    locked_until: Option<DateTime<Utc>>,
+}
+
+/// Why a short-code lookup was refused. The text never says whether a code existed.
+#[derive(Debug, PartialEq)]
+pub enum LookupError {
+    /// Unknown, used, expired or malformed (one answer for all).
+    Invalid,
+    /// This address failed too often: retry after this many seconds.
+    Wait(i64),
+    /// Too many failures hub-wide: short codes are off for this many seconds.
+    Locked(i64),
 }
 
 /// Open pair codes per user (one member cannot use up the hub-wide cap).
@@ -248,12 +285,14 @@ pub struct Mobile {
     key: crypto::HubKey,
     pub hub_id: String,
     pairs: Mutex<HashMap<String, Pair>>,
+    short_guard: Mutex<ShortGuard>,
     apns: Mutex<Option<Arc<Apns>>>,
     /// Hidden test hook: APNs base URL (a fake server on 127.0.0.1).
     apns_base: Mutex<Option<String>>,
     pub webhook_limit: Limiter,
     pub unknown_limit: Limiter,
     pub register_limit: Limiter,
+    pub lookup_limit: Limiter,
     /// Serializes changes to stored phones (webhook counter / out-of-order checks, revoke,
     /// rename, push bookkeeping): a stale copy must never be written back.
     pub(crate) lock: tokio::sync::Mutex<()>,
@@ -300,11 +339,13 @@ impl Mobile {
             key,
             hub_id,
             pairs: Mutex::new(HashMap::new()),
+            short_guard: Mutex::new(ShortGuard::default()),
             apns: Mutex::new(None),
             apns_base: Mutex::new(None),
             webhook_limit: Limiter::new(WEBHOOK_PER_MIN),
             unknown_limit: Limiter::new(30),
             register_limit: Limiter::new(REGISTER_PER_MIN),
+            lookup_limit: Limiter::new(LOOKUP_PER_MIN),
             lock: tokio::sync::Mutex::new(()),
             started: Default::default(),
         }
@@ -480,16 +521,8 @@ impl Mobile {
             return Err(crate::i18n::error(crate::i18n::Msg::new("mobile.pair.not_manageable")).context(crate::auth::Forbidden("only the owner can add a phone for the owner or an admin".into())));
         }
         let code = crypto::random_id(16);
-        let expires_at = Utc::now() + Duration::seconds(PAIR_TTL_S);
-        {
-            let mut p = self.pairs.lock();
-            let now = Utc::now();
-            p.retain(|_, x| x.expires_at > now);
-            if p.len() > 100 || p.values().filter(|x| x.by == actor.id).count() >= PAIRS_PER_USER {
-                bail!("too many open pairing codes; try again in a few minutes");
-            }
-            p.insert(code.clone(), Pair { user_id: for_user.id.clone(), by: actor.id.clone(), expires_at });
-        }
+        let now = Utc::now();
+        let expires_at = now + Duration::seconds(PAIR_TTL_S);
         let mut qr = json!({
             "v": 1,
             "hub_id": self.hub_id,
@@ -501,7 +534,94 @@ impl Mobile {
         if let Some(r) = remote_url.filter(|r| !r.is_empty()) {
             qr["remote_url"] = json!(r.trim_end_matches('/'));
         }
-        Ok(json!({ "qr": qr.to_string(), "payload": qr, "expires_at": expires_at, "user_id": for_user.id }))
+        let locked = self.short_locked_until(now);
+        let short = {
+            let mut p = self.pairs.lock();
+            p.retain(|_, x| x.expires_at > now);
+            if p.len() > 100 || p.values().filter(|x| x.by == actor.id).count() >= PAIRS_PER_USER {
+                bail!("too many open pairing codes; try again in a few minutes");
+            }
+            // Same session as the QR: single use, same expiry, same user. Off while locked.
+            let short = locked.is_none().then(|| loop {
+                let s = short_code::generate();
+                let id = short_code::lookup_id(&s);
+                if !p.values().any(|x| x.short == Some(id)) {
+                    break (s, id);
+                }
+            });
+            p.insert(code.clone(), Pair { user_id: for_user.id.clone(), by: actor.id.clone(), expires_at, short: short.as_ref().map(|s| s.1), payload: qr.clone() });
+            short.map(|s| s.0)
+        };
+        let mut out = json!({ "qr": qr.to_string(), "payload": qr, "expires_at": expires_at, "user_id": for_user.id, "short_code": null, "check_code": null, "short_locked_until": locked });
+        if let Some(s) = short {
+            out["short_code"] = json!(short_code::display(&s));
+            out["check_code"] = json!(short_code::check_code(&self.key.public(), &s));
+        }
+        Ok(out)
+    }
+
+    /// Short codes are off (too many failed lookups hub-wide) until this time.
+    pub fn short_locked_until(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        self.short_guard.lock().locked_until.filter(|t| *t > now)
+    }
+
+    /// Start pairing with a short code: `lookup` = hex of `short_code::lookup_id`. Returns the QR
+    /// payload of that session and uses up the short code (the session's `pair_code` stays valid
+    /// for `register`). Failures count against the client address and the hub-wide budget.
+    pub fn lookup_short(&self, lookup: &str, ip: &str, now: DateTime<Utc>) -> std::result::Result<Value, LookupError> {
+        let mut g = self.short_guard.lock();
+        if let Some(t) = g.locked_until.filter(|t| *t > now) {
+            return Err(LookupError::Locked((t - now).num_seconds().max(1)));
+        }
+        let window = Duration::seconds(SHORT_WINDOW_S);
+        if g.by_ip.len() >= LIMITER_KEYS && !g.by_ip.contains_key(ip) {
+            g.by_ip.retain(|_, (start, _)| *start + window > now);
+            if g.by_ip.len() >= LIMITER_KEYS {
+                return Err(LookupError::Wait(SHORT_WINDOW_S));
+            }
+        }
+        let e = g.by_ip.entry(ip.to_owned()).or_insert((now, 0));
+        if e.0 + window <= now {
+            *e = (now, 0);
+        }
+        if e.1 >= SHORT_IP_FAILS {
+            return Err(LookupError::Wait((e.0 + window - now).num_seconds().max(1)));
+        }
+        let wanted: Option<[u8; 32]> = hex::decode(lookup.trim()).ok().and_then(|b| b.try_into().ok());
+        {
+            let mut pairs = self.pairs.lock();
+            pairs.retain(|_, x| x.expires_at > now);
+            if let Some(w) = wanted {
+                // Compare against every open code (no early exit), then take the match.
+                let mut hit: Option<String> = None;
+                for (k, p) in pairs.iter() {
+                    let same = p.short.is_some_and(|s| short_code::ct_eq(&s, &w));
+                    if same {
+                        hit = Some(k.clone());
+                    }
+                }
+                if let Some(p) = hit.and_then(|k| pairs.get_mut(&k)) {
+                    p.short = None;
+                    return Ok(p.payload.clone());
+                }
+            }
+        }
+        // A failure: this address and the hub-wide budget.
+        if let Some(e) = g.by_ip.get_mut(ip) {
+            e.1 += 1;
+        }
+        g.recent.retain(|t| *t + window > now);
+        g.recent.push_back(now);
+        if g.recent.len() >= SHORT_GLOBAL_FAILS {
+            g.recent.clear();
+            g.locked_until = Some(now + Duration::seconds(SHORT_LOCK_S));
+            for p in self.pairs.lock().values_mut() {
+                p.short = None;
+            }
+            tracing::warn!("phone pairing: {SHORT_GLOBAL_FAILS} wrong short codes within {} min; open short codes invalidated, short codes off for {} min", SHORT_WINDOW_S / 60, SHORT_LOCK_S / 60);
+            return Err(LookupError::Locked(SHORT_LOCK_S));
+        }
+        Err(LookupError::Invalid)
     }
 
     /// Test hook: make every open pair code expired.
@@ -510,6 +630,12 @@ impl Mobile {
         for p in self.pairs.lock().values_mut() {
             p.expires_at = Utc::now() - Duration::seconds(1);
         }
+    }
+
+    /// Test hook: open sessions that still have a short code.
+    #[cfg(test)]
+    pub fn open_short_codes(&self) -> usize {
+        self.pairs.lock().values().filter(|p| p.short.is_some()).count()
     }
 
     /// Consume a pair code → the user it was made for.

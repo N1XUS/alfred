@@ -188,5 +188,15 @@
   "phones.key_p8": "Chiave push (.p8)",
   "phones.key_stored": "Una chiave è salvata. Incolla una nuova per sostituirla.",
   "phones.key_placeholder": "Incolla il contenuto di AuthKey_XXXXXXXXXX.p8",
-  "phones.copy_code": "Copia codice"
+  "phones.copy_code": "Copia codice",
+  "phones.short_title": "Niente fotocamera? Digita questo codice nell'app:",
+  "phones.short_aria": "Codice di abbinamento {code}",
+  "phones.short_copy": "Copia codice breve",
+  "phones.hub_address": "Indirizzo dell'hub:",
+  "phones.check_label": "Codice di verifica:",
+  "phones.check_hint": "Dopo aver inserito il codice, l'app mostra un codice di verifica. Abbina solo se corrisponde a questo.",
+  "phones.short_locked": "I codici brevi sono disattivati fino alle {time}: su questo hub sono stati provati troppi codici errati, quindi i codici brevi aperti sono stati annullati. Scansiona il codice QR.",
+  "phones.step2_short": "Tocca Scansiona codice QR, oppure Inserisci codice e digita l'indirizzo dell'hub e il codice qui sopra.",
+  "phones.short_expired": "Questo codice è scaduto. Creane uno nuovo.",
+  "phones.expires_in": "Vale una volta; scade tra {time}."
 }

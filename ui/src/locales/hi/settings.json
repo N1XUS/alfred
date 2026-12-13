@@ -188,5 +188,15 @@
   "phones.key_p8": "पुश कुंजी (.p8)",
   "phones.key_stored": "एक कुंजी सहेजी गई है। बदलने के लिए नई चिपकाएँ।",
   "phones.key_placeholder": "AuthKey_XXXXXXXXXX.p8 की सामग्री चिपकाएँ",
-  "phones.copy_code": "कोड कॉपी करें"
+  "phones.copy_code": "कोड कॉपी करें",
+  "phones.short_title": "कैमरा नहीं? ऐप में यह कोड टाइप करें:",
+  "phones.short_aria": "पेयरिंग कोड {code}",
+  "phones.short_copy": "छोटा कोड कॉपी करें",
+  "phones.hub_address": "हब पता:",
+  "phones.check_label": "जाँच कोड:",
+  "phones.check_hint": "कोड दर्ज करने के बाद ऐप एक जाँच कोड दिखाता है। केवल तभी पेयर करें जब वह इससे मेल खाए।",
+  "phones.short_locked": "छोटे कोड {time} तक बंद हैं: इस हब पर बहुत अधिक गलत कोड आज़माए गए, इसलिए खुले छोटे कोड रद्द कर दिए गए। इसके बजाय QR कोड स्कैन करें।",
+  "phones.step2_short": "QR कोड स्कैन करें पर टैप करें, या कोड दर्ज करें पर टैप करके हब पता और ऊपर दिया कोड टाइप करें।",
+  "phones.short_expired": "यह कोड समाप्त हो गया है। नया बनाएँ।",
+  "phones.expires_in": "एक बार काम करता है; {time} में समाप्त।"
 }

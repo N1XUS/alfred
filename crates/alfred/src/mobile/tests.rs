@@ -190,3 +190,47 @@ fn limiter_table_is_bounded() {
     assert!(!l.allow("brand-new"), "full table: new keys refused");
     assert!(l.allow("k1"), "known keys keep their budget");
 }
+
+// ------------------------------------------------------------ short codes
+
+#[test]
+fn short_codes_use_the_unambiguous_alphabet_and_format() {
+    use super::short_code::*;
+    assert_eq!(ALPHABET.len(), 30);
+    for b in b"ILOU01" {
+        assert!(!ALPHABET.contains(b), "{}", *b as char);
+    }
+    let mut seen = std::collections::HashSet::new();
+    for _ in 0..2000 {
+        let c = generate();
+        assert_eq!(c.len(), LEN);
+        assert!(c.bytes().all(|b| ALPHABET.contains(&b)), "{c}");
+        seen.insert(c);
+    }
+    assert!(seen.len() > 1990, "codes are random");
+    assert_eq!(display("K7QM2XRP"), "K7QM-2XRP");
+    for typed in ["K7QM2XRP", "k7qm-2xrp", " K7QM 2XRP\n", "K7QM–2XRP", "k7-qm-2x-rp"] {
+        assert_eq!(normalize(typed).as_deref(), Some("K7QM2XRP"), "{typed:?}");
+    }
+    for bad in ["", "K7QM2XR", "K7QM2XRPP", "K7QM2XR0", "K7QM2XRI", "K7QM2XRO", "K7QM2XRL", "K7QM2XRU", "K7QM2XR1", "K7QM2XRé"] {
+        assert_eq!(normalize(bad), None, "{bad:?}");
+    }
+    assert!(ct_eq(b"abc", b"abc"));
+    assert!(!ct_eq(b"abc", b"abd"));
+    assert!(!ct_eq(b"abc", b"ab"));
+}
+
+/// docs/mobile-api.md › Short code › Test vector (the app's tests use the same values).
+#[test]
+fn short_code_published_vectors() {
+    use super::short_code::*;
+    let hub_pub = public(HUB_SECRET);
+    assert_eq!(hex::encode(lookup_id("K7QM2XRP")), SHORT_LOOKUP_VECTOR);
+    assert_eq!(check_code(&hub_pub, "K7QM2XRP"), SHORT_CHECK_VECTOR);
+    assert_eq!(check_code(&hub_pub, "K7QM2XRP").len(), 6);
+    // Another key → (almost surely) another check code.
+    assert_ne!(check_code(&public(PHONE_SECRET), "K7QM2XRP"), SHORT_CHECK_VECTOR);
+}
+
+pub const SHORT_LOOKUP_VECTOR: &str = "50e6766da9f353635298aa54b07efeca3158cd2c2322f4372ea046c6b8b56ddc";
+pub const SHORT_CHECK_VECTOR: &str = "179186";

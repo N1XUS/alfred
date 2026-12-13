@@ -188,5 +188,15 @@
   "phones.key_p8": "Chave push (.p8)",
   "phones.key_stored": "Há uma chave guardada. Cole uma nova para a substituir.",
   "phones.key_placeholder": "Cole o conteúdo de AuthKey_XXXXXXXXXX.p8",
-  "phones.copy_code": "Copiar código"
+  "phones.copy_code": "Copiar código",
+  "phones.short_title": "Sem câmara? Escreva este código na app:",
+  "phones.short_aria": "Código de emparelhamento {code}",
+  "phones.short_copy": "Copiar código curto",
+  "phones.hub_address": "Endereço do hub:",
+  "phones.check_label": "Código de verificação:",
+  "phones.check_hint": "Depois de introduzir o código, a app mostra um código de verificação. Emparelhe só se coincidir com este.",
+  "phones.short_locked": "Os códigos curtos estão desativados até às {time}: foram tentados demasiados códigos errados neste hub, por isso os códigos curtos abertos foram cancelados. Leia o código QR.",
+  "phones.step2_short": "Toque em Ler código QR, ou em Introduzir código e escreva o endereço do hub e o código acima.",
+  "phones.short_expired": "Este código expirou. Crie um novo.",
+  "phones.expires_in": "Funciona uma vez; expira em {time}."
 }

@@ -188,5 +188,15 @@
   "phones.key_p8": "プッシュキー (.p8)",
   "phones.key_stored": "キーは保存済みです。置き換えるには新しいキーを貼り付けます。",
   "phones.key_placeholder": "AuthKey_XXXXXXXXXX.p8 の内容を貼り付け",
-  "phones.copy_code": "コードをコピー"
+  "phones.copy_code": "コードをコピー",
+  "phones.short_title": "カメラがない場合は、アプリにこのコードを入力:",
+  "phones.short_aria": "ペアリングコード {code}",
+  "phones.short_copy": "短いコードをコピー",
+  "phones.hub_address": "ハブのアドレス:",
+  "phones.check_label": "確認コード:",
+  "phones.check_hint": "コードを入力すると、アプリに確認コードが表示されます。これと一致する場合のみペアリングしてください。",
+  "phones.short_locked": "短いコードは {time} まで無効です。このハブで誤ったコードが多数試されたため、未使用の短いコードを取り消しました。代わりに QR コードをスキャンしてください。",
+  "phones.step2_short": "「QR コードをスキャン」をタップするか、「コードを入力」をタップしてハブのアドレスと上のコードを入力します。",
+  "phones.short_expired": "このコードは期限切れです。新しいコードを作成してください。",
+  "phones.expires_in": "1 回のみ有効。残り {time}。"
 }

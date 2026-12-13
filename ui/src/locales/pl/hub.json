@@ -1039,5 +1039,8 @@
   "mobile.push.fallback_body": "Nowe powiadomienie",
   "mobile.push.test": "Powiadomienie testowe: twój telefon odbiera powiadomienia z Alfreda.",
   "integrations.person.field.user_id": "Konto użytkownika (aplikacja na telefonie, prywatność lokalizacji)",
-  "mobile.pair.not_manageable": "Tylko właściciel może dodać telefon dla właściciela lub administratora."
+  "mobile.pair.not_manageable": "Tylko właściciel może dodać telefon dla właściciela lub administratora.",
+  "mobile.pair.short_invalid": "Ten kod jest nieprawidłowy lub wygasł. Sprawdź go albo pokaż nowy kod w Ustawienia › Telefony.",
+  "mobile.pair.short_wait": "Zbyt wiele błędnych kodów z tego urządzenia. Spróbuj ponownie za {seconds} s.",
+  "mobile.pair.short_locked": "Na tym hubie wpisano zbyt wiele błędnych kodów, więc wszystkie krótkie kody zostały anulowane. Spróbuj ponownie za {minutes} min albo zeskanuj kod QR."
 }

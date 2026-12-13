@@ -7,8 +7,8 @@ use crate::core::privacy::Visibility;
 use crate::mobile::{push::Note, Mobile, RegisterReq, Settings};
 use axum::body::Bytes;
 use axum::extract::{FromRequestParts, Path, State};
-use axum::http::{request::Parts, HeaderMap, StatusCode};
-use axum::response::IntoResponse;
+use axum::http::{header, request::Parts, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use serde::Deserialize;
@@ -20,6 +20,8 @@ const WEBHOOK_MAX_BYTES: usize = 64 * 1024;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/mobile/pair", post(pair))
+        .route("/api/mobile/pair/lookup", post(lookup))
+        .route("/api/mobile/pair/status", get(pair_status))
         .route("/api/mobile/register", post(register))
         .route("/api/mobile/registration", get(registration))
         .route("/api/mobile/devices", get(devices))
@@ -58,6 +60,39 @@ async fn pair(State(s): State<AppState>, CurrentUser(u): CurrentUser, headers: H
     };
     let local = r.local_url.filter(|l| l.starts_with("http://") || l.starts_with("https://")).unwrap_or_else(|| origin(&headers));
     Ok(Json(mobile(&s).create_pair(&u, &target, &local, s.remote.public_url())?))
+}
+
+#[derive(Deserialize)]
+struct LookupReq {
+    /// Hex SHA-256 of `alfred-pair-lookup-v1:` + the short code (docs/mobile-api.md › Short code).
+    lookup: String,
+}
+
+/// Start pairing with a short code (no bearer): the QR payload of that session.
+async fn lookup(State(s): State<AppState>, ip: ClientIp, body: Option<Json<LookupReq>>) -> Response {
+    use crate::i18n::Msg;
+    use crate::mobile::LookupError;
+    let m = mobile(&s);
+    let too_many = |secs: i64, msg: Msg| {
+        let mut r = MsgApiError::msg(StatusCode::TOO_MANY_REQUESTS, msg).into_response();
+        r.headers_mut().insert(header::RETRY_AFTER, secs.max(1).into());
+        r
+    };
+    if !m.lookup_limit.allow(&ip.0) {
+        return too_many(60, Msg::new("mobile.pair.short_wait").p("seconds", 60));
+    }
+    let req = body.map(|b| b.0.lookup).unwrap_or_default();
+    match m.lookup_short(&req, &ip.0, chrono::Utc::now()) {
+        Ok(payload) => Json(payload).into_response(),
+        Err(LookupError::Invalid) => MsgApiError::msg(StatusCode::FORBIDDEN, Msg::new("mobile.pair.short_invalid")).into_response(),
+        Err(LookupError::Wait(secs)) => too_many(secs, Msg::new("mobile.pair.short_wait").p("seconds", secs)),
+        Err(LookupError::Locked(secs)) => too_many(secs, Msg::new("mobile.pair.short_locked").p("minutes", (secs + 59) / 60)),
+    }
+}
+
+/// For the Add phone dialog: are short codes off (too many wrong attempts hub-wide)?
+async fn pair_status(State(s): State<AppState>, CurrentUser(_u): CurrentUser) -> Json<Value> {
+    Json(json!({ "short_locked_until": mobile(&s).short_locked_until(chrono::Utc::now()) }))
 }
 
 async fn register(State(s): State<AppState>, ip: ClientIp, Json(r): Json<RegisterReq>) -> Result<Json<Value>, MsgApiError> {

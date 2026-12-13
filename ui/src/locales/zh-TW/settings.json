@@ -188,5 +188,15 @@
   "phones.key_p8": "推播金鑰 (.p8)",
   "phones.key_stored": "已儲存金鑰。貼上新金鑰即可取代。",
   "phones.key_placeholder": "貼上 AuthKey_XXXXXXXXXX.p8 的內容",
-  "phones.copy_code": "複製代碼"
+  "phones.copy_code": "複製代碼",
+  "phones.short_title": "沒有相機？在應用程式中輸入此代碼：",
+  "phones.short_aria": "配對代碼 {code}",
+  "phones.short_copy": "複製短代碼",
+  "phones.hub_address": "中樞位址：",
+  "phones.check_label": "檢查碼：",
+  "phones.check_hint": "輸入代碼後，應用程式會顯示檢查碼。僅在與此處相符時才配對。",
+  "phones.short_locked": "短代碼已停用至 {time}：此中樞上嘗試的錯誤代碼過多，已取消所有未使用的短代碼。請改為掃描 QR 碼。",
+  "phones.step2_short": "點選「掃描 QR 碼」，或點選「輸入代碼」並輸入中樞位址和上方的代碼。",
+  "phones.short_expired": "此代碼已過期。請建立新代碼。",
+  "phones.expires_in": "僅可使用一次；{time} 後過期。"
 }

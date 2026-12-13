@@ -737,3 +737,133 @@ async fn cloudflare_status_for_non_admins_is_a_summary() {
     let (_, v) = call(&t, "GET", "/api/remote/cloudflare", Some(&t.admin), None, None).await;
     assert!(v.get("arch").is_some() && v.get("logs").is_some());
 }
+
+// ------------------------------------------------------------ short codes
+
+fn lookup_hex(short: &str) -> String {
+    hex::encode(crate::mobile::short_code::lookup_id(&crate::mobile::short_code::normalize(short).unwrap()))
+}
+
+/// `POST /api/mobile/pair/lookup` with the status, `Retry-After` and body.
+async fn lookup(t: &T, short: &str) -> (StatusCode, Option<String>, Value) {
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/mobile/pair/lookup")
+        .header("content-type", "application/json")
+        .body(Body::from(json!({ "lookup": lookup_hex(short) }).to_string()))
+        .unwrap();
+    let res = t.app.clone().oneshot(req).await.unwrap();
+    let (st, ra) = (res.status(), res.headers().get("retry-after").map(|v| v.to_str().unwrap().to_owned()));
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (st, ra, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn short_code_lookup_returns_the_qr_payload_once() {
+    let t = mobile_setup();
+    let (st, p) = pair_code(&t, &t.user, None).await;
+    assert_eq!(st, StatusCode::OK, "{p}");
+    let short = p["short_code"].as_str().unwrap().to_owned();
+    assert!(short.len() == 9 && short.as_bytes()[4] == b'-', "{short}");
+    assert_eq!(p["short_locked_until"], Value::Null);
+    let hub_pub = crypto::parse_pub(p["payload"]["hub_pub"].as_str().unwrap()).unwrap();
+    let canon = crate::mobile::short_code::normalize(&short).unwrap();
+    assert_eq!(p["check_code"].as_str().unwrap(), crate::mobile::short_code::check_code(&hub_pub, &canon));
+
+    // Typed in lower case without the dash: same lookup id.
+    let (st, _, v) = lookup(&t, &short.to_lowercase().replace('-', "")).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    // Exactly what the QR holds: no short code, check code or other secrets.
+    assert_eq!(v, p["payload"]);
+    let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+    let mut keys = keys;
+    keys.sort();
+    assert_eq!(keys, ["hub_id", "hub_pub", "local_url", "name", "pair_code", "v"]);
+    // The short code is used up; the session's pair code still registers.
+    let (st, _, v2) = lookup(&t, &short).await;
+    assert_eq!((st, v2["i18n"]["message"].as_str()), (StatusCode::FORBIDDEN, Some("mobile.pair.short_invalid")));
+    let (st, r, _) = register(&t, v["pair_code"].as_str().unwrap(), "Bob's iPhone", None).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    // Garbage input: the same generic answer.
+    let (st, v) = call(&t, "POST", "/api/mobile/pair/lookup", None, Some(json!({ "lookup": "zz" })), None).await;
+    assert_eq!((st, v["i18n"]["message"].as_str()), (StatusCode::FORBIDDEN, Some("mobile.pair.short_invalid")));
+}
+
+#[tokio::test]
+async fn short_code_dies_with_its_session_and_expires() {
+    let t = mobile_setup();
+    // Registered by QR first: the short code of that session is gone too.
+    let (_, p) = pair_code(&t, &t.user, None).await;
+    let (st, _, _) = register(&t, p["payload"]["pair_code"].as_str().unwrap(), "QR phone", None).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _, v) = lookup(&t, p["short_code"].as_str().unwrap()).await;
+    assert_eq!((st, v["i18n"]["message"].as_str()), (StatusCode::FORBIDDEN, Some("mobile.pair.short_invalid")));
+    // Expired: the same answer as unknown (nothing tells them apart).
+    let (_, p) = pair_code(&t, &t.user, None).await;
+    Mobile::of(&t.state.hub).expire_pairs();
+    let (st, _, v) = lookup(&t, p["short_code"].as_str().unwrap()).await;
+    assert_eq!((st, v["i18n"]["message"].as_str()), (StatusCode::FORBIDDEN, Some("mobile.pair.short_invalid")));
+}
+
+#[tokio::test]
+async fn short_code_failures_are_limited_per_address_with_retry_after() {
+    use crate::mobile::{LookupError, SHORT_IP_FAILS, SHORT_WINDOW_S};
+    let t = mobile_setup();
+    let (_, p) = pair_code(&t, &t.user, None).await;
+    let good = lookup_hex(p["short_code"].as_str().unwrap());
+    for _ in 0..SHORT_IP_FAILS {
+        let (st, ra, _) = lookup(&t, "2222-2222").await;
+        assert_eq!((st, ra), (StatusCode::FORBIDDEN, None));
+    }
+    let (st, ra, v) = lookup(&t, "2222-2222").await;
+    assert_eq!(st, StatusCode::TOO_MANY_REQUESTS, "{v}");
+    assert_eq!(v["i18n"]["message"], "mobile.pair.short_wait");
+    assert!(v["i18n"]["params"]["seconds"].as_i64().is_some_and(|s| s > 0), "{v}");
+    let secs: i64 = ra.unwrap().parse().unwrap();
+    assert!(secs > 0 && secs <= SHORT_WINDOW_S, "{secs}");
+    // Blocked even with the right code (no oracle for a blocked address) …
+    let (st, _, _) = lookup(&t, p["short_code"].as_str().unwrap()).await;
+    assert_eq!(st, StatusCode::TOO_MANY_REQUESTS);
+    // … other addresses are not; after the window this one is back.
+    let m = Mobile::of(&t.state.hub);
+    let now = Utc::now();
+    assert_eq!(m.lookup_short("00", "10.0.0.9", now), Err(LookupError::Invalid));
+    assert!(m.lookup_short(&good, "10.0.0.9", now).is_ok());
+}
+
+#[tokio::test]
+async fn short_code_global_failure_budget_invalidates_open_codes() {
+    use crate::mobile::{LookupError, SHORT_GLOBAL_FAILS, SHORT_LOCK_S};
+    let t = mobile_setup();
+    let m = Mobile::of(&t.state.hub);
+    let (_, p) = pair_code(&t, &t.user, None).await;
+    let good = lookup_hex(p["short_code"].as_str().unwrap());
+    assert_eq!(m.open_short_codes(), 1);
+    let now = Utc::now();
+    // Many addresses, one guess each: per-address limits never trigger, the hub-wide budget does.
+    for i in 0..SHORT_GLOBAL_FAILS - 1 {
+        assert_eq!(m.lookup_short("00", &format!("10.1.0.{i}"), now), Err(LookupError::Invalid));
+    }
+    assert_eq!(m.lookup_short("00", "10.2.0.1", now), Err(LookupError::Locked(SHORT_LOCK_S)));
+    // Locked: even the right code, from a fresh address, is refused (429 + Retry-After over HTTP).
+    assert!(matches!(m.lookup_short(&good, "10.3.0.1", now), Err(LookupError::Locked(_))));
+    let (st, ra, v) = lookup(&t, p["short_code"].as_str().unwrap()).await;
+    assert_eq!(st, StatusCode::TOO_MANY_REQUESTS, "{v}");
+    assert!(ra.unwrap().parse::<i64>().unwrap() > 0);
+    // The dialog learns about it; new pairings get a QR only.
+    let (st, s) = call(&t, "GET", "/api/mobile/pair/status", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(s["short_locked_until"].is_string(), "{s}");
+    let (st, p2) = pair_code(&t, &t.user, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!((p2["short_code"].clone(), p2["check_code"].clone()), (Value::Null, Value::Null));
+    assert!(p2["short_locked_until"].is_string());
+    // The open short code was invalidated; its QR still works.
+    assert_eq!(m.open_short_codes(), 0);
+    let (st, _, _) = register(&t, p["payload"]["pair_code"].as_str().unwrap(), "QR still fine", None).await;
+    assert_eq!(st, StatusCode::OK);
+    // The lock ends by itself.
+    let later = now + chrono::Duration::seconds(SHORT_LOCK_S + 1);
+    assert_eq!(m.short_locked_until(later), None);
+    assert_eq!(m.lookup_short(&good, "10.3.0.1", later), Err(LookupError::Invalid));
+}

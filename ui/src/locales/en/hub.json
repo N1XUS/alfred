@@ -1039,5 +1039,8 @@
   "mobile.push.fallback_body": "New notification",
   "mobile.push.test": "Test notification: your phone receives notifications from Alfred.",
   "integrations.person.field.user_id": "User account (phone app, location privacy)",
-  "mobile.pair.not_manageable": "Only the owner can add a phone for the owner or an admin."
+  "mobile.pair.not_manageable": "Only the owner can add a phone for the owner or an admin.",
+  "mobile.pair.short_invalid": "This code is not valid or has expired. Check it, or show a new code in Settings › Phones.",
+  "mobile.pair.short_wait": "Too many wrong codes from this device. Try again in {seconds} seconds.",
+  "mobile.pair.short_locked": "Too many wrong codes were tried on this hub, so all short codes were cancelled. Try again in {minutes} minutes, or scan the QR code."
 }

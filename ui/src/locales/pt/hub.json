@@ -1039,5 +1039,8 @@
   "mobile.push.fallback_body": "Nova notificação",
   "mobile.push.test": "Notificação de teste: o seu telemóvel recebe notificações do Alfred.",
   "integrations.person.field.user_id": "Conta de utilizador (app do telemóvel, privacidade da localização)",
-  "mobile.pair.not_manageable": "Só o proprietário pode adicionar um telemóvel para o proprietário ou um administrador."
+  "mobile.pair.not_manageable": "Só o proprietário pode adicionar um telemóvel para o proprietário ou um administrador.",
+  "mobile.pair.short_invalid": "Este código não é válido ou expirou. Verifique-o ou mostre um código novo em Definições › Telemóveis.",
+  "mobile.pair.short_wait": "Demasiados códigos errados a partir deste dispositivo. Tente novamente dentro de {seconds} segundos.",
+  "mobile.pair.short_locked": "Foram tentados demasiados códigos errados neste hub, por isso todos os códigos curtos foram cancelados. Tente novamente dentro de {minutes} minutos ou leia o código QR."
 }

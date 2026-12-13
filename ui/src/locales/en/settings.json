@@ -188,5 +188,15 @@
   "phones.key_p8": "Push key (.p8)",
   "phones.key_stored": "A key is stored. Paste a new one to replace it.",
   "phones.key_placeholder": "Paste the contents of AuthKey_XXXXXXXXXX.p8",
-  "phones.copy_code": "Copy code"
+  "phones.copy_code": "Copy code",
+  "phones.short_title": "No camera? Type this code in the app:",
+  "phones.short_aria": "Pairing code {code}",
+  "phones.short_copy": "Copy short code",
+  "phones.hub_address": "Hub address:",
+  "phones.check_label": "Check code:",
+  "phones.check_hint": "After you enter the code, the app shows a check code. Pair only if it matches this one.",
+  "phones.short_locked": "Short codes are off until {time}: too many wrong codes were tried on this hub, so open short codes were cancelled. Scan the QR code instead.",
+  "phones.step2_short": "Tap Scan QR code, or tap Enter code and type the hub address and the code above.",
+  "phones.short_expired": "This code has expired. Create a new one.",
+  "phones.expires_in": "Works once; expires in {time}."
 }

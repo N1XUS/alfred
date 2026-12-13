@@ -11,17 +11,19 @@ import { Modal } from "@rivetjs/ui/modal";
 import { QRCode } from "@rivetjs/ui/qr-code";
 import { TextArea } from "@rivetjs/ui/textarea";
 import { TextField } from "@rivetjs/ui/textfield";
-import { BellRing, Pencil, Plus, Save, Smartphone, Trash2 } from "lucide";
+import { Alert } from "@rivetjs/ui/alert";
+import { BellRing, Copy, Pencil, Plus, Save, Smartphone, Trash2 } from "lucide";
 import { api } from "../../api/client.ts";
 import { mobileApi, type LocationVisibility, type PairCode, type Phone } from "../../api/mobile.ts";
 import { attempt, isAdmin, user } from "../../api/store.ts";
 import type { User } from "../../api/types.ts";
 import { FIELD, FormDialog, Loaded, Panel, useLoad } from "../../components/common.tsx";
+import { poll, ticker } from "../../components/live.tsx";
 import { confirm } from "../../components/confirm.tsx";
 import { Pick } from "../../components/Pick.tsx";
 import { Tip } from "../../components/Tip.tsx";
 import { copy } from "../../lib/clipboard.ts";
-import { dateTime, relativeTime } from "../../lib/format.ts";
+import { dateTime, mmss, relativeTime, timeOnly } from "../../lib/format.ts";
 import { t } from "../../lib/i18n.ts";
 
 export function PhonesSection() {
@@ -62,6 +64,7 @@ function AddPhone(props: { onAdded: () => void }) {
   const make = async () => {
     const c = await attempt(() => mobileApi.pair(forUser() || undefined), t("settings.phones.pair_failed"), undefined, busy);
     if (!c) return;
+    lockedUntil.set(c.short_locked_until);
     code.set(c);
     open.set(true);
   };
@@ -71,6 +74,29 @@ function AddPhone(props: { onAdded: () => void }) {
     return u.id === me?.id || me?.role === "owner" || (u.role !== "owner" && u.role !== "admin" && !u.is_admin);
   };
   const userItems = computed(() => users().filter(manageable).map((u) => ({ value: u.id, label: u.name || u.username })));
+  // Countdown to expiry; short-code lockout (too many wrong codes hub-wide) noticed while the dialog is open.
+  const clock = ticker(1000, () => open());
+  const lockedUntil = signal<string | null>(null);
+  poll(
+    5000,
+    () =>
+      void mobileApi
+        .pairStatus()
+        .then((st) => lockedUntil.set(st.short_locked_until))
+        .catch(() => undefined),
+    { when: () => open() },
+  );
+  const left = computed(() => {
+    const exp = code()?.expires_at;
+    return exp && clock() ? Math.max(0, Math.round((Date.parse(exp) - clock()) / 1000)) : null;
+  });
+  const locked = computed(() => lockedUntil() ?? code()?.short_locked_until ?? null);
+  const shortCode = computed(() => (locked() ? null : (code()?.short_code ?? null)));
+  const hubAddress = computed(() => (code()?.payload.local_url ?? "").replace(/^http:\/\//, ""));
+  const checkCode = computed(() => {
+    const c = code()?.check_code ?? "";
+    return c.length === 6 ? `${c.slice(0, 3)} ${c.slice(3)}` : c;
+  });
   return (
     <Panel>
       <div class="flex flex-wrap items-start justify-between gap-3">
@@ -105,12 +131,61 @@ function AddPhone(props: { onAdded: () => void }) {
                 </div>
               )}
             </Show>
+            <Show when={shortCode()} keyed>
+              {(sc) => (
+                <div class="flex flex-col items-center gap-2 self-stretch rounded-xl border border-separator px-3 py-3">
+                  <p class="text-sm text-muted">{t("settings.phones.short_title")}</p>
+                  <div class="flex items-center gap-1" dir="ltr">
+                    <span
+                      class="select-all font-mono text-3xl font-semibold tracking-[0.18em] tabular-nums"
+                      aria-label={t("settings.phones.short_aria", { code: sc().split("").join(" ") })}
+                    >
+                      {sc()}
+                    </span>
+                    <Tip label={t("settings.phones.short_copy")}>
+                      <Button isIconOnly size="sm" variant="ghost" aria-label={t("settings.phones.short_copy")} onPress={() => void copy(sc().replace("-", ""))}>
+                        <Icon icon={Copy} size={16} />
+                      </Button>
+                    </Tip>
+                  </div>
+                  <p class="text-sm">
+                    {t("settings.phones.hub_address")}{" "}
+                    <span class="font-mono font-semibold" dir="ltr">
+                      {hubAddress()}
+                    </span>
+                  </p>
+                  <p class="text-sm">
+                    {t("settings.phones.check_label")}{" "}
+                    <span class="font-mono font-semibold tabular-nums" dir="ltr">
+                      {checkCode()}
+                    </span>
+                  </p>
+                  <p class="text-center text-xs text-muted">{t("settings.phones.check_hint")}</p>
+                </div>
+              )}
+            </Show>
+            <Show when={locked()} keyed>
+              {(until) => (
+                <Alert status="warning" class="self-stretch">
+                  <Alert.Indicator />
+                  <Alert.Content>
+                    <Alert.Description>{t("settings.phones.short_locked", { time: timeOnly(until()) })}</Alert.Description>
+                  </Alert.Content>
+                </Alert>
+              )}
+            </Show>
             <ol class="list-decimal self-stretch ps-5 text-sm text-muted">
               <li>{t("settings.phones.step1")}</li>
-              <li>{t("settings.phones.step2")}</li>
+              <li>{shortCode() ? t("settings.phones.step2_short") : t("settings.phones.step2")}</li>
               <li>{t("settings.phones.step3")}</li>
             </ol>
-            <p class="text-xs text-muted">{t("settings.phones.expires", { time: dateTime(code()?.expires_at ?? "") })}</p>
+            <p class="text-xs text-muted">
+              {left() === 0
+                ? t("settings.phones.short_expired")
+                : left() != null
+                  ? t("settings.phones.expires_in", { time: mmss(left() ?? 0) })
+                  : t("settings.phones.expires", { time: dateTime(code()?.expires_at ?? "") })}
+            </p>
           </div>
         </Modal.Body>
         <Modal.Footer>

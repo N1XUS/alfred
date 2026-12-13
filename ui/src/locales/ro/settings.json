@@ -188,5 +188,15 @@
   "phones.key_p8": "Cheie push (.p8)",
   "phones.key_stored": "O cheie este stocată. Lipește una nouă pentru a o înlocui.",
   "phones.key_placeholder": "Lipește conținutul AuthKey_XXXXXXXXXX.p8",
-  "phones.copy_code": "Copiază codul"
+  "phones.copy_code": "Copiază codul",
+  "phones.short_title": "Fără cameră? Introdu acest cod în aplicație:",
+  "phones.short_aria": "Cod de asociere {code}",
+  "phones.short_copy": "Copiază codul scurt",
+  "phones.hub_address": "Adresa hubului:",
+  "phones.check_label": "Cod de verificare:",
+  "phones.check_hint": "După ce introduci codul, aplicația afișează un cod de verificare. Asociază doar dacă se potrivește cu acesta.",
+  "phones.short_locked": "Codurile scurte sunt oprite până la {time}: pe acest hub s-au încercat prea multe coduri greșite, așa că codurile scurte deschise au fost anulate. Scanează codul QR.",
+  "phones.step2_short": "Atinge Scanează codul QR sau Introdu codul și scrie adresa hubului și codul de mai sus.",
+  "phones.short_expired": "Acest cod a expirat. Creează unul nou.",
+  "phones.expires_in": "Funcționează o dată; expiră în {time}."
 }

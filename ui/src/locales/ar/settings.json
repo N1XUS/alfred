@@ -188,5 +188,15 @@
   "phones.key_p8": "مفتاح الإشعارات (.p8)",
   "phones.key_stored": "يوجد مفتاح محفوظ. الصق مفتاحًا جديدًا لاستبداله.",
   "phones.key_placeholder": "الصق محتوى AuthKey_XXXXXXXXXX.p8",
-  "phones.copy_code": "نسخ الرمز"
+  "phones.copy_code": "نسخ الرمز",
+  "phones.short_title": "لا توجد كاميرا؟ اكتب هذا الرمز في التطبيق:",
+  "phones.short_aria": "رمز الإقران {code}",
+  "phones.short_copy": "نسخ الرمز القصير",
+  "phones.hub_address": "عنوان الموزّع:",
+  "phones.check_label": "رمز التحقق:",
+  "phones.check_hint": "بعد إدخال الرمز، يعرض التطبيق رمز تحقق. لا تُقرن إلا إذا طابق هذا الرمز.",
+  "phones.short_locked": "الرموز القصيرة متوقفة حتى {time}: جُرّبت رموز خاطئة كثيرة جدًا على هذا الموزّع، لذا أُلغيت الرموز القصيرة المفتوحة. امسح رمز QR بدلًا من ذلك.",
+  "phones.step2_short": "اضغط «مسح رمز QR»، أو «إدخال الرمز» واكتب عنوان الموزّع والرمز أعلاه.",
+  "phones.short_expired": "انتهت صلاحية هذا الرمز. أنشئ رمزًا جديدًا.",
+  "phones.expires_in": "يعمل مرة واحدة؛ ينتهي خلال {time}."
 }

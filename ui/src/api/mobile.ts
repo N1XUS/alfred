@@ -26,6 +26,12 @@ export interface PairCode {
   payload: { pair_code: string; local_url: string; remote_url?: string; name: string };
   expires_at: string;
   user_id: string;
+  /** Short code to type in the app (`K7QM-2XRP`); null while short codes are locked. */
+  short_code: string | null;
+  /** 6 digits the app shows after looking the short code up (key check). */
+  check_code: string | null;
+  /** Short codes are off until then (too many wrong codes hub-wide). */
+  short_locked_until: string | null;
 }
 
 export interface PhoneSettings {
@@ -42,6 +48,7 @@ const enc = encodeURIComponent;
 export const mobileApi = {
   phones: () => request<Phone[]>("mobile/devices"),
   pair: (userId?: string) => request<PairCode>("mobile/pair", { method: "POST", body: { user_id: userId, local_url: location.origin } }),
+  pairStatus: () => request<{ short_locked_until: string | null }>("mobile/pair/status"),
   rename: (id: string, name: string) => request<Phone>(`mobile/devices/${enc(id)}`, { method: "PATCH", body: { name } }),
   revoke: (id: string) => request<{ revoked: boolean }>(`mobile/devices/${enc(id)}`, { method: "DELETE" }),
   test: (id: string) => request<{ sent: boolean }>(`mobile/devices/${enc(id)}/test`, { method: "POST", body: {} }),

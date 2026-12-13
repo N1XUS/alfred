@@ -188,5 +188,15 @@
   "phones.key_p8": "מפתח Push ‏(.p8)",
   "phones.key_stored": "מפתח שמור. הדבק מפתח חדש כדי להחליף אותו.",
   "phones.key_placeholder": "הדבק את התוכן של AuthKey_XXXXXXXXXX.p8",
-  "phones.copy_code": "העתקת הקוד"
+  "phones.copy_code": "העתקת הקוד",
+  "phones.short_title": "אין מצלמה? הקלד את הקוד הזה באפליקציה:",
+  "phones.short_aria": "קוד צימוד {code}",
+  "phones.short_copy": "העתק קוד קצר",
+  "phones.hub_address": "כתובת הרכזת:",
+  "phones.check_label": "קוד אימות:",
+  "phones.check_hint": "אחרי הזנת הקוד, האפליקציה מציגה קוד אימות. צמד רק אם הוא זהה לקוד הזה.",
+  "phones.short_locked": "קודים קצרים כבויים עד {time}: נוסו יותר מדי קודים שגויים ברכזת הזו, ולכן הקודים הקצרים הפתוחים בוטלו. סרוק את קוד ה-QR במקום.",
+  "phones.step2_short": "הקש על סריקת קוד QR, או על הזנת קוד והקלד את כתובת הרכזת ואת הקוד שלמעלה.",
+  "phones.short_expired": "תוקף הקוד פג. צור קוד חדש.",
+  "phones.expires_in": "פועל פעם אחת; פג בעוד {time}."
 }

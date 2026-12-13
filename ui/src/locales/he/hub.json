@@ -1039,5 +1039,8 @@
   "mobile.push.fallback_body": "התראה חדשה",
   "mobile.push.test": "התראת בדיקה: הטלפון שלך מקבל התראות מ-Alfred.",
   "integrations.person.field.user_id": "חשבון משתמש (אפליקציית טלפון, פרטיות מיקום)",
-  "mobile.pair.not_manageable": "רק הבעלים יכול להוסיף טלפון עבור הבעלים או מנהל."
+  "mobile.pair.not_manageable": "רק הבעלים יכול להוסיף טלפון עבור הבעלים או מנהל.",
+  "mobile.pair.short_invalid": "הקוד אינו תקף או שתוקפו פג. בדוק אותו, או הצג קוד חדש בהגדרות › טלפונים.",
+  "mobile.pair.short_wait": "יותר מדי קודים שגויים מהמכשיר הזה. נסה שוב בעוד {seconds} שניות.",
+  "mobile.pair.short_locked": "נוסו יותר מדי קודים שגויים ברכזת הזו, ולכן כל הקודים הקצרים בוטלו. נסה שוב בעוד {minutes} דקות, או סרוק את קוד ה-QR."
 }
