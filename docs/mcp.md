@@ -164,6 +164,8 @@ Generated from the registry (`alfred mcp --list-tools`); a test keeps this list 
 | `list_dashboards` | admin | Dashboards with their cards. |
 | `save_dashboard` | admin | Create or replace a dashboard {id, title, icon?, views:[{title, type?, badges?, visibility?, cards}]}, or append with add_cards (+ view: index or title; sections view: its last section). View types masonry / panel / sections (`sections:[{cards, column_span?}]`, `max_columns`, card `grid_options {columns 1-12|full, rows}`); stack cards `vertical-stack` / `horizontal-stack` / `grid {columns, square}` (docs/dashboards.md). Card types incl. heading / activity / kpi / map, HA-style history-graph / logbook / glance / picture-elements / media-control / iframe (docs/dashboard-cards.md) and `custom:<element-name>` (free-form config; docs/custom-cards.md); `visibility` conditions (state, numeric_state, screen, user, role, and/or) on cards, badges and views (docs/api.md "Dashboard"). |
 | `delete_dashboard` | admin | Delete a dashboard. |
+| `find_place` | admin | Look up an address / place name for a zone: up to 5 matches {name, display_name, lat, lon, kind?, bbox?}. Opt-in (core config `geocoding`, off by default: sends only the search text to a Nominatim server); when off, says how an admin turns it on (docs/map.md). |
+| `save_zone` | admin | Create a zone or update one by id: latitude + longitude, or `address` (first `find_place` match), radius (default 100 m), icon, passive. Undoable. |
 | `list_users` | admin | Users (no secrets). |
 | `list_tokens` | admin | Access tokens (long-lived, MCP and OAuth) of all users — metadata only. |
 | `create_token` | admin | Create a long-lived MCP token for the current user (sensitive: needs confirmation). scope read\|control\|admin; optional entity/area allowlist. The secret is returned once. |
@@ -175,7 +177,7 @@ Generated from the registry (`alfred mcp --list-tools`); a test keeps this list 
 | `list_phones` | read | Phones paired with the Alfred app (own phones; admins all): name, owner, model, OS / app version, last seen, battery, push on/off, device_tracker, notify service. No tokens or keys (docs/mobile-api.md). |
 | `list_notifications` | read | Messages in the Alfred inbox (persistent notifications), newest first, with the unread count; unread_only filters. |
 | `dismiss_notification` | control | Remove an inbox message by notification_id, or all with all: true. |
-| `system_health` | admin | Version, uptime, memory, database and disk space, failed integrations, unavailable entities and the number of open repairs. |
+| `system_health` | admin | Version, uptime, memory, database and disk space, failed integrations, unavailable entities, the number of open repairs and remote access status (relay + Cloudflare Tunnel: enabled, status, connections; never the tunnel token). |
 | `list_repairs` | admin | Things that need attention (failed/needs-login integrations, offline devices, low batteries, backups, storage, clock, failing automations), each with a description and fix. |
 | `retry_integration` | admin | Try to set up a failed integration entry again now (also retried automatically with back-off). |
 | `get_diagnostics` | admin | Redacted diagnostics bundle (same as Download diagnostics): kind hub (system, health, repairs, integrations, counts, warnings/errors) \| config_entry {id} \| device {id}. |

@@ -505,7 +505,8 @@ async fn fake_server() -> Fake {
                                     ok(json!({}))
                                 }
                                 "controller.begin_exclusion" => {
-                                    after = vec![ev("exclusion_started")];
+                                    // As on a real stick: exclusion starts, then the device's button removes it.
+                                    after = vec![ev("exclusion_started"), ev("node_removed")];
                                     ok(json!({"success": true}))
                                 }
                                 "controller.begin_rebuilding_routes" => {
@@ -719,7 +720,6 @@ async fn end_to_end_with_fake_server() {
 
     // Exclusion removes the node and its entities.
     panel(&hub, "zw1", "begin_exclusion", json!({})).await.unwrap();
-    fake.send_fixture("node_removed");
     wait_for(|| matches!(incl(&hub), Inclusion::Removed { node_id: 20 })).await;
     wait_for(|| hub.states.get(&sw).is_none()).await;
     assert!(hub.registry.entity(&sw).is_none());

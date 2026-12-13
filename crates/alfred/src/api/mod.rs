@@ -523,8 +523,12 @@ pub fn link_allows_path(l: &crate::auth::LinkSession, path: &str) -> bool {
 /// Request came through the remote-access relay (the hub-side tunnel stamps every
 /// forwarded request and drops any client-sent copy). A direct client sending the header
 /// only makes itself less trusted.
+///
+/// Also true for requests that came through Cloudflare (`CF-Connecting-IP`, which the
+/// Cloudflare edge always sets and clients cannot remove): they are remote, never the
+/// home network. On the LAN, sending the header yourself only makes the hub stricter.
 pub fn via_relay(headers: &axum::http::HeaderMap) -> bool {
-    headers.contains_key(alfred_tunnel::proto::VIA_HEADER)
+    headers.contains_key(alfred_tunnel::proto::VIA_HEADER) || headers.contains_key("cf-connecting-ip")
 }
 
 /// Client IP, honouring X-Forwarded-For only from trusted proxies.
@@ -542,6 +546,10 @@ impl FromRequestParts<AppState> for ClientIp {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         let peer: Option<IpAddr> = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip().to_canonical());
+        // cloudflared on this machine: the edge's CF-Connecting-IP is the real client.
+        if let Some(ip) = crate::remote::cloudflare::connecting_ip(&parts.headers, peer, state.remote.cloudflare.enabled()) {
+            return Ok(ClientIp(ip.to_string()));
+        }
         let trusted = peer.is_some_and(|p| state.cfg.http.trusted_proxies.iter().any(|t| t.parse::<IpAddr>().ok() == Some(p)));
         if trusted {
             if let Some(xff) = parts.headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {

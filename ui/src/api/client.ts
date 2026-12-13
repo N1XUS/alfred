@@ -2,6 +2,7 @@
 import { signal } from "@rivetjs/reactivity";
 import { hubText, type HubI18n } from "../lib/i18n.ts";
 import type { Appearance } from "../lib/appearance.ts";
+import type { TemplateHelpEntry } from "../lib/templateEditor.ts";
 import type {
   ThemesInfo,
   BackupConfigPatch,
@@ -24,6 +25,7 @@ import type {
   UpdateStatus,
   Area,
   ZoneCfg,
+  GeoPlace,
   AuthResponse,
   BlockedLogin,
   MfaChallenge,
@@ -60,6 +62,8 @@ import type {
   Plugin,
   PluginLogLine,
   RemoteStatus,
+  CloudflareStatus,
+  CloudflareTestResult,
   Scene,
   Script,
   ServiceCallResult,
@@ -353,6 +357,8 @@ export const api = {
       method: "POST",
       body: { template },
     }),
+  /** Template functions / filters / tests / globals the hub supports (editor completion, hints, explain). */
+  templateHelp: () => request<{ entries: TemplateHelpEntry[] }>("template/help"),
   areas: () => request<Area[]>("areas"),
   createArea: (body: { name: string; icon?: string | null; floor?: string | null }) => request<Area>("areas", { method: "POST", body }),
   updateArea: (id: string, body: Partial<Area>) => request<Area>(`areas/${enc(id)}`, { method: "PATCH", body }),
@@ -361,6 +367,8 @@ export const api = {
   createZone: (body: Omit<ZoneCfg, "id">) => request<ZoneCfg>("zones", { method: "POST", body }),
   updateZone: (id: string, body: Omit<ZoneCfg, "id">) => request<ZoneCfg>(`zones/${enc(id)}`, { method: "PUT", body }),
   deleteZone: (id: string) => request<Dict>(`zones/${enc(id)}`, { method: "DELETE" }),
+  /** Admin, opt-in (`config.geocoding`): address search through the hub (Nominatim). */
+  geocode: (q: string, lang: string, signal?: AbortSignal) => request<{ results: GeoPlace[] }>("geocode", { query: { q, lang }, signal }),
   devices: () => request<Device[]>("devices"),
   deviceRelated: (id: string) => request<DeviceRelated>(`devices/${enc(id)}/related`),
   deviceAutomations: (id: string) => request<DeviceAutomations>(`devices/${enc(id)}/automations`),
@@ -500,6 +508,12 @@ export const api = {
   remote: () => request<RemoteStatus>("remote"),
   /** `registration_token`: omit = keep, "" = clear. */
   saveRemote: (body: { enabled: boolean; relay_url: string; registration_token?: string }) => request<RemoteStatus>("remote", { method: "PUT", body }),
+  cloudflare: () => request<CloudflareStatus>("remote/cloudflare"),
+  /** `token` / `public_url` / `binary_path`: omit = keep, "" = clear. */
+  saveCloudflare: (body: { enabled?: boolean; token?: string; public_url?: string; binary_path?: string }) =>
+    request<CloudflareStatus>("remote/cloudflare", { method: "PUT", body }),
+  restartCloudflare: () => request<CloudflareStatus>("remote/cloudflare/restart", { method: "POST" }),
+  testCloudflare: () => request<CloudflareTestResult>("remote/cloudflare/test", { method: "POST" }),
   /** `base_url` (LAN pairing) is used by the hub when the relay is not connected. */
   pair: (name: string, baseUrl?: string) =>
     request<PairResponse>("remote/pair", {

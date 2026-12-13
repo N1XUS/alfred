@@ -1,6 +1,7 @@
 // i18n: strict
 // Settings › Zones (admin; docs/map.md): add a zone by clicking the map, drag a zone to move it, drag its edge handle
 // (or arrow keys) to change the radius, edit name / icon / passive; the home radius; the optional street map.
+// "Find place" (new zone + edit): paste coordinates / a map link, or search an address (opt-in, `geocoding`).
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For } from "@rivetjs/runtime/dom";
@@ -10,22 +11,25 @@ import { Chip } from "@rivetjs/ui/chip";
 import { Switch } from "@rivetjs/ui/switch";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
-import { House, MapPin, MousePointerClick, Pencil, Plus, Trash2, X } from "lucide";
+import { House, MapPin, MousePointerClick, Pencil, Plus, Search, Trash2, X } from "lucide";
 import { api, errorMessage } from "../../api/client.ts";
 import { attempt, config } from "../../api/store.ts";
-import type { MapTiles, ZoneCfg } from "../../api/types.ts";
+import type { Geocoding, MapTiles, ZoneCfg } from "../../api/types.ts";
 import { allStates } from "../../api/ws.ts";
 import { FIELD, FormDialog } from "../../components/common.tsx";
 import { confirm } from "../../components/confirm.tsx";
+import { PlaceFinder, type FoundPlace } from "../../components/map/PlaceFinder.tsx";
 import { distanceLabel, MapView, type CircleChange, type MapCircle, type MapMarker } from "../../components/map/MapView.tsx";
 import { Tip } from "../../components/Tip.tsx";
 import { t } from "../../lib/i18n.ts";
 import { clampRadius, roundCoord, type LatLon } from "../../lib/mapGeo.ts";
+import { formatLatLon } from "../../lib/placeInput.ts";
 import { initials, peopleOf } from "../../lib/mapItems.ts";
 
 const HOME = "__home";
 const OSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const OSM_CREDIT = "© OpenStreetMap contributors";
+const NOMINATIM = "https://nominatim.openstreetmap.org";
 
 /** Zone fields the hub takes (no id / entity id). */
 function body(z: ZoneCfg): Omit<ZoneCfg, "id"> {
@@ -48,12 +52,21 @@ export function ZonesSection() {
   const radius = signal("100");
   const passive = signal(false);
   const saving = signal(false);
+  /** Editing an existing zone: a new location picked with Find place (saved with the dialog). */
+  const moveTo = signal<LatLon | null>(null);
+  /** Map view target after Find place. */
+  const focus = signal<{ lat: number; lon: number; zoom: number; seq: number } | null>(null);
 
   // Street map.
   const tilesOn = signal(false);
   const tileUrl = signal(OSM);
   const tileCredit = signal(OSM_CREDIT);
   const savingTiles = signal(false);
+
+  // Address search.
+  const geoOn = signal(false);
+  const geoUrl = signal(NOMINATIM);
+  const savingGeo = signal(false);
 
   const load = async () => {
     try {
@@ -74,6 +87,8 @@ export function ZonesSection() {
       tilesOn.set(!!mt?.enabled);
       tileUrl.set(mt?.url || OSM);
       tileCredit.set(mt?.attribution || OSM_CREDIT);
+      geoOn.set(!!c.geocoding?.enabled);
+      geoUrl.set(c.geocoding?.url || NOMINATIM);
     });
   });
 
@@ -119,6 +134,7 @@ export function ZonesSection() {
   const edit = (id: string) => {
     selected.set(id);
     draftAt.set(null);
+    moveTo.set(null);
     if (id === HOME) {
       editing.set(null);
       editingHome.set(true);
@@ -142,11 +158,27 @@ export function ZonesSection() {
     editing.set(null);
     editingHome.set(false);
     draftAt.set(roundCoord(p));
+    moveTo.set(null);
     name.set("");
     icon.set("");
     radius.set("100");
     passive.set(false);
     open.set(true);
+  };
+
+  /** Find place picked a point: it becomes the zone's center (saved with the dialog) and the map moves there. */
+  const found = (p: FoundPlace) => {
+    const at = roundCoord({ lat: p.lat, lon: p.lon });
+    if (untrack(editing)) moveTo.set(at);
+    else draftAt.set(at);
+    if (p.name && !untrack(name).trim()) name.set(p.name);
+    focus.set({ lat: at.lat, lon: at.lon, zoom: p.zoom, seq: (untrack(focus)?.seq ?? 0) + 1 });
+  };
+  /** The dialog's zone center (shown under Find place). */
+  const centerOf = (): LatLon | null => {
+    const z = editing();
+    if (z) return moveTo() ?? { lat: z.latitude, lon: z.longitude };
+    return draftAt();
   };
 
   const save = async () => {
@@ -167,8 +199,8 @@ export function ZonesSection() {
       icon: icon().trim() || null,
       radius: Math.round(r),
       passive: passive(),
-      latitude: z ? z.latitude : (at?.lat ?? 0),
-      longitude: z ? z.longitude : (at?.lon ?? 0),
+      latitude: z ? (moveTo()?.lat ?? z.latitude) : (at?.lat ?? 0),
+      longitude: z ? (moveTo()?.lon ?? z.longitude) : (at?.lon ?? 0),
     };
     saving.set(true);
     const ok = await attempt(
@@ -180,6 +212,7 @@ export function ZonesSection() {
     if (!ok) return;
     open.set(false);
     draftAt.set(null);
+    moveTo.set(null);
     await load();
   };
 
@@ -207,6 +240,19 @@ export function ZonesSection() {
     savingTiles.set(false);
   };
 
+  const saveGeo = async () => {
+    const geocoding: Geocoding = { enabled: geoOn(), url: geoUrl().trim() || NOMINATIM };
+    if (!/^https?:\/\/[^\s/?#]+/i.test(geocoding.url)) return void toast.danger(t("map.geocode.url_invalid"));
+    savingGeo.set(true);
+    try {
+      config.set(await api.patchConfig({ geocoding }));
+      toast.success(t("map.geocode.saved"));
+    } catch (e) {
+      toast.danger(t("map.zones.save_failed", { error: errorMessage(e) }));
+    }
+    savingGeo.set(false);
+  };
+
   return (
     <div class="flex flex-col gap-6">
       <section class="flex flex-col gap-3">
@@ -220,7 +266,11 @@ export function ZonesSection() {
         {placing() && (
           <p class="flex items-center gap-1.5 rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent-soft-foreground" role="status">
             <Icon icon={MousePointerClick} size={15} />
-            {t("map.zones.place_hint")}
+            <span class="flex-1">{t("map.zones.place_hint")}</span>
+            <Button size="sm" variant="ghost" onPress={() => place(untrack(origin))}>
+              <Icon icon={Search} size={14} />
+              {t("map.find.instead")}
+            </Button>
           </p>
         )}
         <MapView
@@ -234,6 +284,7 @@ export function ZonesSection() {
           edit
           placing={placing()}
           selected={selected()}
+          focus={focus()}
           onPlace={place}
           onChangeCircle={(id, next) => void change(id, next)}
           onSelectCircle={edit}
@@ -308,6 +359,22 @@ export function ZonesSection() {
         </div>
       </section>
 
+      <section id="settings-address-search" class="flex flex-col gap-3 rounded-2xl border border-separator bg-surface p-4 shadow-xs">
+        <h3 class="font-semibold">{t("map.geocode.title")}</h3>
+        <Switch isSelected={geoOn} label={t("map.geocode.enable")} />
+        <Alert status={geoOn() ? "warning" : "default"}>
+          <Alert.Content>
+            <Alert.Description>{t("map.geocode.privacy")}</Alert.Description>
+          </Alert.Content>
+        </Alert>
+        {geoOn() && <TextField variant={FIELD} label={t("map.geocode.url")} value={geoUrl} description={t("map.geocode.url_hint")} />}
+        <div>
+          <Button variant="primary" size="sm" isPending={savingGeo()} onPress={() => void saveGeo()}>
+            {t("map.geocode.save")}
+          </Button>
+        </div>
+      </section>
+
       <FormDialog
         open={open}
         title={editingHome() ? t("map.zones.edit_home") : editing() ? t("map.zones.edit") : t("map.zones.new")}
@@ -322,6 +389,16 @@ export function ZonesSection() {
             void save();
           }}
         >
+          {!editingHome() && (
+            <>
+              <PlaceFinder searchOn={!!config()?.geocoding?.enabled} onFound={found} onOpenSettings={() => open.set(false)} />
+              {centerOf() && (
+                <p class="-mt-2 text-xs text-muted">
+                  {t("map.zones.center_at", { at: formatLatLon(centerOf()!.lat, centerOf()!.lon) })}
+                </p>
+              )}
+            </>
+          )}
           {!editingHome() && <TextField variant={FIELD} label={t("map.zones.name")} value={name} isRequired placeholder={t("map.zones.name_placeholder")} />}
           {editingHome() && <p class="text-sm text-muted">{t("map.zones.home_location_hint")}</p>}
           <TextField variant={FIELD} label={t("map.zones.radius")} value={radius} type="number" inputMode="numeric" description={t("map.zones.radius_hint")} />

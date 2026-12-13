@@ -1,20 +1,20 @@
 // i18n: strict
 // Raw config editor (HA "YAML mode", docs/dashboards.md): the whole dashboard as YAML from the hub, saved back through
 // the hub's checks. Errors show inline with their line (YAML syntax: from the parser; config errors: the error path
-// looked up in the text) and a "Go to line" that selects it. Closing with unsaved edits asks first. Admins only.
+// looked up in the text) and a "Go to line" that selects it; the line is also marked in the code editor (YAML mode,
+// lazy CodeMirror chunk). Closing with unsaved edits asks first. Admins only.
 import { Icon } from "@rivetjs/kit/icon";
 import { signal } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Modal } from "@rivetjs/ui/modal";
-import { TextArea } from "@rivetjs/ui/textarea";
 import { toast } from "@rivetjs/ui/toast";
 import { CircleAlert, Save } from "lucide";
 import { api, errorBody, errorMessage } from "../../api/client.ts";
 import type { Dashboard } from "../../api/types.ts";
 import { t } from "../../lib/i18n.ts";
 import { lineRange, yamlLineOf } from "../../lib/rawConfig.ts";
-import { FIELD } from "../common.tsx";
+import { CodeEditor, type EditorHandle } from "../code/CodeEditor.tsx";
 import { confirm } from "../confirm.tsx";
 
 const AREA_ID = "dashboard-raw-config";
@@ -26,6 +26,7 @@ export function RawConfigModal(props: { dashboard: Dashboard; onClose: () => voi
   const saving = signal(false);
   const error = signal<{ message: string; line: number | null; path: string | null } | null>(null);
   let base = "";
+  let editor: EditorHandle | undefined;
   const dirty = () => loaded() && text() !== base;
 
   clientEffect(() => {
@@ -58,14 +59,15 @@ export function RawConfigModal(props: { dashboard: Dashboard; onClose: () => voi
   };
 
   const goToLine = (line: number) => {
-    const el = document.getElementById(AREA_ID) as HTMLTextAreaElement | null;
-    if (!el) return;
-    const [start, end] = lineRange(el.value, line);
-    el.focus();
-    el.setSelectionRange(start, end);
-    // Scroll the line into view (approximate: line height from the computed style).
-    const lh = parseFloat(getComputedStyle(el).lineHeight) || 18;
-    el.scrollTop = Math.max(0, (line - 3) * lh);
+    const [start, end] = lineRange(text(), line);
+    editor?.select(start, end);
+  };
+  // The error's line, marked in the editor (squiggle + message on hover).
+  const diagnostics = () => {
+    const e = error();
+    if (!e?.line) return [];
+    const [from, to] = lineRange(text(), e.line);
+    return [{ from, to: Math.max(to, from), message: e.message }];
   };
 
   const save = async () => {
@@ -104,27 +106,15 @@ export function RawConfigModal(props: { dashboard: Dashboard; onClose: () => voi
           <p class="text-sm text-muted">{t("dashboards.raw.hint")}</p>
           {() =>
             loaded() ? (
-              <TextArea
+              <CodeEditor
                 id={AREA_ID}
-                variant={FIELD}
-                aria-label={t("dashboards.raw.label")}
-                aria-invalid={error() ? "true" : undefined}
-                aria-describedby={error() ? `${AREA_ID}-error` : undefined}
-                class="min-h-[24rem] w-full font-mono text-xs leading-relaxed"
-                dir="ltr"
-                spellCheck={false}
-                value={() => text()}
-                onInput={(e) => text.set(e.currentTarget.value)}
-                onKeyDown={(e) => {
-                  // Tab indents (two spaces) instead of leaving the field; Escape still closes.
-                  if (e.key !== "Tab" || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
-                  e.preventDefault();
-                  const el = e.currentTarget;
-                  const { selectionStart: a, selectionEnd: b, value } = el;
-                  el.value = `${value.slice(0, a)}  ${value.slice(b)}`;
-                  el.setSelectionRange(a + 2, a + 2);
-                  text.set(el.value);
-                }}
+                label={t("dashboards.raw.label")}
+                describedBy={error() ? `${AREA_ID}-error` : undefined}
+                language="yaml"
+                value={text}
+                diagnostics={diagnostics}
+                onReady={(h) => (editor = h)}
+                class="h-[24rem]"
               />
             ) : (
               <p class="py-10 text-center text-sm text-muted">{t("dashboards.raw.loading")}</p>

@@ -185,7 +185,8 @@ function handleMessage(raw: string): void {
       if (p) {
         pending.delete(r.id);
         if (r.success) p.resolve(r.result);
-        else p.reject(new Error(r.error?.message ?? "Command failed"));
+        // The error object rides along (`detail`): codes and extras such as a template error's line / range.
+        else p.reject(Object.assign(new Error(r.error?.message ?? "Command failed"), { detail: r.error }));
       }
       return;
     }

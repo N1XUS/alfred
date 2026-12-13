@@ -125,7 +125,7 @@ AI SSE stream errors: `event: error`, data `{ "message" }`.
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/api/config` | – | `{ "location_name","latitude","longitude","elevation","time_zone","unit_system":"metric"\|"imperial","language":"uk"?,"languages":["uk",...] (enabled besides en + hub language),"home_radius":100,"map_tiles":{"enabled":false,"url","attribution"} (docs/map.md),"version","components":[...] }` |
+| GET | `/api/config` | – | `{ "location_name","latitude","longitude","elevation","time_zone","unit_system":"metric"\|"imperial","language":"uk"?,"languages":["uk",...] (enabled besides en + hub language),"home_radius":100,"map_tiles":{"enabled":false,"url","attribution"} (docs/map.md),"geocoding":{"enabled":false,"url":"https://nominatim.openstreetmap.org"} (address search, docs/map.md),"version","components":[...] }` |
 | PATCH | `/api/config` (admin) | partial of above | config |
 | GET | `/api/states` | – | `[State]` |
 | GET | `/api/states/:entity_id` | – | `State` / 404 |
@@ -138,11 +138,13 @@ AI SSE stream errors: `event: error`, data `{ "message" }`.
 | GET | `/api/logbook?start=ISO&end=ISO&entity_id=` | – | `[{ "when","entity_id","name","message","domain","context_user_id" }]` |
 | GET | `/api/statistics?entity_id=a,b&start=ISO&end=ISO&period=` | – | `period`: `5minute` (short-term tier, last `short_term_keep_days`) \| `hour` (default) \| `day` \| `week` \| `month`; `{ "<entity_id>": [ { "start","mean","min","max","state" } \| { "start","change","state","sum" } ] }` (docs/statistics.md) |
 | GET | `/api/statistics/meta` | – | `[{ "entity_id","name","unit","state_class","device_class","has_mean","has_sum" }]` |
-| POST | `/api/template` | `{ "template","variables"? }` | `{ "result": string }`; limits: 2 M instructions (fuel), 256 KiB output, 5 s |
+| POST | `/api/template` | `{ "template","variables"? }` | `{ "result": string }`; limits: 2 M instructions (fuel), 256 KiB output, 5 s; errors add `line`, `start`, `end` (byte offsets) when known |
+| GET | `/api/template/help` | — | template reference for editors: `{ entries: [{ kind, name, signature, example, returns, hub, alias_of?, description, i18n }] }` (any signed-in user; docs/templates.md) |
 | GET/POST | `/api/areas` | `{ "name","icon"?,"floor"? }` | `[Area]` / `Area` |
 | PATCH/DELETE | `/api/areas/:id` | partial | `Area` / `{}` |
 | GET/POST | `/api/zones` (admin) | `{ "name","latitude","longitude","radius"? = 100,"icon"?,"passive"? }` | `[Zone + entity_id]` / `Zone` (docs/map.md) |
 | PUT/DELETE | `/api/zones/:id` (admin) | full zone | `Zone` / `{}` |
+| GET | `/api/geocode?q=…&lang=…` (admin) | – | `{ "results": [{ "name","display_name","lat","lon","kind"?,"bbox"?: [s,w,n,e] }] }`; opt-in (`geocoding.enabled`): off → 403 `geocode.error.disabled`, bad query 400, busy 429 + `Retry-After`, server failure 502 (all with `i18n`) |
 | GET | `/api/devices` | – | `[Device]` |
 | PATCH | `/api/devices/:id` | `{ "name"?,"area_id"? }` | `Device` |
 | GET | `/api/entities` | – | `[EntityEntry]` |
@@ -410,7 +412,11 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
 |---|---|---|---|
 | GET | `/api/remote` | – | `{ "enabled","relay_url","hub_id","status":"connected"\|"connecting"\|"disconnected"\|"disabled","public_url","shared_origin":bool,"registration_token_set":bool,"last_error" }`; `public_url` = URL advertised by the relay (own origin `https://<hub_id>.<domain>/` when the relay has a domain), else `<relay>/h/<hub_id>/`; `shared_origin` true for the path form |
 | PUT | `/api/remote` (admin) | `{ "enabled","relay_url","registration_token"? }` (token: omit = keep, `""` = clear) | same |
-| POST | `/api/remote/pair` | `{ "name", "base_url"? }` | `{ "url": "<base>#token=...", "token", "remote": bool }` → QR code; phone opens UI logged in. `<base>` = relay public_url when connected, else `base_url` (LAN pairing; http/https only, hash/query stripped); 400 if neither |
+| GET | `/api/remote/cloudflare` | – | `{ "enabled","status":"not_installed"\|"stopped"\|"connecting"\|"connected"\|"error","connections","installed","binary","binary_path","version","token_set","public_url","last_error","down_since","connected_since","restarts","arch","logs"? }`; token never returned; `logs` (scrubbed, last 80 lines) for admins only. `GET /api/remote` carries a summary under `cloudflare` (docs/cloudflare-tunnel.md) |
+| PUT | `/api/remote/cloudflare` (admin) | `{ "enabled"?, "token"?, "public_url"?, "binary_path"? }` (omit = keep, `""` = clear; token may be the pasted install command) | same; 400 with `i18n.message` `remote.cloudflare.error.*` (token required / invalid, URL not https, path not absolute) |
+| POST | `/api/remote/cloudflare/restart` (admin) | – | status |
+| POST | `/api/remote/cloudflare/test` (admin) | – | `{ "ok","reason":"ok"\|"unreachable"\|"http_error"\|"other_server","status"?,"error"?,"via_cloudflare"?,"ms" }`: hub requests `<public_url>/api/health?tunnel_nonce=<random>`; `/api/health` echoes the nonce (and `via_cloudflare`) only while that self-test runs |
+| POST | `/api/remote/pair` | `{ "name", "base_url"? }` | `{ "url": "<base>#token=...", "token", "remote": bool }` → QR code; phone opens UI logged in. `<base>` = relay public_url when connected (Cloudflare Tunnel public URL when the relay is off and the tunnel on), else `base_url` (LAN pairing; http/https only, hash/query stripped); 400 if neither |
 
 ### Webhooks / system
 
@@ -596,7 +602,7 @@ C→S {"id":3,"type":"unsubscribe_events","subscription":2}
 C→S {"id":4,"type":"call_service","domain":"light","service":"toggle","service_data":{},"target":{"entity_id":"light.x"}}
 C→S {"id":5,"type":"subscribe_entities"}  → S→C {"id":5,"type":"event","event":{"a":{entity_id:State}}} initially, then {"c":{entity_id:State}} changes, {"r":[entity_id]} removals
 C→S {"id":6,"type":"ping"}                → {"id":6,"type":"pong"}
-C→S {"id":7,"type":"render_template","template":"..."} → result string
+C→S {"id":7,"type":"render_template","template":"..."} → result string (error: `template_error` + `line` / `start` / `end` when known)
 errors: {"id":n,"type":"result","success":false,"error":{"code":"not_found","message":"..."}}
 ```
 

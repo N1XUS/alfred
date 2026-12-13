@@ -1119,6 +1119,8 @@ async fn members_only_dismiss_their_own_view_of_notifications() {
 
 /// User-roles phase 2: guest links, view as, scope edits, notification audience.
 mod calendar;
+/// Cloudflare Tunnel: token, client IP, self-test.
+mod cloudflare;
 mod guests;
 mod reset;
 /// Dashboard resources (custom cards).
@@ -1163,4 +1165,23 @@ async fn statistics_period_param() {
     let (st, v) = call(&t, "GET", &q("minute"), Some(&t.user), None, None).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
     assert!(v.to_string().contains("5minute"), "{v}");
+}
+
+#[tokio::test]
+async fn template_help_and_error_position() {
+    let t = setup();
+    // Any signed-in user gets the reference; anonymous does not.
+    let (st, _) = call(&t, "GET", "/api/template/help", None, None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, h) = call(&t, "GET", "/api/template/help", Some(&t.user), None, None).await;
+    assert_eq!(st, StatusCode::OK, "{h}");
+    let entries = h["entries"].as_array().unwrap();
+    let e = entries.iter().find(|e| e["name"] == "is_state").expect("is_state");
+    assert_eq!((e["kind"].as_str(), e["i18n"]["description"].as_str()), (Some("function"), Some("template.fn.is_state")));
+    assert!(entries.iter().any(|e| e["kind"] == "filter" && e["name"] == "float"));
+    // Render errors carry where they happened.
+    let (st, r) = call(&t, "POST", "/api/template", Some(&t.admin), Some(json!({ "template": "a\n{{ 1 + }}" })), None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{r}");
+    assert_eq!(r["line"], 2, "{r}");
+    assert!(r["start"].as_u64().is_some() && r["message"].as_str().unwrap().starts_with("template syntax"), "{r}");
 }

@@ -423,7 +423,7 @@ impl Live {
                     (House::Sleeping, s, conf(0.6 + 0.35 * bc), format!("no activity for {} min and it is inside the usual sleep window {}–{} for {dtn}", quiet / 60, fmt_minute(bed), fmt_minute(wake)))
                 }
                 _ => {
-                    let evening = minute >= 18.0 * 60.0 || minute < 3.0 * 60.0;
+                    let evening = !(3.0 * 60.0..18.0 * 60.0).contains(&minute);
                     let st = if evening { House::Evening } else { House::Home };
                     let since = match &prev {
                         Some(p) if p.state == st => p.since,

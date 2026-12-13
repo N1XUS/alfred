@@ -417,9 +417,11 @@ pub fn filename(kind: &str, id: &str) -> String {
     format!("alfred-diagnostics-{kind}{id}-{}.json", Utc::now().format("%Y%m%d-%H%M"))
 }
 
-/// Remote access state without the relay URL, public URL or hub id.
+/// Remote access state without the relay URL, public URLs, hub id or tunnel token.
 pub fn remote_summary(info: &Value) -> Value {
-    json!({ "enabled": info["enabled"], "status": info["status"], "shared_origin": info["shared_origin"], "last_error": info["last_error"].as_str().map(redact_text) })
+    let cf = &info["cloudflare"];
+    let cloudflare = cf.is_object().then(|| json!({ "enabled": cf["enabled"], "status": cf["status"], "connections": cf["connections"], "installed": cf["installed"], "last_error": cf["last_error"].as_str().map(redact_text) }));
+    json!({ "enabled": info["enabled"], "status": info["status"], "shared_origin": info["shared_origin"], "last_error": info["last_error"].as_str().map(redact_text), "cloudflare": cloudflare })
 }
 
 #[cfg(test)]

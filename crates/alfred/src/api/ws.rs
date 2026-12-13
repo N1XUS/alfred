@@ -279,7 +279,15 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
                 let t = cmd.get("template").and_then(Value::as_str).unwrap_or("").to_owned();
                 match crate::template::render_untrusted(&s.hub, t, cmd.get("variables").and_then(Value::as_object).cloned().unwrap_or_default(), Some(s.principal(&user))).await {
                     Ok(r) => send(ok(json!(r))).await,
-                    Err(e) => send(err("template_error", format!("{e:#}"))).await,
+                    Err(e) => {
+                        let mut m = err("template_error", format!("{e:#}"));
+                        if let (Some(te), Some(o)) = (e.downcast_ref::<crate::template::TemplateError>(), m["error"].as_object_mut()) {
+                            if let Value::Object(pos) = te.position() {
+                                o.extend(pos);
+                            }
+                        }
+                        send(m).await
+                    }
                 }
             }
             "get_state" => {

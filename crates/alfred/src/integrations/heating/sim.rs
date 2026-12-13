@@ -516,6 +516,7 @@ pub fn run_closed_loop(cfg: &HouseConfig, truth_cfg: &HouseConfig, o: &SimOption
             cost += input_kw * DT_H * price;
             kwh += input_kw * DT_H;
             let mut row = TraceRow { t, local_minute: minute, price, u: u.clone(), emitter_kw: flow.emitter_kw.clone(), source_kw: flow.source_kw.clone(), direct_kw: flow.direct_kw, door: doors.clone(), ..Default::default() };
+            #[expect(clippy::needless_range_loop, reason = "zi indexes several per-zone vectors in step")]
             for zi in 0..cfg.zones.len() {
                 let op = truth.operative(&truth_st, zi);
                 row.op.push(op);

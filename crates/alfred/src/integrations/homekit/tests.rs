@@ -308,14 +308,23 @@ async fn pair_setup_max_tries_and_stalled_setup_released() {
     assert_eq!(bridge.persist.lock().failed_setups, 0);
 
     // A client stalling after M1 holds pair-setup only until the idle limit.
-    bridge.idle_before_verify_ms.store(300, std::sync::atomic::Ordering::Relaxed);
+    // Only `stall` gets the short limit: a connection takes the limit when it starts, and
+    // the honest clients below need the real one, since the SRP math between their
+    // messages can outlast a short limit on a slow machine without being a stall.
+    use std::sync::atomic::Ordering::Relaxed;
+    bridge.idle_before_verify_ms.store(1000, Relaxed);
     let mut stall = Client::connect(port).await;
     let m2 = stall.tlv("/pair-setup", &[(tlv::STATE, &[1]), (tlv::METHOD, &[0])]).await;
     assert!(m2.byte(tlv::ERROR).is_none());
+    // M2 came back, so the server has started `stall` and read its limit.
+    bridge.idle_before_verify_ms.store(super::server::IDLE_BEFORE_VERIFY.as_millis() as u64, Relaxed);
     let mut other = Client::connect(port).await;
     assert_eq!(other.pair_setup(&code, &ios).await, Err(tlv::ERR_BUSY));
-    tokio::time::sleep(std::time::Duration::from_millis(700)).await;
-    assert!(bridge.setup_owner.lock().is_none(), "idle connection dropped, setup released");
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    while bridge.setup_owner.lock().is_some() {
+        assert!(tokio::time::Instant::now() < deadline, "stalled setup not released within 10s");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     let mut again = Client::connect(port).await;
     assert!(again.pair_setup(&code, &ios).await.is_ok());
     server.abort();
