@@ -72,6 +72,79 @@ pub struct Manifest {
     /// Settings › Dashboard resources, loaded only after an admin enables them (docs/custom-cards.md).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cards: Vec<String>,
+    /// Hub services the plugin calls (`"light.turn_on"`, `"switch.*"`). A wildcard covers only
+    /// `control` services; admin / configure / sensitive ones must be named. Own services need no entry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub call_services: Vec<String>,
+    /// Event types the plugin fires (never hub-internal ones, see [`RESERVED_EVENTS`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fire_events: Vec<String>,
+    /// Event types the plugin subscribes to (`"*"` = all). `state_changed` is filtered by `read_states`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subscribe_events: Vec<String>,
+    /// Entity domains whose states the plugin reads (`"*"` = all). Its own entities are always readable.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub read_states: Vec<String>,
+}
+
+/// Event types only the hub fires: plugins can never declare them in `fire_events`.
+pub const RESERVED_EVENTS: &[&str] = &[
+    "state_changed",
+    "call_service",
+    "service_registered",
+    "homeassistant_start",
+    "homeassistant_started",
+    "homeassistant_stop",
+    "homeassistant_close",
+    "homeassistant_final_write",
+    "automation_triggered",
+    "script_started",
+    "agent_action",
+    "ai_confirmations",
+    "mcp_confirmation_created",
+    "mcp_confirmation_resolved",
+    "persistent_notification",
+    "persistent_notifications_updated",
+    "mobile_notification_action",
+    "webhook",
+    "core_config_updated",
+    "entity_registry_updated",
+    "device_registry_updated",
+    "area_registry_updated",
+    "user_added",
+    "user_removed",
+    "themes_updated",
+    "component_loaded",
+    "discovery_updated",
+    "house_updated",
+    "heating_updated",
+    "tag_scanned",
+    "mqtt_message_received",
+    "mqtt_device_trigger",
+    "bluetooth_device_event",
+    "wifi_sensing_calibrated",
+    "frigate_event",
+    "matter_event",
+    "zwave_js_notification",
+    "zwave_js_value_notification",
+    "zwave_js_inclusion",
+    "nanoleaf_event",
+    "zigbee2mqtt_event",
+    "zigbee2mqtt_updated",
+];
+
+fn access_name(a: crate::core::Access) -> &'static str {
+    match a {
+        crate::core::Access::Control => "a control",
+        crate::core::Access::Configure => "a configure",
+        crate::core::Access::Admin => "an admin",
+        crate::core::Access::Sensitive => "a sensitive",
+    }
+}
+
+/// `domain.service` or `domain.*`.
+fn valid_service_pattern(s: &str) -> bool {
+    s.split_once('.').is_some_and(|(d, sv)| valid_slug(d) && (sv == "*" || valid_slug(sv)))
 }
 
 /// A plugin card module path: `cards/<file>.js` (or `.mjs`), relative, no `..`.
@@ -238,6 +311,29 @@ impl Manifest {
                 }
             }
         }
+        for c in &self.call_services {
+            if !valid_service_pattern(c) {
+                bail!("plugin.toml: call_services: '{c}' must be \"domain.service\" or \"domain.*\"");
+            }
+        }
+        for e in &self.fire_events {
+            if !valid_slug(e) {
+                bail!("plugin.toml: fire_events: '{e}' must match [a-z0-9_]+ (no wildcards)");
+            }
+            if RESERVED_EVENTS.contains(&e.as_str()) {
+                bail!("plugin.toml: fire_events: '{e}' is fired only by the hub; use your own event type (e.g. \"{}_{e}\")", self.id);
+            }
+        }
+        for e in &self.subscribe_events {
+            if e != "*" && !valid_slug(e) {
+                bail!("plugin.toml: subscribe_events: '{e}' must match [a-z0-9_]+ or be \"*\"");
+            }
+        }
+        for d in &self.read_states {
+            if d != "*" && !valid_slug(d) {
+                bail!("plugin.toml: read_states: '{d}' must be an entity domain like \"sensor\" or \"*\"");
+            }
+        }
         Ok(())
     }
 
@@ -261,6 +357,50 @@ impl Manifest {
             bail!("plugin '{}' uses domain '{}', which belongs to a built-in integration (native integrations win); pick another domain", self.id, self.domain());
         }
         Ok(())
+    }
+
+    /// `call_service domain.service` allowed? A `domain.*` entry covers only `control`
+    /// services; admin / configure / sensitive ones must be listed by name.
+    pub fn may_call(&self, domain: &str, service: &str, access: crate::core::Access) -> Result<()> {
+        let full = format!("{domain}.{service}");
+        if self.call_services.contains(&full) {
+            return Ok(());
+        }
+        let wildcard = self.call_services.iter().any(|c| c.strip_suffix(".*") == Some(domain));
+        if wildcard && access == crate::core::Access::Control {
+            return Ok(());
+        }
+        if wildcard {
+            bail!("call_service {full}: {} service; \"{domain}.*\" covers only control services — add \"{full}\" to call_services in plugin.toml", access_name(access));
+        }
+        bail!("call_service {full}: not declared — add \"{full}\" (or \"{domain}.*\") to call_services in plugin.toml");
+    }
+
+    /// `fire_event` of this type allowed?
+    pub fn may_fire(&self, event_type: &str) -> Result<()> {
+        if RESERVED_EVENTS.contains(&event_type) {
+            bail!("fire_event {event_type}: fired only by the hub (not allowed in fire_events)");
+        }
+        if !self.fire_events.iter().any(|e| e == event_type) {
+            bail!("fire_event {event_type}: not declared — add \"{event_type}\" to fire_events in plugin.toml");
+        }
+        Ok(())
+    }
+
+    /// `subscribe_events` to this type (`None` = all) allowed?
+    pub fn may_subscribe(&self, event_type: Option<&str>) -> Result<()> {
+        if self.subscribe_events.iter().any(|e| e == "*" || Some(e.as_str()) == event_type) {
+            return Ok(());
+        }
+        match event_type {
+            Some(t) => bail!("subscribe_events {t}: not declared — add \"{t}\" to subscribe_events in plugin.toml"),
+            None => bail!("subscribe_events without event_type needs subscribe_events = [\"*\"] in plugin.toml"),
+        }
+    }
+
+    /// May the plugin read states of this entity domain (`read_states`)?
+    pub fn may_read_domain(&self, domain: &str) -> bool {
+        self.read_states.iter().any(|d| d == "*" || d == domain)
     }
 
     /// Domain of the plugin's config entries.

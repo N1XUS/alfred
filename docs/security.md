@@ -17,6 +17,15 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - `get_state`: camera / image `access_token` and tokenized `entity_picture` removed
 - OAuth consent / refresh: members and above (not restricted / guest)
 
+## Plugins (process plugins, #47)
+- JSON-RPC from a plugin = no hub rights beyond its own entities; scope declared in `plugin.toml`, enforced in `plugins/mod.rs` `dispatch` (docs/plugins.md → Scope)
+- `set_state` / `set_states` / `remove_entity`: only entities the plugin registered; `register_entity` never takes over an existing state / owner (free `_2` id)
+- `call_service`: own services, or `call_services` entries; `domain.*` covers `control` services only, `admin` / `configure` / `sensitive` must be named
+- `fire_event`: declared types only; hub event types (`RESERVED_EVENTS`, test-synced with every `EVENT_*` constant) never — no spoofed `state_changed`, `mobile_notification_action`, `webhook`, `tag_scanned`…
+- `register_service`: never replaces a hub / other plugin service (no intercepting `backup.*`, `notify.*`…)
+- `subscribe_events`: declared types (`"*"` explicit); `state_changed` and `get_state(s)` only for own entities + `read_states` domains
+- Declarations shown on the plugin card (admin); calls still run as the hub (no user), so a declared `lock.unlock` reaches every lock — documented limit
+
 ## Accounts
 - Password change: current password required, throttled (`stepup|user`), audited; guests and guest-link sessions refused
 - MFA disable / new recovery codes: same step-up throttle
@@ -74,5 +83,5 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 
 ## Open items (GitHub, label `bug`)
 - P1: #44 scripts / scenes / automations vs sensitive grants + step-up · #45 template memory DoS
-- P2: #46 webhooks · #47 plugin JSON-RPC scope · #48 HomeKit default exposure · #49 SSRF in admin-configured fetchers (also tunnel self-test, geocoding URL) · #50 OAuth client eviction · #51 admin → owner via unsigned update upload (also tunnel `binary_path`) · #52 in-memory uploads · #53 members' critical pushes to every phone · #54 `CF-Connecting-IP` from any loopback peer
+- P2: #46 webhooks · #48 HomeKit default exposure · #49 SSRF in admin-configured fetchers (also tunnel self-test, geocoding URL) · #50 OAuth client eviction · #51 admin → owner via unsigned update upload (also tunnel `binary_path`) · #52 in-memory uploads · #53 members' critical pushes to every phone · #54 `CF-Connecting-IP` from any loopback peer
 - #6: move the legacy tables in `auth/perm.rs` into registrations

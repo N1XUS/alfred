@@ -41,6 +41,12 @@
 //! }
 //! ```
 //!
+//! Scope: the hub lets a plugin write only entities it registered. Everything
+//! else must be declared in `plugin.toml` (`call_services`, `fire_events`,
+//! `subscribe_events`, `read_states`); undeclared requests fail with an error
+//! naming the missing entry. The example above needs
+//! `call_services = ["notify.notify"]`. See docs/plugins.md.
+//!
 //! stdout carries the protocol only — use `eprintln!` (captured into the
 //! plugin log by the hub) or [`Plugin::info`] & friends for logging. Never
 //! `println!`.
@@ -1024,6 +1030,7 @@ impl Plugin {
     }
 
     /// Publish a state. `attributes` (object or null) are merged into existing ones.
+    /// Only entities this plugin registered; others are refused.
     pub async fn set_state(
         &self,
         entity_id: &str,
@@ -1038,7 +1045,8 @@ impl Plugin {
     }
 
     /// Call a hub service without a target: `call_service("notify.notify", json!({"message": "hi"}))`.
-    /// Returns `{ "changed_states", "response" }`.
+    /// Returns `{ "changed_states", "response" }`. The service must be listed in
+    /// `call_services` of `plugin.toml` (its own services need no entry).
     pub async fn call_service(&self, service: &str, data: Value) -> anyhow::Result<Value> {
         self.call_service_target(service, Value::Null, data).await
     }
@@ -1063,7 +1071,7 @@ impl Plugin {
         self.request("call_service", p).await
     }
 
-    /// Current state of any entity (`None` if unknown).
+    /// Current state of an own entity or of a domain in `read_states` (`None` if unknown).
     pub async fn get_state(&self, entity_id: &str) -> anyhow::Result<Option<Value>> {
         let v = self
             .request("get_state", json!({ "entity_id": entity_id }))
@@ -1071,7 +1079,7 @@ impl Plugin {
         Ok((!v.is_null()).then_some(v))
     }
 
-    /// All states, optionally filtered by domain.
+    /// States it may read (own entities + `read_states` domains), optionally filtered by domain.
     pub async fn get_states(&self, domain: Option<&str>) -> anyhow::Result<Vec<Value>> {
         let p = domain.map_or_else(|| json!({}), |d| json!({ "domain": d }));
         Ok(serde_json::from_value(
@@ -1079,7 +1087,8 @@ impl Plugin {
         )?)
     }
 
-    /// Fire an event on the hub bus.
+    /// Fire an event on the hub bus. The type must be listed in `fire_events` (hub types like
+    /// `state_changed` are never allowed).
     pub async fn fire_event(&self, event_type: &str, data: Value) -> anyhow::Result<()> {
         self.request(
             "fire_event",
@@ -1090,6 +1099,8 @@ impl Plugin {
     }
 
     /// Subscribe to events (`None` = all types). The handler receives the full Event object.
+    /// The type must be listed in `subscribe_events` (`"*"` for `None`); `state_changed`
+    /// arrives only for entities it may read.
     /// Returns the subscription id.
     pub async fn subscribe<F, Fut>(
         &self,

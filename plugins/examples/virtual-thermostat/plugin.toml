@@ -6,6 +6,11 @@ author = "Alfred examples"
 homepage = "https://github.com/alfred/alfred/tree/main/plugins/examples/virtual-thermostat"
 command = ["node", "main.mjs"]
 
+# Scope (#47): what the plugin may do beyond its own climate entity; shown to the admin.
+call_services = ["switch.turn_on", "switch.turn_off"]   # drive the heater switch
+read_states = ["sensor", "switch"]                       # read the temperature sensor + heater
+subscribe_events = ["state_changed"]                     # filtered to read_states domains
+
 [config_schema]
 type = "object"
 required = ["sensor", "heater"]

@@ -141,11 +141,18 @@ title = "Your name"
 [config_schema.properties.interval]
 type = "integer"
 default = 60                       # defaults are applied by the hub / fake hub
+
+# Scope: what the plugin may do beyond its own entities (shown to the admin; undeclared = refused)
+call_services = ["notify.notify", "switch.*"]   # hub services it calls; "domain.*" = control services only
+fire_events = ["hello_greeted"]                 # event types it fires (never hub types like state_changed)
+subscribe_events = ["state_changed"]            # event types it listens to ("*" = all)
+read_states = ["sensor"]                        # entity domains it reads ("*" = all)
 ```
 
 Notes:
 - `command_by_arch` keys are CPU arch only, not OS — `aarch64` matches both Linux-arm64 and macOS-arm64. Keep `command` as a fallback.
 - `format = "password"` on a string property → masked input in the UI.
+- Scope keys: leave out what you don't use. Own entities (registered with `entity`/`register_entity`) are always writable and readable; own services need no `call_services` entry. A missing entry fails the call with an error naming it, e.g. `add "light.turn_on" … to call_services in plugin.toml`. Details: docs/plugins.md → Scope.
 
 ## 3. Run it against the fake hub
 
@@ -245,6 +252,8 @@ Behaviour shared by all SDKs:
 
 ## Rules
 
+- **Write only your own entities**: `set_state` / `remove_entity` on an entity the plugin didn't register is refused; `register_entity` with an `entity_id` already in use gets a free id (`_2`) instead of taking it over.
+- **Declare the rest** (`call_services`, `fire_events`, `subscribe_events`, `read_states`): the fake hub enforces the same scope, so missing entries show up while developing.
 - **Never write to stdout** — it is the protocol channel. Python `print()` and Node `console.log` are redirected to stderr by the SDK; in Rust use `eprintln!`. stderr ends up in the plugin log.
 - `unique_id` must be stable across restarts — the hub maps it to the same `entity_id` (user renames survive).
 - Publish `unavailable` when the device/API is unreachable instead of stale values.

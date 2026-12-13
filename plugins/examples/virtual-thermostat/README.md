@@ -6,6 +6,7 @@ Turns any temperature sensor + any heater switch into a `climate` entity (bang-b
 - Drives the heater with hub service calls `switch.turn_on` / `switch.turn_off`.
 - Target + mode persisted in the plugin store (survive restarts).
 - On shutdown the heater is switched off (fail-safe).
+- Scope in `plugin.toml`: `call_services` switch on/off, `read_states` sensor + switch, `subscribe_events` state_changed (a heater in another domain, e.g. `input_boolean`, needs those entries added).
 
 Entity `climate.<name>`: state = hvac mode (`off` | `heat`); attrs `current_temperature`, `temperature` (target), `hvac_action` (`off` | `idle` | `heating`), `hvac_modes`, `min_temp`, `max_temp`, `target_temp_step`.
 

@@ -641,5 +641,13 @@
   "zwave.set": "设置",
   "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 或 3497-011-2332",
   "device.firmware_update": "{installed} → {latest} 可更新",
-  "flow.step_of": "第 {step} 步，共 {total} 步"
+  "flow.step_of": "第 {step} 步，共 {total} 步",
+  "plugin.scope_title": "访问权限",
+  "plugin.scope_own_only": "仅限自身实体",
+  "plugin.scope_calls": "调用服务",
+  "plugin.scope_fires": "触发事件",
+  "plugin.scope_listens": "监听",
+  "plugin.scope_reads": "读取状态",
+  "plugin.scope_all_events": "所有事件",
+  "plugin.scope_all_states": "所有实体"
 }

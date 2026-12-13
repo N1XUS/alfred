@@ -641,5 +641,13 @@
   "zwave.set": "सेट करें",
   "matter.code_placeholder": "MT:Y.K9042C00KA0648G00 या 3497-011-2332",
   "device.firmware_update": "{installed} → {latest} उपलब्ध",
-  "flow.step_of": "चरण {step} / {total}"
+  "flow.step_of": "चरण {step} / {total}",
+  "plugin.scope_title": "पहुँच",
+  "plugin.scope_own_only": "केवल अपनी एंटिटी",
+  "plugin.scope_calls": "सेवाएँ कॉल करता है",
+  "plugin.scope_fires": "इवेंट भेजता है",
+  "plugin.scope_listens": "सुनता है",
+  "plugin.scope_reads": "स्थितियाँ पढ़ता है",
+  "plugin.scope_all_events": "सभी इवेंट",
+  "plugin.scope_all_states": "सभी एंटिटी"
 }
