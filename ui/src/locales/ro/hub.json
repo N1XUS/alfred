@@ -1042,5 +1042,6 @@
   "mobile.pair.not_manageable": "Doar proprietarul poate adăuga un telefon pentru proprietar sau un administrator.",
   "mobile.pair.short_invalid": "Acest cod nu este valid sau a expirat. Verifică-l sau afișează un cod nou în Setări › Telefoane.",
   "mobile.pair.short_wait": "Prea multe coduri greșite de pe acest dispozitiv. Încearcă din nou peste {seconds} secunde.",
-  "mobile.pair.short_locked": "Pe acest hub s-au încercat prea multe coduri greșite, așa că toate codurile scurte au fost anulate. Încearcă din nou peste {minutes} minute sau scanează codul QR."
+  "mobile.pair.short_locked": "Pe acest hub s-au încercat prea multe coduri greșite, așa că toate codurile scurte au fost anulate. Încearcă din nou peste {minutes} minute sau scanează codul QR.",
+  "backups.error.too_large": "backupul este prea mare (maximum {mb} MB)"
 }

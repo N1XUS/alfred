@@ -28,6 +28,7 @@ pub use security::{audit_agent_call, needs_step_up, step_up_challenge, ReqCtx};
 #[cfg(test)]
 mod tests;
 mod ui;
+mod upload;
 mod voice;
 mod wifi;
 mod ws;

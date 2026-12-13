@@ -559,6 +559,19 @@ async fn backups_api() {
     let (st, v) = call(&t, "DELETE", &format!("/api/backups/{name}"), Some(&t.admin), None, None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(v["backups"], json!([]));
+    // Upload streams (chunked body) to disk under its own name (#52); junk is refused.
+    let parts: Vec<Result<Vec<u8>, std::io::Error>> = vec![Ok(vec![0x1f, 0x8b]), Ok(vec![0; 64 * 1024]), Ok(vec![1; 3])];
+    let req = Request::builder().method("POST").uri("/api/backups/upload").header("authorization", format!("Bearer {}", t.admin)).body(Body::from_stream(futures::stream::iter(parts))).unwrap();
+    let res = t.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let v: Value = serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let up = v["uploaded"].as_str().unwrap();
+    assert_eq!(v["backups"][0]["name"], up);
+    assert_eq!(v["backups"][0]["size_bytes"], 2 + 64 * 1024 + 3);
+    let req = Request::builder().method("POST").uri("/api/backups/upload").header("authorization", format!("Bearer {}", t.admin)).body(Body::from("not a backup")).unwrap();
+    assert_eq!(t.app.clone().oneshot(req).await.unwrap().status(), StatusCode::BAD_REQUEST);
+    let left: Vec<_> = std::fs::read_dir(crate::core::backups::dir(&t.state.hub)).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
+    assert_eq!(left.len(), 1, "no temp files left: {left:?}");
 }
 
 #[tokio::test]

@@ -5,8 +5,8 @@
 
 use super::{Admin, ApiError, ApiResult, AppState, MsgApiError, Owner};
 use crate::core::backups;
-use axum::body::{Body, Bytes};
-use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::body::Body;
+use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
@@ -18,7 +18,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/backups", get(overview).post(create))
         .route("/api/backups/config", put(configure))
-        .route("/api/backups/upload", post(upload).layer(DefaultBodyLimit::max(1024 * 1024 * 1024)))
+        .route("/api/backups/upload", post(upload))
         .route("/api/backups/{name}", get(download).delete(remove))
         .route("/api/backups/{name}/restore", post(restore))
 }
@@ -63,9 +63,16 @@ async fn remove(State(s): State<AppState>, _a: Admin, Path(name): Path<String>) 
     Ok(Json(overview_json(&s)))
 }
 
-async fn upload(State(s): State<AppState>, _o: Owner, body: Bytes) -> Result<Json<Value>, MsgApiError> {
+/// Raw body = the archive, streamed to disk (never whole in RAM, #52), ≤ 1 GiB.
+async fn upload(State(s): State<AppState>, _o: Owner, body: Body) -> Result<Json<Value>, MsgApiError> {
+    let too_large = crate::i18n::Msg::new("backups.error.too_large").p("mb", backups::MAX_UPLOAD / 1024 / 1024);
+    let up = super::upload::to_file(body, &backups::upload_temp(&s.hub), backups::MAX_UPLOAD, too_large).await?;
     let hub = s.hub.clone();
-    let name = tokio::task::spawn_blocking(move || backups::save_upload(&hub, &body)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    let tmp = up.path.clone();
+    let name = tokio::task::spawn_blocking(move || backups::save_upload(&hub, &tmp))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
+    drop(up);
     let mut v = overview_json(&s);
     v["uploaded"] = json!(name);
     Ok(Json(v))

@@ -465,16 +465,27 @@ pub async fn stage_restore(hub: &Arc<Hub>, name: &str, password: Option<String>)
     tokio::task::spawn_blocking(move || prepare_restore(&src, password.as_deref(), &out)).await?
 }
 
-/// Save an uploaded archive into `.backups/` and return its name.
-pub fn save_upload(hub: &Hub, bytes: &[u8]) -> Result<String> {
-    let enc = bytes.starts_with(MAGIC);
-    if !(enc || bytes.starts_with(&[0x1f, 0x8b])) {
+/// Largest backup upload accepted.
+pub const MAX_UPLOAD: u64 = 1024 * 1024 * 1024;
+
+/// Temp path for an upload in progress: in `.backups/` (saving is a rename), never listed.
+pub fn upload_temp(hub: &Hub) -> PathBuf {
+    dir(hub).join(format!(".upload-{}.part", ulid::Ulid::new()))
+}
+
+/// Keep an uploaded archive (streamed to `tmp`, see [`upload_temp`]) in `.backups/` and return its name.
+pub fn save_upload(hub: &Hub, tmp: &Path) -> Result<String> {
+    let mut head = [0u8; 10];
+    let n = std::fs::File::open(tmp)?.read(&mut head)?;
+    let head = &head[..n];
+    let enc = head.starts_with(MAGIC);
+    if !(enc || head.starts_with(&[0x1f, 0x8b])) {
         return Err(crate::i18n::error(Msg::new("backups.error.not_archive")));
     }
     let d = dir(hub);
     std::fs::create_dir_all(&d)?;
     let name = format!("alfred-backup-{}-uploaded.tar.gz{}", Utc::now().format("%Y%m%d-%H%M%S"), if enc { ".enc" } else { "" });
-    std::fs::write(d.join(&name), bytes)?;
+    std::fs::rename(tmp, d.join(&name))?;
     Ok(name)
 }
 

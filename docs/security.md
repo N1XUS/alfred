@@ -40,6 +40,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 
 ## Backups
 - Settings, download, upload, restore (and legacy `/api/backup`): owner only (archive = all password hashes + TOTP secrets); admins: list, back up now, delete
+- Uploads (backup ≤1 GiB, hub build ≤64 MiB) streamed to a temp file chunk by chunk (`api/upload.rs`, size cap → 413, SHA-256 on the way), never held in RAM; temp removed on error (#52)
 - Restore unpacks regular files / folders only (no symlinks, hard links, devices); absolute / `..` paths refused
 
 ## Templates
@@ -75,5 +76,5 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 
 ## Open items (GitHub, label `bug`)
 - P1: #44 scripts / scenes / automations vs sensitive grants + step-up · #45 template memory DoS
-- P2: #46 webhooks · #47 plugin JSON-RPC scope · #48 HomeKit default exposure · #49 SSRF in admin-configured fetchers (also tunnel self-test, geocoding URL) · #51 admin → owner via unsigned update upload (also tunnel `binary_path`) · #52 in-memory uploads · #53 members' critical pushes to every phone · #54 `CF-Connecting-IP` from any loopback peer
+- P2: #46 webhooks · #47 plugin JSON-RPC scope · #48 HomeKit default exposure · #49 SSRF in admin-configured fetchers (also tunnel self-test, geocoding URL) · #51 admin → owner via unsigned update upload (also tunnel `binary_path`) · #53 members' critical pushes to every phone · #54 `CF-Connecting-IP` from any loopback peer
 - #6: move the legacy tables in `auth/perm.rs` into registrations

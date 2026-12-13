@@ -1042,5 +1042,6 @@
   "mobile.pair.not_manageable": "Solo el propietario puede añadir un teléfono para el propietario o un administrador.",
   "mobile.pair.short_invalid": "Este código no es válido o ha caducado. Revísalo o muestra un código nuevo en Ajustes › Teléfonos.",
   "mobile.pair.short_wait": "Demasiados códigos incorrectos desde este dispositivo. Inténtalo de nuevo dentro de {seconds} segundos.",
-  "mobile.pair.short_locked": "Se probaron demasiados códigos incorrectos en este hub, así que se cancelaron todos los códigos cortos. Inténtalo de nuevo dentro de {minutes} minutos o escanea el código QR."
+  "mobile.pair.short_locked": "Se probaron demasiados códigos incorrectos en este hub, así que se cancelaron todos los códigos cortos. Inténtalo de nuevo dentro de {minutes} minutos o escanea el código QR.",
+  "backups.error.too_large": "la copia de seguridad es demasiado grande (máx. {mb} MB)"
 }

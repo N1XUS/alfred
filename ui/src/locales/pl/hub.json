@@ -1042,5 +1042,6 @@
   "mobile.pair.not_manageable": "Tylko właściciel może dodać telefon dla właściciela lub administratora.",
   "mobile.pair.short_invalid": "Ten kod jest nieprawidłowy lub wygasł. Sprawdź go albo pokaż nowy kod w Ustawienia › Telefony.",
   "mobile.pair.short_wait": "Zbyt wiele błędnych kodów z tego urządzenia. Spróbuj ponownie za {seconds} s.",
-  "mobile.pair.short_locked": "Na tym hubie wpisano zbyt wiele błędnych kodów, więc wszystkie krótkie kody zostały anulowane. Spróbuj ponownie za {minutes} min albo zeskanuj kod QR."
+  "mobile.pair.short_locked": "Na tym hubie wpisano zbyt wiele błędnych kodów, więc wszystkie krótkie kody zostały anulowane. Spróbuj ponownie za {minutes} min albo zeskanuj kod QR.",
+  "backups.error.too_large": "kopia zapasowa jest za duża (maks. {mb} MB)"
 }

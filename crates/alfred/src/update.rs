@@ -48,7 +48,12 @@ fn own_machine() -> Option<u16> {
 
 /// Basic checks of an uploaded hub binary: Linux ELF executable for this CPU.
 pub fn check_binary(data: &[u8]) -> Result<()> {
-    if data.len() > MAX_BYTES {
+    check_head(&data[..data.len().min(64)], data.len() as u64)
+}
+
+/// [`check_binary`] from the first 64 bytes and the total size.
+fn check_head(data: &[u8], len: u64) -> Result<()> {
+    if len > MAX_BYTES as u64 {
         return Err(crate::i18n::error(Msg::new("update.error.too_large").p("mb", MAX_BYTES / 1024 / 1024)));
     }
     if data.len() < 64 || &data[..4] != b"\x7fELF" {
@@ -397,11 +402,33 @@ pub fn start_checker(hub: Arc<crate::core::Hub>) {
     });
 }
 
-/// Write the binary next to the trigger name and rename it in place (the helper only sees complete files).
-pub fn stage(config_dir: &Path, data: &[u8]) -> Result<()> {
-    stage_in(config_dir, data, true)
+/// Temp path for an uploaded build being received (in the update folder, so staging is a rename).
+pub fn upload_temp(config_dir: &Path) -> PathBuf {
+    dir(config_dir).join(format!("upload-{}.part", ulid::Ulid::new()))
 }
 
+/// Stage an uploaded hub binary already streamed to `src` (see [`upload_temp`]); moved, not copied.
+pub fn stage_file(config_dir: &Path, src: &Path) -> Result<()> {
+    stage_file_in(config_dir, src, true)
+}
+
+fn stage_file_in(config_dir: &Path, src: &Path, need_helper: bool) -> Result<()> {
+    let mut head = [0u8; 64];
+    let mut f = std::fs::File::open(src)?;
+    let len = f.metadata()?.len();
+    let n = f.read(&mut head)?;
+    check_head(&head[..n], len)?;
+    if need_helper && !Path::new(HELPER_UNIT).exists() {
+        return Err(crate::i18n::error(Msg::new("update.error.no_helper")));
+    }
+    let d = dir(config_dir);
+    std::fs::create_dir_all(&d).with_context(|| format!("create {}", d.display()))?;
+    std::fs::rename(src, d.join("alfred")).context("stage the build")?;
+    tracing::warn!("update: staged a new hub build ({len} bytes); the update helper installs it and restarts the hub");
+    Ok(())
+}
+
+/// Write the binary next to the trigger name and rename it in place (the helper only sees complete files).
 fn stage_in(config_dir: &Path, data: &[u8], need_helper: bool) -> Result<()> {
     check_binary(data)?;
     if need_helper && !Path::new(HELPER_UNIT).exists() {
@@ -486,6 +513,19 @@ mod tests {
         assert_eq!(feed_url("https://example.com/dl/", MANIFEST).unwrap(), "https://example.com/dl/release.json");
         assert!(feed_url("http://127.0.0.1:9/f", MANIFEST).is_ok());
         assert_eq!(extract_binary(&archive(b"bin")).unwrap(), b"bin");
+    }
+
+    #[test]
+    fn stages_an_uploaded_file_by_moving_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let tmp = upload_temp(dir.path());
+        std::fs::create_dir_all(tmp.parent().unwrap()).unwrap();
+        std::fs::write(&tmp, b"#!/bin/sh\n").unwrap();
+        assert_eq!(crate::i18n::msg_of(&stage_file_in(dir.path(), &tmp, false).unwrap_err()).unwrap().key, "update.error.not_executable");
+        std::fs::write(&tmp, fake_elf()).unwrap();
+        stage_file_in(dir.path(), &tmp, false).unwrap();
+        assert!(!tmp.exists());
+        assert_eq!(std::fs::read(dir.path().join("update/alfred")).unwrap(), fake_elf());
     }
 
     /// A local feed: release.json (+ .sig) and the archive.

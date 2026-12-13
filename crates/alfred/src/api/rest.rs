@@ -112,7 +112,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/system/logs", get(system_logs))
         .route("/api/system/update/check", post(update_check))
         .route("/api/system/update/install", post(update_install))
-        .route("/api/system/update", get(update_status).post(update_upload).layer(axum::extract::DefaultBodyLimit::max(crate::update::MAX_BYTES + 1024)))
+        .route("/api/system/update", get(update_status).post(update_upload))
         .route("/api/backup", get(backup))
         .route("/api/import/homeassistant", post(import_ha))
 }
@@ -1654,10 +1654,15 @@ async fn update_status(State(s): State<AppState>, _a: Admin) -> Json<Value> {
     Json(crate::update::status(&s.hub.config_dir))
 }
 
-/// Raw body = the new `alfred` binary. Staged for the root update helper, which restarts the hub.
-async fn update_upload(State(s): State<AppState>, _a: Admin, body: Bytes) -> Result<Json<Value>, super::MsgApiError> {
+/// Raw body = the new `alfred` binary, streamed to disk (never whole in RAM, #52). Staged for the
+/// root update helper, which restarts the hub.
+async fn update_upload(State(s): State<AppState>, _a: Admin, body: axum::body::Body) -> Result<Json<Value>, super::MsgApiError> {
+    let max = crate::update::MAX_BYTES as u64;
+    let too_large = crate::i18n::Msg::new("update.error.too_large").p("mb", max / 1024 / 1024);
+    let up = super::upload::to_file(body, &crate::update::upload_temp(&s.hub.config_dir), max, too_large).await?;
     let dir = s.hub.config_dir.clone();
-    tokio::task::spawn_blocking(move || crate::update::stage(&dir, &body))
+    let tmp = up.path.clone();
+    tokio::task::spawn_blocking(move || crate::update::stage_file(&dir, &tmp))
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| super::MsgApiError(StatusCode::UNPROCESSABLE_ENTITY, e))?;

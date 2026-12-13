@@ -199,8 +199,18 @@ async fn webdav_upload_and_retention() {
 #[tokio::test]
 async fn uploads_are_checked() {
     let (h, _d) = hub();
-    assert!(save_upload(&h, b"hello").is_err());
-    let n = save_upload(&h, &[0x1f, 0x8b, 0, 0]).unwrap();
+    let put = |data: &[u8]| {
+        let p = upload_temp(&h);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, data).unwrap();
+        p
+    };
+    assert!(save_upload(&h, &put(b"hello")).is_err());
+    assert!(save_upload(&h, &put(b"")).is_err());
+    let tmp = put(&[0x1f, 0x8b, 0, 0]);
+    let n = save_upload(&h, &tmp).unwrap();
+    assert!(!tmp.exists(), "moved, not copied");
+    assert!(list(&h).iter().all(|i| !i.name.starts_with('.')), "temp files are never listed");
     assert!(valid_name(&n) && n.ends_with(".tar.gz"));
     // A gzip header alone is not a backup.
     assert!(stage_restore(&h, &n, None).await.is_err());

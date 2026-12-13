@@ -434,7 +434,7 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
 - `PUT /api/backups/config` (owner) partial patch → overview. `password` / `webdav.password`: string sets, `null` clears, omitted keeps. Encryption password ≥ 8 chars; `copy_to` absolute; `keep` 1–100.
 - `POST /api/backups` → make one now → overview (500 + notification on failure)
 - `GET /api/backups/{name}` (owner) → download (streamed); `DELETE /api/backups/{name}`; names `alfred-backup-<stamp>.tar.gz[.enc]` only
-- `POST /api/backups/upload` (owner) raw body (`.tar.gz` / `.tar.gz.enc`, ≤ 1 GiB) → overview + `uploaded` name
+- `POST /api/backups/upload` (owner) raw body (`.tar.gz` / `.tar.gz.enc`, ≤ 1 GiB, streamed to disk; over → 413) → overview + `uploaded` name
 - `POST /api/backups/{name}/restore` (owner) `{ password? }` → decrypts + checks now (422 on wrong password / not a backup), stages `.restore-pending.tar.gz`, restarts; the hub restores it before opening the DB; old DB kept as `alfred.redb.pre-restore`
 - Behaviour:
   - Scheduler checks every minute (hub timezone); a slot missed while the hub was off runs at start; failed scheduled backup retries hourly, max 3; notification "Backup failed" / "Backup not copied"
