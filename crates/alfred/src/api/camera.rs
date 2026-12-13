@@ -61,14 +61,16 @@ fn unauthorized() -> ApiError {
 /// Returns the user (`None`: the camera's own rotating token, which only someone who
 /// can see the camera's state holds).
 fn authorize(s: &AppState, headers: &HeaderMap, uri: &Uri, cam: Option<&Camera>) -> ApiResult<Option<crate::auth::User>> {
+    // Home-only accounts and links are refused from away, as on every other endpoint.
+    let relay = crate::api::via_relay(headers);
     if let Some(h) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
         let t = h.strip_prefix("Bearer ").or_else(|| h.strip_prefix("bearer ")).ok_or_else(unauthorized)?;
-        return s.auth.validate(t.trim()).map(Some).ok_or_else(unauthorized);
+        return s.auth.validate_request(t.trim(), relay).map(|(u, _)| Some(u)).map_err(|_| unauthorized());
     }
     if let Some(sig) = query_param(uri, "authSig") {
         let user = sign::verify(uri.path(), &sig).ok_or_else(unauthorized)?;
         // Signatures die with the user.
-        return s.auth.user(&user).filter(|u| !u.expired()).map(Some).ok_or_else(unauthorized);
+        return s.auth.user(&user).filter(|u| !u.expired() && !(relay && u.local_only)).map(Some).ok_or_else(unauthorized);
     }
     if let (Some(t), Some(c)) = (query_param(uri, "token"), cam) {
         if c.token_valid(&t) {
@@ -139,7 +141,12 @@ async fn image_proxy(State(s): State<AppState>, Path(entity_id): Path<String>, h
     use crate::integrations::image;
     let by_token = query_param(&uri, "token").is_some_and(|t| image::token_valid(&entity_id, &t));
     if !by_token {
-        authorize(&s, &headers, &uri, None)?;
+        // A signed-in user must be able to see the image entity (doorbell snapshots…).
+        if let Some(u) = authorize(&s, &headers, &uri, None)? {
+            if !s.principal(&u).can_view(&entity_id) {
+                return Err(not_found("image"));
+            }
+        }
     }
     if !image::exists(&entity_id) {
         return Err(not_found("image"));
@@ -246,7 +253,14 @@ async fn sign_path(CurrentUser(u): CurrentUser, Json(r): Json<SignReq>) -> ApiRe
 }
 
 async fn frigate_media(State(s): State<AppState>, Path((id, file)): Path<(String, String)>, headers: HeaderMap, uri: Uri) -> ApiResult<Response> {
-    authorize(&s, &headers, &uri, None)?;
+    let user = authorize(&s, &headers, &uri, None)?;
+    // Event media shows a camera: the caller must be able to see that camera.
+    if let Some(u) = user.filter(|u| !u.role.is_admin()) {
+        let cam = crate::integrations::frigate::event_camera_entity(&id).await;
+        if !cam.is_some_and(|c| s.principal(&u).can_view(&c)) {
+            return Err(not_found("file"));
+        }
+    }
     let ct = match file.as_str() {
         "thumbnail.jpg" | "snapshot.jpg" => "image/jpeg",
         "clip.mp4" => "video/mp4",

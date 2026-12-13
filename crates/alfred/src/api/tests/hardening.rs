@@ -86,3 +86,42 @@ async fn admins_cannot_revoke_the_owners_tokens() {
     let (st, _) = call(&t, "DELETE", &format!("/api/mcp/tokens/{}", info.id), Some(&t.admin), None, None).await;
     assert_eq!(st, StatusCode::OK);
 }
+
+async fn get_status(t: &T, uri: &str, token: &str, relay: bool) -> StatusCode {
+    let mut b = Request::builder().uri(uri).header("authorization", format!("Bearer {token}"));
+    if relay {
+        b = b.header("x-alfred-via", "relay");
+    }
+    let mut req = b.body(Body::empty()).unwrap();
+    req.extensions_mut().insert(ConnectInfo("127.0.0.1:6000".parse::<SocketAddr>().unwrap()));
+    t.app.clone().oneshot(req).await.unwrap().status()
+}
+
+#[tokio::test]
+async fn image_proxy_checks_visibility_and_home_only_accounts() {
+    let t = setup();
+    let kid = roles_home(&t);
+    let a = crate::integrations::image::set_bytes("image.doorbell_hardening", "image/png", vec![1u8, 2, 3]).unwrap();
+    t.state.hub.states.set("image.doorbell_hardening", "x", a, false, crate::core::Context::new());
+    assert_eq!(get_status(&t, "/api/image_proxy/image.doorbell_hardening", &t.admin, false).await, StatusCode::OK);
+    assert_eq!(get_status(&t, "/api/image_proxy/image.doorbell_hardening", &t.user, false).await, StatusCode::OK);
+    // Outside the restricted user's scope: hidden.
+    assert_eq!(get_status(&t, "/api/image_proxy/image.doorbell_hardening", &kid, false).await, StatusCode::NOT_FOUND);
+    // A home-only account is refused through the relay, like everywhere else.
+    let bob = t.state.auth.users().into_iter().find(|u| u.username == "bob").unwrap();
+    let mut b = bob.clone();
+    b.local_only = true;
+    t.state.auth.save_user(&b).unwrap();
+    assert_eq!(get_status(&t, "/api/image_proxy/image.doorbell_hardening", &t.user, true).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(get_status(&t, "/api/camera_proxy/camera.nope", &t.user, true).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(get_status(&t, "/api/image_proxy/image.doorbell_hardening", &t.user, false).await, StatusCode::OK);
+    crate::integrations::image::remove("image.doorbell_hardening");
+}
+
+#[tokio::test]
+async fn media_browse_needs_to_see_the_player() {
+    let t = setup();
+    let kid = roles_home(&t);
+    t.state.hub.states.set("media_player.bedroom", "idle", Default::default(), false, crate::core::Context::new());
+    assert_eq!(get_status(&t, "/api/media_source/browse?entity_id=media_player.bedroom", &kid, false).await, StatusCode::NOT_FOUND);
+}

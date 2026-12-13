@@ -63,7 +63,7 @@ pub fn blocked_ip(ip: std::net::IpAddr) -> bool {
 }
 
 /// `e: cause: cause…` (reqwest's Display omits the underlying reason).
-fn error_chain(e: &dyn std::error::Error) -> String {
+pub(crate) fn error_chain(e: &dyn std::error::Error) -> String {
     let mut s = e.to_string();
     let mut src = e.source();
     while let Some(c) = src {
@@ -75,6 +75,10 @@ fn error_chain(e: &dyn std::error::Error) -> String {
         src = c.source();
     }
     s
+}
+
+fn url_host(url: &str) -> String {
+    url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_else(|| "the server".into())
 }
 
 fn literal_blocked(u: &url::Url) -> bool {
@@ -100,6 +104,21 @@ impl reqwest::dns::Resolve for GuardedResolver {
             Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
         })
     }
+}
+
+/// A client that refuses loopback / link-local targets (by literal, DNS or redirect):
+/// for URLs that come from devices or other untrusted data. LAN hosts stay reachable.
+pub fn guarded_client(verify_ssl: bool) -> &'static reqwest::Client {
+    if verify_ssl {
+        &CLIENT_GUARDED
+    } else {
+        &CLIENT_GUARDED_INSECURE
+    }
+}
+
+/// The URL is an IP literal in a blocked range ([`blocked_ip`]).
+pub fn url_blocked(u: &url::Url) -> bool {
+    literal_blocked(u)
 }
 
 pub fn client(verify_ssl: bool) -> &'static reqwest::Client {
@@ -162,7 +181,9 @@ pub async fn request_guarded(method: &str, url: &str, headers: &[(String, String
     if let Some(b) = body {
         rb = rb.body(b);
     }
-    let mut resp = rb.send().await.map_err(|e| anyhow!("request failed: {}", error_chain(&e)))?;
+    // The URL may carry a secret (a bot token in the path, a webhook key): errors name the host only.
+    let host = url_host(url);
+    let mut resp = rb.send().await.map_err(|e| anyhow!("request to {host} failed: {}", error_chain(&e.without_url())))?;
     let status = resp.status().as_u16();
     let mut buf: Vec<u8> = Vec::new();
     while let Some(chunk) = resp.chunk().await.map_err(|e| anyhow!("reading response: {e}"))? {

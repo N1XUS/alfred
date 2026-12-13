@@ -35,9 +35,33 @@ struct BrowseQuery {
     media_content_type: Option<String>,
 }
 
-async fn browse(State(s): State<AppState>, _u: CurrentUser, Query(q): Query<BrowseQuery>) -> ApiResult<Json<Value>> {
+async fn browse(State(s): State<AppState>, CurrentUser(u): CurrentUser, Query(q): Query<BrowseQuery>) -> ApiResult<Json<Value>> {
+    // Browsing a player's library needs to see the player.
+    if let Some(e) = q.entity_id.as_deref().filter(|e| !e.is_empty()) {
+        if !s.principal(&u).can_view(e) {
+            return Err(super::not_found("media player"));
+        }
+    }
     let node = crate::integrations::media_source::browse(&s.hub, q.entity_id.as_deref(), q.media_content_id.as_deref(), q.media_content_type.as_deref()).await?;
     Ok(Json(node.to_value()))
+}
+
+/// Media types served as-is; anything else (HTML, SVG, scripts…) is a download, so a
+/// file or upstream answer can never run as a page on the hub's origin.
+fn passive_media(ct: &str) -> bool {
+    let base = ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    (base.starts_with("image/") && base != "image/svg+xml") || base.starts_with("audio/") || base.starts_with("video/")
+}
+
+/// Headers for media served from the hub's origin: no sniffing, no scripts.
+fn media_safety(resp: &mut Response, ct: &str) {
+    let h = resp.headers_mut();
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, header::HeaderValue::from_static("nosniff"));
+    h.insert(header::CONTENT_SECURITY_POLICY, header::HeaderValue::from_static("sandbox; default-src 'none'"));
+    if !passive_media(ct) {
+        h.insert(header::CONTENT_TYPE, header::HeaderValue::from_static("application/octet-stream"));
+        h.insert(header::CONTENT_DISPOSITION, header::HeaderValue::from_static("attachment"));
+    }
 }
 
 fn not_found() -> Response {
@@ -76,7 +100,9 @@ async fn local_file(Path((token, _name)): Path<(String, String)>, headers: Heade
     let take = if len == 0 { 0 } else { end - start + 1 };
     let stream = tokio_util_stream(f.take(take));
     let body = axum::body::Body::from_stream(stream);
+    let ct = common[0].1.clone();
     let mut resp = (status, common, body).into_response();
+    media_safety(&mut resp, &ct);
     resp.headers_mut().insert(header::CONTENT_LENGTH, take.into());
     if status == StatusCode::PARTIAL_CONTENT {
         if let Ok(v) = format!("bytes {start}-{end}/{len}").parse() {
@@ -113,14 +139,18 @@ async fn proxy(Path(token): Path<String>) -> Response {
         return (StatusCode::BAD_GATEWAY, "upstream error").into_response();
     }
     let ct = res.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("application/octet-stream").to_owned();
-    if !(ct.starts_with("image/") || ct.starts_with("audio/") || ct.starts_with("video/") || ct == "application/octet-stream") {
+    if !(passive_media(&ct) || ct == "application/octet-stream") {
         return (StatusCode::BAD_GATEWAY, "not media").into_response();
     }
     if res.content_length().is_some_and(|l| l > 16 << 20) {
         return (StatusCode::BAD_GATEWAY, "too large").into_response();
     }
     match res.bytes().await {
-        Ok(b) if b.len() <= 16 << 20 => (StatusCode::OK, [(header::CONTENT_TYPE, ct), (header::CACHE_CONTROL, "private, max-age=3600".to_owned())], b).into_response(),
+        Ok(b) if b.len() <= 16 << 20 => {
+            let mut resp = (StatusCode::OK, [(header::CONTENT_TYPE, ct.clone()), (header::CACHE_CONTROL, "private, max-age=3600".to_owned())], b).into_response();
+            media_safety(&mut resp, &ct);
+            resp
+        }
         _ => (StatusCode::BAD_GATEWAY, "upstream error").into_response(),
     }
 }
@@ -137,7 +167,17 @@ async fn upnp_notify(method: Method, Path(token): Path<String>, headers: HeaderM
 
 #[cfg(test)]
 mod tests {
-    use super::parse_range;
+    use super::{parse_range, passive_media};
+
+    #[test]
+    fn only_passive_media_is_served_inline() {
+        for ok in ["image/png", "image/jpeg", "audio/mpeg", "video/mp4; codecs=x"] {
+            assert!(passive_media(ok), "{ok}");
+        }
+        for bad in ["text/html", "image/svg+xml", "IMAGE/SVG+XML", "application/javascript", "application/xhtml+xml", "application/octet-stream", ""] {
+            assert!(!passive_media(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn ranges() {

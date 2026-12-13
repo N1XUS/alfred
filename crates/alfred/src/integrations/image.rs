@@ -91,8 +91,13 @@ pub async fn fetch(entity_id: &str) -> Result<(String, axum::body::Bytes)> {
     match data {
         Data::Bytes { content_type, bytes } => Ok((content_type, bytes)),
         Data::Url(url) => {
-            let client = reqwest::Client::builder().timeout(Duration::from_secs(10)).build()?;
-            let mut resp = client.get(&url).send().await?.error_for_status()?;
+            // Device-supplied URL (MQTT discovery…): never the hub itself or link-local
+            // / cloud-metadata addresses, also not via DNS or redirects.
+            let u = url::Url::parse(&url)?;
+            if crate::integrations::rest::url_blocked(&u) {
+                bail!("image url points at a blocked address");
+            }
+            let mut resp = crate::integrations::rest::guarded_client(true).get(u).timeout(Duration::from_secs(10)).send().await.map_err(|e| anyhow!("fetching image: {}", crate::integrations::rest::error_chain(&e.without_url())))?.error_for_status().map_err(|e| anyhow!("fetching image: {}", e.without_url()))?;
             let ct = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("image/jpeg").to_owned();
             let mut buf = Vec::new();
             while let Some(chunk) = resp.chunk().await? {
@@ -161,5 +166,20 @@ mod tests {
         let png = encode_png_rgb(2, 2, |x, y| [x as u8 * 255, y as u8 * 255, 0]);
         assert!(png.starts_with(b"\x89PNG\r\n\x1a\n") && png.ends_with(&[0xAE, 0x42, 0x60, 0x82]), "IEND crc");
         assert!(fetch("image.test_bytes").await.is_err());
+    }
+
+    /// Device-supplied image URLs cannot make the hub fetch itself or link-local /
+    /// cloud-metadata addresses (SSRF), by literal or by name.
+    #[tokio::test]
+    async fn image_urls_cannot_reach_the_hub_or_metadata() {
+        let srv = crate::testkit::serve_url(axum::Router::new().route("/x.png", axum::routing::get(|| async { "secret" }))).await;
+        for url in [format!("{srv}/x.png"), "http://169.254.169.254/latest/meta-data/".into(), "http://[::1]:9/x".into(), format!("{}/x.png", srv.replace("127.0.0.1", "localhost"))] {
+            set_url("image.test_ssrf", &url).unwrap();
+            let e = fetch("image.test_ssrf").await.unwrap_err();
+            assert!(!e.to_string().contains("secret"), "{url}: {e}");
+            let m = e.to_string();
+            assert!(m.contains("blocked") || m.contains("loopback"), "{url}: {m}");
+        }
+        remove("image.test_ssrf");
     }
 }

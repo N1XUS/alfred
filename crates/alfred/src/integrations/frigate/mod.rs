@@ -238,6 +238,21 @@ pub async fn events(camera: Option<&str>, label: Option<&str>, limit: usize) -> 
     Ok(out)
 }
 
+/// The camera entity an event belongs to (None: unknown event or camera).
+pub async fn event_camera_entity(event_id: &str) -> Option<String> {
+    if !valid_event_id(event_id) {
+        return None;
+    }
+    for inst in instances() {
+        if let Ok(v) = inst.api.get_json(&format!("/api/events/{event_id}")).await {
+            if let Some(c) = v["camera"].as_str() {
+                return inst.camera_entity(c);
+            }
+        }
+    }
+    None
+}
+
 /// Event media: file is "thumbnail.jpg" | "snapshot.jpg" | "clip.mp4"; bail!("... not found") on unknown id/file.
 pub async fn event_media(event_id: &str, file: &str) -> anyhow::Result<crate::integrations::camera::Upstream> {
     if !valid_event_id(event_id) {
