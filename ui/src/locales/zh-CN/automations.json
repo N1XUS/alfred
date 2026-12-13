@@ -508,5 +508,9 @@
   "describe.action.set_variables_none": "设置变量",
   "describe.action.stop": "停止{reason_set, select, yes {：{reason}} other {}}",
   "describe.action.answer": "回答“{text}”",
-  "describe.action.generic": "动作"
+  "describe.action.generic": "动作",
+  "step.webhook_weak": "此 ID 较短，容易被猜到；知道它的人都能运行此自动化。请生成一个长的随机 ID（同时更新调用方）。",
+  "step.webhook_regenerate": "生成新 ID",
+  "step.webhook_local_only": "仅限家庭网络（拒绝通过远程访问的调用）",
+  "step.webhook_allow_get": "也允许 GET（链接、预览和网页都可能触发它）"
 }

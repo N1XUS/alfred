@@ -508,5 +508,9 @@
   "describe.action.set_variables_none": "Set variables",
   "describe.action.stop": "Stop{reason_set, select, yes {: {reason}} other {}}",
   "describe.action.answer": "Answer “{text}”",
-  "describe.action.generic": "Action"
+  "describe.action.generic": "Action",
+  "step.webhook_weak": "This ID is short and easy to guess; anyone who knows it can run the automation. Generate a long random one (update the caller too).",
+  "step.webhook_regenerate": "Generate new ID",
+  "step.webhook_local_only": "Only from the home network (refuse calls via remote access)",
+  "step.webhook_allow_get": "Also allow GET (links, previews and pages can trigger it)"
 }

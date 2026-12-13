@@ -1150,6 +1150,8 @@ mod zones;
 mod hardening;
 /// Phone app: pairing, webhook, push, location privacy.
 mod mobile;
+/// Automation webhook triggers (#46).
+mod webhooks;
 
 #[tokio::test]
 async fn statistics_period_param() {

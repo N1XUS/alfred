@@ -47,6 +47,13 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Editor help / completion: static reference + the client's own (already filtered) states; hints built with `textContent`
 - Raw dashboard YAML: admin only; serde_yaml refuses alias bombs / deep nesting (regression test)
 
+## Webhook triggers (#46, docs/api.md)
+- `/api/webhook/<id>` unauthenticated (id = credential); POST / PUT fire; GET / HEAD → 405 unless a trigger opts in via `allowed_methods` (no firing from link previews / prefetch / `<img>`)
+- `local_only`: trigger ignores relay / Cloudflare callers (`via_relay`) and public addresses (local = loopback / RFC 1918 / link-local / ULA / trusted networks); same 200 answer
+- Default when absent: `false` (existing remote webhooks keep working); UI + assistant write `true` for new triggers
+- Rate limit: 60/min per id, 120/min per client address; tables capped (4096 keys, shared `mobile::Limiter`)
+- New ids 128-bit random (UI, assistant / MCP when `webhook_id` omitted); short ids still accepted, editor shows "generate new id" hint
+
 ## Phone app (docs/mobile-api.md)
 - Pairing: 128-bit single-use code, 10 min, bound to the target user; 5 open codes per user; admins pair only for users they manage (never the owner / other admins: the token acts as that user)
 - Short code (same session): 8 chars / 30 symbols (≈ 39 bits); phone sends only SHA-256(salt ‖ code); constant-time compare; generic 403; 10 lookups/min/IP, 5 failures/10 min/IP, 20 failures/10 min hub-wide → all open short codes invalidated + 15 min lock (429 + Retry-After; QR unaffected; lock is a DoS lever, accepted)
@@ -74,5 +81,5 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 
 ## Open items (GitHub, label `bug`)
 - P1: #44 scripts / scenes / automations vs sensitive grants + step-up · #45 template memory DoS
-- P2: #46 webhooks · #47 plugin JSON-RPC scope · #48 HomeKit default exposure · #49 SSRF in admin-configured fetchers (also tunnel self-test, geocoding URL) · #50 OAuth client eviction · #51 admin → owner via unsigned update upload (also tunnel `binary_path`) · #52 in-memory uploads · #53 members' critical pushes to every phone · #54 `CF-Connecting-IP` from any loopback peer
+- P2: #47 plugin JSON-RPC scope · #48 HomeKit default exposure · #49 SSRF in admin-configured fetchers (also tunnel self-test, geocoding URL) · #50 OAuth client eviction · #51 admin → owner via unsigned update upload (also tunnel `binary_path`) · #52 in-memory uploads · #53 members' critical pushes to every phone · #54 `CF-Connecting-IP` from any loopback peer
 - #6: move the legacy tables in `auth/perm.rs` into registrations

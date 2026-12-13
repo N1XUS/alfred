@@ -63,6 +63,19 @@ function stepType(kind: StepKind, v: Dict): string {
   return actionType(v);
 }
 
+/** Webhook ids shorter than this (≈ 128 bits) are guessable; the hub generates 22-char ids too. */
+const STRONG_WEBHOOK_ID = 22;
+
+/** A new webhook id: 16 random bytes, base64url (call from a handler, never in a render). */
+export function newWebhookId(): string {
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return btoa(String.fromCharCode(...b))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
 function stepDefaults(kind: StepKind, type: string, prev: Dict = {}): Dict {
   const d = baseDefaults(kind, type, prev);
   // Keep the trigger key style of the step being changed (HA 2024.10+ `trigger:` vs older `platform:`).
@@ -98,7 +111,8 @@ function baseDefaults(kind: StepKind, type: string, prev: Dict): Dict {
       case "webhook":
         return {
           platform: type,
-          webhook_id: `hook_${Date.now().toString(36)}`,
+          webhook_id: newWebhookId(),
+          local_only: true,
         };
       case "template":
         return { platform: type, value_template: "" };
@@ -574,6 +588,26 @@ function StepFields(props: { kind: StepKind; type: string; value: () => Dict; pa
               {/* i18n-ignore: path */}
               <code class="rounded bg-default px-1 py-0.5 font-mono">api/webhook/{str("webhook_id")()}</code>
             </p>
+            {str("webhook_id")().length < STRONG_WEBHOOK_ID && (
+              <div class="flex flex-wrap items-center gap-2 text-xs text-warning">
+                <span>{t("automations.step.webhook_weak")}</span>
+                <Button size="sm" variant="secondary" onPress={() => props.patch({ webhook_id: newWebhookId() })}>
+                  {t("automations.step.webhook_regenerate")}
+                </Button>
+              </div>
+            )}
+            <Switch
+              size="sm"
+              isSelected={() => v().local_only === true}
+              onChange={(on: boolean) => props.patch({ local_only: on })}
+              label={t("automations.step.webhook_local_only")}
+            />
+            <Switch
+              size="sm"
+              isSelected={() => Array.isArray(v().allowed_methods) && (v().allowed_methods as string[]).some((m) => String(m).toUpperCase() === "GET")}
+              onChange={(on: boolean) => props.patch({ allowed_methods: on ? ["POST", "PUT", "GET"] : undefined })}
+              label={t("automations.step.webhook_allow_get")}
+            />
           </div>
         );
       case "start":

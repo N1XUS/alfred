@@ -508,5 +508,9 @@
   "describe.action.set_variables_none": "वेरिएबल सेट करें",
   "describe.action.stop": "रोकें{reason_set, select, yes {: {reason}} other {}}",
   "describe.action.answer": "जवाब “{text}”",
-  "describe.action.generic": "ऐक्शन"
+  "describe.action.generic": "ऐक्शन",
+  "step.webhook_weak": "यह ID छोटी है और आसानी से अनुमान लगाई जा सकती है; जो भी इसे जानता है वह ऑटोमेशन चला सकता है। एक लंबी रैंडम ID बनाएँ (कॉल करने वाले को भी अपडेट करें)।",
+  "step.webhook_regenerate": "नई ID बनाएँ",
+  "step.webhook_local_only": "केवल घर के नेटवर्क से (रिमोट एक्सेस से आने वाली कॉल अस्वीकार करें)",
+  "step.webhook_allow_get": "GET की भी अनुमति दें (लिंक, प्रीव्यू और पेज इसे चला सकते हैं)"
 }

@@ -420,7 +420,10 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
 
 ### Webhooks / system
 
-- `POST /api/webhook/:webhook_id` (no auth) → fires `webhook` trigger, body available as `trigger.json`.
+- `POST|PUT /api/webhook/:webhook_id` (no auth) → fires `webhook` triggers, body as `trigger.json` / `trigger.data`, query as `trigger.query`, plus `trigger.method`, `trigger.local`. Always 200 (unknown ids too: not enumerable); 429 over 60 calls/min per id or 120/min per client address.
+  - `GET|HEAD`: 405 unless a webhook trigger for that id lists the method in `allowed_methods`.
+  - Trigger options (HA-compatible): `allowed_methods` (default `[POST, PUT]`; GET / HEAD opt-in), `local_only` (ignore calls via relay / Cloudflare or from public addresses; answer is still 200). Absent `local_only` = `false` so older webhooks keep working remotely; UI and assistant save new webhooks with `true`.
+  - Ids: UI and assistant generate 22-char random ids (128 bits); the assistant generates one when `webhook_id` is omitted and returns `webhook_ids`. Shorter ids work; the trigger editor suggests a new one.
 - `GET /api/system` → `{ "version","uptime_s","memory_rss_kb","cpu_count","arch","os","entities":n,"automations":n,"plugins":n,"db_size_bytes","config_dir" }` (`config_dir` admin only)
 - `POST /api/system/restart` (admin), `GET /api/system/logs?limit=200` → `[{ "time","level","target","message" }]` newest first.
 - `POST /api/import/homeassistant` (admin) `{ "automations"?: yaml, "scripts"?: yaml, "scenes"?: yaml, "blueprints"?: { "automation/<path>.yaml": yaml }, "config_dir"?: "/path/to/ha/config", "dry_run": bool }` → `{ "blueprints"|"automations"|"scripts"|"scenes": { "imported": [id], "skipped": [{id,alias,reason}], "errors": [{index,alias,error}] }, "warnings": [string] }`. Accepts HA automations.yaml (old `platform`/`service` and new `trigger`/`action` keys), scripts.yaml, scenes.yaml. Numeric HA ids → id from alias. Blueprint files imported first (existing paths skipped), then `use_blueprint` automations/scripts validated against them. `config_dir` reads automations.yaml, scripts.yaml, scenes.yaml and `blueprints/{automation,script}/**` from the hub's disk. `!secret`/`!include` → literal + warning. Existing ids skipped.

@@ -508,5 +508,9 @@
   "describe.action.set_variables_none": "設定變數",
   "describe.action.stop": "停止{reason_set, select, yes {：{reason}} other {}}",
   "describe.action.answer": "回答「{text}」",
-  "describe.action.generic": "動作"
+  "describe.action.generic": "動作",
+  "step.webhook_weak": "此 ID 較短，容易被猜到；知道它的人都能執行此自動化。請產生一個長的隨機 ID（同時更新呼叫端）。",
+  "step.webhook_regenerate": "產生新 ID",
+  "step.webhook_local_only": "僅限家用網路（拒絕透過遠端存取的呼叫）",
+  "step.webhook_allow_get": "也允許 GET（連結、預覽和網頁都可能觸發它）"
 }
