@@ -898,5 +898,13 @@
   "dashboards.invalid.grid_columns": "{path}：必须是 1 到 12 之间的整数，或 full",
   "dashboards.invalid.grid_rows": "{path}：必须是 1 到 {max} 之间的整数，或 auto",
   "dashboards.invalid.boolean": "{path}：必须是 true 或 false",
-  "dashboards.invalid.too_deep": "{path}：卡片嵌套过深（最多 {max} 层）"
+  "dashboards.invalid.too_deep": "{path}：卡片嵌套过深（最多 {max} 层）",
+  "repairs.tunnel.title": "Cloudflare Tunnel 未连接",
+  "repairs.tunnel.description": "自 {since, ago} 起，通过 Cloudflare 的远程访问无法使用。{status, select, not_installed {集线器上未安装 cloudflared。} error {cloudflared 反复停止。} other {集线器无法连接到 Cloudflare。}}{has_error, select, yes { 最近的错误：{error}} other {}}",
+  "repairs.fix.remote_settings": "远程访问设置",
+  "remote.cloudflare.error.token_required": "请先粘贴 Cloudflare 控制台中的隧道令牌。",
+  "remote.cloudflare.error.token_invalid": "这看起来不像 Cloudflare 隧道令牌。请从隧道的安装命令中复制。",
+  "remote.cloudflare.error.url_invalid": "请按 https://home.example.com 的格式输入公网地址。",
+  "remote.cloudflare.error.path_invalid": "请输入 cloudflared 的完整路径，例如 /usr/local/bin/cloudflared。",
+  "remote.cloudflare.error.no_public_url": "请先设置公网地址。"
 }

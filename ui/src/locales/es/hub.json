@@ -898,5 +898,13 @@
   "dashboards.invalid.grid_columns": "{path}: debe ser un número entero de 1 a 12, o full",
   "dashboards.invalid.grid_rows": "{path}: debe ser un número entero de 1 a {max}, o auto",
   "dashboards.invalid.boolean": "{path}: debe ser true o false",
-  "dashboards.invalid.too_deep": "{path}: las tarjetas están anidadas demasiado (como máximo {max} niveles)"
+  "dashboards.invalid.too_deep": "{path}: las tarjetas están anidadas demasiado (como máximo {max} niveles)",
+  "repairs.tunnel.title": "Cloudflare Tunnel no está conectado",
+  "repairs.tunnel.description": "El acceso remoto a través de Cloudflare no funciona desde {since, ago}. {status, select, not_installed {cloudflared no está instalado en el hub.} error {cloudflared se detiene una y otra vez.} other {El hub no puede conectar con Cloudflare.}}{has_error, select, yes { Último error: {error}} other {}}",
+  "repairs.fix.remote_settings": "Ajustes de acceso remoto",
+  "remote.cloudflare.error.token_required": "Primero pega el token del túnel desde el panel de Cloudflare.",
+  "remote.cloudflare.error.token_invalid": "Esto no parece un token de túnel de Cloudflare. Cópialo del comando de instalación del túnel.",
+  "remote.cloudflare.error.url_invalid": "Introduce la dirección pública como https://home.example.com.",
+  "remote.cloudflare.error.path_invalid": "Introduce la ruta completa de cloudflared, por ejemplo /usr/local/bin/cloudflared.",
+  "remote.cloudflare.error.no_public_url": "Primero indica la dirección pública."
 }

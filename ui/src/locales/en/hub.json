@@ -898,5 +898,13 @@
   "dashboards.invalid.grid_columns": "{path}: must be a whole number from 1 to 12, or full",
   "dashboards.invalid.grid_rows": "{path}: must be a whole number from 1 to {max}, or auto",
   "dashboards.invalid.boolean": "{path}: must be true or false",
-  "dashboards.invalid.too_deep": "{path}: cards are nested too deep (at most {max} levels)"
+  "dashboards.invalid.too_deep": "{path}: cards are nested too deep (at most {max} levels)",
+  "repairs.tunnel.title": "Cloudflare Tunnel is not connected",
+  "repairs.tunnel.description": "Remote access through Cloudflare has not worked since {since, ago}. {status, select, not_installed {cloudflared is not installed on the hub.} error {cloudflared keeps stopping.} other {The hub cannot reach Cloudflare.}}{has_error, select, yes { Last error: {error}} other {}}",
+  "repairs.fix.remote_settings": "Remote access settings",
+  "remote.cloudflare.error.token_required": "Paste the tunnel token from the Cloudflare dashboard first.",
+  "remote.cloudflare.error.token_invalid": "This does not look like a Cloudflare tunnel token. Copy it from the tunnel's install command.",
+  "remote.cloudflare.error.url_invalid": "Enter the public address as https://home.example.com.",
+  "remote.cloudflare.error.path_invalid": "Enter the full path to cloudflared, for example /usr/local/bin/cloudflared.",
+  "remote.cloudflare.error.no_public_url": "Set the public address first."
 }

@@ -898,5 +898,13 @@
   "dashboards.invalid.grid_columns": "{path}: deve essere un numero intero da 1 a 12, oppure full",
   "dashboards.invalid.grid_rows": "{path}: deve essere un numero intero da 1 a {max}, oppure auto",
   "dashboards.invalid.boolean": "{path}: deve essere true o false",
-  "dashboards.invalid.too_deep": "{path}: le schede sono annidate troppo in profondità (al massimo {max} livelli)"
+  "dashboards.invalid.too_deep": "{path}: le schede sono annidate troppo in profondità (al massimo {max} livelli)",
+  "repairs.tunnel.title": "Cloudflare Tunnel non è connesso",
+  "repairs.tunnel.description": "L'accesso remoto tramite Cloudflare non funziona da {since, ago}. {status, select, not_installed {cloudflared non è installato sull'hub.} error {cloudflared continua a fermarsi.} other {L'hub non riesce a raggiungere Cloudflare.}}{has_error, select, yes { Ultimo errore: {error}} other {}}",
+  "repairs.fix.remote_settings": "Impostazioni accesso remoto",
+  "remote.cloudflare.error.token_required": "Prima incolla il token del tunnel dalla dashboard di Cloudflare.",
+  "remote.cloudflare.error.token_invalid": "Non sembra un token di tunnel Cloudflare. Copialo dal comando di installazione del tunnel.",
+  "remote.cloudflare.error.url_invalid": "Inserisci l'indirizzo pubblico come https://home.example.com.",
+  "remote.cloudflare.error.path_invalid": "Inserisci il percorso completo di cloudflared, ad esempio /usr/local/bin/cloudflared.",
+  "remote.cloudflare.error.no_public_url": "Prima imposta l'indirizzo pubblico."
 }

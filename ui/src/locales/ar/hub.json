@@ -898,5 +898,13 @@
   "dashboards.invalid.grid_columns": "{path}: يجب أن يكون عددًا صحيحًا من 1 إلى 12، أو full",
   "dashboards.invalid.grid_rows": "{path}: يجب أن يكون عددًا صحيحًا من 1 إلى {max}، أو auto",
   "dashboards.invalid.boolean": "{path}: يجب أن يكون true أو false",
-  "dashboards.invalid.too_deep": "{path}: البطاقات متداخلة بعمق كبير (بحد أقصى {max} مستويات)"
+  "dashboards.invalid.too_deep": "{path}: البطاقات متداخلة بعمق كبير (بحد أقصى {max} مستويات)",
+  "repairs.tunnel.title": "Cloudflare Tunnel غير متصل",
+  "repairs.tunnel.description": "الوصول عن بُعد عبر Cloudflare لا يعمل منذ {since, ago}. {status, select, not_installed {cloudflared غير مثبّت على المحور.} error {يتوقف cloudflared مرارًا.} other {لا يستطيع المحور الوصول إلى Cloudflare.}}{has_error, select, yes { آخر خطأ: {error}} other {}}",
+  "repairs.fix.remote_settings": "إعدادات الوصول عن بُعد",
+  "remote.cloudflare.error.token_required": "الصق أولًا رمز النفق من لوحة تحكم Cloudflare.",
+  "remote.cloudflare.error.token_invalid": "لا يبدو هذا رمز نفق Cloudflare. انسخه من أمر تثبيت النفق.",
+  "remote.cloudflare.error.url_invalid": "أدخل العنوان العام بالشكل https://home.example.com.",
+  "remote.cloudflare.error.path_invalid": "أدخل المسار الكامل إلى cloudflared، مثل /usr/local/bin/cloudflared.",
+  "remote.cloudflare.error.no_public_url": "عيّن العنوان العام أولًا."
 }

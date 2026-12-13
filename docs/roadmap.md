@@ -93,6 +93,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 - ☑ Media: Chromecast (cast v2), Sonos (UPnP/SOAP + GENA), DLNA renderer/server, Kodi, Jellyfin/Plex, Spotify (Web API; search_media, play_on a named speaker/room, queue, like/save; mood guidance for the assistant); media sources + browse API (docs/media.md). Apple TV: discovery only (control needs Companion pairing + MRP)
 - ✅ Cameras: ONVIF, RTSP, snapshots, go2rtc/WebRTC live view, Frigate events (docs/cameras.md)
 - ✅ Bluetooth LE: BTHome, Xiaomi (+ATC/pvvx), Govee, SwitchBot, iBeacon, Inkbird, ThermoBeacon passive sensors; Linux adapter (kernel mgmt API) + ESPHome BT proxies; diagnostic panel under Advanced (docs/bluetooth.md). GATT control (SwitchBot Bot/Curtain) not done
+- ✅ Cloudflare Tunnel remote access (2026-12-13, docs/cloudflare-tunnel.md): hub supervises a user-installed `cloudflared` (token via env, write-only, scrubbed logs, `/ready` status, backoff), `binary_sensor.remote_tunnel` + repair after 5 min down, `CF-Connecting-IP` trusted from loopback only, tunnel = remote; Settings › Remote panel + outside self-test; free-tier Cloudflare settings documented
 - ◐ TV extras: ☑ webOS `notify.<tv>`, app/channel browser, media URLs via browser, TTS via the TV's DLNA renderer; ☐ Samsung SmartThings, Samsung notify
 
 ## Stage 2.5 — AI-first pivot (supersedes Newbie/Expert)

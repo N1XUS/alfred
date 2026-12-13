@@ -898,5 +898,13 @@
   "dashboards.invalid.grid_columns": "{path}: 1〜12 の整数または full である必要があります",
   "dashboards.invalid.grid_rows": "{path}: 1〜{max} の整数または auto である必要があります",
   "dashboards.invalid.boolean": "{path}: true または false である必要があります",
-  "dashboards.invalid.too_deep": "{path}: カードの入れ子が深すぎます（最大 {max} 階層）"
+  "dashboards.invalid.too_deep": "{path}: カードの入れ子が深すぎます（最大 {max} 階層）",
+  "repairs.tunnel.title": "Cloudflare Tunnel が接続されていません",
+  "repairs.tunnel.description": "{since, ago}から Cloudflare 経由のリモートアクセスが使えません。{status, select, not_installed {ハブに cloudflared がインストールされていません。} error {cloudflared が停止を繰り返しています。} other {ハブが Cloudflare に接続できません。}}{has_error, select, yes { 最後のエラー: {error}} other {}}",
+  "repairs.fix.remote_settings": "リモートアクセス設定",
+  "remote.cloudflare.error.token_required": "まず Cloudflare ダッシュボードのトンネルトークンを貼り付けてください。",
+  "remote.cloudflare.error.token_invalid": "Cloudflare のトンネルトークンではないようです。トンネルのインストールコマンドからコピーしてください。",
+  "remote.cloudflare.error.url_invalid": "公開アドレスを https://home.example.com の形式で入力してください。",
+  "remote.cloudflare.error.path_invalid": "cloudflared のフルパスを入力してください（例: /usr/local/bin/cloudflared）。",
+  "remote.cloudflare.error.no_public_url": "先に公開アドレスを設定してください。"
 }

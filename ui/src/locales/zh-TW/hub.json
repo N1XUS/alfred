@@ -898,5 +898,13 @@
   "dashboards.invalid.grid_columns": "{path}：必須是 1 到 12 之間的整數，或 full",
   "dashboards.invalid.grid_rows": "{path}：必須是 1 到 {max} 之間的整數，或 auto",
   "dashboards.invalid.boolean": "{path}：必須是 true 或 false",
-  "dashboards.invalid.too_deep": "{path}：卡片巢狀過深（最多 {max} 層）"
+  "dashboards.invalid.too_deep": "{path}：卡片巢狀過深（最多 {max} 層）",
+  "repairs.tunnel.title": "Cloudflare Tunnel 未連線",
+  "repairs.tunnel.description": "自 {since, ago} 起，透過 Cloudflare 的遠端存取無法使用。{status, select, not_installed {集線器上未安裝 cloudflared。} error {cloudflared 一再停止。} other {集線器無法連線到 Cloudflare。}}{has_error, select, yes { 最近的錯誤：{error}} other {}}",
+  "repairs.fix.remote_settings": "遠端存取設定",
+  "remote.cloudflare.error.token_required": "請先貼上 Cloudflare 主控台中的通道權杖。",
+  "remote.cloudflare.error.token_invalid": "這看起來不像 Cloudflare 通道權杖。請從通道的安裝指令中複製。",
+  "remote.cloudflare.error.url_invalid": "請以 https://home.example.com 的格式輸入公開網址。",
+  "remote.cloudflare.error.path_invalid": "請輸入 cloudflared 的完整路徑，例如 /usr/local/bin/cloudflared。",
+  "remote.cloudflare.error.no_public_url": "請先設定公開網址。"
 }

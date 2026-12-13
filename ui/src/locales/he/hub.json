@@ -898,5 +898,13 @@
   "dashboards.invalid.grid_columns": "{path}: חייב להיות מספר שלם בין 1 ל-12, או full",
   "dashboards.invalid.grid_rows": "{path}: חייב להיות מספר שלם בין 1 ל-{max}, או auto",
   "dashboards.invalid.boolean": "{path}: חייב להיות true או false",
-  "dashboards.invalid.too_deep": "{path}: הכרטיסים מקוננים עמוק מדי (לכל היותר {max} רמות)"
+  "dashboards.invalid.too_deep": "{path}: הכרטיסים מקוננים עמוק מדי (לכל היותר {max} רמות)",
+  "repairs.tunnel.title": "Cloudflare Tunnel לא מחובר",
+  "repairs.tunnel.description": "גישה מרחוק דרך Cloudflare לא עובדת מאז {since, ago}. {status, select, not_installed {cloudflared לא מותקן ברכזת.} error {cloudflared נעצר שוב ושוב.} other {הרכזת לא מצליחה להתחבר ל-Cloudflare.}}{has_error, select, yes { שגיאה אחרונה: {error}} other {}}",
+  "repairs.fix.remote_settings": "הגדרות גישה מרחוק",
+  "remote.cloudflare.error.token_required": "קודם הדביקו את אסימון המנהרה מלוח הבקרה של Cloudflare.",
+  "remote.cloudflare.error.token_invalid": "זה לא נראה כמו אסימון מנהרה של Cloudflare. העתיקו אותו מפקודת ההתקנה של המנהרה.",
+  "remote.cloudflare.error.url_invalid": "הזינו את הכתובת הציבורית בצורה https://home.example.com.",
+  "remote.cloudflare.error.path_invalid": "הזינו את הנתיב המלא ל-cloudflared, למשל /usr/local/bin/cloudflared.",
+  "remote.cloudflare.error.no_public_url": "קודם הגדירו את הכתובת הציבורית."
 }

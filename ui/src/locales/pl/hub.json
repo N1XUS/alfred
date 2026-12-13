@@ -898,5 +898,13 @@
   "dashboards.invalid.grid_columns": "{path}: musi być liczbą całkowitą od 1 do 12 lub full",
   "dashboards.invalid.grid_rows": "{path}: musi być liczbą całkowitą od 1 do {max} lub auto",
   "dashboards.invalid.boolean": "{path}: musi być true lub false",
-  "dashboards.invalid.too_deep": "{path}: karty są zagnieżdżone zbyt głęboko (najwyżej {max} poziomów)"
+  "dashboards.invalid.too_deep": "{path}: karty są zagnieżdżone zbyt głęboko (najwyżej {max} poziomów)",
+  "repairs.tunnel.title": "Cloudflare Tunnel nie jest połączony",
+  "repairs.tunnel.description": "Zdalny dostęp przez Cloudflare nie działa od {since, ago}. {status, select, not_installed {cloudflared nie jest zainstalowany na hubie.} error {cloudflared ciągle się zatrzymuje.} other {Hub nie może połączyć się z Cloudflare.}}{has_error, select, yes { Ostatni błąd: {error}} other {}}",
+  "repairs.fix.remote_settings": "Ustawienia dostępu zdalnego",
+  "remote.cloudflare.error.token_required": "Najpierw wklej token tunelu z panelu Cloudflare.",
+  "remote.cloudflare.error.token_invalid": "To nie wygląda na token tunelu Cloudflare. Skopiuj go z polecenia instalacji tunelu.",
+  "remote.cloudflare.error.url_invalid": "Wpisz adres publiczny w postaci https://home.example.com.",
+  "remote.cloudflare.error.path_invalid": "Wpisz pełną ścieżkę do cloudflared, na przykład /usr/local/bin/cloudflared.",
+  "remote.cloudflare.error.no_public_url": "Najpierw ustaw adres publiczny."
 }

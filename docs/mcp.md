@@ -174,7 +174,7 @@ Generated from the registry (`alfred mcp --list-tools`); a test keeps this list 
 | `configure_backups` | admin | Change scheduled backups (every daily\|weekly, at HH:MM, weekday, keep, copy_to folder, webdav {url, username}). Passwords are set by the user in Settings, not by agents. |
 | `list_notifications` | read | Messages in the Alfred inbox (persistent notifications), newest first, with the unread count; unread_only filters. |
 | `dismiss_notification` | control | Remove an inbox message by notification_id, or all with all: true. |
-| `system_health` | admin | Version, uptime, memory, database and disk space, failed integrations, unavailable entities and the number of open repairs. |
+| `system_health` | admin | Version, uptime, memory, database and disk space, failed integrations, unavailable entities, the number of open repairs and remote access status (relay + Cloudflare Tunnel: enabled, status, connections; never the tunnel token). |
 | `list_repairs` | admin | Things that need attention (failed/needs-login integrations, offline devices, low batteries, backups, storage, clock, failing automations), each with a description and fix. |
 | `retry_integration` | admin | Try to set up a failed integration entry again now (also retried automatically with back-off). |
 | `get_diagnostics` | admin | Redacted diagnostics bundle (same as Download diagnostics): kind hub (system, health, repairs, integrations, counts, warnings/errors) \| config_entry {id} \| device {id}. |

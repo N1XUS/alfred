@@ -898,5 +898,13 @@
   "dashboards.invalid.grid_columns": "{path}: 1 से 12 तक की पूर्ण संख्या या full होना चाहिए",
   "dashboards.invalid.grid_rows": "{path}: 1 से {max} तक की पूर्ण संख्या या auto होना चाहिए",
   "dashboards.invalid.boolean": "{path}: true या false होना चाहिए",
-  "dashboards.invalid.too_deep": "{path}: कार्ड बहुत गहराई तक नेस्ट हैं (अधिकतम {max} स्तर)"
+  "dashboards.invalid.too_deep": "{path}: कार्ड बहुत गहराई तक नेस्ट हैं (अधिकतम {max} स्तर)",
+  "repairs.tunnel.title": "Cloudflare Tunnel कनेक्ट नहीं है",
+  "repairs.tunnel.description": "Cloudflare के ज़रिए रिमोट एक्सेस {since, ago} से काम नहीं कर रहा है। {status, select, not_installed {हब पर cloudflared इंस्टॉल नहीं है।} error {cloudflared बार-बार बंद हो रहा है।} other {हब Cloudflare तक नहीं पहुँच पा रहा है।}}{has_error, select, yes { आख़िरी त्रुटि: {error}} other {}}",
+  "repairs.fix.remote_settings": "रिमोट एक्सेस सेटिंग्स",
+  "remote.cloudflare.error.token_required": "पहले Cloudflare डैशबोर्ड से टनल टोकन पेस्ट करें।",
+  "remote.cloudflare.error.token_invalid": "यह Cloudflare टनल टोकन जैसा नहीं दिखता। इसे टनल के इंस्टॉल कमांड से कॉपी करें।",
+  "remote.cloudflare.error.url_invalid": "सार्वजनिक पता https://home.example.com के रूप में दर्ज करें।",
+  "remote.cloudflare.error.path_invalid": "cloudflared का पूरा पाथ दर्ज करें, जैसे /usr/local/bin/cloudflared।",
+  "remote.cloudflare.error.no_public_url": "पहले सार्वजनिक पता सेट करें।"
 }

@@ -898,5 +898,13 @@
   "dashboards.invalid.grid_columns": "{path}: trebuie să fie un număr întreg de la 1 la 12 sau full",
   "dashboards.invalid.grid_rows": "{path}: trebuie să fie un număr întreg de la 1 la {max} sau auto",
   "dashboards.invalid.boolean": "{path}: trebuie să fie true sau false",
-  "dashboards.invalid.too_deep": "{path}: cardurile sunt imbricate prea adânc (cel mult {max} niveluri)"
+  "dashboards.invalid.too_deep": "{path}: cardurile sunt imbricate prea adânc (cel mult {max} niveluri)",
+  "repairs.tunnel.title": "Cloudflare Tunnel nu este conectat",
+  "repairs.tunnel.description": "Accesul de la distanță prin Cloudflare nu funcționează din {since, ago}. {status, select, not_installed {cloudflared nu este instalat pe hub.} error {cloudflared se oprește în mod repetat.} other {Hubul nu poate ajunge la Cloudflare.}}{has_error, select, yes { Ultima eroare: {error}} other {}}",
+  "repairs.fix.remote_settings": "Setări acces de la distanță",
+  "remote.cloudflare.error.token_required": "Mai întâi lipește tokenul tunelului din panoul Cloudflare.",
+  "remote.cloudflare.error.token_invalid": "Acesta nu pare un token de tunel Cloudflare. Copiază-l din comanda de instalare a tunelului.",
+  "remote.cloudflare.error.url_invalid": "Introdu adresa publică sub forma https://home.example.com.",
+  "remote.cloudflare.error.path_invalid": "Introdu calea completă către cloudflared, de exemplu /usr/local/bin/cloudflared.",
+  "remote.cloudflare.error.no_public_url": "Setează mai întâi adresa publică."
 }

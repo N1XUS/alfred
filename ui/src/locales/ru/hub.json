@@ -898,5 +898,13 @@
   "dashboards.invalid.grid_columns": "{path}: должно быть целым числом от 1 до 12 или full",
   "dashboards.invalid.grid_rows": "{path}: должно быть целым числом от 1 до {max} или auto",
   "dashboards.invalid.boolean": "{path}: должно быть true или false",
-  "dashboards.invalid.too_deep": "{path}: карточки вложены слишком глубоко (не более {max} уровней)"
+  "dashboards.invalid.too_deep": "{path}: карточки вложены слишком глубоко (не более {max} уровней)",
+  "repairs.tunnel.title": "Cloudflare Tunnel не подключён",
+  "repairs.tunnel.description": "Удалённый доступ через Cloudflare не работает с {since, ago}. {status, select, not_installed {cloudflared не установлен на хабе.} error {cloudflared постоянно останавливается.} other {Хаб не может связаться с Cloudflare.}}{has_error, select, yes { Последняя ошибка: {error}} other {}}",
+  "repairs.fix.remote_settings": "Настройки удалённого доступа",
+  "remote.cloudflare.error.token_required": "Сначала вставьте токен туннеля из панели Cloudflare.",
+  "remote.cloudflare.error.token_invalid": "Это не похоже на токен туннеля Cloudflare. Скопируйте его из команды установки туннеля.",
+  "remote.cloudflare.error.url_invalid": "Введите публичный адрес в виде https://home.example.com.",
+  "remote.cloudflare.error.path_invalid": "Введите полный путь к cloudflared, например /usr/local/bin/cloudflared.",
+  "remote.cloudflare.error.no_public_url": "Сначала укажите публичный адрес."
 }

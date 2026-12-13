@@ -898,5 +898,13 @@
   "dashboards.invalid.grid_columns": "{path}: має бути цілим числом від 1 до 12 або full",
   "dashboards.invalid.grid_rows": "{path}: має бути цілим числом від 1 до {max} або auto",
   "dashboards.invalid.boolean": "{path}: має бути true або false",
-  "dashboards.invalid.too_deep": "{path}: картки вкладено надто глибоко (не більше {max} рівнів)"
+  "dashboards.invalid.too_deep": "{path}: картки вкладено надто глибоко (не більше {max} рівнів)",
+  "repairs.tunnel.title": "Cloudflare Tunnel не підключено",
+  "repairs.tunnel.description": "Віддалений доступ через Cloudflare не працює з {since, ago}. {status, select, not_installed {cloudflared не встановлено на хабі.} error {cloudflared постійно зупиняється.} other {Хаб не може з'єднатися з Cloudflare.}}{has_error, select, yes { Остання помилка: {error}} other {}}",
+  "repairs.fix.remote_settings": "Налаштування віддаленого доступу",
+  "remote.cloudflare.error.token_required": "Спершу вставте токен тунелю з панелі Cloudflare.",
+  "remote.cloudflare.error.token_invalid": "Це не схоже на токен тунелю Cloudflare. Скопіюйте його з команди встановлення тунелю.",
+  "remote.cloudflare.error.url_invalid": "Введіть публічну адресу у вигляді https://home.example.com.",
+  "remote.cloudflare.error.path_invalid": "Введіть повний шлях до cloudflared, наприклад /usr/local/bin/cloudflared.",
+  "remote.cloudflare.error.no_public_url": "Спершу вкажіть публічну адресу."
 }
