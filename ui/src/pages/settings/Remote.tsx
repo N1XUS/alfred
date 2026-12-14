@@ -1,5 +1,6 @@
 // i18n: strict
-// Settings › Remote access: relay, Cloudflare Tunnel, registration and the phone pairing QR.
+// Settings › Remote access: relay, Cloudflare Tunnel, registration and the browser sign-in link (a QR that opens the
+// web UI signed in, `POST /api/remote/pair`). Pairing the Alfred app is Settings › Phones (`POST /api/mobile/pair`).
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
@@ -8,16 +9,16 @@ import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { DescriptionList } from "@rivetjs/ui/description-list";
 import { Modal } from "@rivetjs/ui/modal";
-import { QRCode } from "@rivetjs/ui/qr-code";
 import { Status } from "@rivetjs/ui/status";
 import { Switch } from "@rivetjs/ui/switch";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
-import { Save, Smartphone } from "lucide";
+import { ArrowRight, Globe, Save } from "lucide";
 import { api, errorMessage } from "../../api/client.ts";
 import { attempt, isAdmin } from "../../api/store.ts";
 import type { RemoteStatus } from "../../api/types.ts";
 import { LoadError, Loading, Panel, FIELD, SETTINGS_GRID } from "../../components/common.tsx";
+import { PairingQr } from "../../components/PairingQr.tsx";
 import { navigate } from "../../router.ts";
 import { poll } from "../../components/live.tsx";
 import { AdminOnly } from "./AdminOnly.tsx";
@@ -112,7 +113,7 @@ export function RemoteSection() {
           pairName().trim() || t("admin.remote.pair.fallback_name"),
           lan ? location.origin + location.pathname : undefined,
         ),
-      t("admin.remote.pair.failed"),
+      t("admin.remote.browser.failed"),
     );
     pairing.set(false);
     if (!r) return;
@@ -243,7 +244,7 @@ export function RemoteSection() {
               <CloudflareTunnel />
               <Panel>
                 <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
-                  <h2 class="font-semibold">{t("admin.remote.pair.title")}</h2>
+                  <h2 class="font-semibold">{t("admin.remote.browser.title")}</h2>
                   <Chip
                     size="sm"
                     variant="soft"
@@ -256,9 +257,15 @@ export function RemoteSection() {
                       : t("admin.remote.pair.via_lan")}
                   </Chip>
                 </div>
-                <p class="mb-4 text-sm text-muted">
-                  {t("admin.remote.pair.intro")}
+                <p class="mb-2 text-sm text-muted">
+                  {t("admin.remote.browser.intro")}
                 </p>
+                <div class="mb-4">
+                  <Button variant="ghost" size="sm" onPress={() => navigate("/settings/phones")}>
+                    {t("admin.remote.browser.app_link")}
+                    <Icon icon={ArrowRight} size={14} class="rtl:-scale-x-100" />
+                  </Button>
+                </div>
                 <form
                   class="flex flex-col gap-2 sm:flex-row sm:items-end"
                   onSubmit={(e) => {
@@ -275,8 +282,8 @@ export function RemoteSection() {
                     />
                   </div>
                   <Button type="submit" variant="primary" isPending={pairing()}>
-                    <Icon icon={Smartphone} size={16} />
-                    {t("admin.remote.pair.submit")}
+                    <Icon icon={Globe} size={16} />
+                    {t("admin.remote.browser.submit")}
                   </Button>
                 </form>
                 {!relayConnected() && (
@@ -291,17 +298,10 @@ export function RemoteSection() {
       }
       <Modal.Content isOpen={pairOpen} size="sm" placement="center">
         <Modal.Header>
-          <Modal.Heading>{t("admin.remote.pair.scan_title")}</Modal.Heading>
+          <Modal.Heading>{t("admin.remote.browser.scan_title")}</Modal.Heading>
         </Modal.Header>
         <Modal.Body>
-          <div class="flex flex-col items-center gap-3">
-            <div class="rounded-2xl bg-white p-3">
-              <QRCode
-                value={() => pairUrl()}
-                size={220}
-                aria-label={t("admin.remote.pair.qr_label")}
-              />
-            </div>
+          <PairingQr value={pairUrl()} size={220} label={t("admin.remote.pair.qr_label")}>
             {pairLan() && (
               <Chip size="sm" variant="soft" color="warning">
                 {t("admin.remote.pair.lan_only")}
@@ -311,9 +311,9 @@ export function RemoteSection() {
               {pairUrl().split("#")[0]}
             </p>
             <p class="text-center text-xs text-muted">
-              {t("admin.remote.pair.token_note")}
+              {t("admin.remote.browser.token_note")}
             </p>
-          </div>
+          </PairingQr>
         </Modal.Body>
         <Modal.Footer>
           <Button variant="ghost" onPress={() => navigate("/settings/tokens")}>
