@@ -1070,5 +1070,6 @@
   "template.limit.busy": "Забагато шаблонів обробляється одночасно. Спробуйте ще раз.",
   "template.limit.timeout": "Обробка шаблону тривала надто довго.",
   "template.limit.nesting": "Значення в шаблоні вкладене надто глибоко (понад {n} рівнів).",
-  "remote.cloudflare.error.binary_path_owner": "Лише власник може змінити шлях до програми cloudflared."
+  "remote.cloudflare.error.binary_path_owner": "Лише власник може змінити шлях до програми cloudflared.",
+  "voice.sensitive_use_app": "Це чутлива дія, яку я не можу виконати голосом чи в чаті. Зробіть це в застосунку."
 }

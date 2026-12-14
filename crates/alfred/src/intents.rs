@@ -20,6 +20,9 @@ pub struct IntentResult {
     pub entities: Vec<String>,
     /// Entities whose state or attributes changed.
     pub changed: Vec<String>,
+    /// `reply` is this hub message (translated by the UI; the spoken text is its English).
+    #[serde(skip)]
+    pub msg: Option<crate::i18n::Msg>,
 }
 
 /// Domains a plain "turn on/off" applies to.
@@ -232,7 +235,7 @@ fn join_names(names: &[String]) -> String {
 }
 
 fn result(intent: &str, reply: String, entities: Vec<String>, changed: Vec<String>) -> Option<IntentResult> {
-    Some(IntentResult { reply, intent: intent.into(), entities, changed })
+    Some(IntentResult { reply, intent: intent.into(), entities, changed, msg: None })
 }
 
 fn clarify(hub: &Arc<Hub>, ids: Vec<String>) -> Option<IntentResult> {
@@ -273,18 +276,52 @@ fn snapshot(hub: &Arc<Hub>, ids: &[String]) -> Vec<Option<(String, Map<String, V
 /// Permission check for intent service calls: `(domain, service, entity ids)`
 /// → `Err(reason)` to refuse. Voice pipelines run [`handle`] inside
 /// [`GATE`]`.scope(…)` so spoken commands get the same gating as the AI tools.
-pub type Gate = Arc<dyn Fn(&str, &str, &[String]) -> Result<(), String> + Send + Sync>;
+pub type Gate = Arc<dyn Fn(&str, &str, &[String]) -> Result<(), Refusal> + Send + Sync>;
+
+/// Why the gate refused: English reason, and a hub message to say instead when there is one.
+#[derive(Debug, Clone)]
+pub struct Refusal {
+    pub text: String,
+    pub msg: Option<crate::i18n::Msg>,
+}
+
+impl Refusal {
+    pub fn msg(m: crate::i18n::Msg) -> Self {
+        Refusal { text: m.en(), msg: Some(m) }
+    }
+}
+
+impl From<String> for Refusal {
+    fn from(text: String) -> Self {
+        Refusal { text, msg: None }
+    }
+}
+
+impl From<&str> for Refusal {
+    fn from(text: &str) -> Self {
+        Refusal { text: text.to_owned(), msg: None }
+    }
+}
 
 tokio::task_local! {
     pub static GATE: Gate;
+    /// Who is speaking / typing (#44): intent service calls, and the scripts and scenes they
+    /// start, run as this caller ([`Hub::call_service_by`]). Unset: the hub (tests, tools).
+    pub static ACTOR: Option<Arc<crate::auth::Actor>>;
 }
 
-async fn call(hub: &Arc<Hub>, domain: &str, service: &str, ids: &[String], data: Value, ctx: &Context) -> Result<Vec<String>, String> {
+/// Run `fut` (intent handling) with `gate` and as `actor` (see [`GATE`], [`ACTOR`]).
+pub async fn scoped<F: std::future::Future>(gate: Gate, actor: Option<Arc<crate::auth::Actor>>, fut: F) -> F::Output {
+    GATE.scope(gate, ACTOR.scope(actor, fut)).await
+}
+
+async fn call(hub: &Arc<Hub>, domain: &str, service: &str, ids: &[String], data: Value, ctx: &Context) -> Result<Vec<String>, Refusal> {
     if let Ok(Err(e)) = GATE.try_with(|g| g(domain, service, ids)) {
         return Err(e);
     }
+    let actor = ACTOR.try_with(|a| a.clone()).ok().flatten();
     let before = snapshot(hub, ids);
-    hub.call_service(domain, service, Target::entities(ids.iter().cloned()), data.as_object().cloned().unwrap_or_default(), ctx.clone()).await.map_err(|e| format!("{e:#}"))?;
+    hub.call_service_by(actor.as_ref(), domain, service, Target::entities(ids.iter().cloned()), data.as_object().cloned().unwrap_or_default(), ctx.clone()).await.map_err(|e| Refusal::from(format!("{e:#}")))?;
     let after = snapshot(hub, ids);
     Ok(ids.iter().zip(before.iter().zip(after.iter())).filter(|(_, (b, a))| b != a).map(|(id, _)| id.clone()).collect())
 }
@@ -295,7 +332,8 @@ async fn act(hub: &Arc<Hub>, intent: &str, domain: &str, service: &str, ids: Vec
     let what = if ids.len() == 1 { friendly(hub, &ids[0]) } else { label };
     match call(hub, domain, service, &ids, data, ctx).await {
         Ok(changed) => result(intent, done(&what), ids, changed),
-        Err(e) => result(intent, format!("Sorry, I couldn't do that: {e}"), ids, vec![]),
+        Err(Refusal { msg: Some(m), .. }) => Some(IntentResult { reply: m.en(), intent: intent.into(), entities: ids, changed: vec![], msg: Some(m) }),
+        Err(e) => result(intent, format!("Sorry, I couldn't do that: {}", e.text), ids, vec![]),
     }
 }
 

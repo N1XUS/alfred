@@ -1070,5 +1070,6 @@
   "template.limit.busy": "同時轉譯的範本過多，請重試。",
   "template.limit.timeout": "範本轉譯耗時過長。",
   "template.limit.nesting": "範本中的某個值巢狀過深（超過 {n} 層）。",
-  "remote.cloudflare.error.binary_path_owner": "只有擁有者可以變更 cloudflared 程式路徑。"
+  "remote.cloudflare.error.binary_path_owner": "只有擁有者可以變更 cloudflared 程式路徑。",
+  "voice.sensitive_use_app": "這是敏感操作，無法透過語音或聊天完成。請在應用程式中操作。"
 }

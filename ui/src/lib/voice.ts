@@ -357,7 +357,10 @@ export async function startVoiceRun(opts: VoiceRunOptions = {}): Promise<VoiceRu
         break;
       case "intent-end": {
         const out = d.intent_output ?? {};
-        result.reply = out.response?.speech?.plain?.speech ?? "";
+        const reply: string = out.response?.speech?.plain?.speech ?? "";
+        // A hub message (e.g. "do that in the app"): shown in the reader's language.
+        const msg: { reply: string; i18n?: HubI18n } = { reply, i18n: d.i18n as HubI18n | undefined };
+        result.reply = msg.i18n ? hubText(msg, "reply") : reply;
         if (out.conversation_id) result.conversationId = out.conversation_id;
         result.processedLocally = out.processed_locally === true;
         break;

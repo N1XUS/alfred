@@ -1070,5 +1070,6 @@
   "template.limit.busy": "Zbyt wiele szablonów jest renderowanych jednocześnie. Spróbuj ponownie.",
   "template.limit.timeout": "Renderowanie szablonu trwało zbyt długo.",
   "template.limit.nesting": "Wartość w szablonie jest zagnieżdżona zbyt głęboko (ponad {n} poziomów).",
-  "remote.cloudflare.error.binary_path_owner": "Tylko właściciel może zmienić ścieżkę programu cloudflared."
+  "remote.cloudflare.error.binary_path_owner": "Tylko właściciel może zmienić ścieżkę programu cloudflared.",
+  "voice.sensitive_use_app": "To wrażliwa czynność, której nie mogę wykonać głosowo ani na czacie. Zrób to w aplikacji."
 }

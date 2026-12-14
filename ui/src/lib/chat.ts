@@ -8,7 +8,7 @@ import { api, errorMessage, rawRequest } from "../api/client.ts";
 import type { ConversationSummary, ToolCall } from "../api/types.ts";
 import type { UiHint } from "../api/mcp.ts";
 import type { AttachmentInfo } from "./attachments.ts";
-import { t } from "./i18n.ts";
+import { hubText, t } from "./i18n.ts";
 
 export interface ChatMsg {
   id: string;
@@ -185,7 +185,8 @@ export async function ask(raw: string, files?: OutgoingFiles): Promise<void> {
       else if (event === "done") {
         patchLast((m) => ({
           ...m,
-          text: m.text || p.reply || "",
+          // A hub message (e.g. "do that in the app"): shown in the reader's language.
+          text: p.i18n ? hubText(p, "reply") : m.text || p.reply || "",
           local: p.local === true || undefined,
           hints: Array.isArray(p.hints) ? p.hints : m.hints,
         }));

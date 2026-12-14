@@ -1399,7 +1399,16 @@ async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Ve
                 let mut v = vars;
                 v["id"] = tid.clone();
                 v["idx"] = json!(idx.to_string());
-                engine.trigger(&id, v, ctx.child(), false);
+                match &ev.actor {
+                    // An event fired by a caller's action (a phone's notification answer):
+                    // the run acts as them, step-up from away checked up front (#44).
+                    Some(a) => {
+                        if let Err(e) = engine.trigger_by(&id, v, ctx.child(), false, Some(a.clone())) {
+                            tracing::warn!("automation {id}: not run as {}: {e:#}", a.who.name);
+                        }
+                    }
+                    None => engine.trigger(&id, v, ctx.child(), false),
+                }
             };
             match t {
                 Trigger::State { entity_ids, from, to, attribute, r#for } if ev.event_type == EVENT_STATE_CHANGED => {

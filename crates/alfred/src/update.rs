@@ -11,7 +11,8 @@
 //! public key and the feed URL are baked into release builds (`ALFRED_RELEASE_PUBKEY`,
 //! `ALFRED_RELEASE_FEED`) and can be overridden in `alfred.toml` `[update]`. The hub checks the feed
 //! once a day and on request, only accepts a correctly signed manifest with a higher version (no
-//! downgrades), downloads its own architecture's archive, checks size and sha256, extracts the binary and
+//! downgrades), streams its own architecture's archive to a temp file (64 MiB cap, sha256 on the way;
+//! never whole in memory), checks size and sha256 against the manifest, extracts the binary and
 //! stages it like an upload; the helper then installs it and rolls back a build that does not start.
 
 use crate::i18n::Msg;
@@ -22,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::Digest as _;
 use std::collections::BTreeMap;
-use std::io::{Read as _, Write as _};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -355,29 +356,76 @@ pub async fn install(config_dir: &Path) -> Result<String> {
 }
 
 async fn install_from(st: &Settings, config_dir: &Path, need_helper: bool) -> Result<String> {
+    install_with(st, config_dir, need_helper, MAX_ARCHIVE).await
+}
+
+/// [`install_from`] with the archive size cap as a parameter (tests use a small one).
+async fn install_with(st: &Settings, config_dir: &Path, need_helper: bool, max: usize) -> Result<String> {
     let (m, a) = latest(st).await?;
     if !newer(&m.version, VERSION) {
         return Err(crate::i18n::error(Msg::new("update.error.up_to_date").p("version", VERSION).p("latest", m.version.clone())));
     }
     let a = a.ok_or_else(|| crate::i18n::error(Msg::new("update.error.no_build").p("version", m.version.clone()).p("arch", arch().unwrap_or(std::env::consts::ARCH))))?;
     ensure!(!a.file.contains('/') && !a.file.contains(".."), "bad asset name in the manifest");
-    let data = fetch(&client()?, &feed_url(st.feed.as_deref().unwrap_or_default(), &a.file)?, MAX_ARCHIVE).await?;
-    if data.len() as u64 != a.size {
-        return Err(crate::i18n::error(Msg::new("update.error.size_mismatch").p("got", data.len()).p("size", a.size)));
+    // Never more than the signed size: a feed that sends extra bytes is cut off early.
+    let max = max.min(usize::try_from(a.size).unwrap_or(usize::MAX).saturating_add(1));
+    let tmp = TempFile(dir(config_dir).join(format!("download-{}.part", ulid::Ulid::new())));
+    let (len, sha) = fetch_to_file(&client()?, &feed_url(st.feed.as_deref().unwrap_or_default(), &a.file)?, &tmp.0, max).await?;
+    if len != a.size {
+        return Err(crate::i18n::error(Msg::new("update.error.size_mismatch").p("got", len).p("size", a.size)));
     }
-    let got = hex::encode(sha2::Sha256::digest(&data));
-    if !got.eq_ignore_ascii_case(&a.sha256) {
+    if !sha.eq_ignore_ascii_case(&a.sha256) {
         return Err(crate::i18n::error(Msg::new("update.error.checksum")));
     }
     let dir = config_dir.to_owned();
     let version = m.version.clone();
     tokio::task::spawn_blocking(move || -> Result<()> {
-        let bin = extract_binary(&data)?;
-        stage_in(&dir, &bin, need_helper)
+        // The archive was checked against the signed manifest (size + sha256): unpack from disk.
+        let bin = TempFile(tmp.0.with_extension("bin"));
+        extract_binary_to(&tmp.0, &bin.0)?;
+        stage_file_in(&dir, &bin.0, need_helper)
     })
     .await??;
     tracing::warn!("update: staged signed release {version}");
     Ok(version)
+}
+
+/// A temp file removed when dropped (download done, failed or cancelled).
+struct TempFile(PathBuf);
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// GET `url` into `path` chunk by chunk (at most `max` bytes, SHA-256 computed on the way), so a
+/// release archive never sits whole in memory (#52). Returns (length, hex sha256). Over the cap:
+/// `update.error.too_large`. The caller removes `path` (see [`TempFile`]).
+async fn fetch_to_file(c: &reqwest::Client, url: &str, path: &Path, max: usize) -> Result<(u64, String)> {
+    use tokio::io::AsyncWriteExt as _;
+    let too_large = || crate::i18n::error(Msg::new("update.error.too_large").p("mb", MAX_BYTES / 1024 / 1024));
+    let mut r = c.get(url).send().await.with_context(|| crate::i18n::MsgError(Msg::new("update.error.unreachable").p("url", url)))?;
+    ensure!(r.status().is_success(), "{url}: HTTP {}", r.status());
+    if r.content_length().is_some_and(|n| n > max as u64) {
+        return Err(too_large());
+    }
+    if let Some(d) = path.parent() {
+        tokio::fs::create_dir_all(d).await.with_context(|| format!("create {}", d.display()))?;
+    }
+    let mut f = tokio::fs::File::create(path).await.with_context(|| format!("write {}", path.display()))?;
+    let mut hash = sha2::Sha256::new();
+    let mut len = 0u64;
+    while let Some(chunk) = r.chunk().await? {
+        len += chunk.len() as u64;
+        if len > max as u64 {
+            return Err(too_large());
+        }
+        hash.update(&chunk);
+        f.write_all(&chunk).await?;
+    }
+    f.sync_all().await?;
+    Ok((len, hex::encode(hash.finalize())))
 }
 
 /// Check the feed a few minutes after start, then daily (when configured and on).
@@ -496,25 +544,6 @@ fn stage_file_in(config_dir: &Path, src: &Path, need_helper: bool) -> Result<()>
     std::fs::create_dir_all(&d).with_context(|| format!("create {}", d.display()))?;
     std::fs::rename(src, d.join("alfred")).context("stage the build")?;
     tracing::warn!("update: staged a new hub build ({len} bytes); the update helper installs it and restarts the hub");
-    Ok(())
-}
-
-/// Write the binary next to the trigger name and rename it in place (the helper only sees complete files).
-fn stage_in(config_dir: &Path, data: &[u8], need_helper: bool) -> Result<()> {
-    check_binary(data)?;
-    if need_helper && !Path::new(HELPER_UNIT).exists() {
-        return Err(crate::i18n::error(Msg::new("update.error.no_helper")));
-    }
-    let d = dir(config_dir);
-    std::fs::create_dir_all(&d).with_context(|| format!("create {}", d.display()))?;
-    let part = d.join("alfred.part");
-    {
-        let mut f = std::fs::File::create(&part).with_context(|| format!("write {}", part.display()))?;
-        f.write_all(data)?;
-        f.sync_all()?;
-    }
-    std::fs::rename(&part, d.join("alfred")).context("stage the build")?;
-    tracing::warn!("update: staged a new hub build ({} bytes); the update helper installs it and restarts the hub", data.len());
     Ok(())
 }
 
@@ -690,5 +719,57 @@ mod tests {
         let feed = serve(vec![("release.json", old.clone()), ("release.json.sig", sign(&secret, &old).unwrap().into_bytes()), ("alfred-linux.tar.gz", tarball)]).await;
         assert!(install_from(&st(feed), dir.path(), false).await.unwrap_err().to_string().contains("up to date"));
         assert!(!staged.exists());
+    }
+
+    /// Files left in `<config>/update/` besides a staged `alfred`.
+    fn leftovers(config: &Path) -> Vec<String> {
+        std::fs::read_dir(config.join("update")).map(|d| d.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n != "alfred").collect()).unwrap_or_default()
+    }
+
+    /// The archive streams to a temp file (hashed on the way, capped), never whole in memory (#52).
+    #[tokio::test]
+    async fn online_install_streams_the_archive_to_disk() {
+        let (secret, public) = keygen();
+        let tarball = archive(&fake_elf());
+        let good = manifest("99.0.0", &tarball);
+        let sig = sign(&secret, &good).unwrap().into_bytes();
+        let st = |feed: String| Settings { feed: Some(feed), public_key: Some(public.clone()), check: true };
+
+        // Success: staged, the temp download is gone.
+        let dir = tempfile::tempdir().unwrap();
+        let feed = serve(vec![("release.json", good.clone()), ("release.json.sig", sig.clone()), ("alfred-linux.tar.gz", tarball.clone())]).await;
+        assert_eq!(install_with(&st(feed.clone()), dir.path(), false, MAX_ARCHIVE).await.unwrap(), "99.0.0");
+        assert_eq!(std::fs::read(dir.path().join("update/alfred")).unwrap(), fake_elf());
+        assert_eq!(leftovers(dir.path()), Vec::<String>::new());
+
+        // Over the cap (a chunked body with no length up front): translated error, temp removed.
+        let dir = tempfile::tempdir().unwrap();
+        let big: Vec<u8> = vec![0u8; 256 * 1024];
+        let app = axum::Router::new()
+            .route("/release.json", axum::routing::get({
+                let g = good.clone();
+                move || async move { g.clone() }
+            }))
+            .route("/release.json.sig", axum::routing::get({
+                let s = sig.clone();
+                move || async move { s.clone() }
+            }))
+            .route("/alfred-linux.tar.gz", axum::routing::get(move || {
+                let big = big.clone();
+                async move { axum::body::Body::from_stream(futures::stream::iter(big.chunks(8192).map(|c| Ok::<_, std::io::Error>(c.to_vec())).collect::<Vec<_>>())) }
+            }));
+        let feed2 = crate::testkit::serve_url(app).await;
+        let e = install_with(&st(feed2), dir.path(), false, 64 * 1024).await.unwrap_err();
+        assert_eq!(crate::i18n::msg_of(&e).map(|m| m.key), Some("update.error.too_large"), "{e:#}");
+        assert_eq!(leftovers(dir.path()), Vec::<String>::new());
+        assert!(!dir.path().join("update/alfred").exists());
+
+        // Checksum mismatch (archive swapped): refused, temp removed.
+        let dir = tempfile::tempdir().unwrap();
+        let other = archive(b"\x7fELF-not-the-same");
+        let feed3 = serve(vec![("release.json", good.clone()), ("release.json.sig", sig.clone()), ("alfred-linux.tar.gz", other)]).await;
+        assert!(install_with(&st(feed3), dir.path(), false, MAX_ARCHIVE).await.is_err());
+        assert_eq!(leftovers(dir.path()), Vec::<String>::new());
+        assert!(!dir.path().join("update/alfred").exists());
     }
 }

@@ -1070,5 +1070,6 @@
   "template.limit.busy": "Too many templates are rendering at once. Try again.",
   "template.limit.timeout": "Rendering the template took too long.",
   "template.limit.nesting": "A value in the template is nested too deeply (more than {n} levels).",
-  "remote.cloudflare.error.binary_path_owner": "Only the owner can change the cloudflared program path."
+  "remote.cloudflare.error.binary_path_owner": "Only the owner can change the cloudflared program path.",
+  "voice.sensitive_use_app": "That's a sensitive action I can't do by voice or chat. Please do that in the app."
 }

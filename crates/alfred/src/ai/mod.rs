@@ -140,6 +140,9 @@ pub enum AiEvent {
         /// Chat-chip hints collected from this turn's tool results (same as `Reply::hints`).
         #[serde(skip_serializing_if = "Vec::is_empty")]
         hints: Vec<Value>,
+        /// Same as `Reply::i18n` (the reply is a hub message).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        i18n: Option<Value>,
     },
     Error { message: String },
 }
@@ -154,6 +157,10 @@ pub struct Reply {
     /// Chat-chip hints collected from tool results (see docs/mcp.md, "UI hints").
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hints: Vec<Value>,
+    /// `{ "reply": <hub key>, "params": … }` when the reply is a hub message (the UI shows it
+    /// translated; see docs/i18n.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub i18n: Option<Value>,
 }
 
 /// Who a conversation runs for; decides which tools are offered and allowed.
@@ -186,6 +193,14 @@ impl Caller {
     }
     pub fn is_admin(&self) -> bool {
         self.who.as_ref().is_some_and(|p| p.is_admin())
+    }
+    /// The caller as the actor of what offline intents start (#44): their permissions; from
+    /// away (relay) step-up actions are refused, as chat and voice have no step-up prompt.
+    /// `None` for unattended read-only runs (the gate refuses all control for them).
+    pub fn actor(&self) -> Option<Arc<crate::auth::Actor>> {
+        let who = self.who.clone()?;
+        let need = who.remote.then(|| crate::auth::actor::StepUpNeed { minutes: 5, methods: vec!["password"] });
+        Some(Arc::new(crate::auth::Actor::new(who).with_step_up(need)))
     }
     /// May see this entity (unattended runs: everything).
     pub fn can_view(&self, entity_id: &str) -> bool {
@@ -413,9 +428,10 @@ impl Assistant {
         if text.trim().is_empty() && files.is_empty() {
             bail!("Message is empty");
         }
-        // Offline intents get the same permission gate as the AI tools (typed or spoken).
-        let gate = crate::voice::gate_for(&self.hub, &self.config(), &caller);
-        crate::intents::GATE.scope(gate, self.converse_gated(text, files, conversation_id, caller, events)).await
+        // Offline intents get the same permission gate as the AI tools (typed or spoken) and
+        // act as the caller.
+        let (gate, actor) = (self.intent_gate(&caller), caller.actor());
+        crate::intents::scoped(gate, actor, self.converse_gated(text, files, conversation_id, caller, events)).await
     }
 
     async fn converse_gated(
@@ -445,7 +461,7 @@ impl Assistant {
         match self.converse_llm(text, files, conversation_id.clone(), &caller, events.clone()).await {
             Ok((id, reply, traces)) => {
                 let hints = hints_of(&traces);
-                Ok(Reply { conversation_id: id, reply, tool_calls: traces, local: false, hints })
+                Ok(Reply { conversation_id: id, reply, tool_calls: traces, local: false, hints, i18n: None })
             }
             Err(e) if caller.read_only || !files.is_empty() => Err(e),
             Err(e) => {
@@ -465,8 +481,31 @@ impl Assistant {
     pub async fn converse_offline(self: &Arc<Self>, text: &str, conversation_id: Option<String>, caller: Caller) -> Result<Reply> {
         self.load_for(conversation_id.as_deref(), &caller)?;
         let handled = self.automation_reply(text, &caller).await;
-        let gate = crate::voice::gate_for(&self.hub, &self.config(), &caller);
-        crate::intents::GATE.scope(gate, self.converse_local(text, conversation_id, &caller, None, handled)).await
+        let (gate, actor) = (self.intent_gate(&caller), caller.actor());
+        crate::intents::scoped(gate, actor, self.converse_local(text, conversation_id, &caller, None, handled)).await
+    }
+
+    /// [`crate::voice::gate_for`], plus: without `allow_sensitive`, starting a script whose
+    /// steps are sensitive (unlock, disarm, open an entry, notify…; same walker as the AI's
+    /// confirmation gate) is refused up front with "do that in the app" — voice and the
+    /// offline chat have no confirmation prompt (#44).
+    fn intent_gate(&self, caller: &Caller) -> crate::intents::Gate {
+        let base = crate::voice::gate_for(&self.hub, &self.config(), caller);
+        if self.config().allow_sensitive {
+            return base;
+        }
+        let engine = Arc::downgrade(&self.engine);
+        Arc::new(move |domain: &str, service: &str, ids: &[String]| {
+            base(domain, service, ids)?;
+            let Some(e) = engine.upgrade() else { return Ok(()) };
+            for sid in tools::called_scripts(domain, service, ids) {
+                let seq = e.scripts().into_iter().find(|x| x.id == sid).and_then(|x| e.resolve_script(&x).ok()).map(|x| x.sequence).unwrap_or_default();
+                if tools::sensitive_step(&e, &seq).is_some() {
+                    return Err(crate::intents::Refusal::msg(crate::i18n::Msg::new("voice.sensitive_use_app")));
+                }
+            }
+            Ok(())
+        })
     }
 
     /// Automations with a matching `conversation` trigger answer the sentence
@@ -477,7 +516,7 @@ impl Assistant {
             return None;
         }
         let (reply, ran) = self.engine.handle_sentence(text, caller.ctx(), None).await?;
-        Some(crate::intents::IntentResult { reply, intent: "automation".into(), entities: ran.clone(), changed: ran })
+        Some(crate::intents::IntentResult { reply, intent: "automation".into(), entities: ran.clone(), changed: ran, msg: None })
     }
 
     async fn converse_local(
@@ -514,11 +553,12 @@ impl Assistant {
         conv.messages.push(ChatMessage { role: "assistant".into(), text: reply.clone(), tool_calls: traces.clone(), attachments: vec![] });
         conv.updated_at = Utc::now();
         self.hub.storage.set(&format!("{K_CONV}{}", conv.id), &conv)?;
+        let i18n = r.as_ref().and_then(|r| r.msg.as_ref()).map(|m| crate::i18n::fields(&[("reply", m)]));
         if let Some(tx) = &events {
             let _ = tx.send(AiEvent::Delta { text: reply.clone() });
-            let _ = tx.send(AiEvent::Done { conversation_id: conv.id.clone(), reply: reply.clone(), local: true, hints: vec![] });
+            let _ = tx.send(AiEvent::Done { conversation_id: conv.id.clone(), reply: reply.clone(), local: true, hints: vec![], i18n: i18n.clone() });
         }
-        Ok(Reply { conversation_id: conv.id, reply, tool_calls: traces, local: true, hints: vec![] })
+        Ok(Reply { conversation_id: conv.id, reply, tool_calls: traces, local: true, hints: vec![], i18n })
     }
 
     async fn converse_llm(
@@ -630,7 +670,7 @@ impl Assistant {
         conv.updated_at = Utc::now();
         self.hub.storage.set(&format!("{K_CONV}{}", conv.id), &conv)?;
         if let Some(tx) = &events {
-            let _ = tx.send(AiEvent::Done { conversation_id: conv.id.clone(), reply: reply.clone(), local: false, hints: hints_of(&traces) });
+            let _ = tx.send(AiEvent::Done { conversation_id: conv.id.clone(), reply: reply.clone(), local: false, hints: hints_of(&traces), i18n: None });
         }
         Ok((conv.id, reply, traces))
     }
@@ -1216,6 +1256,55 @@ mod tests {
         trim_raw(&mut raw);
         assert!(raw.len() <= MAX_RAW);
         assert_eq!(raw[0]["content"], json!("hi"), "history must start at a plain user message");
+    }
+
+    /// Offline intents (voice and the chat fallback) start scripts as the speaker (#44):
+    /// every step is checked as them, and a script that unlocks is refused up front
+    /// without `allow_sensitive`, with a translatable "use the app" reply.
+    #[tokio::test]
+    async fn offline_intents_run_scripts_as_the_speaker() {
+        let (a, _d) = assistant();
+        let hub = a.hub.clone();
+        let owner = crate::integrations::demo::virtual_owner("test");
+        for (dom, name, st) in [("light", "Hall", "off"), ("lock", "Front", "locked")] {
+            let id = hub.register_entity("test", Some(name), dom, name, None, None, Some(owner.clone()));
+            hub.states.set(&id, st, Default::default(), false, Context::new());
+        }
+        a.engine.start().await.unwrap();
+        a.engine.save_script(serde_json::from_value(json!({"id": "open_up", "alias": "Open up", "sequence": [
+            {"action": "light.turn_on", "target": {"entity_id": "light.hall"}},
+            {"action": "lock.unlock", "target": {"entity_id": "lock.front"}}
+        ]})).unwrap()).unwrap();
+        let st = |id: &str| hub.states.get(id).unwrap().state;
+
+        // Default (no allow_sensitive): refused before anything runs, for admins too.
+        for c in [admin(), user()] {
+            let r = a.converse_offline("run open up", None, c.clone()).await.unwrap();
+            assert_eq!(r.i18n.as_ref().map(|m| m["reply"].as_str()), Some(Some("voice.sensitive_use_app")), "{}", r.reply);
+            assert_eq!(r.reply, crate::i18n::Msg::new("voice.sensitive_use_app").en());
+            assert_eq!((st("light.hall").as_str(), st("lock.front").as_str()), ("off", "locked"));
+        }
+
+        // allow_sensitive on: the steps run as the speaker. A member without a lock grant
+        // is stopped at the unlock step (the hub used to run it with its own rights).
+        a.cfg.write().allow_sensitive = true;
+        let r = a.converse_offline("run open up", None, user()).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert_eq!(st("lock.front"), "locked", "{}", r.reply);
+        let tr = json!(a.engine.traces("script.open_up").last());
+        assert_eq!(tr["outcome"], "error", "{tr}");
+
+        // An admin may.
+        hub.states.set("light.hall", "off", Default::default(), false, Context::new());
+        let r = a.converse_offline("run open up", None, admin()).await.unwrap();
+        assert!(r.i18n.is_none(), "{}", r.reply);
+        for _ in 0..50 {
+            if st("lock.front") == "unlocked" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(st("lock.front"), "unlocked");
     }
 }
 

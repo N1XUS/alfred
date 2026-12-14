@@ -1070,5 +1070,6 @@
   "template.limit.busy": "同时渲染的模板过多，请重试。",
   "template.limit.timeout": "模板渲染耗时过长。",
   "template.limit.nesting": "模板中的某个值嵌套过深（超过 {n} 层）。",
-  "remote.cloudflare.error.binary_path_owner": "只有所有者可以更改 cloudflared 程序路径。"
+  "remote.cloudflare.error.binary_path_owner": "只有所有者可以更改 cloudflared 程序路径。",
+  "voice.sensitive_use_app": "这是敏感操作，无法通过语音或聊天完成。请在应用中操作。"
 }

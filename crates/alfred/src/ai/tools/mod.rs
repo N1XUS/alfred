@@ -844,7 +844,7 @@ impl Toolbox {
 
 /// Script ids a service call starts: `script.turn_on` / `script.toggle` on script
 /// entities, `script.<id>`, or a generic `homeassistant.turn_on` / `toggle` on scripts.
-fn called_scripts(domain: &str, service: &str, targets: &[String]) -> Vec<String> {
+pub(crate) fn called_scripts(domain: &str, service: &str, targets: &[String]) -> Vec<String> {
     let starts = matches!(service, "turn_on" | "toggle");
     let mut ids: Vec<String> = match domain {
         "script" | "homeassistant" if starts => targets.iter().filter_map(|e| e.strip_prefix("script.")).map(str::to_owned).collect(),

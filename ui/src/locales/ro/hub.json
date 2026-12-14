@@ -1070,5 +1070,6 @@
   "template.limit.busy": "Prea multe șabloane sunt randate în același timp. Încearcă din nou.",
   "template.limit.timeout": "Randarea șablonului a durat prea mult.",
   "template.limit.nesting": "O valoare din șablon este imbricată prea adânc (peste {n} niveluri).",
-  "remote.cloudflare.error.binary_path_owner": "Doar proprietarul poate schimba calea programului cloudflared."
+  "remote.cloudflare.error.binary_path_owner": "Doar proprietarul poate schimba calea programului cloudflared.",
+  "voice.sensitive_use_app": "Este o acțiune sensibilă pe care nu o pot face prin voce sau chat. Te rog, fă asta în aplicație."
 }

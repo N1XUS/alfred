@@ -1070,5 +1070,6 @@
   "template.limit.busy": "Troppi modelli in elaborazione contemporaneamente. Riprova.",
   "template.limit.timeout": "L'elaborazione del modello ha richiesto troppo tempo.",
   "template.limit.nesting": "Un valore nel modello è annidato troppo in profondità (oltre {n} livelli).",
-  "remote.cloudflare.error.binary_path_owner": "Solo il proprietario può modificare il percorso del programma cloudflared."
+  "remote.cloudflare.error.binary_path_owner": "Solo il proprietario può modificare il percorso del programma cloudflared.",
+  "voice.sensitive_use_app": "È un'azione sensibile che non posso eseguire a voce o in chat. Fallo nell'app."
 }
