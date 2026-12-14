@@ -1071,5 +1071,12 @@
   "template.limit.timeout": "टेम्पलेट रेंडर करने में बहुत समय लगा।",
   "template.limit.nesting": "टेम्पलेट में एक मान बहुत गहराई तक नेस्टेड है ({n} स्तरों से अधिक)।",
   "remote.cloudflare.error.binary_path_owner": "केवल स्वामी cloudflared प्रोग्राम का पथ बदल सकता है।",
-  "voice.sensitive_use_app": "यह एक संवेदनशील कार्य है जिसे मैं आवाज़ या चैट से नहीं कर सकता। कृपया इसे ऐप में करें।"
+  "voice.sensitive_use_app": "यह एक संवेदनशील कार्य है जिसे मैं आवाज़ या चैट से नहीं कर सकता। कृपया इसे ऐप में करें।",
+  "config.error.time_zone": "अज्ञात समय क्षेत्र “{tz}”। सूची में से एक चुनें (उदाहरण के लिए Asia/Kolkata)।",
+  "config.error.coordinates": "अक्षांश -90 से 90 के बीच और देशांतर -180 से 180 के बीच होना चाहिए।",
+  "repairs.location.title": "घर का स्थान सेट नहीं है",
+  "repairs.location.description": "Alfred एक अस्थायी स्थान (एम्स्टर्डम) का उपयोग कर रहा है, इसलिए सूर्योदय और सूर्यास्त, मौसम और होम ज़ोन गलत हैं। अपने घर का स्थान सेट करें।",
+  "repairs.fix.set_location": "स्थान सेट करें",
+  "repairs.mdns.title": "डिवाइस खोज (mDNS) काम नहीं कर रही है",
+  "repairs.mdns.description": "Alfred mDNS नेटवर्क पोर्ट (UDP 5353) नहीं खोल सका, इसलिए खुद की घोषणा करने वाले डिवाइस (ESPHome, Shelly, HomeKit, Chromecast…) अपने आप नहीं मिलते। आमतौर पर हब पर कोई दूसरी mDNS सेवा (avahi-daemon) पोर्ट को पकड़े रहती है, या हब आपके डिवाइसों से अलग नेटवर्क या VLAN पर है। IP पते से डिवाइस जोड़ना अब भी काम करता है। त्रुटि: {error}"
 }

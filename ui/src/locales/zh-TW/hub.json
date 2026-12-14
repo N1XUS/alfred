@@ -1071,5 +1071,12 @@
   "template.limit.timeout": "範本轉譯耗時過長。",
   "template.limit.nesting": "範本中的某個值巢狀過深（超過 {n} 層）。",
   "remote.cloudflare.error.binary_path_owner": "只有擁有者可以變更 cloudflared 程式路徑。",
-  "voice.sensitive_use_app": "這是敏感操作，無法透過語音或聊天完成。請在應用程式中操作。"
+  "voice.sensitive_use_app": "這是敏感操作，無法透過語音或聊天完成。請在應用程式中操作。",
+  "config.error.time_zone": "未知的時區「{tz}」。請從清單中選擇（例如 Asia/Taipei）。",
+  "config.error.coordinates": "緯度必須介於 -90 到 90 之間，經度必須介於 -180 到 180 之間。",
+  "repairs.location.title": "尚未設定住家位置",
+  "repairs.location.description": "Alfred 正在使用暫定位置（阿姆斯特丹），因此日出日落、天氣和住家區域都不正確。請設定您家的位置。",
+  "repairs.fix.set_location": "設定位置",
+  "repairs.mdns.title": "裝置探索（mDNS）無法運作",
+  "repairs.mdns.description": "Alfred 無法開啟 mDNS 網路連接埠（UDP 5353），因此會自行廣播的裝置（ESPHome、Shelly、HomeKit、Chromecast…）不會被自動找到。通常是中樞上的另一個 mDNS 服務（avahi-daemon）佔用了該連接埠，或中樞與您的裝置不在同一個網路或 VLAN。以 IP 位址新增裝置仍可使用。錯誤：{error}"
 }

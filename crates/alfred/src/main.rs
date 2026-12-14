@@ -3,7 +3,7 @@
 use alfred::api::{App, AppState};
 use alfred::core::{recorder, storage::Storage, Context, Event, Hub, EVENT_STARTED};
 use anyhow::{Context as _, Result};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use serde_json::json;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -19,6 +19,9 @@ struct Cli {
     /// Configuration / data directory.
     #[arg(short, long, env = "ALFRED_CONFIG", default_value = "./data", global = true)]
     config: PathBuf,
+    /// Seed the demo house (devices, floor plan) on a fresh data dir. Also `ALFRED_DEMO=1`.
+    #[arg(long, global = true)]
+    demo: bool,
     #[command(subcommand)]
     cmd: Option<Cmd>,
 }
@@ -40,6 +43,9 @@ enum Cmd {
     Passwd { username: String, password: String },
     /// Print the effective configuration file path and exit.
     Check,
+    /// Print the one-time onboarding setup code (needed to create the first account from
+    /// another machine), or say that onboarding is already done.
+    SetupCode,
     /// Restore a backup archive (from Settings → System → Backup) into the
     /// config dir. Stop the hub first; the current database is kept as
     /// `alfred.redb.pre-restore`. Encrypted archives (`.tar.gz.enc`) need
@@ -122,8 +128,13 @@ enum VoiceCmd {
     },
 }
 
+/// Installed hubs keep their data here (deploy/hub/alfred.service).
+const INSTALLED_CONFIG: &str = "/var/lib/alfred";
+
 fn main() -> Result<()> {
-    let cli = Cli::parse();
+    let matches = Cli::command().get_matches();
+    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
+    let config_is_default = matches.value_source("config") == Some(clap::parser::ValueSource::DefaultValue);
     // stdout belongs to the MCP protocol: handle the bridge before logging / config.
     if let Some(Cmd::Mcp { url, token, list_tools }) = &cli.cmd {
         if *list_tools {
@@ -136,6 +147,8 @@ fn main() -> Result<()> {
     match &cli.cmd {
         Some(Cmd::ReleaseKeygen { out }) => return release_keygen(out),
         Some(Cmd::ReleaseSign { key, expect_public, upload, file }) => return release_sign(key, expect_public.as_deref(), *upload, file),
+        // Before the config dir is created: `sudo alfred setup-code` must not make `./data`.
+        Some(Cmd::SetupCode) => return print_setup_code(&setup_code_dir(&cli.config, config_is_default)),
         _ => {}
     }
     std::fs::create_dir_all(&cli.config).with_context(|| format!("creating {}", cli.config.display()))?;
@@ -152,7 +165,8 @@ fn main() -> Result<()> {
     match cli.cmd.unwrap_or(Cmd::Run) {
         Cmd::Run => {
             alfred::keepalive::install_panic_hook(&cli.config);
-            rt.block_on(run(cli.config, cfg))?;
+            let demo = alfred::integrations::demo_requested(cli.demo, std::env::var("ALFRED_DEMO").ok().as_deref());
+            rt.block_on(run(cli.config, cfg, demo))?;
             rt.shutdown_timeout(std::time::Duration::from_secs(2));
             if alfred::RESTART.load(Ordering::SeqCst) {
                 tracing::info!("restart requested");
@@ -162,7 +176,7 @@ fn main() -> Result<()> {
         }
         Cmd::UserAdd { username, password, admin, name } => {
             let storage = Storage::open(&cli.config.join("alfred.redb"))?;
-            let auth = alfred::auth::Auth::new(storage);
+            let auth = alfred::auth::Auth::new(storage).with_setup_code_dir(&cli.config);
             // The first user is the owner (as with onboarding).
             let u = if auth.needs_onboarding() { auth.onboard(&username, &password, &name, None, true)? } else { auth.create_user(&username, &password, &name, admin)? };
             println!("created user {} (role: {})", u.username, u.role.as_str());
@@ -183,7 +197,7 @@ fn main() -> Result<()> {
                 VoiceCmd::Corpus { out, count, pipeline, url, token } => alfred::voice::cli::corpus(&url, &token, pipeline, count, &out).await,
             }
         }),
-        Cmd::Mcp { .. } | Cmd::ReleaseKeygen { .. } | Cmd::ReleaseSign { .. } => Ok(()),
+        Cmd::Mcp { .. } | Cmd::ReleaseKeygen { .. } | Cmd::ReleaseSign { .. } | Cmd::SetupCode => Ok(()),
         Cmd::Check => {
             println!("config dir: {}\nhttp: {}:{}", cli.config.display(), cfg.http.bind, cfg.http.port);
             Ok(())
@@ -191,7 +205,78 @@ fn main() -> Result<()> {
     }
 }
 
+/// Config dir for `alfred setup-code`: as for `run`, except that without `-c` /
+/// `ALFRED_CONFIG` (e.g. `sudo alfred setup-code` from any directory: sudo drops the
+/// environment) an installed hub's `/var/lib/alfred` is used when `./data` has no setup code.
+fn setup_code_dir(config: &std::path::Path, is_default: bool) -> PathBuf {
+    let installed = std::path::Path::new(INSTALLED_CONFIG);
+    if is_default && !config.join(alfred::auth::SETUP_CODE_FILE).exists() && installed.is_dir() {
+        return installed.to_owned();
+    }
+    config.to_owned()
+}
+
+fn print_setup_code(dir: &std::path::Path) -> Result<()> {
+    match alfred::auth::read_setup_code(dir) {
+        Ok(Some(code)) => {
+            println!("{code}");
+            eprintln!("Enter it on the hub's welcome screen to create the first account.");
+        }
+        Ok(None) if !dir.join("alfred.redb").exists() => {
+            println!("No hub data in {} yet: start the hub, then run `alfred setup-code` again.", dir.display());
+        }
+        Ok(None) => println!("Onboarding is already done: sign in with the owner account (no setup code needed)."),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            anyhow::bail!("cannot read {}: permission denied. Run it as root: `sudo alfred setup-code`.", dir.join(alfred::auth::SETUP_CODE_FILE).display())
+        }
+        Err(e) => return Err(e).with_context(|| format!("reading {}", dir.join(alfred::auth::SETUP_CODE_FILE).display())),
+    }
+    Ok(())
+}
+
+/// Fail early, with a way out, when the archive can't be read (typically a file in a
+/// home directory and `sudo -u alfred alfred restore …`).
+fn check_archive_readable(archive: &std::path::Path) -> Result<()> {
+    match std::fs::File::open(archive) {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            let name = archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "backup.tar.gz".into());
+            anyhow::bail!(
+                "cannot read {}: permission denied for this user.\n\
+                 Copy it somewhere the alfred user can read, e.g.:\n  \
+                 sudo install -m 0644 {} /tmp/{name}\n  \
+                 sudo -u alfred alfred -c {INSTALLED_CONFIG} restore /tmp/{name}\n\
+                 or run the restore as root (restored files are then handed to the config dir's owner).",
+                archive.display(),
+                archive.display()
+            )
+        }
+        Err(e) => Err(e).with_context(|| format!("opening {}", archive.display())),
+    }
+}
+
+/// Restoring as root: hand the restored files to the config dir's owner (the hub's user).
+#[cfg(unix)]
+fn chown_like_dir(dir: &std::path::Path, path: &std::path::Path) {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: geteuid has no preconditions.
+    if unsafe { libc::geteuid() } != 0 {
+        return;
+    }
+    let Ok(m) = std::fs::metadata(dir) else { return };
+    fn walk(p: &std::path::Path, uid: u32, gid: u32) {
+        let _ = std::os::unix::fs::lchown(p, Some(uid), Some(gid));
+        if p.is_dir() && !p.is_symlink() {
+            for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
+                walk(&e.path(), uid, gid);
+            }
+        }
+    }
+    walk(path, m.uid(), m.gid());
+}
+
 fn restore(dir: &std::path::Path, archive: &std::path::Path) -> Result<()> {
+    check_archive_readable(archive)?;
     let db = dir.join("alfred.redb");
     if db.exists() {
         // Fails if a running hub holds the database lock.
@@ -228,7 +313,9 @@ fn restore(dir: &std::path::Path, archive: &std::path::Path) -> Result<()> {
         } else if to.exists() {
             std::fs::remove_file(&to)?;
         }
-        std::fs::rename(e.path(), to)?;
+        std::fs::rename(e.path(), &to)?;
+        #[cfg(unix)]
+        chown_like_dir(dir, &to);
     }
     std::fs::remove_dir_all(&staging)?;
     println!("restored {} into {}", archive.display(), dir.display());
@@ -270,7 +357,7 @@ fn release_sign(key: &std::path::Path, expect_public: Option<&str>, upload: bool
     Ok(())
 }
 
-async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
+async fn run(dir: PathBuf, cfg: alfred::config::FileConfig, demo: bool) -> Result<()> {
     tracing::info!("Alfred {} starting, config dir {}", env!("CARGO_PKG_VERSION"), dir.display());
     alfred::update::configure(cfg.update.clone());
     // A restore staged from Settings → System → Backups (already decrypted and checked).
@@ -304,7 +391,8 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     // Fetchers saved before the SSRF guard keep reaching their local servers (#49).
     alfred::net_guard::migrate(&hub).await;
     if !safe {
-        integrations.start(first_boot).await;
+        // The demo house only on request (`--demo` / `ALFRED_DEMO=1`), and only on a fresh data dir.
+        integrations.start(first_boot && demo).await;
     }
     // After integrations so the current schedule blocks can be applied right away.
     let _climate_schedules = if safe { None } else { Some(alfred::core::climate_schedule::ClimateScheduler::start(hub.clone()).await) };
@@ -362,7 +450,7 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     if !safe {
         discovery.start();
     }
-    let auth = Arc::new(alfred::auth::Auth::new(storage.clone()));
+    let auth = Arc::new(alfred::auth::Auth::new(storage.clone()).with_setup_code_dir(&dir));
     // Access-log writer, retention, guest cleanup and the temporary-access timer.
     auth.start();
     let audit_auth = auth.clone();
@@ -382,8 +470,8 @@ async fn run(dir: PathBuf, cfg: alfred::config::FileConfig) -> Result<()> {
     }
     if let Some(code) = auth.onboarding_setup_code() {
         // Required to create the first admin from another machine (loopback needs none).
-        tracing::warn!("no users yet: onboarding setup code is {code}");
-        eprintln!("\n  Alfred onboarding setup code: {code}\n  (enter it on the welcome screen; not needed from this machine)\n");
+        tracing::warn!("no users yet: onboarding setup code is {code} (also: `sudo alfred setup-code`)");
+        eprintln!("\n  Alfred onboarding setup code: {code}\n  (enter it on the welcome screen; not needed from this machine; `sudo alfred setup-code` prints it again)\n");
     }
     let remote = alfred::remote::Remote::new(hub.clone(), cfg.http.port);
     remote.start();

@@ -1071,5 +1071,12 @@
   "template.limit.timeout": "Renderowanie szablonu trwało zbyt długo.",
   "template.limit.nesting": "Wartość w szablonie jest zagnieżdżona zbyt głęboko (ponad {n} poziomów).",
   "remote.cloudflare.error.binary_path_owner": "Tylko właściciel może zmienić ścieżkę programu cloudflared.",
-  "voice.sensitive_use_app": "To wrażliwa czynność, której nie mogę wykonać głosowo ani na czacie. Zrób to w aplikacji."
+  "voice.sensitive_use_app": "To wrażliwa czynność, której nie mogę wykonać głosowo ani na czacie. Zrób to w aplikacji.",
+  "config.error.time_zone": "Nieznana strefa czasowa „{tz}”. Wybierz ją z listy (na przykład Europe/Warsaw).",
+  "config.error.coordinates": "Szerokość geograficzna musi mieścić się między -90 a 90, a długość między -180 a 180.",
+  "repairs.location.title": "Nie ustawiono lokalizacji domu",
+  "repairs.location.description": "Alfred używa lokalizacji zastępczej (Amsterdam), więc wschód i zachód słońca, pogoda i strefa domu są błędne. Ustaw, gdzie jest Twój dom.",
+  "repairs.fix.set_location": "Ustaw lokalizację",
+  "repairs.mdns.title": "Wykrywanie urządzeń (mDNS) nie działa",
+  "repairs.mdns.description": "Alfred nie mógł otworzyć portu sieciowego mDNS (UDP 5353), więc urządzenia, które same się ogłaszają (ESPHome, Shelly, HomeKit, Chromecast…), nie są wykrywane automatycznie. Zwykle port zajmuje inna usługa mDNS na hubie (avahi-daemon) albo hub jest w innej sieci lub VLAN niż Twoje urządzenia. Dodawanie urządzeń po adresie IP nadal działa. Błąd: {error}"
 }
