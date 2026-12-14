@@ -933,3 +933,59 @@ async fn members_push_only_own_phones_and_never_critical() {
     assert!(p.check_call(&t.state.hub, "notify", &svc_name, &Default::default(), plain.as_object().unwrap()).is_err());
     assert!(p.check_call(&t.state.hub, "notify", "mobile_all", &Default::default(), plain.as_object().unwrap()).is_ok());
 }
+
+/// Send an encrypted webhook call through the remote-access relay (from away).
+async fn hook_relay(t: &T, ph: &mut Phone, ty: &str, payload: Value) -> StatusCode {
+    ph.counter += 1;
+    let body = envelope(ph, ty, ph.counter, Utc::now().timestamp(), payload);
+    let req = Request::builder()
+        .method("POST")
+        .uri(format!("/api/mobile/webhook/{}", ph.webhook_id))
+        .header("content-type", "application/json")
+        .header(alfred_tunnel::proto::VIA_HEADER, "relay")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    t.app.clone().oneshot(req).await.unwrap().status()
+}
+
+/// A notification answer starts its automation as the phone's user (#44): the user's own
+/// rights apply to every step, and from away unlocking / disarming / opening an entry is
+/// refused (a phone webhook has no step-up).
+#[tokio::test]
+async fn notification_actions_run_as_the_phones_user() {
+    let t = mobile_setup();
+    roles_home(&t);
+    let hub = t.state.hub.clone();
+    t.state.engine.start().await.unwrap();
+    let lock = |hub: &Arc<crate::core::Hub>| hub.states.get("lock.front").unwrap().state;
+    let auto = json!({
+        "id": "unlock_from_phone", "alias": "Unlock from phone", "mode": "queued",
+        "triggers": [{ "trigger": "event", "event_type": "mobile_notification_action", "event_data": { "action": "UNLOCK" } }],
+        "actions": [{ "action": "light.turn_on", "target": { "entity_id": "light.hall" } }, { "action": "lock.unlock", "target": { "entity_id": "lock.front" } }],
+    });
+    let (st, v) = call(&t, "POST", "/api/automations", Some(&t.admin), Some(auto), None).await;
+    assert!(st.is_success(), "{v}");
+
+    // Bob (member, no lock grant): the automation stops at the unlock step.
+    let mut bob = add_phone(&t, &t.user, "Bob's iPhone", Some("b0b1")).await;
+    push_actions(&t, &bob, json!([{ "id": "UNLOCK", "title": "Unlock" }])).await;
+    let (st, v) = hook(&t, &mut bob, "notification_action", json!({ "action": "UNLOCK" })).await;
+    assert_eq!((st, v["result"].as_str()), (StatusCode::OK, Some("fired")), "wire protocol unchanged: {v}");
+    assert!(wait_for(|| hub.states.get("light.hall").unwrap().state == "on").await, "allowed step ran");
+    assert!(wait_for(|| t.state.engine.traces("unlock_from_phone").last().is_some_and(|tr| json!(tr)["outcome"] == "error")).await);
+    assert_eq!(lock(&hub), "locked", "a member's phone cannot unlock through an automation");
+
+    // The admin's phone from away: refused before the first step (no step-up on a webhook).
+    hub.states.set("light.hall", "off", Default::default(), false, crate::core::Context::new());
+    let mut anna = add_phone(&t, &t.admin, "Admin's iPhone", Some("ad02")).await;
+    push_actions(&t, &anna, json!([{ "id": "UNLOCK", "title": "Unlock" }])).await;
+    assert_eq!(hook_relay(&t, &mut anna, "notification_action", json!({ "action": "UNLOCK" })).await, StatusCode::OK);
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!((lock(&hub).as_str(), hub.states.get("light.hall").unwrap().state.as_str()), ("locked", "off"), "nothing ran from away");
+
+    // The admin's phone at home: runs.
+    push_actions(&t, &anna, json!([{ "id": "UNLOCK", "title": "Unlock" }])).await;
+    let (st, _) = hook(&t, &mut anna, "notification_action", json!({ "action": "UNLOCK" })).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(wait_for(|| lock(&hub) == "unlocked").await, "admin at home unlocks");
+}

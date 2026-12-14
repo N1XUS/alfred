@@ -99,6 +99,10 @@ pub struct Event {
     pub time_fired: DateTime<Utc>,
     #[serde(default)]
     pub context: Context,
+    /// In-process only: the caller whose action fired this event (a phone answering a
+    /// notification). Automations it triggers run as them ([`crate::auth::Actor`], #44).
+    #[serde(skip)]
+    pub actor: Option<std::sync::Arc<crate::auth::Actor>>,
 }
 
 fn default_origin() -> String {
@@ -107,7 +111,12 @@ fn default_origin() -> String {
 
 impl Event {
     pub fn new(event_type: impl Into<String>, data: Value, context: Context) -> Self {
-        Self { event_type: event_type.into(), data, origin: default_origin(), time_fired: Utc::now(), context }
+        Self { event_type: event_type.into(), data, origin: default_origin(), time_fired: Utc::now(), context, actor: None }
+    }
+    /// Automations this event triggers run as `actor` (see [`Event::actor`]).
+    pub fn with_actor(mut self, actor: Option<std::sync::Arc<crate::auth::Actor>>) -> Self {
+        self.actor = actor;
+        self
     }
     /// For `state_changed` events, returns (entity_id, old, new).
     pub fn state_change(&self) -> Option<StateChange> {

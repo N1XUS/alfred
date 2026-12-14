@@ -97,7 +97,7 @@ pub async fn handle(m: &Arc<Mobile>, webhook_id: &str, body: &[u8], client: &str
         "update_sensors" => update_sensors(m, &mut d, &payload),
         "get_zones" => Ok(get_zones(m, &d)),
         "register_push" | "update_registration" => update_registration(m, &mut d, &payload),
-        "notification_action" => notification_action(m, &mut d, &payload, now),
+        "notification_action" => notification_action(m, &mut d, &payload, now, phone_actor(m, &user, remote)),
         _ => {
             let _ = m.save_lazy(&d);
             return err(400, "unknown_type", "unknown webhook type");
@@ -433,7 +433,17 @@ fn update_registration(m: &Mobile, d: &mut Device, p: &Value) -> Result<Value> {
     Ok(json!({ "result": "updated", "push": d.push_token.is_some(), "push_e2e": d.push_e2e }))
 }
 
-fn notification_action(m: &Mobile, d: &mut Device, p: &Value, now: DateTime<Utc>) -> Result<Value> {
+/// The phone's user as the actor of what its answers start (#44): their own rights, and from
+/// away step-up actions are refused (a webhook carries no step-up). `None` only when pairing
+/// is unavailable (no auth): then nothing is started for the phone either.
+fn phone_actor(m: &Mobile, user: &crate::auth::User, remote: bool) -> Option<Arc<crate::auth::Actor>> {
+    let auth = m.auth().ok()?;
+    let who = auth.principal(user, &m.hub).with_remote(remote);
+    let need = (remote && auth.security().step_up).then(|| crate::auth::actor::StepUpNeed { minutes: auth.security().step_up_minutes, methods: if user.mfa { vec!["password", "totp"] } else { vec!["password"] } });
+    Some(Arc::new(crate::auth::Actor::new(who).with_step_up(need)))
+}
+
+fn notification_action(m: &Mobile, d: &mut Device, p: &Value, now: DateTime<Utc>, actor: Option<Arc<crate::auth::Actor>>) -> Result<Value> {
     let action = p.get("action").and_then(Value::as_str).map(str::trim).filter(|a| !a.is_empty() && a.len() <= 64).ok_or_else(|| anyhow!("action required"))?;
     if !super::take_pending_action(d, action, now) {
         return Err(anyhow::Error::new(UnknownAction));
@@ -447,6 +457,8 @@ fn notification_action(m: &Mobile, d: &mut Device, p: &Value, now: DateTime<Utc>
     if let Some(t) = p.get("reply_text").and_then(Value::as_str) {
         data.insert("reply_text".into(), json!(t.chars().take(1000).collect::<String>()));
     }
-    m.hub.bus.fire(crate::core::Event::new(EVENT_ACTION, Value::Object(data), Context::user(d.user_id.clone())));
+    // Automations it triggers run as the phone's user, with that user's checks (#44).
+    let actor = actor.ok_or_else(|| anyhow!("phone pairing is not available"))?;
+    m.hub.bus.fire(crate::core::Event::new(EVENT_ACTION, Value::Object(data), Context::user(d.user_id.clone())).with_actor(Some(actor)));
     Ok(json!({ "result": "fired" }))
 }

@@ -196,6 +196,8 @@ Same handler; any of `push_platform`, `push_token` (`null` clears), `app_version
 
 Fires event `mobile_notification_action` with `{action, device_id, user_id, tag, data, reply_text?}` (context user = the phone's user). Reply `{"result":"fired"}`.
 
+- Automations triggered by the answer run as the phone's user (#44): each step checked against that user's rights (a member without a lock grant cannot unlock through it; the run stops at that step). Via relay / Cloudflare (step-up on): automations with unlock / disarm / open-entry steps are refused before the first step (the webhook has no step-up) — do it in the app. Reply is still `fired`.
+
 - Only answers: `action` must be a button of a notification pushed to this phone in the last 7 days (newest 20 remembered); one answer per notification (its other buttons expire with it). Else 400 `unknown_action` — members cannot fire arbitrary events (`fire_event` is admin-only).
 
 Automation example (door left open → Lock action → lock):
