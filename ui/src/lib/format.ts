@@ -106,9 +106,34 @@ export function count(n: number): string {
   return Number.isFinite(n) ? nf({ maximumFractionDigits: 0 }).format(n) : String(n);
 }
 
-/** Ticks every 30 s so relative times stay fresh. */
-export const now = signal(Date.now());
-if (typeof window !== "undefined") setInterval(() => now.set(Date.now()), 30_000);
+const clock = signal(Date.now());
+let clockStarted = false;
+let clockTimer: ReturnType<typeof setInterval> | undefined;
+const tick = () => clock.set(Date.now());
+
+/** Start the 30 s clock on first use (browser only); it pauses while the tab is hidden and catches up on return. */
+function startClock(): void {
+  if (clockStarted || typeof document === "undefined") return;
+  clockStarted = true;
+  const sync = () => {
+    if (document.hidden) {
+      clearInterval(clockTimer);
+      clockTimer = undefined;
+    } else if (clockTimer === undefined) {
+      tick();
+      clockTimer = setInterval(tick, 30_000);
+    }
+  };
+  document.addEventListener("visibilitychange", sync);
+  // Not synchronously: the first read may happen inside a computed, which must not write a signal.
+  queueMicrotask(sync);
+}
+
+/** Current time (ms), reactive: ticks every 30 s so relative times stay fresh. */
+export function now(): number {
+  startClock();
+  return clock();
+}
 
 const relativeFormats = new Map<string, Intl.RelativeTimeFormat>();
 
