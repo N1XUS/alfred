@@ -2,6 +2,16 @@
 
 Goal (pillar 1): first boot → first running automation in under 10 minutes, no AI provider needed.
 
+## First screen (`ui/src/pages/Auth.tsx`)
+- Step 1 language: 14 locales, defaults to browser language; becomes owner's language + hub language.
+- Step 2 choice: "Set up a new home" or "Restore from a backup".
+- New home: owner account (setup code when remote, name, username, password ≥ 8, confirm) → home location (name, lat/lon or "use my location", time zone prefilled from browser; "location not set" note) → `POST /api/onboarding`.
+- Restore: pick archive (magic bytes checked: gzip or `ALFREDENC1`), password when encrypted, setup code when remote → `POST /api/onboarding/restore` → hub restarts → page polls health (≤ 5 min) → sign-in with an account from the backup.
+
+## Joining with an invite
+- Admin: Settings › Users › Add → invite dialog (name, role, link lifetime) → link + QR, copy; "Set a password instead" keeps the old form. Open invites listed with revoke.
+- Invitee opens `…/#invite=<code>` → `ui/src/pages/InviteAccept.tsx`: home name, role, expiry; language (hub's enabled ones), username, password → signed in. Already signed-in browser: warning, accepting switches session.
+
 ## Flow
 - Owner account (`POST /api/onboarding`) → Home shows the interview in the composer's place; the house builds itself above it.
 - Steps: floors (1–4) → rooms per floor (chips + free text "2 bedrooms, pantry") → heating (boiler / heat pump / electric / district / not sure) → emitters (radiators / underfloor / mixed; water heating only) → devices → ideas → summary.

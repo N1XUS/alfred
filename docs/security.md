@@ -59,6 +59,15 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Guest-link sessions and phone tokens cannot reach `/api/auth/{password,mfa,tokens,revoke_all}`, `/api/oauth/`, `/api/mcp/tokens`, `/api/mobile/pair` (`api::mints_credential`): nothing that outlives the link / the phone
 - Admins cannot revoke tokens of users they cannot manage (owner)
 
+## Invites (`auth/invites.rs`, `api/invites.rs`)
+- Admin creates single-use link for member; admin invite only by owner (same rule as creating users); never guests (guest links)
+- Code: 256-bit random, shown once; stored: sha256 + role, name, expiry (default 7 d, max 30), creator; constant-time compare; ≤ 50 open
+- Accept/check public, throttled per client ip (`invite:<ip>`, 20 free, then 30 s doubling); bad username / password does not burn the code
+- Single use: lookup, account creation and delete under the user-create lock
+- Invite dies when creator deleted, demoted below the needed role, or revoked; admin invites revocable by owner only
+- Link base: configured remote URL, else request `Origin` (http/https, no userinfo); code in URL fragment, stripped from address bar
+- Audit: `invite_create` (ok/denied), `invite_accept` (ok; failed only for bad / throttled codes, rate-limited log), `invite_revoke`
+
 ## Reads (non-admins)
 - Brief, moves, savings: whole-home scope only; brief items about hidden entities dropped
 - Automations / scripts: `webhook_id`, codes, PINs, secret-looking keys masked; trace steps on hidden entities redacted
@@ -75,6 +84,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 ## Backups
 - Settings, download, upload, restore (and legacy `/api/backup`): owner only (archive = all password hashes + TOTP secrets); admins: list, back up now, delete
 - Uploads (backup ≤1 GiB, hub build ≤64 MiB) streamed to a temp file chunk by chunk (`api/upload.rs`, size cap → 413, SHA-256 on the way), never held in RAM; temp removed on error (#52)
+- Restore before onboarding (`POST /api/onboarding/restore`): only while no account exists (rechecked after upload; flag blocks onboarding meanwhile); setup code exactly when onboarding needs one (any proxy / relay header → code), shared throttle with onboarding; same size cap and staging as owner restore
 - Restore unpacks regular files / folders only (no symlinks, hard links, devices); absolute / `..` paths refused
 
 ## Hub updates (README: Raspberry Pi)
