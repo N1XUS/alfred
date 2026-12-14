@@ -486,8 +486,8 @@ impl Learning {
             }
             EVENT_STATE_CHANGED => {
                 let Some(ch) = ev.state_change() else { return };
-                let Some(new) = ch.new_state else { return };
-                self.on_state(&new, ch.old_state.as_ref(), t);
+                let Some(new) = &ch.new_state else { return };
+                self.on_state(new, ch.old_state.as_deref(), t);
             }
             _ => {}
         }

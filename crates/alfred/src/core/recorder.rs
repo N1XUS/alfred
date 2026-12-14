@@ -5,6 +5,7 @@ use super::bus::recv;
 use super::hub::Hub;
 use super::storage::{HistoryPoint, LogbookEntry};
 use super::types::*;
+use serde_json::Value;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -81,6 +82,41 @@ async fn flush_now(hub: &Arc<Hub>, hist: &mut Vec<(String, HistoryPoint)>, log: 
     }
 }
 
+/// Is `v`'s JSON text shorter than `limit` bytes? An estimate that stops early
+/// instead of serializing: strings count without escapes, numbers as their
+/// longest form.
+fn json_len_below(v: &Value, limit: usize) -> bool {
+    /// Estimated length, at least `budget` once it is reached (stops there).
+    fn len(v: &Value, budget: usize) -> usize {
+        match v {
+            Value::Null | Value::Bool(_) => 5,
+            Value::Number(_) => 24,
+            Value::String(s) => s.len() + 2,
+            Value::Array(a) => {
+                let mut n = 2;
+                for x in a {
+                    n += len(x, budget - n.min(budget)) + 1;
+                    if n >= budget {
+                        break;
+                    }
+                }
+                n
+            }
+            Value::Object(o) => {
+                let mut n = 2;
+                for (k, x) in o {
+                    n += k.len() + 4 + len(x, budget - n.min(budget));
+                    if n >= budget {
+                        break;
+                    }
+                }
+                n
+            }
+        }
+    }
+    len(v, limit) < limit
+}
+
 fn record(hub: &Hub, cfg: &RecorderConfig, ev: &Event, hist: &mut Vec<(String, HistoryPoint)>, log: &mut Vec<LogbookEntry>) {
     match ev.event_type.as_str() {
         EVENT_STATE_CHANGED => {
@@ -88,11 +124,15 @@ fn record(hub: &Hub, cfg: &RecorderConfig, ev: &Event, hist: &mut Vec<(String, H
             if cfg.exclude.iter().any(|p| change.entity_id.starts_with(p.as_str())) {
                 return;
             }
-            let Some(new) = change.new_state else { return };
+            let Some(new) = change.new_state.as_deref() else { return };
             let state_changed = change.old_state.as_ref().is_none_or(|o| o.state != new.state);
             // Store attributes only for states that carry meaningful ones; skip big blobs.
-            let mut attributes = new.attributes.clone();
-            attributes.retain(|k, v| !matches!(k.as_str(), "entity_picture" | "friendly_name" | "icon" | "supported_features") && v.to_string().len() < 512);
+            let attributes = new
+                .attributes
+                .iter()
+                .filter(|(k, v)| !matches!(k.as_str(), "entity_picture" | "friendly_name" | "icon" | "supported_features") && json_len_below(v, 512))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
             hist.push((new.entity_id.clone(), HistoryPoint { state: new.state.clone(), attributes, last_changed: new.last_updated }));
             // Logbook: discrete state changes only, not numeric sensors.
             let numeric = new.attributes.contains_key("unit_of_measurement")

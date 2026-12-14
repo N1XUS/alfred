@@ -9,7 +9,7 @@ use axum::http::request::Parts;
 use axum::response::Response;
 use futures::{SinkExt, StreamExt};
 use serde_json::{json, Map, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
@@ -155,13 +155,10 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
                     tokio::spawn(async move {
                         while let Some(ev) = recv(&mut brx).await {
                             if et.as_deref().is_none_or(|t| t == ev.event_type) {
-                                let Some(mut event) = visible_event(&ev, viewer.get()) else { continue };
-                                if ev.event_type == EVENT_STATE_CHANGED {
-                                    if let Some(d) = event.get_mut("data") {
-                                        hub.location_privacy.redact_event_data(viewer.get(), d);
-                                    }
+                                if !may_see(&ev, viewer.get()) {
+                                    continue;
                                 }
-                                let m = json!({ "id": id, "type": "event", "event": event }).to_string();
+                                let m = event_message(id, &ev, &hub, viewer.get());
                                 // Drop events for clients that can't keep up instead of buffering unbounded.
                                 if tx2.try_send(m).is_err() && tx2.is_closed() {
                                     break;
@@ -186,7 +183,7 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
                     tokio::spawn(async move {
                         // Coalesce bursts: flush at most every 100 ms.
                         let mut changed: Map<String, Value> = Map::new();
-                        let mut removed: Vec<String> = vec![];
+                        let mut removed: HashSet<String> = HashSet::new();
                         let mut tick = tokio::time::interval(std::time::Duration::from_millis(100));
                         loop {
                             tokio::select! {
@@ -195,9 +192,19 @@ async fn session(s: AppState, sock: WebSocket, pre: Option<(String, crate::auth:
                                     if ev.event_type != EVENT_STATE_CHANGED { continue }
                                     let Some(ch) = ev.state_change() else { continue };
                                     if !viewer.get().can_view(&ch.entity_id) { continue }
-                                    match ch.new_state {
-                                        Some(mut n) => { hub.location_privacy.redact(viewer.get(), &mut n); removed.retain(|r| r != &ch.entity_id); changed.insert(ch.entity_id, json!(n)); }
-                                        None => { changed.remove(&ch.entity_id); removed.push(ch.entity_id); }
+                                    match ch.new_state.as_deref() {
+                                        Some(n) => {
+                                            let v = if hub.location_privacy.allowed(Some(viewer.get()), &n.entity_id) {
+                                                json!(n)
+                                            } else {
+                                                let mut n = n.clone();
+                                                hub.location_privacy.redact(viewer.get(), &mut n);
+                                                json!(n)
+                                            };
+                                            removed.remove(&ch.entity_id);
+                                            changed.insert(ch.entity_id.clone(), v);
+                                        }
+                                        None => { changed.remove(&ch.entity_id); removed.insert(ch.entity_id.clone()); }
                                     }
                                 }
                                 _ = tick.tick() => {
@@ -367,20 +374,47 @@ const ENTITY_EVENT_TYPES: &[&str] = &["state_changed", "automation_triggered", "
 
 /// The event as a subscriber sees it: admins get everything; others only
 /// [`USER_EVENT_TYPES`], and entity events only for entities they may view.
+#[cfg(test)]
 pub fn visible_event(ev: &crate::core::Event, who: &Principal) -> Option<Value> {
+    may_see(ev, who).then(|| json!(ev))
+}
+
+/// May `who` receive `ev` at all ([`visible_event`] without serializing it)?
+pub fn may_see(ev: &crate::core::Event, who: &Principal) -> bool {
     if who.is_admin() {
-        return Some(json!(ev));
+        return true;
     }
     if !USER_EVENT_TYPES.contains(&ev.event_type.as_str()) {
-        return None;
+        return false;
     }
     if ENTITY_EVENT_TYPES.contains(&ev.event_type.as_str()) {
-        let id = ev.data.get("entity_id").and_then(Value::as_str)?;
-        if !who.can_view(id) {
-            return None;
-        }
+        let id = ev.changed_entity_id().or_else(|| ev.data.get("entity_id").and_then(Value::as_str));
+        return id.is_some_and(|id| who.can_view(id));
     }
-    Some(json!(ev))
+    true
+}
+
+/// The `{"id", "type": "event", "event"}` message for a subscriber allowed to see
+/// `ev`. The event is serialized once and shared by every subscriber; only a viewer
+/// whose location privacy strips something gets a copy of their own.
+fn event_message(id: i64, ev: &crate::core::Event, hub: &crate::core::Hub, who: &Principal) -> String {
+    let own = ev.changed_entity_id().is_some_and(|eid| !hub.location_privacy.allowed(Some(who), eid));
+    if own {
+        let mut event = json!(ev);
+        if let Some(d) = event.get_mut("data") {
+            hub.location_privacy.redact_event_data(who, d);
+        }
+        return json!({ "id": id, "type": "event", "event": event }).to_string();
+    }
+    // Same bytes as `json!({ "id", "type", "event" }).to_string()` (keys sorted).
+    let body = ev.to_json();
+    let mut m = String::with_capacity(body.len() + 40);
+    m.push_str("{\"event\":");
+    m.push_str(&body);
+    m.push_str(",\"id\":");
+    m.push_str(&id.to_string());
+    m.push_str(",\"type\":\"event\"}");
+    m
 }
 
 /// A subscription's principal, recompiled when the registry or a user changes (two
@@ -463,6 +497,34 @@ mod tests {
         // Registry refresh events carry ids only: they pass.
         let reg = crate::core::Event::new("entity_registry_updated", json!({}), Context::new());
         assert!(visible_event(&reg, &kid).is_some());
+    }
+
+    #[test]
+    fn shared_event_message_matches_per_subscriber_json() {
+        use crate::auth::{Role, Scope};
+        let (hub, _d) = crate::testkit::hub();
+        let admin = who(Role::Admin, Scope::default());
+        let mut attrs = crate::core::Attributes::new();
+        attrs.insert("latitude".into(), json!(52.1));
+        attrs.insert("friendly_name".into(), json!("Ann \"phone\" é"));
+        let mut rx = hub.bus.subscribe();
+        hub.states.set("device_tracker.ann", "home", attrs.clone(), false, Context::new());
+        hub.states.set("device_tracker.ann", "away", attrs, false, Context::new());
+        let custom = crate::core::Event::new("custom", json!({ "n": 1.5, "s": "x\ny", "list": [null, true] }), Context::user("u"));
+        let evs: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).chain([std::sync::Arc::new(custom)]).collect();
+        assert_eq!(evs.len(), 3);
+        for ev in &evs {
+            for id in [1, -7, 123456789] {
+                let legacy = json!({ "id": id, "type": "event", "event": visible_event(ev, &admin).unwrap() }).to_string();
+                assert_eq!(event_message(id, ev, &hub, &admin), legacy);
+            }
+        }
+        // Someone else's private location: redacted copy, shared copy untouched.
+        hub.location_privacy.set_rules(HashMap::from([("device_tracker.ann".to_owned(), crate::core::privacy::Rule { owner: "ann".into(), visibility: crate::core::privacy::Visibility::OnlyMe })]));
+        let m: Value = serde_json::from_str(&event_message(1, &evs[1], &hub, &admin)).unwrap();
+        assert!(m["event"]["data"]["new_state"]["attributes"].get("latitude").is_none());
+        assert!(m["event"]["data"]["old_state"]["attributes"].get("latitude").is_none());
+        assert!(evs[1].to_json().contains("latitude"));
     }
 
     #[tokio::test]

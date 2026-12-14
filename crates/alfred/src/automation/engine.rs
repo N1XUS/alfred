@@ -1174,9 +1174,9 @@ pub(crate) fn match_wait_trigger(hub: &Arc<Hub>, t: &Trigger, ev: &crate::core::
                 Some(a) => s.attributes.get(a).map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string())),
                 None => Some(s.state.clone()),
             };
-            let (oldv, newv) = (ch.old_state.as_ref().and_then(val), val(new));
+            let (oldv, newv) = (ch.old_state.as_deref().and_then(val), val(new));
             (oldv != newv && list_match(from, oldv.as_deref()) && list_match(to, newv.as_deref()))
-                .then(|| json!({ "platform": "state", "entity_id": ch.entity_id, "from_state": state_json(&ch.old_state), "to_state": state_json(&ch.new_state) }))
+                .then(|| json!({ "platform": "state", "entity_id": ch.entity_id, "from_state": state_json(ch.old_state.as_deref()), "to_state": state_json(ch.new_state.as_deref()) }))
         }
         Trigger::NumericState { entity_ids, attribute, above, below, value_template, .. } if ev.event_type == EVENT_STATE_CHANGED => {
             let ch = ev.state_change()?;
@@ -1185,7 +1185,7 @@ pub(crate) fn match_wait_trigger(hub: &Arc<Hub>, t: &Trigger, ev: &crate::core::
             }
             let nv = numeric_value(hub, ch.new_state.as_ref()?, attribute, value_template)?;
             let was = ch.old_state.as_ref().and_then(|o| numeric_value(hub, o, attribute, value_template)).is_some_and(|ov| in_range(hub, ov, above, below));
-            (!was && in_range(hub, nv, above, below)).then(|| json!({ "platform": "numeric_state", "entity_id": ch.entity_id, "from_state": state_json(&ch.old_state), "to_state": state_json(&ch.new_state) }))
+            (!was && in_range(hub, nv, above, below)).then(|| json!({ "platform": "numeric_state", "entity_id": ch.entity_id, "from_state": state_json(ch.old_state.as_deref()), "to_state": state_json(ch.new_state.as_deref()) }))
         }
         Trigger::Event { event_type, event_data } => {
             (event_type.iter().any(|t| t == &ev.event_type || t == "*") && event_data.iter().all(|(k, v)| ev.data.get(k) == Some(v)))
@@ -1193,7 +1193,7 @@ pub(crate) fn match_wait_trigger(hub: &Arc<Hub>, t: &Trigger, ev: &crate::core::
         }
         Trigger::Webhook { webhook_id, allowed_methods, local_only } if ev.event_type == EVENT_WEBHOOK => {
             super::webhook::matches(&ev.data, webhook_id, allowed_methods, *local_only).then(|| {
-                let mut v = ev.data.clone();
+                let mut v = ev.data.to_value();
                 v["platform"] = json!("webhook");
                 v
             })
@@ -1202,7 +1202,7 @@ pub(crate) fn match_wait_trigger(hub: &Arc<Hub>, t: &Trigger, ev: &crate::core::
             let tp = ev.data.get("topic").and_then(Value::as_str).unwrap_or("");
             let pl = ev.data.get("payload").and_then(Value::as_str).unwrap_or("");
             (mqtt_match(topic, tp) && payload.as_deref().is_none_or(|p| p == pl)).then(|| {
-                let mut v = ev.data.clone();
+                let mut v = ev.data.to_value();
                 v["platform"] = json!("mqtt");
                 v
             })
@@ -1232,7 +1232,7 @@ fn zone_match(hub: &Arc<Hub>, entity_ids: &[String], zone: &str, event: &str, ev
     let fire = if event == "leave" { was && !is } else { !was && is };
     fire.then(|| {
         json!({
-            "platform": "zone", "entity_id": ch.entity_id, "from_state": state_json(&ch.old_state), "to_state": state_json(&ch.new_state),
+            "platform": "zone", "entity_id": ch.entity_id, "from_state": state_json(ch.old_state.as_deref()), "to_state": state_json(ch.new_state.as_deref()),
             "zone": serde_json::to_value(&z).unwrap_or(Value::Null), "event": event,
             "description": format!("{} {} {}", ch.entity_id, if event == "leave" { "leaving" } else { "entering" }, z.name()),
         })
@@ -1255,7 +1255,7 @@ fn entity_event_match(entity_id: &str, event_types: &[String], ev: &Event) -> Op
     if !event_types.is_empty() && !event_types.iter().any(|t| t == et) {
         return None;
     }
-    Some(json!({ "platform": "device", "entity_id": entity_id, "event_type": et, "to_state": state_json(&ch.new_state), "description": format!("{entity_id} {et}") }))
+    Some(json!({ "platform": "device", "entity_id": entity_id, "event_type": et, "to_state": state_json(ch.new_state.as_deref()), "description": format!("{entity_id} {et}") }))
 }
 
 fn tag_match(tag_ids: &[String], device_ids: &Option<Vec<String>>, ev: &Event) -> Option<Value> {
@@ -1265,8 +1265,8 @@ fn tag_match(tag_ids: &[String], device_ids: &Option<Vec<String>>, ev: &Event) -
         .then(|| json!({ "platform": "tag", "tag_id": tag, "device_id": dev, "event": { "event_type": ev.event_type, "data": ev.data }, "description": format!("tag {tag} scanned") }))
 }
 
-fn state_json(s: &Option<State>) -> Value {
-    s.as_ref().map(|s| serde_json::to_value(s).unwrap_or(Value::Null)).unwrap_or(Value::Null)
+fn state_json(s: Option<&State>) -> Value {
+    s.map(|s| serde_json::to_value(s).unwrap_or(Value::Null)).unwrap_or(Value::Null)
 }
 
 fn list_match(list: &Option<Vec<String>>, v: Option<&str>) -> bool {
@@ -1436,7 +1436,7 @@ async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Ve
                     if to.is_none() && from.is_none() && (newv.as_deref() == Some("unavailable") || oldv.as_deref() == Some("unavailable")) {
                         continue;
                     }
-                    let vars = json!({ "platform": "state", "entity_id": ch.entity_id, "from_state": state_json(&ch.old_state), "to_state": state_json(&ch.new_state), "description": format!("state of {}", ch.entity_id) });
+                    let vars = json!({ "platform": "state", "entity_id": ch.entity_id, "from_state": state_json(ch.old_state.as_deref()), "to_state": state_json(ch.new_state.as_deref()), "description": format!("state of {}", ch.entity_id) });
                     match r#for {
                         None => fire(vars, &ev.context),
                         Some(d) => {
@@ -1479,7 +1479,7 @@ async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Ve
                     if was {
                         continue;
                     }
-                    let vars = json!({ "platform": "numeric_state", "entity_id": ch.entity_id, "from_state": state_json(&ch.old_state), "to_state": state_json(&ch.new_state), "description": format!("numeric state of {}", ch.entity_id) });
+                    let vars = json!({ "platform": "numeric_state", "entity_id": ch.entity_id, "from_state": state_json(ch.old_state.as_deref()), "to_state": state_json(ch.new_state.as_deref()), "description": format!("numeric state of {}", ch.entity_id) });
                     match r#for {
                         None => fire(vars, &ev.context),
                         Some(d) => {
@@ -1513,7 +1513,7 @@ async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Ve
                     if !super::webhook::matches(&ev.data, webhook_id, allowed_methods, *local_only) {
                         continue;
                     }
-                    let mut v = ev.data.clone();
+                    let mut v = ev.data.to_value();
                     v["platform"] = json!("webhook");
                     v["description"] = json!(format!("webhook {webhook_id}"));
                     fire(v, &ev.context);
@@ -2291,7 +2291,7 @@ mod tests {
         let mut var_data = Value::Null;
         while let Ok(ev) = rx.try_recv() {
             if ev.event_type == "var" {
-                var_data = ev.data.clone();
+                var_data = ev.data.to_value();
             }
             seen.push(ev.event_type.clone());
         }
@@ -2350,7 +2350,7 @@ mod tests {
             loop {
                 let ev = rx.recv().await.ok()?;
                 if ev.event_type == kind {
-                    return Some(ev.data.clone());
+                    return Some(ev.data.to_value());
                 }
             }
         })

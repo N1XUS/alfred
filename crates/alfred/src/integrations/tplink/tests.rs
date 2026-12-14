@@ -855,7 +855,7 @@ async fn tapo_hub_end_to_end() {
     while let Ok(e) = bus.try_recv() {
         if let Some(ch) = e.state_change() {
             if ch.entity_id == eid {
-                fired.push(ch.new_state.unwrap().attributes["event_type"].as_str().unwrap().to_owned());
+                fired.push(ch.new_state.as_ref().unwrap().attributes["event_type"].as_str().unwrap().to_owned());
             }
         }
     }

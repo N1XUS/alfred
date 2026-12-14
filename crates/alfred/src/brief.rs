@@ -557,7 +557,7 @@ impl Brief {
             }
             EVENT_STATE_CHANGED => {
                 let Some(ch) = ev.state_change() else { return };
-                let (Some(old), Some(new)) = (ch.old_state, ch.new_state) else { return };
+                let (Some(old), Some(new)) = (ch.old_state.as_deref(), ch.new_state.as_deref()) else { return };
                 let (a, b) = (snapshot(&old), snapshot(&new));
                 if a == b {
                     return; // only unrelated attributes changed

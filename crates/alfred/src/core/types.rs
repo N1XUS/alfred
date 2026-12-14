@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub type Attributes = Map<String, Value>;
 
@@ -89,11 +89,14 @@ pub const EVENT_NOTIFICATION: &str = "persistent_notification";
 pub const EVENT_MQTT_MESSAGE: &str = "mqtt_message_received";
 pub const EVENT_WEBHOOK: &str = "webhook";
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Event {
     pub event_type: String,
+    /// The payload. Reads like a `Value` (`ev.data["entity_id"]`, `ev.data.get(..)`);
+    /// for `state_changed` events fired by the state machine it is built lazily,
+    /// once, from the typed [`StateChange`] (see [`Event::state_change`]).
     #[serde(default)]
-    pub data: Value,
+    pub data: EventData,
     #[serde(default = "default_origin")]
     pub origin: String,
     pub time_fired: DateTime<Utc>,
@@ -103,6 +106,24 @@ pub struct Event {
     /// notification). Automations it triggers run as them ([`crate::auth::Actor`], #44).
     #[serde(skip)]
     pub actor: Option<std::sync::Arc<crate::auth::Actor>>,
+    /// In-process only: the event serialized once for every subscriber ([`Event::to_json`]).
+    #[serde(skip)]
+    wire: OnceLock<Arc<str>>,
+}
+
+impl Clone for Event {
+    /// A clone may be edited before it is fired: it does not keep the serialized cache.
+    fn clone(&self) -> Self {
+        Self {
+            event_type: self.event_type.clone(),
+            data: self.data.clone(),
+            origin: self.origin.clone(),
+            time_fired: self.time_fired,
+            context: self.context.clone(),
+            actor: self.actor.clone(),
+            wire: OnceLock::new(),
+        }
+    }
 }
 
 fn default_origin() -> String {
@@ -111,27 +132,133 @@ fn default_origin() -> String {
 
 impl Event {
     pub fn new(event_type: impl Into<String>, data: Value, context: Context) -> Self {
-        Self { event_type: event_type.into(), data, origin: default_origin(), time_fired: Utc::now(), context, actor: None }
+        Self::with_data(event_type.into(), EventData::from(data), context)
+    }
+    fn with_data(event_type: String, data: EventData, context: Context) -> Self {
+        Self { event_type, data, origin: default_origin(), time_fired: Utc::now(), context, actor: None, wire: OnceLock::new() }
+    }
+    /// A `state_changed` event carrying the typed change; its JSON `data` is
+    /// built only when someone reads it.
+    pub fn state_changed(change: StateChange, context: Context) -> Self {
+        Self::with_data(EVENT_STATE_CHANGED.to_owned(), EventData::from_change(change), context)
     }
     /// Automations this event triggers run as `actor` (see [`Event::actor`]).
     pub fn with_actor(mut self, actor: Option<std::sync::Arc<crate::auth::Actor>>) -> Self {
         self.actor = actor;
         self
     }
-    /// For `state_changed` events, returns (entity_id, old, new).
-    pub fn state_change(&self) -> Option<StateChange> {
+    /// For `state_changed` events, the typed change (entity_id, old, new). A
+    /// borrow: no decoding for events the state machine fired, a one-time
+    /// decode for ones built from JSON.
+    pub fn state_change(&self) -> Option<&StateChange> {
         if self.event_type != EVENT_STATE_CHANGED {
             return None;
         }
-        serde_json::from_value(self.data.clone()).ok()
+        self.data.change()
+    }
+    /// The entity a `state_changed` event is about, without decoding the states.
+    pub fn changed_entity_id(&self) -> Option<&str> {
+        if self.event_type != EVENT_STATE_CHANGED {
+            return None;
+        }
+        match self.data.change.get() {
+            Some(c) => c.as_ref().map(|c| c.entity_id.as_str()),
+            None => self.data.get("entity_id").and_then(Value::as_str),
+        }
+    }
+    /// The event as JSON text, serialized once and shared by every subscriber
+    /// (websocket clients). Same bytes as `json!(event).to_string()` (keys sorted).
+    pub fn to_json(&self) -> Arc<str> {
+        self.wire.get_or_init(|| serde_json::to_value(self).map(|v| v.to_string()).unwrap_or_default().into()).clone()
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// [`Event::data`]: a JSON value, or a typed [`StateChange`] whose JSON form
+/// is built on first read (at most once per event, shared by all subscribers).
+#[derive(Clone, Default)]
+pub struct EventData {
+    json: OnceLock<Value>,
+    /// `Some(None)`: decoded, not a state change. Unset: not decoded yet.
+    change: OnceLock<Option<StateChange>>,
+}
+
+impl EventData {
+    fn from_change(c: StateChange) -> Self {
+        Self { json: OnceLock::new(), change: OnceLock::from(Some(c)) }
+    }
+    fn change(&self) -> Option<&StateChange> {
+        self.change.get_or_init(|| serde_json::from_value(self.value().clone()).ok()).as_ref()
+    }
+    /// The JSON value (built from the typed change on first use).
+    pub fn value(&self) -> &Value {
+        self.json.get_or_init(|| match self.change.get() {
+            Some(Some(c)) => c.to_json(),
+            _ => Value::Null,
+        })
+    }
+    /// An owned copy of the JSON value.
+    pub fn to_value(&self) -> Value {
+        self.value().clone()
+    }
+}
+
+impl From<Value> for EventData {
+    fn from(v: Value) -> Self {
+        Self { json: OnceLock::from(v), change: OnceLock::new() }
+    }
+}
+
+impl std::ops::Deref for EventData {
+    type Target = Value;
+    fn deref(&self) -> &Value {
+        self.value()
+    }
+}
+
+impl PartialEq<Value> for EventData {
+    fn eq(&self, other: &Value) -> bool {
+        self.value() == other
+    }
+}
+
+impl std::fmt::Debug for EventData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.value().fmt(f)
+    }
+}
+
+impl Serialize for EventData {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.value().serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for EventData {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Value::deserialize(d).map(Self::from)
+    }
+}
+
+/// A `state_changed` payload. States are shared with the state machine (no copies).
+#[derive(Debug, Clone, Deserialize)]
 pub struct StateChange {
     pub entity_id: String,
-    pub old_state: Option<State>,
-    pub new_state: Option<State>,
+    #[serde(default, deserialize_with = "arc_state")]
+    pub old_state: Option<Arc<State>>,
+    #[serde(default, deserialize_with = "arc_state")]
+    pub new_state: Option<Arc<State>>,
+}
+
+fn arc_state<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Arc<State>>, D::Error> {
+    Ok(Option::<State>::deserialize(d)?.map(Arc::new))
+}
+
+impl StateChange {
+    /// The event's JSON `data`: `{entity_id, old_state, new_state}` (the wire
+    /// format websocket, REST, plugins, MCP and the recorder see).
+    pub fn to_json(&self) -> Value {
+        serde_json::json!({ "entity_id": self.entity_id, "old_state": self.old_state.as_deref(), "new_state": self.new_state.as_deref() })
+    }
 }
 
 pub type SharedEvent = Arc<Event>;

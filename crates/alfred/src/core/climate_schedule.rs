@@ -656,7 +656,11 @@ impl ClimateScheduler {
             }
             EVENT_STATE_CHANGED => {
                 let Some(ch) = ev.state_change() else { return };
-                let (Some(old), Some(new)) = (ch.old_state, ch.new_state) else { return };
+                // Only scheduled thermostats matter: check that before anything else.
+                if !self.records.lock().contains_key(&ch.entity_id) {
+                    return;
+                }
+                let (Some(old), Some(new)) = (ch.old_state.as_deref(), ch.new_state.as_deref()) else { return };
                 if new.is_unavailable() || new.state == STATE_UNKNOWN {
                     return;
                 }
