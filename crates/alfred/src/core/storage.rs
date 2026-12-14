@@ -23,6 +23,15 @@ use std::time::{Duration, Instant};
 /// Longest time history batches go without a disk sync.
 pub const SYNC_EVERY: Duration = Duration::from_secs(60);
 
+/// redb page cache (read + write). redb's default is 1 GiB, which on a 1 GiB
+/// Pi lets the cache grow with every history page the recorder, the purge scan
+/// or a history query touches. The OS file cache still serves repeat reads.
+const CACHE_BYTES: usize = 16 * 1024 * 1024;
+
+fn create_db(path: &Path) -> std::result::Result<Database, redb::DatabaseError> {
+    redb::Builder::new().set_cache_size(CACHE_BYTES).create(path)
+}
+
 const KV: TableDefinition<&str, &[u8]> = TableDefinition::new("kv");
 const HISTORY: TableDefinition<(&str, i64), &[u8]> = TableDefinition::new("history");
 const LOGBOOK: TableDefinition<(i64, u64), &[u8]> = TableDefinition::new("logbook");
@@ -109,7 +118,7 @@ pub struct LogbookEntry {
 
 impl Storage {
     pub fn open(path: &Path) -> Result<Self> {
-        let db = Database::create(path).with_context(|| format!("opening database {}", path.display()))?;
+        let db = create_db(path).with_context(|| format!("opening database {}", path.display()))?;
         restrict(path, 0o600);
         let w = db.begin_write()?;
         {
@@ -135,7 +144,7 @@ impl Storage {
     /// `dest` (one read transaction, so concurrent writes are not mixed in).
     pub fn export_to(&self, dest: &Path) -> Result<()> {
         let _ = std::fs::remove_file(dest);
-        let out = Database::create(dest)?;
+        let out = create_db(dest)?;
         let r = self.db.begin_read()?;
         let w = out.begin_write()?;
         {
