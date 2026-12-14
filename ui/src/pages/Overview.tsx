@@ -17,7 +17,8 @@ import { Empty, lazyOptions, Loading } from "../components/common.tsx";
 import { chunkLoaded } from "../lib/chunks.ts";
 import { EntityTile } from "../components/EntityTile.tsx";
 import { HistoryChart } from "../components/HistoryChart.tsx";
-import { formatNumber, isActive, now } from "../lib/format.ts";
+import { wallClock } from "../lib/calendar.ts";
+import { formatNumber, houseTimeZone, isActive, now } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { areaIcon, domainIcon, type IconData } from "../lib/icons.ts";
 import { isInternalDashboard } from "../widgets/prefs.ts";
@@ -143,8 +144,31 @@ function domainRank(id: string): number {
   return i < 0 ? DOMAIN_ORDER.length : i;
 }
 
+/** Visible entity ids per area id (registry / areas / id list only, no entity state): shared by every area card. */
+const idsByArea = computed(() => {
+  const reg = registryById();
+  const m = new Map<string, string[]>();
+  for (const id of entityIds()) {
+    if (reg.get(id)?.hidden) continue;
+    const a = entityAreaId(id);
+    if (!a) continue;
+    const list = m.get(a);
+    if (list) list.push(id);
+    else m.set(a, [id]);
+  }
+  return m;
+});
+
+// Grouping and sort read the registry, areas and the id list; names fall back to the friendly name untracked, so a
+// state change does not regroup the dashboard.
 const groups = computed<Group[]>(() => {
   const reg = registryById();
+  const names = new Map<string, string>();
+  const nameOf = (id: string) => {
+    let n = names.get(id);
+    if (n === undefined) names.set(id, (n = untrack(() => entityName(id))));
+    return n;
+  };
   const byArea = new Map<string, string[]>();
   const unassigned = new Map<string, string[]>();
   const auto: string[] = [];
@@ -167,7 +191,7 @@ const groups = computed<Group[]>(() => {
       unassigned.get(key)!.push(id);
     }
   }
-  const sortIds = (ids: string[]) => ids.sort((a, b) => domainRank(a) - domainRank(b) || entityName(a).localeCompare(entityName(b)));
+  const sortIds = (ids: string[]) => ids.sort((a, b) => domainRank(a) - domainRank(b) || nameOf(a).localeCompare(nameOf(b)));
   const out: Group[] = [];
   const sortedAreas = [...areas()].sort((a, b) => String(a.floor ?? "").localeCompare(String(b.floor ?? "")) || a.name.localeCompare(b.name));
   for (const a of sortedAreas) {
@@ -240,14 +264,17 @@ const summary = computed(() => {
   };
 });
 
+/** The hour (0–23) on the house clock: a remote viewer in another zone is greeted for the house's time of day. */
+const houseHour = () => Number(wallClock(now(), houseTimeZone()).slice(11, 13)) || 0;
+
 /** Part of the day the hero is painted for. */
 function phase(): "morning" | "day" | "evening" | "night" {
-  const h = new Date(now()).getHours();
+  const h = houseHour();
   return h < 5 || h >= 22 ? "night" : h < 11 ? "morning" : h < 17 ? "day" : "evening";
 }
 
 function greeting(): string {
-  const h = new Date(now()).getHours();
+  const h = houseHour();
   return t("dashboards.overview.greeting", { part: h < 5 ? "night" : h < 12 ? "morning" : h < 18 ? "afternoon" : "evening" });
 }
 
@@ -544,7 +571,7 @@ function CardBody(props: { card: DashboardCard }) {
   const areaIds = c.area_id ? [c.area_id] : (c.entities ?? []);
   const ids = computed(() =>
     c.type === "area"
-      ? entityIds().filter((id) => areaIds.includes(entityAreaId(id) ?? "") && !registryById().get(id)?.hidden)
+      ? areaIds.flatMap((a) => idsByArea().get(a) ?? [])
       : shownIds(c.entities ?? []),
   );
   return (
