@@ -32,7 +32,7 @@ import {
 } from "../api/zwave_matter.ts";
 import { Empty, FIELD, LoadError, Loading, PageHeader, Panel, StatusChip, type StatusMap } from "../components/common.tsx";
 import { confirm } from "../components/confirm.tsx";
-import { navigate } from "../router.ts";
+import { navigate, route } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
 import { onHubEvent, poll } from "../components/live.tsx";
 import { formatNumber } from "../lib/format.ts";
@@ -83,6 +83,12 @@ export function ZwavePanel(props: { entryId: string }) {
 
   // ---------- dialogs ----------
   const addOpen = signal(false);
+  // `?add` (the Add device sheet): open the add dialog once the controller is connected; the query is dropped.
+  clientEffect(() => {
+    if (!route().query.has("add") || !connected()) return;
+    navigate(`/zwave/${encodeURIComponent(entry)}`, { replace: true });
+    addOpen.set(true);
+  });
   const removeOpen = signal(false);
   const renameOpen = signal(false);
   const renameNode = signal<ZwaveNode | null>(null);

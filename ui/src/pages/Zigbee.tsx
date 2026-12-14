@@ -27,7 +27,7 @@ import { startPairing, ZigbeePairingDialog } from "../components/ZigbeePairing.t
 import { formatNumber, mmss, now, relativeTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { zigbeeTypeLabel } from "../components/ZigbeeNetworkMap.tsx";
-import { navigate } from "../router.ts";
+import { navigate, route } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
 import { AdminOnlyPage } from "../components/AdminOnlyPage.tsx";
 import { onHubEvent, ticker } from "../components/live.tsx";
@@ -136,6 +136,12 @@ function ZigbeePage() {
     pairOpen.set(true);
     await startPairing();
   }
+  // `?pair` (the Add device sheet): start pairing once the bridge is online; the query is dropped.
+  clientEffect(() => {
+    if (!route().query.has("pair") || !bridgeOnline()) return;
+    navigate("/zigbee", { replace: true });
+    void untrack(openPairing);
+  });
   const permitBusy = signal(false);
   async function permit(duration: number): Promise<void> {
     permitBusy.set(true);
