@@ -297,7 +297,7 @@ async fn fake_xor(state: Arc<Mutex<Value>>, log: Log) -> (SocketAddr, tokio::tas
                                 json!({"err_code": 0})
                             }
                             ("emeter", "get_realtime") => st["realtime"].clone(),
-                            ("emeter", "get_daystat") => json!({"day_list": [{"year": p["year"], "month": p["month"], "day": chrono::Local::now().day(), "energy_wh": 321}], "err_code": 0}),
+                            ("emeter", "get_daystat") => json!({"day_list": [{"year": p["year"], "month": p["month"], "day": chrono::Utc::now().day(), "energy_wh": 321}], "err_code": 0}),
                             _ => json!({"err_code": -1, "err_msg": "module not support"}),
                         };
                         resp[module][method] = r;

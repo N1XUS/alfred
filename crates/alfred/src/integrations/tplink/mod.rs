@@ -156,7 +156,7 @@ impl Dev {
 
     async fn refresh(self: &Arc<Self>, hub: &Arc<Hub>) -> Result<()> {
         let prev = self.info.lock().clone();
-        match device::fetch(&self.t, self.family, prev.as_ref()).await {
+        match device::fetch(&self.t, self.family, prev.as_ref(), hub.now_local()).await {
             Ok(mut info) => {
                 if let Some(p) = &prev {
                     // Probed capabilities stick (a failed probe on one poll must not drop them).
@@ -336,7 +336,7 @@ impl Integration for Tplink {
         };
         t.connect().await.map_err(|e| anyhow!("cannot reach TP-Link device at {host}: {e:#}"))?;
         let family = device::detect_family(&t).await;
-        let info = device::fetch(&t, family, None).await.map_err(|e| anyhow!("cannot read TP-Link device at {host}: {e:#}"))?;
+        let info = device::fetch(&t, family, None, ctx.hub.now_local()).await.map_err(|e| anyhow!("cannot read TP-Link device at {host}: {e:#}"))?;
         let mac = norm_mac(&info.mac).unwrap_or_else(|| ip.clone());
         let name = ctx.opt_str("name").unwrap_or_else(|| info.name.clone());
         let device = Device {
