@@ -235,11 +235,20 @@ pub fn audited_action(entity_id: &str, service: &str, state: Option<&State>) -> 
 /// Who may call `domain.service`: the level declared where the service was
 /// registered (deny by default: a registered service that declares nothing is
 /// admin-only); services nobody registered:
-/// [`crate::core::services::unregistered_access`]. Whether a service also acts on
+/// [`crate::core::services::unregistered_access`], and admin-only when nothing could
+/// handle them (not a well-known entity service, no entity of that domain to route
+/// to: deny by default, e.g. `onboarding.answer` before onboarding registers it).
+/// Whether a service also acts on
 /// sensitive entities (unlocking, disarming, opening the garage) depends on its
 /// targets: [`sensitive`], checked per entity in [`Principal::check_call`].
 pub fn service_access(hub: &Hub, domain: &str, service: &str) -> Access {
-    hub.services.access(domain, service)
+    let declared = hub.services.access(domain, service);
+    let routable = || hub.services.handler(domain, service).is_some() || domain == "homeassistant" || crate::core::services::entity_service_desc(domain, service).is_some() || hub.states.has_domain(domain);
+    if declared.needs_admin() || routable() {
+        declared
+    } else {
+        Access::Admin
+    }
 }
 
 /// The service is admin-only ([`service_access`]).

@@ -154,9 +154,12 @@ fn sensitive_table() {
         assert!(service_admin_only(&hub, d, s), "{d}.{s}");
     }
     assert_eq!(service_access(&hub, "homeassistant", "restart"), Access::Sensitive);
-    for (d, s) in [("ai", "ask"), ("automation", "trigger"), ("homeassistant", "turn_on")] {
+    hub.set_state("automation.x", "on", Default::default(), crate::core::Context::new());
+    for (d, s) in [("automation", "trigger"), ("homeassistant", "turn_on"), ("light", "turn_on")] {
         assert!(!service_admin_only(&hub, d, s), "{d}.{s}");
     }
+    // Nothing could handle it (no handler, no entity of the domain): deny by default.
+    assert!(service_admin_only(&hub, "onboarding", "answer"));
 }
 
 #[test]
@@ -182,6 +185,7 @@ fn check_call_expands_targets_and_rejects_the_whole_call() {
     assert!(call(&g, &hub, "lock.unlock", Target::entities(["lock.front"])).is_ok());
     assert!(call(&g, &hub, "cover.open_cover", dev).is_ok());
     // Members (scope all) may call untargeted services; admin-only services stay admin-only.
+    hub.register_service_access(Access::Control, "notify", "notify", "", "", json!({}), noop_service());
     assert!(call(&m, &hub, "notify.notify", Target::default()).is_ok());
     assert!(call(&m, &hub, "shell_command.x", Target::default()).unwrap_err().0.contains("requires an admin"));
     assert!(call(&m, &hub, "automation.turn_off", Target::entities(["automation.x"])).is_err(), "configure");
@@ -293,6 +297,7 @@ fn registered_services_are_admin_only_unless_declared() {
     hub.register_service("p", "reload", "", "", json!({}), noop_service());
     assert_eq!(service_access(&hub, "p", "reload"), Access::Admin);
     // ai.ask runs the assistant as the caller.
+    hub.register_service_access(Access::Control, "ai", "ask", "", "", json!({}), noop_service());
     assert_eq!(service_access(&hub, "ai", "ask"), Access::Control);
 }
 

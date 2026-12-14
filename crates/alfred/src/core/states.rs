@@ -31,6 +31,11 @@ impl StateMachine {
         self.states.read().values().filter(|s| s.domain() == domain).cloned().collect()
     }
 
+    /// Some entity of `domain` exists (no cloning).
+    pub fn has_domain(&self, domain: &str) -> bool {
+        self.states.read().keys().any(|k| k.split_once('.').is_some_and(|(d, _)| d == domain))
+    }
+
     pub fn entity_ids(&self) -> Vec<String> {
         self.states.read().keys().cloned().collect()
     }
