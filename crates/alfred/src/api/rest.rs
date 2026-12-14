@@ -336,14 +336,16 @@ async fn unblock(State(s): State<AppState>, _a: Admin, Path(key): Path<String>) 
     Json(json!({ "cleared": s.auth.unblock(&key) }))
 }
 
-async fn logout(State(s): State<AppState>, req: ReqCtx) -> Json<Value> {
+async fn logout(State(s): State<AppState>, req: ReqCtx) -> ApiResult<Json<Value>> {
     if let Some(t) = &req.token {
-        if let Some(u) = s.auth.token_info(t).and_then(|i| s.auth.user(&i.user_id)) {
+        let user = s.auth.token_info(t).and_then(|i| s.auth.user(&i.user_id));
+        // A failed delete leaves the token valid, so the sign-out must fail.
+        s.auth.revoke_raw(t).map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, format!("sign-out failed: {e}")))?;
+        if let Some(u) = user {
             s.auth.audit.record(req.entry(kind::SIGN_OUT, Outcome::Ok).user(&u));
         }
-        s.auth.revoke_raw(t);
     }
-    Json(json!({}))
+    Ok(Json(json!({})))
 }
 
 /// The signed-in user plus a capability summary (the UI hides what the role can't use).

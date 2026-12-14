@@ -9,6 +9,7 @@ use parking_lot::Mutex;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 
 pub mod actor;
@@ -314,6 +315,11 @@ pub struct Blocked {
     /// Seconds until the next attempt is accepted (0 = not blocked now).
     pub retry_in: i64,
 }
+
+/// How often a token's `last_used_at` / sliding expiry is written.
+const TOUCH_EVERY: Duration = Duration::hours(1);
+/// `last_touch` size above which stale entries are pruned.
+const TOUCH_PRUNE_AT: usize = 64;
 
 pub struct Auth {
     storage: Storage,
@@ -1177,8 +1183,15 @@ impl Auth {
         Ok(false)
     }
 
-    pub fn revoke_raw(&self, token: &str) {
-        let _ = self.storage.delete(&format!("{K_TOKEN}{}", hash_token(token)));
+    /// Revoke a raw bearer token. An error means the token may still be valid.
+    pub fn revoke_raw(&self, token: &str) -> Result<()> {
+        let key = format!("{K_TOKEN}{}", hash_token(token));
+        self.storage.delete(&key).map_err(|e| {
+            tracing::error!("auth: revoking a token failed, it may still be valid: {e:#}");
+            e
+        })?;
+        self.last_touch.lock().remove(&key);
+        Ok(())
     }
 
     /// Validate a bearer token → user. Sessions slide their expiry. Scoped (MCP / OAuth)
@@ -1214,7 +1227,11 @@ impl Auth {
         let mut info: TokenInfo = self.storage.get(&key).ok().flatten()?;
         let now = Utc::now();
         if info.expires_at.is_some_and(|e| e < now) {
-            let _ = self.storage.delete(&key);
+            // Rejected by the expiry check either way; the delete only reclaims space.
+            if let Err(e) = self.storage.delete(&key) {
+                tracing::error!("auth: deleting an expired token failed: {e:#}");
+            }
+            self.last_touch.lock().remove(&key);
             return None;
         }
         if info.kind == TokenKind::OauthRefresh {
@@ -1222,9 +1239,27 @@ impl Auth {
         }
         let user = self.user(&info.user_id).filter(|u| !u.expired())?;
         // Touch at most once per hour to spare flash storage.
-        let stale = self.last_touch.lock().get(&key).is_none_or(|t| now - *t > Duration::hours(1));
+        let stale = {
+            let mut touched = self.last_touch.lock();
+            let stale = match touched.entry(key.clone()) {
+                Entry::Occupied(e) if now - *e.get() <= TOUCH_EVERY => false,
+                Entry::Occupied(mut e) => {
+                    e.insert(now);
+                    true
+                }
+                Entry::Vacant(e) => {
+                    e.insert(now);
+                    true
+                }
+            };
+            // Entries older than the touch interval mean nothing: drop them now and
+            // then so revoked / expired / forgotten tokens don't pile up.
+            if stale && touched.len() > TOUCH_PRUNE_AT {
+                touched.retain(|_, t| now - *t <= TOUCH_EVERY);
+            }
+            stale
+        };
         if stale {
-            self.last_touch.lock().insert(key.clone(), now);
             info.last_used_at = Some(now);
             // Guest-link sessions end with the link: no sliding expiry.
             if info.kind == TokenKind::Session && info.link.is_none() {
@@ -1250,6 +1285,29 @@ mod tests {
     fn code_now(secret: &str) -> String {
         let step = totp::step_of(Utc::now().timestamp() as u64);
         format!("{:06}", totp::code_at(&totp::base32_decode(secret).unwrap(), step))
+    }
+
+    #[test]
+    fn revoke_and_touch_cache() {
+        let (s, _d) = Storage::temp();
+        let a = Auth::new(s);
+        a.create_user("me", "password123", "", true).unwrap();
+        let (t, _) = signed_in(a.login("me", "password123", "1.1.1.1", false).unwrap());
+        let key = format!("{K_TOKEN}{}", hash_token(&t));
+        assert!(a.validate(&t).is_some());
+        assert!(a.last_touch.lock().contains_key(&key));
+        a.revoke_raw(&t).unwrap();
+        assert!(a.validate(&t).is_none());
+        assert!(!a.last_touch.lock().contains_key(&key), "revoke forgets the touch entry");
+        // Stale entries are pruned once the cache grows.
+        let old = Utc::now() - Duration::hours(2);
+        for i in 0..TOUCH_PRUNE_AT + 5 {
+            a.last_touch.lock().insert(format!("stale{i}"), old);
+        }
+        let (t2, _) = signed_in(a.login("me", "password123", "1.1.1.1", false).unwrap());
+        assert!(a.validate(&t2).is_some());
+        let n = a.last_touch.lock().len();
+        assert_eq!(n, 1, "only the fresh entry is kept");
     }
 
     #[test]
