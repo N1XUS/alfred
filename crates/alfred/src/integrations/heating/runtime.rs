@@ -229,7 +229,8 @@ pub fn zone_entity(z: &str) -> String {
 }
 
 pub(crate) fn num(hub: &Hub, id: &str) -> Option<f64> {
-    hub.states.get(id).filter(|s| !s.is_unavailable()).and_then(|s| s.as_f64()).filter(|v| v.is_finite())
+    // Read in place: no copy of the state per number.
+    hub.states.with(id, |s| if s.is_unavailable() { None } else { s.as_f64() }).flatten().filter(|v| v.is_finite())
 }
 
 fn attr_f64(s: &State, k: &str) -> Option<f64> {
