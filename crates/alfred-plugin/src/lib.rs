@@ -60,7 +60,7 @@ use std::future::Future;
 use std::io::BufRead;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
@@ -743,6 +743,7 @@ struct ServiceEntry {
     announce: bool,
 }
 
+/// Locks recover from poisoning: a panicking user callback must not take the SDK down with it.
 struct Inner {
     out_tx: mpsc::UnboundedSender<Out>,
     out_rx: Mutex<Option<mpsc::UnboundedReceiver<Out>>>,
@@ -815,14 +816,14 @@ impl Plugin {
 
     /// Change the timeout for requests to the hub (default 30 s).
     pub fn set_request_timeout(&self, t: Duration) {
-        *self.inner.request_timeout.write().unwrap() = t;
+        *self.inner.request_timeout.write().unwrap_or_else(PoisonError::into_inner) = t;
     }
 
     // ------------------------------------------------------------------ info
 
     /// User options (from `initialize` / `config_updated`).
     pub fn config(&self) -> Value {
-        self.inner.config.read().unwrap().clone()
+        self.inner.config.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// User options deserialized into `T`.
@@ -832,17 +833,17 @@ impl Plugin {
 
     /// Plugin id as known by the hub.
     pub fn plugin_id(&self) -> Option<String> {
-        self.inner.plugin_id.read().unwrap().clone()
+        self.inner.plugin_id.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// Writable per-plugin data directory.
     pub fn config_dir(&self) -> Option<String> {
-        self.inner.config_dir.read().unwrap().clone()
+        self.inner.config_dir.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// Hub version.
     pub fn hub_version(&self) -> Option<String> {
-        self.inner.hub_version.read().unwrap().clone()
+        self.inner.hub_version.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     // ------------------------------------------------------------------ handlers
@@ -874,7 +875,7 @@ impl Plugin {
             let fut = handler(call);
             Box::pin(async move { Ok(serde_json::to_value(fut.await?)?) })
         });
-        self.inner.services.write().unwrap().insert(
+        self.inner.services.write().unwrap_or_else(PoisonError::into_inner).insert(
             (desc.domain.clone(), desc.service.clone()),
             ServiceEntry {
                 handler,
@@ -894,7 +895,7 @@ impl Plugin {
         self.inner
             .config_hooks
             .write()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .push(Arc::new(move |v| Box::pin(f(v))));
         self
     }
@@ -908,7 +909,7 @@ impl Plugin {
         self.inner
             .shutdown_hooks
             .write()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .push(Arc::new(move || Box::pin(f())));
         self
     }
@@ -921,7 +922,7 @@ impl Plugin {
         F: Fn(Entry) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
     {
-        *self.inner.setup_entry.write().unwrap() = Some(Arc::new(move |e| Box::pin(f(e))));
+        *self.inner.setup_entry.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(move |e| Box::pin(f(e))));
         self
     }
 
@@ -932,7 +933,7 @@ impl Plugin {
         F: Fn(Entry) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
     {
-        *self.inner.unload_entry.write().unwrap() = Some(Arc::new(move |e| Box::pin(f(e))));
+        *self.inner.unload_entry.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(move |e| Box::pin(f(e))));
         self
     }
 
@@ -942,7 +943,7 @@ impl Plugin {
         F: Fn(Flow) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = anyhow::Result<FlowResult>> + Send + 'static,
     {
-        *self.inner.flow.write().unwrap() = Some(Arc::new(move |fl| Box::pin(f(fl))));
+        *self.inner.flow.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(move |fl| Box::pin(f(fl))));
         self
     }
 
@@ -952,18 +953,18 @@ impl Plugin {
         F: Fn(Option<Entry>) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = anyhow::Result<Value>> + Send + 'static,
     {
-        *self.inner.diagnostics.write().unwrap() = Some(Arc::new(move |e| Box::pin(f(e))));
+        *self.inner.diagnostics.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(move |e| Box::pin(f(e))));
         self
     }
 
     /// Plugin API major announced by the hub in `initialize` (1 for old hubs).
     pub fn hub_api(&self) -> u32 {
-        *self.inner.hub_api.read().unwrap()
+        *self.inner.hub_api.read().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Config entries currently set up (v2).
     pub fn entries(&self) -> Vec<Entry> {
-        self.inner.entries.read().unwrap().values().cloned().collect()
+        self.inner.entries.read().unwrap_or_else(PoisonError::into_inner).values().cloned().collect()
     }
 
     // ------------------------------------------------------------------ hub API
@@ -1117,7 +1118,7 @@ impl Plugin {
         // event that follows the response immediately is never dropped.
         let hook: ResultHook = Box::new(move |r: &Value| {
             if let Some(id) = sub_id(r) {
-                inner.subs.write().unwrap().insert(id, h);
+                inner.subs.write().unwrap_or_else(PoisonError::into_inner).insert(id, h);
             }
         });
         let p = event_type.map_or_else(|| json!({}), |t| json!({ "event_type": t }));
@@ -1208,12 +1209,12 @@ impl Plugin {
         self.inner
             .pending
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .insert(id, Pending { tx, on_result });
         self.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
-        let timeout = *self.inner.request_timeout.read().unwrap();
+        let timeout = *self.inner.request_timeout.read().unwrap_or_else(PoisonError::into_inner);
         let res = tokio::time::timeout(timeout, rx).await;
-        self.inner.pending.lock().unwrap().remove(&id);
+        self.inner.pending.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
         match res {
             Ok(Ok(Ok(v))) => Ok(v),
             Ok(Ok(Err(e))) => Err(e.into()),
@@ -1248,7 +1249,7 @@ impl Plugin {
         if self.inner.stopping.swap(true, Ordering::SeqCst) {
             return;
         }
-        let hooks: Vec<HookFn> = self.inner.shutdown_hooks.read().unwrap().clone();
+        let hooks: Vec<HookFn> = self.inner.shutdown_hooks.read().unwrap_or_else(PoisonError::into_inner).clone();
         for h in hooks {
             let _ = tokio::time::timeout(Duration::from_secs(4), h()).await;
         }
@@ -1270,7 +1271,7 @@ impl Plugin {
             .inner
             .out_rx
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .take()
             .ok_or_else(|| anyhow::anyhow!("Plugin::run called twice"))?;
 
@@ -1344,7 +1345,7 @@ impl Plugin {
                     let result = stop_rx.borrow().clone();
                     if let Some(result) = result {
                         // Fail pending requests so awaiting tasks don't hang.
-                        self.inner.pending.lock().unwrap().clear();
+                        self.inner.pending.lock().unwrap_or_else(PoisonError::into_inner).clear();
                         return result.map_err(anyhow::Error::msg);
                     }
                 }
@@ -1372,18 +1373,18 @@ impl Plugin {
         if let Some(method) = msg.get("method").and_then(Value::as_str) {
             match (method, id) {
                 ("initialize", Some(id)) => {
-                    *self.inner.config.write().unwrap() =
+                    *self.inner.config.write().unwrap_or_else(PoisonError::into_inner) =
                         params.get("config").cloned().unwrap_or_else(|| json!({}));
                     let s = |k: &str| params.get(k).and_then(Value::as_str).map(str::to_string);
-                    *self.inner.plugin_id.write().unwrap() = s("plugin_id");
-                    *self.inner.config_dir.write().unwrap() = s("config_dir");
-                    *self.inner.hub_version.write().unwrap() = s("hub_version");
-                    *self.inner.hub_api.write().unwrap() = params.get("api").and_then(Value::as_u64).unwrap_or(1) as u32;
+                    *self.inner.plugin_id.write().unwrap_or_else(PoisonError::into_inner) = s("plugin_id");
+                    *self.inner.config_dir.write().unwrap_or_else(PoisonError::into_inner) = s("config_dir");
+                    *self.inner.hub_version.write().unwrap_or_else(PoisonError::into_inner) = s("hub_version");
+                    *self.inner.hub_api.write().unwrap_or_else(PoisonError::into_inner) = params.get("api").and_then(Value::as_u64).unwrap_or(1) as u32;
                     let services: Vec<ServiceDesc> = self
                         .inner
                         .services
                         .read()
-                        .unwrap()
+                        .unwrap_or_else(PoisonError::into_inner)
                         .values()
                         .filter(|e| e.announce)
                         .map(|e| e.desc.clone())
@@ -1447,7 +1448,7 @@ impl Plugin {
                 }
                 ("flow_abort", None) => {
                     if let Some(f) = params.get("flow_id").and_then(Value::as_str) {
-                        self.inner.flows.lock().unwrap().remove(f);
+                        self.inner.flows.lock().unwrap_or_else(PoisonError::into_inner).remove(f);
                     }
                 }
                 (m, Some(id)) => {
@@ -1456,7 +1457,7 @@ impl Plugin {
                 }
                 ("event", None) => {
                     let sub = params.get("subscription").and_then(Value::as_u64);
-                    let h = sub.and_then(|s| self.inner.subs.read().unwrap().get(&s).cloned());
+                    let h = sub.and_then(|s| self.inner.subs.read().unwrap_or_else(PoisonError::into_inner).get(&s).cloned());
                     if let Some(h) = h {
                         let ev = params.get("event").cloned().unwrap_or(Value::Null);
                         tokio::spawn(h(ev));
@@ -1464,8 +1465,8 @@ impl Plugin {
                 }
                 ("config_updated", None) => {
                     let cfg = params.get("config").cloned().unwrap_or_else(|| json!({}));
-                    *self.inner.config.write().unwrap() = cfg.clone();
-                    let hooks: Vec<ConfigFn> = self.inner.config_hooks.read().unwrap().clone();
+                    *self.inner.config.write().unwrap_or_else(PoisonError::into_inner) = cfg.clone();
+                    let hooks: Vec<ConfigFn> = self.inner.config_hooks.read().unwrap_or_else(PoisonError::into_inner).clone();
                     tokio::spawn(async move {
                         for h in hooks {
                             h(cfg.clone()).await;
@@ -1481,7 +1482,7 @@ impl Plugin {
         let Some(id) = msg.get("id").and_then(Value::as_u64) else {
             return;
         };
-        let Some(p) = self.inner.pending.lock().unwrap().remove(&id) else {
+        let Some(p) = self.inner.pending.lock().unwrap_or_else(PoisonError::into_inner).remove(&id) else {
             return;
         };
         let res = match msg.get("error").filter(|e| !e.is_null()) {
@@ -1503,22 +1504,22 @@ impl Plugin {
         match method {
             "setup_entry" => {
                 let entry: Entry = serde_json::from_value(params).map_err(|e| RpcError::new(INVALID_PARAMS, format!("bad setup_entry params: {e}")))?;
-                let h = self.inner.setup_entry.read().unwrap().clone().ok_or_else(|| not_handled("on_setup_entry"))?;
+                let h = self.inner.setup_entry.read().unwrap_or_else(PoisonError::into_inner).clone().ok_or_else(|| not_handled("on_setup_entry"))?;
                 h(entry.clone()).await?;
-                self.inner.entries.write().unwrap().insert(entry.entry_id.clone(), entry);
+                self.inner.entries.write().unwrap_or_else(PoisonError::into_inner).insert(entry.entry_id.clone(), entry);
                 Ok(json!({}))
             }
             "unload_entry" => {
                 let id = params.get("entry_id").and_then(Value::as_str).unwrap_or_default();
-                let entry = self.inner.entries.write().unwrap().remove(id);
-                let h = self.inner.unload_entry.read().unwrap().clone();
+                let entry = self.inner.entries.write().unwrap_or_else(PoisonError::into_inner).remove(id);
+                let h = self.inner.unload_entry.read().unwrap_or_else(PoisonError::into_inner).clone();
                 if let (Some(e), Some(h)) = (entry, h) {
                     h(e).await?;
                 }
                 Ok(json!({}))
             }
             "flow_start" | "flow_step" => {
-                let h = self.inner.flow.read().unwrap().clone().ok_or_else(|| not_handled("on_flow"))?;
+                let h = self.inner.flow.read().unwrap_or_else(PoisonError::into_inner).clone().ok_or_else(|| not_handled("on_flow"))?;
                 let flow_id = params.get("flow_id").and_then(Value::as_str).unwrap_or_default().to_owned();
                 let entries = params.get("entries").and_then(Value::as_array).cloned().unwrap_or_default();
                 let (source, discovery, context, entry) = if method == "flow_start" {
@@ -1526,23 +1527,23 @@ impl Plugin {
                     let disc = params.get("discovery").and_then(Value::as_object).cloned().unwrap_or_default();
                     let ctx = Arc::new(Mutex::new(Map::new()));
                     let entry = params.get("entry").filter(|e| e.is_object()).and_then(|e| serde_json::from_value::<Entry>(e.clone()).ok());
-                    self.inner.flows.lock().unwrap().insert(flow_id.clone(), (src.clone(), disc.clone(), ctx.clone(), entry.clone()));
+                    self.inner.flows.lock().unwrap_or_else(PoisonError::into_inner).insert(flow_id.clone(), (src.clone(), disc.clone(), ctx.clone(), entry.clone()));
                     (src, disc, ctx, entry)
                 } else {
-                    self.inner.flows.lock().unwrap().get(&flow_id).cloned().ok_or_else(|| RpcError::new(INVALID_PARAMS, "unknown flow (plugin restarted?)"))?
+                    self.inner.flows.lock().unwrap_or_else(PoisonError::into_inner).get(&flow_id).cloned().ok_or_else(|| RpcError::new(INVALID_PARAMS, "unknown flow (plugin restarted?)"))?
                 };
                 let first = if method == "flow_start" { "user" } else { "" };
                 let step_id = params.get("step_id").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(first).to_owned();
                 let input = params.get("input").and_then(Value::as_object).cloned();
                 let r = h(Flow { flow_id: flow_id.clone(), source, step_id, input, discovery, entries, context, entry }).await?;
                 if matches!(r, FlowResult::CreateEntry { .. } | FlowResult::Abort { .. }) {
-                    self.inner.flows.lock().unwrap().remove(&flow_id);
+                    self.inner.flows.lock().unwrap_or_else(PoisonError::into_inner).remove(&flow_id);
                 }
                 Ok(serde_json::to_value(r)?)
             }
             "diagnostics" => {
-                let entry = params.get("entry_id").and_then(Value::as_str).and_then(|id| self.inner.entries.read().unwrap().get(id).cloned());
-                let h = self.inner.diagnostics.read().unwrap().clone();
+                let entry = params.get("entry_id").and_then(Value::as_str).and_then(|id| self.inner.entries.read().unwrap_or_else(PoisonError::into_inner).get(id).cloned());
+                let h = self.inner.diagnostics.read().unwrap_or_else(PoisonError::into_inner).clone();
                 match h {
                     Some(h) => h(entry).await,
                     None => Ok(json!({})),
@@ -1559,7 +1560,7 @@ impl Plugin {
             call.data = json!({});
         }
         let handler = {
-            let services = self.inner.services.read().unwrap();
+            let services = self.inner.services.read().unwrap_or_else(PoisonError::into_inner);
             services
                 .get(&(call.domain.clone(), call.service.clone()))
                 .or_else(|| services.get(&(call.domain.clone(), "*".to_string())))
@@ -1628,7 +1629,7 @@ mod tests {
     }
 
     fn take_out(p: &Plugin) -> mpsc::UnboundedReceiver<Out> {
-        p.inner.out_rx.lock().unwrap().take().unwrap()
+        p.inner.out_rx.lock().unwrap_or_else(PoisonError::into_inner).take().unwrap()
     }
 
     async fn next_json(rx: &mut mpsc::UnboundedReceiver<Out>) -> Value {
@@ -1656,11 +1657,11 @@ mod tests {
             Ok(match (f.step_id.as_str(), &f.input) {
                 ("user", None) => FlowResult::form("user", json!({"type": "object"})),
                 ("user", Some(i)) => {
-                    f.context.lock().unwrap().insert("host".into(), i["host"].clone());
+                    f.context.lock().unwrap_or_else(PoisonError::into_inner).insert("host".into(), i["host"].clone());
                     FlowResult::menu("user", [("go", "Go on"), ("stop", "Stop")]).title("How next").total_steps(2)
                 }
                 ("go", _) => {
-                    let host = f.context.lock().unwrap()["host"].clone();
+                    let host = f.context.lock().unwrap_or_else(PoisonError::into_inner)["host"].clone();
                     FlowResult::create("Box", json!({ "host": host }))
                 }
                 _ => FlowResult::abort("unknown"),
@@ -1795,7 +1796,7 @@ mod tests {
             .inner
             .services
             .read()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .values()
             .all(|e| !e.announce));
     }

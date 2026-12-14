@@ -34,7 +34,7 @@ axum = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
 rand = { workspace = true }
-tower-http = { version = "0.6", features = ["fs", "compression-gzip", "cors", "trace"] }
+tower-http = { version = "0.6", features = ["compression-gzip", "cors"] }
 async-stream = "0.3"
 clap = { version = "4", features = ["derive", "env"] }
 serde_yaml = "0.9"

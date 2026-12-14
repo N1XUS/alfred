@@ -7,10 +7,14 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-tokio = { workspace = true }
+# Only what the SDK uses; a plugin's own `#[tokio::main]` brings the runtime flavour.
+tokio = { version = "1", default-features = false, features = ["rt", "sync", "time", "io-std", "io-util", "signal", "macros"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 
 [[example]]
 name = "hello"
