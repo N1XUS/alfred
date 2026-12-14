@@ -92,8 +92,10 @@ export function ThermostatDial(props: { entityId: string; class?: string }) {
         data.target_temp_low = l.lo;
         data.target_temp_high = l.hi;
       } else data.temperature = l.t;
-      void callService("climate", "set_temperature", data).then(() => {
+      void callService("climate", "set_temperature", data).then((ok) => {
         clearTimeout(releaseTimer);
+        // Refused or failed (the error is already shown): snap back to the entity's setpoint now.
+        if (!ok) return local.set(null);
         releaseTimer = setTimeout(() => local.set(null), 2500); // fallback if the hub reports other values
       });
     }, delay);
