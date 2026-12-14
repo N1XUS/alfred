@@ -199,5 +199,9 @@
   "phones.step2_short": "Atinge Scanează codul QR sau Introdu codul și scrie adresa hubului și codul de mai sus.",
   "phones.short_expired": "Acest cod a expirat. Creează unul nou.",
   "phones.expires_in": "Funcționează o dată; expiră în {time}.",
-  "phones.step2_qr": "Atinge Scanează codul QR și scanează acest cod."
+  "phones.step2_qr": "Atinge Scanează codul QR și scanează acest cod.",
+  "section.assistant": "Asistent",
+  "section.assistant_hint": "Model AI, aplicații MCP, tokenuri de agenți",
+  "assistant.model": "Model AI",
+  "assistant.mcp": "Aplicații AI (MCP)"
 }

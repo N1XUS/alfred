@@ -199,5 +199,9 @@
   "phones.step2_short": "點選「掃描 QR 碼」，或點選「輸入代碼」並輸入中樞位址和上方的代碼。",
   "phones.short_expired": "此代碼已過期。請建立新代碼。",
   "phones.expires_in": "僅可使用一次；{time} 後過期。",
-  "phones.step2_qr": "點選「掃描 QR 碼」並掃描此碼。"
+  "phones.step2_qr": "點選「掃描 QR 碼」並掃描此碼。",
+  "section.assistant": "助理",
+  "section.assistant_hint": "AI 模型、MCP 應用程式、代理權杖",
+  "assistant.model": "AI 模型",
+  "assistant.mcp": "AI 應用程式 (MCP)"
 }

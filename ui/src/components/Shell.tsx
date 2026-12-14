@@ -1,9 +1,9 @@
 // i18n: strict
-// App shell, Claude-desktop style: a narrow, calm, collapsible sidebar (New chat, Home, recent conversations, one
-// collapsed "Advanced" entry holding every legacy page, account menu at the bottom); a slim top bar. Mobile: the
+// App shell, Claude-desktop style: a narrow, calm, collapsible sidebar (New chat; Home, Rooms, Automations, Energy,
+// Devices, Activity (lib/nav.ts); recent conversations; Settings and the account menu at the bottom); a slim top bar. Mobile: the
 // sidebar is a drawer (menu button), no bottom tab bar. The home route is full-bleed (house + composer).
 import { Icon } from "@rivetjs/kit/icon";
-import { computed } from "@rivetjs/reactivity";
+import { computed, untrack } from "@rivetjs/reactivity";
 import { clientEffect, clientEvent, For, lazyComponent, Show } from "@rivetjs/runtime/dom";
 import { AppLayout } from "@rivetjs/ui/app-layout";
 import { Avatar } from "@rivetjs/ui/avatar";
@@ -12,16 +12,17 @@ import { Label } from "@rivetjs/ui/label";
 import { Sidebar, useSidebar } from "@rivetjs/ui/sidebar";
 import { Status } from "@rivetjs/ui/status";
 import { Button } from "@rivetjs/ui/button";
-import { Bell, Check, ChevronRight, ChevronsUpDown, House, LogOut, MessagesSquare, Monitor, Moon, Search, Settings, SquarePen, Sun, Wrench } from "lucide";
+import { Bell, Check, ChevronRight, ChevronsUpDown, DoorOpen, House, LogOut, MessagesSquare, Monitor, Moon, Search, Settings, SquarePen, Sun } from "lucide";
 import { fmtTemp, heating } from "../api/heating.ts";
 import { house, loadHouse } from "../api/house.ts";
-import { chatAllowed, config, displayName, isAdmin, logout, role, ROLE_LABEL } from "../api/store.ts";
+import { areas, chatAllowed, config, displayName, isAdmin, logout, role, ROLE_LABEL } from "../api/store.ts";
 import { connection } from "../api/ws.ts";
 import { activeId, conversations, loadConversations, newChat } from "../lib/chat.ts";
 import { chunkLoaded } from "../lib/chunks.ts";
 import type { IconData } from "../lib/icons.ts";
+import { addDeviceMounted } from "../lib/addDevice.ts";
 import { inboxCount, inboxMounted, openInbox, refreshNotifications } from "../lib/inbox.ts";
-import { ADVANCED, advancedGroups } from "../lib/nav.ts";
+import { energyHasContent, HOME_VIEWS, loadEnergyContent, mainNav, navCurrent, type NavItem } from "../lib/nav.ts";
 import { refreshRepairs } from "../lib/repairs.ts";
 import { searchInstant, searchOpen } from "../lib/search.ts";
 import { setTheme, theme, type ThemeChoice } from "../lib/theme.ts";
@@ -56,18 +57,16 @@ const InboxSheet = lazyComponent(
   (m) => chunkLoaded(m).InboxSheet,
   lazyOptions(() => null, "the inbox"),
 );
+const AddDeviceSheet = lazyComponent(
+  () => import("./AddDevice.tsx"),
+  (m) => chunkLoaded(m).AddDeviceSheet,
+  lazyOptions(() => null, "add device"),
+);
 const SearchPalette = lazyComponent(
   () => import("./Search.tsx"),
   (m) => chunkLoaded(m).SearchPalette,
   lazyOptions(() => null, "search"),
 );
-
-const ADVANCED_IDS = new Set([...ADVANCED.map((n) => n.id), "history", "zwave", "matter"]);
-
-function isCurrent(id: string): boolean {
-  const s = section();
-  return id === s || (id === "logbook" && s === "history");
-}
 
 function initials(name: string): string {
   return name
@@ -132,78 +131,128 @@ function Recents() {
   );
 }
 
-/** Rooms of the house plan with their felt temperature (heating zones): a tap opens the room on the home screen. */
+/** The house's rooms (house plan, else the registry's areas) with the felt temperature of heated ones. A room opens
+ * its card on the home screen; an area without a plan lists its devices. */
 function RoomsNav() {
   const sb = useSidebar();
   const rooms = computed(() => {
     const d = house()?.derived;
     const plan = house()?.plan;
-    if (!d || !plan) return [];
+    if (!d || !plan) return areas().map((a) => ({ id: a.id, name: a.name, href: href(`/entities?area=${encodeURIComponent(a.id)}`), temp: null as number | null, heating: false }));
     const level = new Map(plan.floors.map((f) => [f.id, f.level]));
     const zones = heating()?.zones ?? [];
     return [...d.rooms]
-      .filter((r) => r.heated || zones.some((z) => z.area_id && z.area_id === r.area_id))
       .sort((a, b) => (level.get(a.floor_id) ?? 0) - (level.get(b.floor_id) ?? 0) || a.name.localeCompare(b.name))
       .map((r) => {
         const z = r.area_id ? zones.find((x) => x.area_id === r.area_id) : undefined;
-        return { id: r.id, name: r.name, temp: z?.operative ?? null, heating: z?.hvac_action === "heating" };
+        return { id: r.id, name: r.name, href: href(`/?room=${encodeURIComponent(r.id)}`), temp: z?.operative ?? null, heating: z?.hvac_action === "heating" };
       });
   });
   return (
     <Show when={rooms().length > 0}>
-      <Sidebar.Group class="shell-rooms">
-        <Sidebar.GroupLabel>{t("shell.nav.rooms")}</Sidebar.GroupLabel>
-        <Sidebar.Menu>
+      {/* open by default for a small home; a long list starts folded so the main areas stay in view */}
+      <Sidebar.MenuItem defaultExpanded={untrack(rooms).length <= 6} class="shell-rooms">
+        <Sidebar.MenuTrigger id="shell-rooms" tooltip={t("shell.nav.rooms")}>
+          <Icon icon={DoorOpen} size={16} />
+          <span class="flex-1">{t("shell.nav.rooms")}</span>
+          <Sidebar.MenuIndicator />
+        </Sidebar.MenuTrigger>
+        <Sidebar.MenuSub>
           <For each={rooms()} by={(r) => r.id}>
             {(r) => (
-              <Sidebar.MenuItem>
-                <Sidebar.MenuButton href={href(`/?room=${encodeURIComponent(r().id)}`)} onPress={() => sb.setOpenMobile(false)}>
+              <Sidebar.MenuSubItem>
+                <Sidebar.MenuSubButton href={r().href} onPress={() => sb.setOpenMobile(false)}>
                   <span class="flex-1 truncate">{r().name}</span>
                   {r().heating && <span class="shell-heat" title={t("shell.nav.heating")} />}
                   {r().temp !== null && <span class="text-xs tabular-nums text-muted">{fmtTemp(r().temp)}</span>}
-                </Sidebar.MenuButton>
-              </Sidebar.MenuItem>
+                </Sidebar.MenuSubButton>
+              </Sidebar.MenuSubItem>
             )}
           </For>
-        </Sidebar.Menu>
-      </Sidebar.Group>
+        </Sidebar.MenuSub>
+      </Sidebar.MenuItem>
     </Show>
   );
 }
 
-function AdvancedNav() {
+/** One leaf of the main nav (a page). */
+function NavLink(props: { item: NavItem }) {
   const sb = useSidebar();
-  const groups = computed(() => advancedGroups(isAdmin()));
-  const total = computed(() => groups().reduce((n, g) => g.items.reduce((m, i) => m + (i.badge?.() ?? 0), n), 0));
+  const it = props.item;
+  return (
+    <Sidebar.MenuItem>
+      <Sidebar.MenuButton id={`shell-nav-${it.id}`} href={it.href} tooltip={it.label} isCurrent={() => navCurrent(it, section())} onPress={() => sb.setOpenMobile(false)}>
+        <Icon icon={it.icon} size={16} />
+        <span class="flex-1 truncate">{it.label}</span>
+        {it.badge && it.badge() > 0 && <span class="text-xs tabular-nums text-accent">{it.badge()}</span>}
+      </Sidebar.MenuButton>
+    </Sidebar.MenuItem>
+  );
+}
+
+/** A group (Automations, Devices): a collapsible list of its pages; with one page left (members), that page's link
+ * under the group's name. */
+function NavGroup(props: { item: NavItem }) {
+  const sb = useSidebar();
+  const g = props.item;
+  const items = g.items ?? [];
+  if (items.length === 1) {
+    const only = items[0]!;
+    return <NavLink item={{ ...only, icon: g.icon, get label() { return g.label; } }} />;
+  }
+  const total = () => items.reduce((n, i) => n + (i.badge?.() ?? 0), 0);
+  return (
+    <Sidebar.MenuItem defaultExpanded={navCurrent(g, untrack(section))}>
+      <Sidebar.MenuTrigger id={`shell-nav-${g.id}`} tooltip={g.label}>
+        <Icon icon={g.icon} size={16} />
+        <span class="flex-1">{g.label}</span>
+        {total() > 0 && <span class="shell-dot" aria-label={t("shell.nav.new_count", { n: total() })} />}
+        <Sidebar.MenuIndicator />
+      </Sidebar.MenuTrigger>
+      <Sidebar.MenuSub>
+        {items.map((it) => (
+          <Sidebar.MenuSubItem>
+            <Sidebar.MenuSubButton href={it.href} isCurrent={() => navCurrent(it, section())} onPress={() => sb.setOpenMobile(false)}>
+              <Icon icon={it.icon} size={14} />
+              <span class="flex-1 truncate">{it.label}</span>
+              {it.badge && it.badge() > 0 && <span class="text-xs tabular-nums text-accent">{it.badge()}</span>}
+            </Sidebar.MenuSubButton>
+          </Sidebar.MenuSubItem>
+        ))}
+      </Sidebar.MenuSub>
+    </Sidebar.MenuItem>
+  );
+}
+
+/** Home, Rooms, then the main areas: Automations, Energy, Devices, Activity. */
+function MainNav() {
+  const sb = useSidebar();
+  clientEffect(() => loadEnergyContent());
+  const homeCurrent = () => (section() === "" && !route().query.has("chat")) || HOME_VIEWS.some((v) => navCurrent(v, section()));
+  return (
+    <Sidebar.Group>
+      <Sidebar.Menu>
+        <Sidebar.MenuItem>
+          <Sidebar.MenuButton id="shell-home" href="#/" tooltip={t("shell.nav.home")} isCurrent={homeCurrent} onPress={() => sb.setOpenMobile(false)}>
+            <Icon icon={House} size={16} />
+            <span>{t("shell.nav.home")}</span>
+          </Sidebar.MenuButton>
+        </Sidebar.MenuItem>
+        <RoomsNav />
+        {() => {
+          const list = mainNav(isAdmin(), !!energyHasContent());
+          return untrack(() => list.map((n) => (n.items ? <NavGroup item={n} /> : <NavLink item={n} />)));
+        }}
+      </Sidebar.Menu>
+    </Sidebar.Group>
+  );
+}
+
+function SettingsNav() {
+  const sb = useSidebar();
   return (
     <Sidebar.Group class="mt-auto">
       <Sidebar.Menu>
-        <Sidebar.MenuItem defaultExpanded={ADVANCED_IDS.has(section())}>
-          <Sidebar.MenuTrigger id="shell-advanced" tooltip={t("shell.nav.advanced")}>
-            <Icon icon={Wrench} size={16} />
-            <span class="flex-1">{t("shell.nav.advanced")}</span>
-            {total() > 0 && <span class="shell-dot" aria-label={t("shell.nav.new_count", { n: total() })} />}
-            <Sidebar.MenuIndicator />
-          </Sidebar.MenuTrigger>
-          <Sidebar.MenuSub>
-            {groups().map((g) => (
-              <>
-                <li role="presentation" class="shell-subhead">
-                  {g.label}
-                </li>
-                {g.items.map((item) => (
-                  <Sidebar.MenuSubItem>
-                    <Sidebar.MenuSubButton href={item.href} isCurrent={() => isCurrent(item.id)} onPress={() => sb.setOpenMobile(false)}>
-                      <Icon icon={item.icon} size={14} />
-                      <span class="flex-1 truncate">{item.label}</span>
-                      {item.badge && item.badge() > 0 && <span class="text-xs tabular-nums text-accent">{item.badge()}</span>}
-                    </Sidebar.MenuSubButton>
-                  </Sidebar.MenuSubItem>
-                ))}
-              </>
-            ))}
-          </Sidebar.MenuSub>
-        </Sidebar.MenuItem>
         <Sidebar.MenuItem>
           <Sidebar.MenuButton id="shell-settings" href="#/settings" tooltip={t("shell.nav.settings")} isCurrent={() => section() === "settings"} onPress={() => sb.setOpenMobile(false)}>
             <Icon icon={Settings} size={16} />
@@ -311,39 +360,28 @@ function AppSidebar() {
         </Sidebar.Menu>
       </Sidebar.Header>
       <Sidebar.Content>
-        <Sidebar.Group>
-          <Sidebar.Menu>
-            <Sidebar.MenuItem>
-              <Sidebar.MenuButton
-                href="#/"
-                tooltip={t("shell.nav.home")}
-                isCurrent={() => section() === "" && !route().query.has("chat")}
-                onPress={() => sb.setOpenMobile(false)}
-              >
-                <Icon icon={House} size={16} />
-                <span>{t("shell.nav.home")}</span>
-              </Sidebar.MenuButton>
-            </Sidebar.MenuItem>
-            <Show when={chatAllowed()}>
-            <Sidebar.MenuItem>
-              <Sidebar.MenuButton
-                id="shell-new-chat"
-                tooltip={t("shell.nav.new_chat")}
-                onPress={() => {
-                  sb.setOpenMobile(false);
-                  startNewChat();
-                }}
-              >
-                <Icon icon={SquarePen} size={16} />
-                <span>{t("shell.nav.new_chat")}</span>
-              </Sidebar.MenuButton>
-            </Sidebar.MenuItem>
-            </Show>
-          </Sidebar.Menu>
-        </Sidebar.Group>
-        <RoomsNav />
+        <Show when={chatAllowed()}>
+          <Sidebar.Group>
+            <Sidebar.Menu>
+              <Sidebar.MenuItem>
+                <Sidebar.MenuButton
+                  id="shell-new-chat"
+                  tooltip={t("shell.nav.new_chat")}
+                  onPress={() => {
+                    sb.setOpenMobile(false);
+                    startNewChat();
+                  }}
+                >
+                  <Icon icon={SquarePen} size={16} />
+                  <span>{t("shell.nav.new_chat")}</span>
+                </Sidebar.MenuButton>
+              </Sidebar.MenuItem>
+            </Sidebar.Menu>
+          </Sidebar.Group>
+        </Show>
+        <MainNav />
         {chatAllowed() && <Recents />}
-        <AdvancedNav />
+        <SettingsNav />
       </Sidebar.Content>
       <Sidebar.Footer>
         <Sidebar.Menu>
@@ -475,6 +513,7 @@ export function Shell() {
       <McpConfirmations placement="auto" />
       {() => (inboxMounted() ? <InboxSheet /> : null)}
       {() => (searchOpen() ? <SearchPalette /> : null)}
+      {() => (addDeviceMounted() && isAdmin() ? <AddDeviceSheet /> : null)}
     </AppLayout>
   );
 }

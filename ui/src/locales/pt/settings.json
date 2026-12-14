@@ -199,5 +199,9 @@
   "phones.step2_short": "Toque em Ler código QR, ou em Introduzir código e escreva o endereço do hub e o código acima.",
   "phones.short_expired": "Este código expirou. Crie um novo.",
   "phones.expires_in": "Funciona uma vez; expira em {time}.",
-  "phones.step2_qr": "Toque em Ler código QR e leia este código."
+  "phones.step2_qr": "Toque em Ler código QR e leia este código.",
+  "section.assistant": "Assistente",
+  "section.assistant_hint": "Modelo de IA, apps MCP, tokens de agentes",
+  "assistant.model": "Modelo de IA",
+  "assistant.mcp": "Apps de IA (MCP)"
 }

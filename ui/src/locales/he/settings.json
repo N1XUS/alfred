@@ -199,5 +199,9 @@
   "phones.step2_short": "הקש על סריקת קוד QR, או על הזנת קוד והקלד את כתובת הרכזת ואת הקוד שלמעלה.",
   "phones.short_expired": "תוקף הקוד פג. צור קוד חדש.",
   "phones.expires_in": "פועל פעם אחת; פג בעוד {time}.",
-  "phones.step2_qr": "הקש על סריקת קוד QR וסרוק את הקוד הזה."
+  "phones.step2_qr": "הקש על סריקת קוד QR וסרוק את הקוד הזה.",
+  "section.assistant": "עוזר",
+  "section.assistant_hint": "מודל AI, אפליקציות MCP, אסימוני סוכנים",
+  "assistant.model": "מודל AI",
+  "assistant.mcp": "אפליקציות AI ‏(MCP)"
 }

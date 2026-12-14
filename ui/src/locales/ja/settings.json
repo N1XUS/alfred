@@ -199,5 +199,9 @@
   "phones.step2_short": "「QR コードをスキャン」をタップするか、「コードを入力」をタップしてハブのアドレスと上のコードを入力します。",
   "phones.short_expired": "このコードは期限切れです。新しいコードを作成してください。",
   "phones.expires_in": "1 回のみ有効。残り {time}。",
-  "phones.step2_qr": "「QR コードをスキャン」をタップしてこのコードをスキャンします。"
+  "phones.step2_qr": "「QR コードをスキャン」をタップしてこのコードをスキャンします。",
+  "section.assistant": "アシスタント",
+  "section.assistant_hint": "AI モデル、MCP アプリ、エージェントトークン",
+  "assistant.model": "AI モデル",
+  "assistant.mcp": "AI アプリ (MCP)"
 }

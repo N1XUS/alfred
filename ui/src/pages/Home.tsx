@@ -7,13 +7,17 @@ import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, For, lazyComponent, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
+import { Dropdown } from "@rivetjs/ui/dropdown";
+import { Label } from "@rivetjs/ui/label";
 import { Segment } from "@rivetjs/ui/segment";
 import { Skeleton } from "@rivetjs/ui/skeleton";
-import { BellRing, Box, ChevronDown, ChevronRight, DoorOpen, FileUp, Flame, House, Lightbulb, Map as MapIcon, ShieldCheck, Sparkles, User, Workflow } from "lucide";
+import { BellRing, Box, ChevronDown, ChevronRight, DoorOpen, FileUp, Flame, House, LayoutGrid, Lightbulb, Map as MapIcon, Plus, ShieldCheck, Sparkles, User, Workflow } from "lucide";
 import { fmtPower, heating, watchHeating } from "../api/heating.ts";
 import { house, houseError, loadHouse, type HouseResponse } from "../api/house.ts";
 import { callService, chatAllowed, entityName, isAdmin } from "../api/store.ts";
 import { ideas, refreshIdeas } from "../lib/ideas.ts";
+import { openAddDevice } from "../lib/addDevice.ts";
+import { energyHasContent, homeViews } from "../lib/nav.ts";
 import { refreshRepairs, repairs } from "../lib/repairs.ts";
 import { IdeasCard } from "../components/home/IdeasCard.tsx";
 import { BriefCard } from "../components/home/BriefCard.tsx";
@@ -177,6 +181,10 @@ export function Home() {
         <SummaryLine card={card} occupied={() => occupied()} />
       </div>
 
+      <Show when={view() === "plan" || view() === "none"}>
+        <HomeTools />
+      </Show>
+
       <div class="home-overlay">
         <Show when={!!card() && card()!.kind !== "room"}>
           <div class="home-card-slot">
@@ -207,6 +215,39 @@ export function Home() {
                 ))
         }
       </div>
+    </div>
+  );
+}
+
+/** Top start corner: the home's other views (Dashboard, Heating, Media, Calendar, Map; crumbs lead back here) and,
+ * for admins, the one "Add device" entry. */
+function HomeTools() {
+  const views = computed(() => homeViews(isAdmin(), !!energyHasContent()));
+  return (
+    <div class="home-tools">
+      <Dropdown>
+        <Button id="home-views" size="sm" variant="secondary" class="glass-chip home-tool rounded-full" aria-label={t("home.views.menu")}>
+          <Icon icon={LayoutGrid} size={16} />
+          <span class="max-sm:sr-only">{t("home.views.label")}</span>
+        </Button>
+        <Dropdown.Popover placement="bottom start">
+          <Dropdown.Menu aria-label={t("home.views.menu")} onAction={(k: string | number) => navigate(String(k))}>
+            {views().map((v) => (
+              <Dropdown.Item id={v.href!.replace(/^#/, "")} textValue={v.label}>
+                <Icon icon={v.icon} size={16} />
+                <Label>{v.label}</Label>
+              </Dropdown.Item>
+            ))}
+          </Dropdown.Menu>
+        </Dropdown.Popover>
+      </Dropdown>
+      <Show when={isAdmin()}>
+        <Tip label={t("shell.add_device.title")}>
+          <Button id="home-add-device" isIconOnly size="sm" variant="secondary" class="glass-chip home-tool rounded-full" aria-label={t("shell.add_device.title")} onPress={() => openAddDevice()}>
+            <Icon icon={Plus} size={16} />
+          </Button>
+        </Tip>
+      </Show>
     </div>
   );
 }

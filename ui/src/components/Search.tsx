@@ -8,6 +8,7 @@ import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
 import { Command } from "@rivetjs/ui/command";
+import { openAddDevice } from "../lib/addDevice.ts";
 import { DoorOpen, FileText, History, MessageSquarePlus, ScrollText, Search, Settings, Sparkles, Workflow } from "lucide";
 import { entity } from "../api/ws.ts";
 import { ask, newChat } from "../lib/chat.ts";
@@ -107,6 +108,7 @@ export function SearchPalette() {
     rememberUse(hit);
     if (a.kind === "route") navigate(a.path);
     else if (a.kind === "entity") openEntity(a.entityId);
+    else if (a.command === "add-device") openAddDevice();
     else {
       newChat();
       const where = chatSurface();

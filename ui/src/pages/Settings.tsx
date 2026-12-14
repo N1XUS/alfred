@@ -1,5 +1,5 @@
 // i18n: strict
-// Settings: general config, areas, users, access tokens, AI provider, remote access (pairing QR), system.
+// Settings: general config, areas, users, access tokens, assistant (AI model + MCP apps), remote access, system.
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, lazyComponent } from "@rivetjs/runtime/dom";
@@ -41,10 +41,10 @@ const SecuritySection = lazyComponent(
   lazyOptions(() => <Loading />, "security settings"), // i18n-ignore
 );
 
-const AiSection = lazyComponent(
-  () => import("./settings/Ai.tsx"),
-  (m) => chunkLoaded(m).AiSection,
-  lazyOptions(() => <Loading />, "AI settings"), // i18n-ignore
+const AssistantSection = lazyComponent(
+  () => import("./settings/Assistant.tsx"),
+  (m) => chunkLoaded(m).AssistantSection,
+  lazyOptions(() => <Loading />, "assistant settings"), // i18n-ignore
 );
 
 const RemoteSection = lazyComponent(
@@ -209,8 +209,8 @@ export function Settings(props: { tab?: string }) {
                   return <PhonesSection />;
                 case "security":
                   return <SecuritySection />;
-                case "ai":
-                  return <AiSection />;
+                case "assistant":
+                  return <AssistantSection />;
                 case "remote":
                   return <RemoteSection />;
                 case "voice":

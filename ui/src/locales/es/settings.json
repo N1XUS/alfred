@@ -199,5 +199,9 @@
   "phones.step2_short": "Toca Escanear código QR, o toca Introducir código y escribe la dirección del hub y el código de arriba.",
   "phones.short_expired": "Este código ha caducado. Crea uno nuevo.",
   "phones.expires_in": "Funciona una vez; caduca en {time}.",
-  "phones.step2_qr": "Toca Escanear código QR y escanea este código."
+  "phones.step2_qr": "Toca Escanear código QR y escanea este código.",
+  "section.assistant": "Asistente",
+  "section.assistant_hint": "Modelo de IA, apps MCP, tokens de agentes",
+  "assistant.model": "Modelo de IA",
+  "assistant.mcp": "Apps de IA (MCP)"
 }

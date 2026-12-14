@@ -199,5 +199,9 @@
   "phones.step2_short": "点击“扫描二维码”，或点击“输入代码”并输入中枢地址和上方的代码。",
   "phones.short_expired": "此代码已过期。请创建新代码。",
   "phones.expires_in": "仅可使用一次；{time} 后过期。",
-  "phones.step2_qr": "点击“扫描二维码”并扫描此码。"
+  "phones.step2_qr": "点击“扫描二维码”并扫描此码。",
+  "section.assistant": "助手",
+  "section.assistant_hint": "AI 模型、MCP 应用、代理令牌",
+  "assistant.model": "AI 模型",
+  "assistant.mcp": "AI 应用 (MCP)"
 }

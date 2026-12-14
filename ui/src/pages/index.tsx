@@ -2,7 +2,8 @@
 // Page switch for the hash router. A page is re-created when the route path changes (not on query changes).
 import { computed, untrack } from "@rivetjs/reactivity";
 import { clientEffect, ErrorBoundary, lazyComponent } from "@rivetjs/runtime/dom";
-import { route } from "../router.ts";
+import { navigate, route } from "../router.ts";
+import { legacyRedirect } from "../lib/routes.ts";
 import { LazyLoadError, lazyOptions, LoadError, Loading } from "../components/common.tsx";
 import { chunkLoaded, isChunkLoadError } from "../lib/chunks.ts";
 import { t } from "../lib/i18n.ts";
@@ -95,11 +96,6 @@ const MatterPanel = lazyComponent(
   (m) => chunkLoaded(m).MatterPanel,
   lazyOpts,
 );
-const McpPage = lazyComponent(
-  () => import("./Mcp.tsx"),
-  (m) => chunkLoaded(m).McpPage,
-  lazyOpts,
-);
 const Heating = lazyComponent(
   () => import("./Heating.tsx"),
   (m) => chunkLoaded(m).Heating,
@@ -135,7 +131,7 @@ const path = computed(() => route().path);
 /** What re-creates the page: the path, except that every `/assistant/<id>` shares one page (the assistant switches
  * conversations itself, so the URL can follow a new conversation without cutting off its reply stream). */
 const mountKey = computed(() => {
-  const p = path();
+  const p = legacyRedirect(path()) ?? path();
   return p === "/assistant" || p.startsWith("/assistant/") ? "/assistant" : p;
 });
 
@@ -154,8 +150,9 @@ export interface PageMeta {
   heading: boolean;
 }
 
-/** Called while computing `pageMeta` (reactive): labels follow the active language. */
-const adv = (group: "views" | "automation" | "devices"): Crumb[] => [{ label: t("shell.nav.advanced") }, { label: t(`shell.nav.group_${group}`) }];
+/** Parents that are pages (called while computing `pageMeta`, so labels follow the active language). Top-level pages
+ * and the pages of a sidebar group (Devices, Automations) have none: the sidebar shows where they are. */
+const homeCrumb = (): Crumb[] => [{ label: t("shell.nav.home"), href: "#/" }];
 
 function page(title: string, trail: Crumb[], heading = true): PageMeta {
   return { title, trail, heading };
@@ -167,49 +164,47 @@ function meta(segments: string[]): PageMeta {
     case undefined:
       return page(t("shell.nav.home"), []);
     case "overview":
-      return page(t("shell.nav.overview"), adv("views"), false);
+      return page(t("shell.nav.overview"), homeCrumb(), false);
     case "heating":
-      return page(t("shell.nav.heating"), adv("views"), false);
-    case "energy":
-      return page(t("shell.nav.energy"), adv("views"));
+      return page(t("shell.nav.heating"), homeCrumb(), false);
     case "media":
-      return page(t("shell.nav.media"), adv("views"));
+      return page(t("shell.nav.media"), homeCrumb());
     case "calendar":
-      return page(t("dashboards.page.calendar"), adv("views"));
+      return page(t("dashboards.page.calendar"), homeCrumb());
     case "map":
-      return page(t("shell.nav.map"), adv("views"));
+      return page(t("shell.nav.map"), homeCrumb());
+    case "energy":
+      return page(t("shell.nav.energy"), []);
     case "logbook":
     case "history":
-      return page(t("shell.nav.logbook"), adv("views"));
+      return page(t("shell.nav.activity"), []);
     case "automations": {
-      if (b !== "edit" && b !== "new") return page(t("shell.nav.automations"), adv("automation"));
-      return page(t("dashboards.page.automation_editor"), [...adv("automation"), { label: t("shell.nav.automations"), href: "#/automations" }]);
+      if (b !== "edit" && b !== "new") return page(t("shell.nav.automations"), []);
+      return page(t("dashboards.page.automation_editor"), [{ label: t("shell.nav.automations"), href: "#/automations" }]);
     }
     case "scripts":
-      return page(t("shell.nav.scripts"), adv("automation"));
+      return page(t("shell.nav.scripts"), []);
     case "blueprints":
-      return page(t("shell.nav.blueprints"), adv("automation"));
+      return page(t("shell.nav.blueprints"), []);
     case "assistant":
       return page(t("dashboards.page.chats"), [], false);
     case "entities":
-      return page(t("shell.nav.entities"), adv("devices"));
+      return page(t("shell.nav.entities"), []);
     case "integrations":
-      return page(t("dashboards.page.integrations_plugins"), adv("devices"));
+      return page(t("dashboards.page.integrations_plugins"), []);
     case "zigbee":
-      return page(t("shell.nav.zigbee"), adv("devices"));
+      return page(t("shell.nav.zigbee"), []);
     case "bluetooth":
-      return page(t("shell.nav.bluetooth"), adv("devices"));
+      return page(t("shell.nav.bluetooth"), []);
     case "wifi-sensing":
-      return page(t("shell.nav.wifi_sensing"), adv("devices"));
+      return page(t("shell.nav.wifi_sensing"), []);
     case "zwave":
     case "matter": {
       // i18n-ignore (product names)
-      return page(a === "zwave" ? "Z-Wave" : "Matter", [...adv("devices"), { label: t("shell.nav.integrations"), href: "#/integrations" }]);
+      return page(a === "zwave" ? "Z-Wave" : "Matter", [{ label: t("shell.nav.integrations"), href: "#/integrations" }]);
     }
-    case "ai-mcp":
-      return page(t("shell.nav.ai_mcp"), adv("devices"));
     case "developer":
-      return page(t("dashboards.page.developer"), adv("devices"));
+      return page(t("dashboards.page.developer"), []);
     case "settings":
       return page(t("shell.nav.settings"), []);
     default:
@@ -217,7 +212,10 @@ function meta(segments: string[]): PageMeta {
   }
 }
 
-export const pageMeta = computed(() => meta(route().segments));
+export const pageMeta = computed(() => {
+  const to = legacyRedirect(route().path);
+  return meta(to ? to.split("/").filter(Boolean).map(decodeURIComponent) : route().segments);
+});
 export const pageTitle = computed(() => pageMeta().title);
 
 function render(p: string) {
@@ -245,9 +243,7 @@ function render(p: string) {
     case "heating":
       return <Heating />;
     case "logbook":
-      return <Logbook tab="logbook" />;
-    case "history":
-      return <Logbook tab="history" />;
+      return <Logbook tab={b === "history" ? "history" : "logbook"} />;
     case "integrations":
       return <Integrations tab={b === "plugins" ? "plugins" : "integrations"} />;
     case "zigbee":
@@ -262,8 +258,6 @@ function render(p: string) {
       return b ? <MatterPanel entryId={b} /> : <NotFound />;
     case "settings":
       return <Settings tab={b} />;
-    case "ai-mcp":
-      return <McpPage />;
     case "media":
       return <Media />;
     case "developer":
@@ -278,6 +272,14 @@ function render(p: string) {
 }
 
 export function Pages() {
+  // Old URLs (bookmarks, deep links, hub messages) move to where the page lives now, keeping the query.
+  clientEffect(() => {
+    const r = route();
+    const to = legacyRedirect(r.path);
+    if (to === null) return;
+    const q = r.query.toString();
+    navigate(q ? `${to}?${q}` : to, { replace: true });
+  });
   clientEffect(() => {
     document.title = t("dashboards.page.document_title", { title: pageTitle() });
   });
@@ -286,7 +288,7 @@ export function Pages() {
       {() => {
         mountKey();
         return untrack(() => {
-          const p = path();
+          const p = legacyRedirect(path()) ?? path();
           return (
           <ErrorBoundary
             fallback={(err, reset) =>

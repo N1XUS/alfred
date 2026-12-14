@@ -17,7 +17,7 @@ import { Bot, Copy, Globe, House, KeyRound, Plus, RefreshCw, ShieldCheck, Sparkl
 import { mcpApi, type McpAuditRow, type McpAuditStatus, type McpInfo, type McpScope, type McpToken } from "../api/mcp.ts";
 import { attempt, isAdmin } from "../api/store.ts";
 import { confirm } from "../components/confirm.tsx";
-import { FIELD, PageHeader, Panel, Loaded, useLoad, SecretReveal, StatusChip, type Tone } from "../components/common.tsx";
+import { FIELD, Panel, Loaded, useLoad, SecretReveal, StatusChip, type Tone } from "../components/common.tsx";
 import { dateTime, relativeTime, timeOnly } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { Tip } from "../components/Tip.tsx";
@@ -33,17 +33,9 @@ function scopeName(s: McpScope): string {
   return s === "read" ? t("admin.mcp.scope.read") : s === "control" ? t("admin.mcp.scope.control") : t("admin.mcp.scope.admin");
 }
 
-/** Standalone page (`#/ai-mcp`, linked from the sidebar's Advanced group). */
-export function McpPage() {
-  return (
-    <div>
-      <PageHeader title={t("admin.mcp.page_title")} subtitle={t("admin.mcp.page_subtitle")} />
-      <McpSection />
-    </div>
-  );
-}
-
-function McpSection() {
+/** MCP endpoints, connect help, agent tokens and (admins) the audit: Settings › Assistant (the old `#/ai-mcp` page
+ * redirects there). */
+export function McpSection() {
   const info = useLoad(() => mcpApi.info());
 
   return (

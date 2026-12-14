@@ -314,5 +314,7 @@
   "interview.sizes_note": "房间尺寸只是初步估算：可以把设备拖到房屋上，或告诉 Alfred“厨房是 4 米乘 5 米”。",
   "interview.start": "开始使用 Alfred",
   "house.not_set_up": "房屋尚未设置",
-  "house.not_set_up_hint": "管理员尚未设置房屋。添加平面图后会显示在这里。"
+  "house.not_set_up_hint": "管理员尚未设置房屋。添加平面图后会显示在这里。",
+  "views.label": "视图",
+  "views.menu": "家的其他视图"
 }

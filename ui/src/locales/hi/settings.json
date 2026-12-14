@@ -199,5 +199,9 @@
   "phones.step2_short": "QR कोड स्कैन करें पर टैप करें, या कोड दर्ज करें पर टैप करके हब पता और ऊपर दिया कोड टाइप करें।",
   "phones.short_expired": "यह कोड समाप्त हो गया है। नया बनाएँ।",
   "phones.expires_in": "एक बार काम करता है; {time} में समाप्त।",
-  "phones.step2_qr": "QR कोड स्कैन करें पर टैप करें और यह कोड स्कैन करें।"
+  "phones.step2_qr": "QR कोड स्कैन करें पर टैप करें और यह कोड स्कैन करें।",
+  "section.assistant": "असिस्टेंट",
+  "section.assistant_hint": "AI मॉडल, MCP ऐप, एजेंट टोकन",
+  "assistant.model": "AI मॉडल",
+  "assistant.mcp": "AI ऐप (MCP)"
 }
