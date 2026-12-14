@@ -271,21 +271,31 @@ pub struct SmartMow {
     days: Mutex<BTreeMap<String, Day>>,
     /// Forecast cache per weather entity: (fetched at, hours).
     forecasts: Mutex<BTreeMap<String, Cached>>,
+    /// Ticks read-modify-write `days` across awaits: one at a time.
+    tick_lock: tokio::sync::Mutex<()>,
 }
 
 impl SmartMow {
     pub fn start(hub: Arc<Hub>) -> Arc<Self> {
+        Self::start_with(hub, true)
+    }
+
+    /// `run_loop: false` (tests): no minute loop, ticks only when called, so a
+    /// wall-clock tick can't interleave with simulated times.
+    fn start_with(hub: Arc<Hub>, run_loop: bool) -> Arc<Self> {
         let days = hub.storage.get(K_DAYS).ok().flatten().unwrap_or_default();
-        let me = Arc::new(Self { hub, days: Mutex::new(days), forecasts: Mutex::new(BTreeMap::new()) });
-        let weak: Weak<Self> = Arc::downgrade(&me);
-        tokio::spawn(async move {
-            let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
-            loop {
-                tick.tick().await;
-                let Some(s) = weak.upgrade() else { break };
-                s.tick(Utc::now()).await;
-            }
-        });
+        let me = Arc::new(Self { hub, days: Mutex::new(days), forecasts: Mutex::new(BTreeMap::new()), tick_lock: tokio::sync::Mutex::new(()) });
+        if run_loop {
+            let weak: Weak<Self> = Arc::downgrade(&me);
+            tokio::spawn(async move {
+                let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+                loop {
+                    tick.tick().await;
+                    let Some(s) = weak.upgrade() else { break };
+                    s.tick(Utc::now()).await;
+                }
+            });
+        }
         me.register_services();
         me
     }
@@ -352,6 +362,7 @@ impl SmartMow {
     }
 
     pub async fn tick(&self, now: DateTime<Utc>) {
+        let _one = self.tick_lock.lock().await;
         let tz = self.hub.core_config().tz();
         let today = now.with_timezone(&tz).date_naive();
         let mut changed = false;

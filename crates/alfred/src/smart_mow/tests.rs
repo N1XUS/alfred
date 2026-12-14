@@ -76,7 +76,7 @@ async fn rig(rain: Vec<f64>) -> (Arc<Hub>, Arc<SmartMow>, tempfile::TempDir) {
     let (h, d) = hub();
     virtual_entity(&h, "lawn_mower.garden", "docked", json!({"friendly_name": "Garden"}));
     fake_weather(&h, rain);
-    let sm = SmartMow::start(h.clone());
+    let sm = SmartMow::start_with(h.clone(), false);
     call(&h, DOMAIN, "set", json!({"entity_id": "lawn_mower.garden", "start": "10:00", "until": "19:00", "hours": 3})).await.unwrap();
     (h, sm, d)
 }
