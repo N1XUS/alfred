@@ -279,13 +279,16 @@ fn feed_url(feed: &str, name: &str) -> Result<String> {
     Ok(format!("{}/{name}", feed.trim_end_matches('/')))
 }
 
+/// Overall time allowed for one manifest / signature / package download.
+const DOWNLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+
 fn client() -> Result<reqwest::Client> {
-    Ok(reqwest::Client::builder().timeout(std::time::Duration::from_secs(300)).user_agent(concat!("alfred-hub/", env!("CARGO_PKG_VERSION"))).build()?)
+    Ok(crate::integrations::public_http().clone())
 }
 
 /// GET with a size cap.
 async fn fetch(c: &reqwest::Client, url: &str, max: usize) -> Result<Vec<u8>> {
-    let mut r = c.get(url).send().await.with_context(|| crate::i18n::MsgError(Msg::new("update.error.unreachable").p("url", url)))?;
+    let mut r = c.get(url).timeout(DOWNLOAD_TIMEOUT).send().await.with_context(|| crate::i18n::MsgError(Msg::new("update.error.unreachable").p("url", url)))?;
     ensure!(r.status().is_success(), "{url}: HTTP {}", r.status());
     ensure!(r.content_length().is_none_or(|n| n as usize <= max), "{url} is too large");
     let mut out = Vec::new();
@@ -405,7 +408,7 @@ impl Drop for TempFile {
 async fn fetch_to_file(c: &reqwest::Client, url: &str, path: &Path, max: usize) -> Result<(u64, String)> {
     use tokio::io::AsyncWriteExt as _;
     let too_large = || crate::i18n::error(Msg::new("update.error.too_large").p("mb", MAX_BYTES / 1024 / 1024));
-    let mut r = c.get(url).send().await.with_context(|| crate::i18n::MsgError(Msg::new("update.error.unreachable").p("url", url)))?;
+    let mut r = c.get(url).timeout(DOWNLOAD_TIMEOUT).send().await.with_context(|| crate::i18n::MsgError(Msg::new("update.error.unreachable").p("url", url)))?;
     ensure!(r.status().is_success(), "{url}: HTTP {}", r.status());
     if r.content_length().is_some_and(|n| n > max as u64) {
         return Err(too_large());

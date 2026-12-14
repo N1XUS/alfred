@@ -51,10 +51,9 @@ impl Integration for HubUpdate {
         if let Some(url) = ctx.opt_str("check_url") {
             let w = rt.clone();
             ctx.spawn(async move {
-                let client = reqwest::Client::builder().timeout(Duration::from_secs(20)).user_agent(concat!("alfred/", env!("CARGO_PKG_VERSION"))).build();
-                let Ok(client) = client else { return };
+                let client = crate::integrations::public_http();
                 loop {
-                    match fetch_latest(&client, &url).await {
+                    match fetch_latest(client, &url).await {
                         Ok(v) => {
                             w.inner.lock().latest = Some(v);
                             w.publish(&Context::new());
@@ -70,7 +69,7 @@ impl Integration for HubUpdate {
 }
 
 async fn fetch_latest(client: &reqwest::Client, url: &str) -> Result<String> {
-    let v: Value = client.get(url).send().await?.error_for_status()?.json().await?;
+    let v: Value = client.get(url).timeout(Duration::from_secs(20)).send().await?.error_for_status()?.json().await?;
     let s = v.get("version").or_else(|| v.get("tag_name")).and_then(Value::as_str).ok_or_else(|| anyhow::anyhow!("no version in response"))?;
     Ok(s.trim_start_matches('v').to_owned())
 }

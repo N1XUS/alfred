@@ -62,7 +62,7 @@ impl Integration for Easee {
         let email = ctx.opt_str("email").map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).ok_or_else(|| anyhow!("email is required"))?;
         let password = ctx.opt_str("password").ok_or_else(|| anyhow!("password is required"))?;
         let api = Arc::new(Api {
-            http: reqwest::Client::builder().timeout(Duration::from_secs(20)).build()?,
+            http: crate::integrations::public_http().clone(),
             base: ctx.opt_str("x_base_url").unwrap_or_else(|| API.into()).trim_end_matches('/').to_owned(),
             email,
             password,
@@ -208,7 +208,7 @@ impl Api {
 
     async fn login(&self) -> Result<Tokens> {
         // The body carries the password: never format the request or this response into errors / logs.
-        let r = self.http.post(format!("{}/api/accounts/login", self.base)).json(&json!({ "userName": self.email, "password": self.password })).send().await.map_err(|e| anyhow!("Easee unreachable: {}", e.without_url()))?;
+        let r = self.http.post(format!("{}/api/accounts/login", self.base)).timeout(Duration::from_secs(20)).json(&json!({ "userName": self.email, "password": self.password })).send().await.map_err(|e| anyhow!("Easee unreachable: {}", e.without_url()))?;
         let st = r.status();
         if matches!(st, StatusCode::BAD_REQUEST | StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
             bail!("Easee rejected the email or password (HTTP {})", st.as_u16());
@@ -224,7 +224,7 @@ impl Api {
 
     async fn refresh(&self, t: &Tokens) -> Result<Tokens> {
         let refresh = t.refresh.as_deref().ok_or_else(|| anyhow!("no refresh token"))?;
-        let r = self.http.post(format!("{}/api/accounts/refresh_token", self.base)).json(&json!({ "accessToken": t.access, "refreshToken": refresh })).send().await.map_err(|e| anyhow!("Easee unreachable: {}", e.without_url()))?;
+        let r = self.http.post(format!("{}/api/accounts/refresh_token", self.base)).timeout(Duration::from_secs(20)).json(&json!({ "accessToken": t.access, "refreshToken": refresh })).send().await.map_err(|e| anyhow!("Easee unreachable: {}", e.without_url()))?;
         if !r.status().is_success() {
             bail!("token refresh answered {}", r.status());
         }
@@ -265,7 +265,7 @@ impl Api {
     async fn request(&self, method: Method, path: &str, body: Option<Value>) -> Result<String> {
         for attempt in 0..2 {
             let token = self.bearer().await?;
-            let mut rb = self.http.request(method.clone(), format!("{}{path}", self.base)).bearer_auth(&token);
+            let mut rb = self.http.request(method.clone(), format!("{}{path}", self.base)).timeout(Duration::from_secs(20)).bearer_auth(&token);
             if let Some(b) = &body {
                 rb = rb.json(b);
             }

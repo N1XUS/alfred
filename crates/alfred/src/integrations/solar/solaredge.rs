@@ -39,7 +39,7 @@ impl Integration for SolarEdge {
             bail!("site_id must be the numeric site ID");
         }
         let api = Api {
-            http: reqwest::Client::builder().timeout(Duration::from_secs(20)).build()?,
+            http: crate::integrations::public_http().clone(),
             base: ctx.opt_str("x_base_url").unwrap_or_else(|| API.into()).trim_end_matches('/').to_owned(),
             site,
             key: ctx.opt_str("api_key").ok_or_else(|| anyhow!("api_key is required"))?,
@@ -104,7 +104,7 @@ struct Api {
 
 impl Api {
     async fn get(&self, what: &str) -> Result<Value> {
-        let r = self.http.get(format!("{}/site/{}/{what}", self.base, self.site)).query(&[("api_key", &self.key)]).send().await.map_err(|e| anyhow!("SolarEdge unreachable: {}", e.without_url()))?;
+        let r = self.http.get(format!("{}/site/{}/{what}", self.base, self.site)).timeout(Duration::from_secs(20)).query(&[("api_key", &self.key)]).send().await.map_err(|e| anyhow!("SolarEdge unreachable: {}", e.without_url()))?;
         match r.status() {
             s if s.is_success() => Ok(r.json().await?),
             reqwest::StatusCode::FORBIDDEN | reqwest::StatusCode::UNAUTHORIZED => bail!("SolarEdge refused the API key or site ID"),

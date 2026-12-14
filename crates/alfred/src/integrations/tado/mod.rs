@@ -78,7 +78,7 @@ impl Integration for Tado {
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
         let session = Session::for_entry(&ctx.hub, &ctx.entry, spec(ctx.opt_str("x_auth_url").as_deref()))?;
         let api = Arc::new(Api {
-            http: reqwest::Client::builder().timeout(Duration::from_secs(20)).connect_timeout(Duration::from_secs(8)).build()?,
+            http: crate::integrations::public_http().clone(),
             base: ctx.opt_str("x_base_url").unwrap_or_else(|| API.into()).trim_end_matches('/').to_owned(),
             session,
             paused_until: Mutex::new(0),
@@ -173,7 +173,7 @@ impl Api {
         }
         let (method, body) = (&method, &body);
         let send = |token: String| async move {
-            let mut rq = self.http.request(method.clone(), format!("{}{path}", self.base)).bearer_auth(&token);
+            let mut rq = self.http.request(method.clone(), format!("{}{path}", self.base)).timeout(Duration::from_secs(20)).bearer_auth(&token);
             if let Some(b) = &body {
                 rq = rq.json(b);
             }

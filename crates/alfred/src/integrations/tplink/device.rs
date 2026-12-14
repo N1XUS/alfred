@@ -186,8 +186,7 @@ pub fn iot_check(v: &Value) -> Result<()> {
     Ok(())
 }
 
-fn emeter_req(ctx: Option<&str>) -> Value {
-    let now = chrono::Local::now();
+fn emeter_req(ctx: Option<&str>, now: &chrono::DateTime<chrono_tz::Tz>) -> Value {
     let mut r = json!({"emeter": {"get_realtime": {}, "get_daystat": {"year": now.year(), "month": now.month()}}});
     if let Some(id) = ctx {
         r["context"] = json!({"child_ids": [id]});
@@ -280,8 +279,9 @@ pub async fn detect_family(t: &Transport) -> Family {
 }
 
 /// Poll the device. `prev` = last snapshot (None on first fetch: probes energy / children).
-pub async fn fetch(t: &Transport, family: Family, prev: Option<&Info>) -> Result<Info> {
-    let day = chrono::Local::now().day();
+/// `now` is the hub's local time (the device's day/month energy stats follow it).
+pub async fn fetch(t: &Transport, family: Family, prev: Option<&Info>, now: chrono::DateTime<chrono_tz::Tz>) -> Result<Info> {
+    let day = now.day();
     match family {
         Family::Iot => {
             let r = t.query(&json!({"system": {"get_sysinfo": {}}})).await?;
@@ -289,11 +289,11 @@ pub async fn fetch(t: &Transport, family: Family, prev: Option<&Info>) -> Result
             let mut info = parse_iot(sys);
             if info.has_emeter {
                 if info.children.is_empty() {
-                    let e = t.query(&emeter_req(None)).await?;
+                    let e = t.query(&emeter_req(None, &now)).await?;
                     info.emeter = Some(parse_iot_emeter(&e["emeter"], day));
                 } else {
                     for c in &mut info.children {
-                        let e = t.query(&emeter_req(Some(&c.id))).await?;
+                        let e = t.query(&emeter_req(Some(&c.id), &now)).await?;
                         c.emeter = Some(parse_iot_emeter(&e["emeter"], day));
                     }
                 }

@@ -15,7 +15,8 @@ import { entityAreaId, entityName } from "../api/store.ts";
 import type { DashboardCard, EnergyConfig, EnergySummary, LogbookEntry, StatPeriod, StatRow } from "../api/types.ts";
 import { entity } from "../api/ws.ts";
 import { brief, refreshBrief } from "../lib/brief.ts";
-import { formatNumber, formatState, isNumeric, money, now, relativeTime } from "../lib/format.ts";
+import { housePeriod } from "../lib/calendar.ts";
+import { formatNumber, formatState, houseTimeZone, isNumeric, money, now, relativeTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { hubDeep } from "../lib/hubDeep.ts";
 import { entityIcon, namedIcon, type IconData } from "../lib/icons.ts";
@@ -41,10 +42,9 @@ export function EnergyCard(props: { card: DashboardCard }) {
   const data = signal<{ summary: EnergySummary; config: EnergyConfig } | null>(null);
   const error = signal("");
   clientEffect(() => {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    const end = new Date(start.getTime() + 86400_000);
-    Promise.all([api.energySummary(start.toISOString(), end.toISOString(), "hour"), api.energyConfig()])
+    // Today on the house clock: midnight to the next house midnight (23 / 25 h on DST days).
+    const { start, end } = housePeriod("day", Date.now(), houseTimeZone());
+    Promise.all([api.energySummary(new Date(start).toISOString(), new Date(end).toISOString(), "hour"), api.energyConfig()])
       .then(([summary, config]) => data.set({ summary, config }))
       .catch((err) => error.set(errorMessage(err)));
   });
@@ -262,9 +262,10 @@ export function KpiCard(props: { card: DashboardCard }) {
   clientEffect(() => {
     const eid = id();
     const p = period();
+    const tz = houseTimeZone();
     if (!eid) return;
     const load = () => {
-      const w = kpiWindows(Date.now(), p);
+      const w = kpiWindows(Date.now(), p, tz);
       api
         .statistics([eid], new Date(w.start).toISOString(), new Date(w.end).toISOString(), kpiGranularity(p))
         .then((res) => figures.set(kpiFigures((res[eid] ?? []) as StatRow[], w)))

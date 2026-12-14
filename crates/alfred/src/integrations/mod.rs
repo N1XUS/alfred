@@ -345,6 +345,24 @@ pub fn http_client(b: reqwest::ClientBuilder, timeout: Option<std::time::Duratio
     http_client_or(b, f)
 }
 
+/// One pooled client for ordinary public HTTPS APIs (cloud services, prices,
+/// weather): a single connection pool and root store instead of one per
+/// integration. It has no overall timeout, so callers set one per request with
+/// `.timeout()`. LAN devices, self-signed certificates, `net_guard`-checked
+/// user URLs and anything needing its own redirect / proxy / cookie handling
+/// keep a client of their own.
+pub fn public_http() -> &'static reqwest::Client {
+    static CLIENT: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
+        let connect = std::time::Duration::from_secs(10);
+        let ua = concat!("alfred-hub/", env!("CARGO_PKG_VERSION"), " (self-hosted home hub)");
+        http_client_or(
+            reqwest::Client::builder().connect_timeout(connect).user_agent(ua).pool_idle_timeout(std::time::Duration::from_secs(60)),
+            reqwest::Client::builder().connect_timeout(connect).user_agent(ua).timeout(std::time::Duration::from_secs(60)),
+        )
+    });
+    &CLIENT
+}
+
 /// `v.clamp(a, b)` that never panics on device- or user-supplied bounds:
 /// bounds may come in either order; unordered (NaN) bounds leave `v` as is.
 pub fn clamp_between<T: PartialOrd + Copy>(v: T, a: T, b: T) -> T {
@@ -491,13 +509,12 @@ impl IntegrationManager {
         Ok(out)
     }
 
-    /// Boot: create auto-setup entries on first run, then load all enabled entries.
-    pub async fn start(self: &Arc<Self>, first_boot: bool) {
+    /// Boot: create auto-setup entries (plus the demo house when `seed_demo`: a fresh
+    /// data dir and [`demo_requested`]), then load all enabled entries.
+    pub async fn start(self: &Arc<Self>, seed_demo: bool) {
         let existing = self.entries();
-        // The demo house fills a fresh dev hub; real installs set ALFRED_DEMO=0 (deploy/hub/alfred.service).
-        let demo = first_boot && std::env::var("ALFRED_DEMO").map_or(true, |v| v != "0");
         for i in self.integrations.values() {
-            let wants = i.auto_setup() || (demo && i.domain() == "demo");
+            let wants = i.auto_setup() || (seed_demo && i.domain() == "demo");
             if wants && !existing.iter().any(|e| e.domain == i.domain()) {
                 if let Err(e) = self.create_entry(i.domain(), i.name(), Map::new()).await {
                     tracing::error!("auto setup {}: {e:#}", i.domain());
@@ -914,9 +931,38 @@ fn extra_builtin() -> Vec<Arc<dyn Integration>> {
     ]
 }
 
+/// Whether `alfred run` seeds the demo house: off unless `--demo` or `ALFRED_DEMO=1`
+/// (`true` / `yes` also accepted). Real installs start empty.
+pub fn demo_requested(flag: bool, env: Option<&str>) -> bool {
+    flag || env.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn demo_is_off_by_default() {
+        assert!(!demo_requested(false, None));
+        assert!(!demo_requested(false, Some("0")));
+        assert!(!demo_requested(false, Some("")));
+        assert!(demo_requested(false, Some("1")));
+        assert!(demo_requested(false, Some(" true ")));
+        assert!(demo_requested(true, None));
+    }
+
+    #[tokio::test]
+    async fn start_seeds_the_demo_house_only_when_asked() {
+        let (hub, _d) = helpers_ext::testutil::hub();
+        let im = IntegrationManager::with_integrations(hub.clone(), vec![Arc::new(demo::Demo)]);
+        im.start(false).await;
+        assert!(im.entries().is_empty(), "a fresh hub starts empty");
+        let (hub, _d) = helpers_ext::testutil::hub();
+        let im = IntegrationManager::with_integrations(hub, vec![Arc::new(demo::Demo)]);
+        im.start(true).await;
+        assert_eq!(im.entries().iter().map(|e| e.domain.as_str()).collect::<Vec<_>>(), ["demo"]);
+        im.shutdown();
+    }
 
     #[test]
     fn clamp_between_never_panics() {

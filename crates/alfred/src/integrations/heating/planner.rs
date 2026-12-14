@@ -412,6 +412,7 @@ pub fn optimize(h: &House, init: &HState, hz: &Horizon, vars: &[Var], warm: Opti
         }
     };
     for _ in 0..max_iters {
+        let before = total;
         let mut cands: Vec<(f64, usize, usize, Option<usize>)> = vec![];
         for v in 0..vars.len() {
             for k in 0..k_n {
@@ -462,12 +463,16 @@ pub fn optimize(h: &House, init: &HState, hz: &Horizon, vars: &[Var], warm: Opti
                 flip(&mut slots, v, k, j);
             }
         }
-        if !improved {
+        // Converged: a whole pass bought less than `CONVERGED` (a tenth of a cent).
+        if !improved || before - total < CONVERGED {
             break;
         }
     }
     slots
 }
+
+/// Smallest whole-pass cost improvement worth another optimiser pass.
+const CONVERGED: f64 = 1e-3;
 
 // ---------------------------------------------------------------------------
 // Plan output

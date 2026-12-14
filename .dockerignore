@@ -1,0 +1,9 @@
+# Build context for deploy/hub/Dockerfile and deploy/relay/Dockerfile (built from the repo root).
+target
+**/node_modules
+dist
+ui/dist
+sketches
+site/img-src
+.git
+.claude

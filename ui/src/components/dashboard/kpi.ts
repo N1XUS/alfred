@@ -3,23 +3,14 @@
 // Captions (`dashboards.kpi.*`) are picked in DashboardCards.tsx.
 // Counters (statistics with `change`, e.g. kWh, litres) compare the amount added; measurements compare the mean.
 import type { StatGranularity, StatPeriod, StatRow } from "../../api/types.ts";
+import { housePeriod } from "../../lib/calendar.ts";
 
-/** Start of the period containing `t` (local time; weeks start on Monday), `back` periods earlier. */
-export function periodStart(t: number, period: StatPeriod, back = 0): number {
-  const d = new Date(t);
-  d.setMinutes(0, 0, 0);
-  if (period === "hour") {
-    d.setHours(d.getHours() - back);
-    return d.getTime();
-  }
-  d.setHours(0);
-  if (period === "day") d.setDate(d.getDate() - back);
-  else if (period === "week") d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - 7 * back);
-  else {
-    d.setDate(1);
-    d.setMonth(d.getMonth() - back);
-  }
-  return d.getTime();
+/**
+ * Start of the period containing `t` on the house clock (`tz`; undefined = the runtime's zone; weeks start on Monday),
+ * `back` periods earlier. Shared house-zone period math (lib/calendar.ts `housePeriod`): DST days are 23 / 25 hours.
+ */
+export function periodStart(t: number, period: StatPeriod, back = 0, tz?: string): number {
+  return housePeriod(period, t, tz, -back).start;
 }
 
 /**
@@ -41,9 +32,10 @@ export interface KpiWindows {
   prevEnd: number;
 }
 
-export function kpiWindows(now: number, period: StatPeriod): KpiWindows {
-  const curStart = periodStart(now, period);
-  const prevStart = periodStart(now, period, 1);
+/** Windows for `period` on the house clock (`tz`, see `periodStart`). */
+export function kpiWindows(now: number, period: StatPeriod, tz?: string): KpiWindows {
+  const curStart = periodStart(now, period, 0, tz);
+  const prevStart = periodStart(now, period, 1, tz);
   const prevEnd = Math.min(curStart, prevStart + (now - curStart));
   return { start: prevStart, end: now, curStart, prevStart, prevEnd };
 }

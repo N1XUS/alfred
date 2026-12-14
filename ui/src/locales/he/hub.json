@@ -1071,5 +1071,12 @@
   "template.limit.timeout": "עיבוד התבנית נמשך זמן רב מדי.",
   "template.limit.nesting": "ערך בתבנית מקונן לעומק רב מדי (יותר מ-{n} רמות).",
   "remote.cloudflare.error.binary_path_owner": "רק הבעלים יכול לשנות את נתיב התוכנה cloudflared.",
-  "voice.sensitive_use_app": "זו פעולה רגישה שאי אפשר לבצע בקול או בצ'אט. יש לבצע אותה באפליקציה."
+  "voice.sensitive_use_app": "זו פעולה רגישה שאי אפשר לבצע בקול או בצ'אט. יש לבצע אותה באפליקציה.",
+  "config.error.time_zone": "אזור זמן לא מוכר „{tz}”. בחרו אחד מהרשימה (לדוגמה Asia/Jerusalem).",
+  "config.error.coordinates": "קו הרוחב חייב להיות בין ‎-90 ל-90 וקו האורך בין ‎-180 ל-180.",
+  "repairs.location.title": "מיקום הבית לא הוגדר",
+  "repairs.location.description": "Alfred משתמש במיקום זמני (אמסטרדם), ולכן הזריחה והשקיעה, מזג האוויר ואזור הבית שגויים. הגדירו היכן נמצא הבית שלכם.",
+  "repairs.fix.set_location": "הגדרת מיקום",
+  "repairs.mdns.title": "גילוי מכשירים (mDNS) לא עובד",
+  "repairs.mdns.description": "Alfred לא הצליח לפתוח את פורט הרשת של mDNS ‏(UDP 5353), ולכן מכשירים שמכריזים על עצמם (ESPHome,‏ Shelly,‏ HomeKit,‏ Chromecast…) לא נמצאים אוטומטית. בדרך כלל שירות mDNS אחר ברכזת (avahi-daemon) תופס את הפורט, או שהרכזת ברשת או ב-VLAN שונים מהמכשירים שלכם. הוספת מכשירים לפי כתובת IP עדיין עובדת. שגיאה: {error}"
 }

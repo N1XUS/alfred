@@ -1071,5 +1071,12 @@
   "template.limit.timeout": "Randarea șablonului a durat prea mult.",
   "template.limit.nesting": "O valoare din șablon este imbricată prea adânc (peste {n} niveluri).",
   "remote.cloudflare.error.binary_path_owner": "Doar proprietarul poate schimba calea programului cloudflared.",
-  "voice.sensitive_use_app": "Este o acțiune sensibilă pe care nu o pot face prin voce sau chat. Te rog, fă asta în aplicație."
+  "voice.sensitive_use_app": "Este o acțiune sensibilă pe care nu o pot face prin voce sau chat. Te rog, fă asta în aplicație.",
+  "config.error.time_zone": "Fus orar necunoscut „{tz}”. Alegeți unul din listă (de exemplu Europe/Bucharest).",
+  "config.error.coordinates": "Latitudinea trebuie să fie între -90 și 90, iar longitudinea între -180 și 180.",
+  "repairs.location.title": "Locația casei nu este setată",
+  "repairs.location.description": "Alfred folosește o locație provizorie (Amsterdam), deci răsăritul și apusul, vremea și zona casei sunt greșite. Setați unde se află casa dumneavoastră.",
+  "repairs.fix.set_location": "Setați locația",
+  "repairs.mdns.title": "Descoperirea dispozitivelor (mDNS) nu funcționează",
+  "repairs.mdns.description": "Alfred nu a putut deschide portul de rețea mDNS (UDP 5353), deci dispozitivele care se anunță singure (ESPHome, Shelly, HomeKit, Chromecast…) nu sunt găsite automat. De obicei alt serviciu mDNS de pe hub (avahi-daemon) ocupă portul sau hubul este în altă rețea sau VLAN decât dispozitivele. Adăugarea dispozitivelor după adresa IP funcționează în continuare. Eroare: {error}"
 }

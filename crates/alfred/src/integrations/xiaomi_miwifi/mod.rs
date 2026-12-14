@@ -26,11 +26,6 @@ pub const DEFAULT_HOST: &str = "192.168.31.1";
 
 const BRAND: Brand = Brand { domain: DOMAIN, label: "Xiaomi router", manufacturer: "Xiaomi", note: "" };
 
-/// Every `xiaomi_miwifi.*` service reveals or changes LAN client data: admin only.
-pub fn is_admin_only(_service: &str) -> bool {
-    true
-}
-
 fn k_hash(entry_id: &str) -> String {
     format!("{DOMAIN}/{entry_id}/hash")
 }

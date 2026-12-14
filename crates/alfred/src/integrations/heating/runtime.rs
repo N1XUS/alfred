@@ -221,6 +221,9 @@ pub fn step_start(now: DateTime<Utc>, step_h: f64) -> DateTime<Utc> {
     DateTime::from_timestamp(secs - secs.rem_euclid(step), 0).unwrap_or(now)
 }
 
+/// Most a hot-water cylinder coil draws from a boiler (kW).
+const COIL_MAX_KW: f64 = 15.0;
+
 pub fn zone_entity(z: &str) -> String {
     format!("climate.heating_{z}")
 }
@@ -690,16 +693,23 @@ impl Runtime {
             if let (Some(h), Some(s)) = (house, st) {
                 // Hot water first: its load and boiler priority shape the space-heating plan.
                 let (cyls, dhw_plans) = self.plan_dhw(&cfg, &learned, &mut hz, tz, mode, now);
-                let mut p = planner::plan(&h, &s, &hz, warm, tz, now);
-                for (c, d) in cyls.iter().zip(&dhw_plans) {
-                    p.decisions.extend(super::dhw::describe(c, d, &hz, tz, &cfg.tariff.unit));
+                // The optimiser is CPU-bound (seconds on a Pi 2): keep it off the async workers.
+                let hz_plan = hz.clone();
+                match tokio::task::spawn_blocking(move || planner::plan(&h, &s, &hz_plan, warm, tz, now)).await {
+                    Ok(mut p) => {
+                        for (c, d) in cyls.iter().zip(&dhw_plans) {
+                            p.decisions.extend(super::dhw::describe(c, d, &hz, tz, &cfg.tariff.unit));
+                        }
+                        p.decisions.sort_by(|a, b| a.from.cmp(&b.from));
+                        p.dhw = dhw_plans;
+                        let mut l = self.live.lock();
+                        l.plan = Some(p);
+                        l.plan_at = Some(now);
+                        l.need_replan = false;
+                    }
+                    // keep the previous plan; the next tick retries
+                    Err(e) => tracing::error!("heating: planner failed: {e}"),
                 }
-                p.decisions.sort_by(|a, b| a.from.cmp(&b.from));
-                p.dhw = dhw_plans;
-                let mut l = self.live.lock();
-                l.plan = Some(p);
-                l.plan_at = Some(now);
-                l.need_replan = false;
             }
         }
 
@@ -830,6 +840,10 @@ impl Runtime {
         let felt = l.persist.felt_offset.clone();
         let windows_on = !l.persist.disabled.iter().any(|d| d == "window_detection");
         let paused = l.persist.paused.clone();
+        // Air history kept per zone (≥ 10 min, for door-pulse detection) and the
+        // window the temperature-drop peak is taken over.
+        let keep_air = Duration::minutes(cfg.window_drop_min.max(10.0) as i64);
+        let drop_window = Duration::minutes(cfg.window_drop_min as i64);
         for (zi, z) in cfg.zones.iter().enumerate() {
             let xz = house.emitters.iter().enumerate().filter(|(_, e)| e.zone == zi && e.thermostatic).map(|(i, _)| st.x[i]).fold(0.0, f64::max);
             let readings: Vec<(SensorCfg, f64)> = z.sensors.iter().filter_map(|s| num(&self.hub, &s.entity_id).map(|v| (s.clone(), v))).collect();
@@ -863,10 +877,10 @@ impl Runtime {
                 && z.emitters.iter().filter_map(|e| e.entity_id.as_deref()).filter_map(|id| self.hub.states.get(id)).any(|s| s.attributes.get("window_open").and_then(Value::as_bool) == Some(true));
             if let Some(a) = air {
                 zl.recent_air.push_back((now, a));
-                while zl.recent_air.front().is_some_and(|(t, _)| now - *t > Duration::minutes(cfg.window_drop_min.max(10.0) as i64)) {
+                while zl.recent_air.front().is_some_and(|(t, _)| now - *t > keep_air) {
                     zl.recent_air.pop_front();
                 }
-                let peak = zl.recent_air.iter().filter(|(t, _)| now - *t <= Duration::minutes(cfg.window_drop_min as i64)).map(|(_, v)| *v).fold(f64::NEG_INFINITY, f64::max);
+                let peak = zl.recent_air.iter().filter(|(t, _)| now - *t <= drop_window).map(|(_, v)| *v).fold(f64::NEG_INFINITY, f64::max);
                 let drop = peak - a;
                 let ours = matches!(z.window_detection, WindowDetection::Auto | WindowDetection::Ours) && z.windows.is_empty();
                 if cfg.window_temp_drop && ours && drop >= cfg.window_drop_c {
@@ -1044,10 +1058,11 @@ impl Runtime {
                     }
                 }
             }
+            // global emitter index of each of the zone's emitters
+            let zone_emitters: Vec<usize> = house.emitters.iter().enumerate().filter(|(_, x)| x.zone == zi).map(|(i, _)| i).collect();
             for (ei, e) in z.emitters.iter().enumerate() {
                 let Some(ps) = e.power_sensor.as_deref() else { continue };
-                let gi = house.emitters.iter().enumerate().filter(|(_, x)| x.zone == zi).nth(ei).map(|(i, _)| i);
-                if gi.is_some_and(|g| u.get(g).copied().unwrap_or(0.0) > 0.5) {
+                if zone_emitters.get(ei).is_some_and(|g| u.get(*g).copied().unwrap_or(0.0) > 0.5) {
                     if let Some(w) = num(&self.hub, ps) {
                         learned.observe_power(&z.id, &e.id, w / 1000.0);
                     }
@@ -1055,7 +1070,7 @@ impl Runtime {
             }
         }
         for s in &cfg.sources {
-            if let (Some(ps), true) = (s.power_sensor.as_deref(), true) {
+            if let Some(ps) = s.power_sensor.as_deref() {
                 if let Some(w) = num(&self.hub, ps).filter(|w| *w > 50.0) {
                     let v = learned.sources.entry(s.id.clone()).or_insert(w / 1000.0);
                     *v = 0.9 * *v + 0.1 * w / 1000.0;
@@ -1122,8 +1137,9 @@ impl Runtime {
         // Sources.
         for (si, s) in cfg.sources.iter().enumerate() {
             let want_stages = if mode == Mode::Off && zones.iter().all(|z| z.air.is_none_or(|a| a > cfg.frost_temp)) { 0 } else { flow.source_stages.get(si).copied().unwrap_or(0) };
-            // A charging hot-water coil needs the boiler (enough stages for the coil, ~15 kW at most).
-            let coil_stages = coil[si].map_or(0, |_| ((s.power_kw.min(15.0) / (s.power_kw / s.n_stages() as f64)) - 1e-9).ceil().max(1.0) as u32);
+            // A charging hot-water coil needs the boiler (enough stages for the coil, COIL_MAX_KW at most).
+            // Unknown boiler power (0): one stage.
+            let coil_stages = coil[si].map_or(0, |_| if s.power_kw > 0.0 { ((s.power_kw.min(COIL_MAX_KW) / (s.power_kw / s.n_stages() as f64)) - 1e-9).ceil().max(1.0) as u32 } else { 1 });
             let want_stages = self.guard_source(cfg, si, want_stages.max(coil_stages), now);
             let on = want_stages > 0;
             let target = cfg.zones.iter().map(|z| z.ideal).fold(0.0, f64::max).max(18.0);

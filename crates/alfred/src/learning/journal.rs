@@ -179,7 +179,10 @@ impl Journal {
     }
 
     /// Append (time is clamped to be monotonic).
-    pub fn push(&mut self, mut ev: Ev) {
+    /// Append an event. Its time is clamped to stay monotonic (the clock can
+    /// step back, e.g. a Pi without an RTC syncing NTP); the stored, adjusted
+    /// event is returned so callers use the same `t`.
+    pub fn push(&mut self, mut ev: Ev) -> Ev {
         if let Some(last) = self.evs.back() {
             ev.t = ev.t.max(last.t);
         }
@@ -189,6 +192,7 @@ impl Journal {
         }
         self.dirty_hours.insert(ev.t / 3600);
         self.evs.push_back(ev);
+        ev
     }
 
     pub fn end_seq(&self) -> u64 {
@@ -253,6 +257,17 @@ pub fn decode(s: &str) -> Vec<Ev> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn push_returns_monotonic_event() {
+        let mut j = Journal::new(10);
+        let a = j.push(Ev { t: 1000, e: 0, s: 0, v: 0.0, c: Cause::Physical });
+        assert_eq!(a.t, 1000);
+        // clock stepped back (no RTC, NTP sync): the stored copy is clamped
+        let b = j.push(Ev { t: 400, e: 1, s: 0, v: 0.0, c: Cause::Physical });
+        assert_eq!(b.t, 1000);
+        assert_eq!(j.evs.back().map(|e| e.t), Some(1000));
+    }
 
     #[test]
     fn roundtrip_and_ring() {

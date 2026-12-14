@@ -10,12 +10,10 @@
 
 use super::protocol::hmac_sha256;
 use anyhow::{anyhow, bail, Result};
-use once_cell::sync::Lazy;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
-static CLIENT: Lazy<reqwest::Client> = Lazy::new(|| reqwest::Client::builder().timeout(Duration::from_secs(15)).build().unwrap_or_default());
 
 pub const REGIONS: &[&str] = &["eu", "eu-w", "us", "us-e", "cn", "in", "sg"];
 
@@ -72,7 +70,7 @@ impl Cloud {
         let pq = path_with_query(path, query);
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
         let sig = sign(&self.client_id, &self.secret, &self.token, t, "GET", &pq, "");
-        let mut rb = CLIENT.get(format!("{}{pq}", self.base)).header("client_id", &self.client_id).header("sign", sig).header("t", t.to_string()).header("sign_method", "HMAC-SHA256");
+        let mut rb = crate::integrations::public_http().get(format!("{}{pq}", self.base)).timeout(Duration::from_secs(15)).header("client_id", &self.client_id).header("sign", sig).header("t", t.to_string()).header("sign_method", "HMAC-SHA256");
         if !self.token.is_empty() {
             rb = rb.header("access_token", &self.token);
         }

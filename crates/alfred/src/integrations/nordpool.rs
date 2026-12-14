@@ -57,7 +57,7 @@ impl Integration for NordPool {
         }
         let calc = Calc { vat: ctx.opt_f64("vat_percent").unwrap_or(0.0), surcharge: ctx.opt_f64("surcharge").unwrap_or(0.0) };
         let base = ctx.opt_str("x_base_url").unwrap_or_else(|| API.into());
-        let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).build()?;
+        let client = crate::integrations::public_http().clone();
         let mut extra = Map::new();
         extra.insert("area".into(), json!(area));
         let spec = SensorSpec { name: format!("Nord Pool {area}"), currency: currency.clone(), attribution: "Day-ahead prices: Nord Pool", extra };
@@ -108,6 +108,7 @@ async fn fetch_days(client: &reqwest::Client, base: &str, area: &str, currency: 
     for d in [today.pred_opt(), Some(today), today.succ_opt()].into_iter().flatten() {
         let resp = client
             .get(base)
+            .timeout(std::time::Duration::from_secs(30))
             .query(&[("date", d.format("%Y-%m-%d").to_string()), ("market", "DayAhead".into()), ("deliveryArea", area.into()), ("currency", currency.into())])
             .send()
             .await?;

@@ -223,7 +223,7 @@ impl Live {
                 }
                 Role::Motion if ev.s == ST_ON && self.lights_off(topo, a) && !topo.in_area(a, Role::Light).is_empty() => {
                     if let Some((_, lux)) = self.area_value(topo, a, Role::Illuminance, ev.t, 7200) {
-                        if self.last_neg.get(a).is_none_or(|t| ev.t - t > 600) && !self.pending_neg.iter().any(|p| p.0 == *a) {
+                        if self.last_neg.get(a).is_none_or(|t| ev.t.saturating_sub(*t) > 600) && !self.pending_neg.iter().any(|p| p.0 == *a) {
                             self.pending_neg.push((a.clone(), ev.t, lux));
                         }
                     }
@@ -243,9 +243,9 @@ impl Live {
                 }
                 Role::Humidity if ev.v.is_finite() => {
                     let fans: Vec<String> = topo.ents.values().filter(|e| e.area.as_deref() == Some(a.as_str()) && is_fan(&e.entity_id, &e.name, e.role)).map(|e| e.entity_id.clone()).collect();
-                    let off_long = fans.iter().all(|f| self.last.get(f).is_none_or(|x| x.1 != ST_ON)) && self.fan_off_since.get(a).is_none_or(|t| ev.t - t >= 1800);
+                    let off_long = fans.iter().all(|f| self.last.get(f).is_none_or(|x| x.1 != ST_ON)) && self.fan_off_since.get(a).is_none_or(|t| ev.t.saturating_sub(*t) >= 1800);
                     let key = format!("{a}:humid_neg");
-                    if !fans.is_empty() && off_long && self.last_neg.get(&key).is_none_or(|t| ev.t - t >= 1800) {
+                    if !fans.is_empty() && off_long && self.last_neg.get(&key).is_none_or(|t| ev.t.saturating_sub(*t) >= 1800) {
                         self.last_neg.insert(key, ev.t);
                         let l = self.thresholds.entry(format!("{a}:humid")).or_insert_with(|| ThresholdLearner { above: true, ..Default::default() });
                         l.sensor = entity_id.to_owned();
@@ -301,7 +301,7 @@ impl Live {
             self.last_activity_area = area.clone();
         }
         self.recent.push_back((ev.t, area.clone()));
-        while self.recent.front().is_some_and(|r| ev.t - r.0 > 600) {
+        while self.recent.front().is_some_and(|r| ev.t.saturating_sub(r.0) > 600) {
             self.recent.pop_front();
         }
         if self.recent.len() > 32 {
@@ -320,7 +320,7 @@ impl Live {
         let when = topo.local(ev.t).format("%H:%M").to_string();
         let reason = match house {
             Some((House::Away, since)) if ev.t.saturating_sub(since) >= 600 => {
-                let n = self.recent.iter().filter(|r| ev.t - r.0 <= 300).count();
+                let n = self.recent.iter().filter(|r| ev.t.saturating_sub(r.0) <= 300).count();
                 (n >= 2).then(|| format!("{} detected in {area_name} at {when} while everybody was away", topo.name(entity_id)))
             }
             Some((House::Sleeping, _)) => {
@@ -511,4 +511,37 @@ pub fn sleep_window_today(trained: &Trained, topo: &Topology, now: u32) -> (f32,
 /// JSON summary of thresholds for explanations.
 pub fn threshold_json(l: &mut ThresholdLearner) -> Value {
     json!({ "positives": l.pos.len(), "negatives": l.neg.len(), "threshold": l.threshold().map(|t| t.0), "accuracy": l.threshold().map(|t| t.1) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::learning::journal::{Cause, Ev};
+    use crate::learning::topology::EntInfo;
+
+    /// Events whose time steps back (clock correction) must not wrap the u32 deltas.
+    #[test]
+    fn ingest_tolerates_time_stepping_back() {
+        let mut topo = Topology::default();
+        let mut add = |id: &str, role: Role| {
+            topo.ents.insert(id.into(), EntInfo { entity_id: id.into(), name: id.into(), area: Some("hall".into()), device: None, role });
+        };
+        add("binary_sensor.hall_motion", Role::Motion);
+        add("light.hall", Role::Light);
+        add("sensor.hall_lux", Role::Illuminance);
+        add("sensor.hall_humidity", Role::Humidity);
+        add("fan.hall", Role::Fan);
+        let trained = Trained::default();
+        let mut live = Live::default();
+        let ev = |t: u32, s: u16, v: f32| Ev { t, e: 0, s, v, c: Cause::Physical };
+        live.ingest(&ev(100_000, S_NUM, 5.0), "sensor.hall_lux", &topo, &trained);
+        live.ingest(&ev(100_010, ST_OFF, f32::NAN), "fan.hall", &topo, &trained);
+        live.ingest(&ev(100_020, S_NUM, 60.0), "sensor.hall_humidity", &topo, &trained);
+        live.ingest(&ev(100_030, ST_ON, f32::NAN), "binary_sensor.hall_motion", &topo, &trained);
+        // the clock jumps back an hour
+        live.ingest(&ev(96_400, S_NUM, 61.0), "sensor.hall_humidity", &topo, &trained);
+        live.ingest(&ev(96_410, ST_OFF, f32::NAN), "binary_sensor.hall_motion", &topo, &trained);
+        live.ingest(&ev(96_420, ST_ON, f32::NAN), "binary_sensor.hall_motion", &topo, &trained);
+        assert!(live.recent.iter().all(|r| r.0 >= 96_400));
+    }
 }

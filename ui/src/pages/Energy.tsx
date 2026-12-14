@@ -16,7 +16,8 @@ import { attempt, entityName, isAdmin } from "../api/store.ts";
 import { ENERGY_KEYS, type EnergyConfig, type EnergyKey, type EnergyPeriod, type EnergySummary, type StatMeta } from "../api/types.ts";
 import { Empty, LoadError, PageHeader, Panel, SectionTitle, FIELD, FormDialog } from "../components/common.tsx";
 import { periodLabel, statisticsMeta } from "../components/StatisticsChart.tsx";
-import { formatCalendarDate, formatNumber } from "../lib/format.ts";
+import { addDays, housePeriod, localDate, type HousePeriod } from "../lib/calendar.ts";
+import { formatCalendarDate, formatNumber, houseTimeZone } from "../lib/format.ts";
 import type { IconData } from "../lib/icons.ts";
 import { Tip } from "../components/Tip.tsx";
 import { Savings } from "../components/energy/Savings.tsx";
@@ -39,31 +40,21 @@ const PERIOD_OF: Record<RangeKind, EnergyPeriod> = {
 /** Label of a meter group in the settings dialog (`energy.source.<key>`); call while rendering. */
 const sourceLabel = (k: EnergyKey | "devices") => t(`energy.source.${k}`);
 
-/** [start, end) of the range `offset` steps away from the current one (local time). */
-function rangeBounds(kind: RangeKind, offset: number): { start: Date; end: Date } {
-  const s = new Date();
-  s.setHours(0, 0, 0, 0);
-  if (kind === "day") s.setDate(s.getDate() + offset);
-  if (kind === "week") s.setDate(s.getDate() - ((s.getDay() + 6) % 7) + offset * 7);
-  if (kind === "month") s.setMonth(s.getMonth() + offset, 1);
-  if (kind === "year") s.setFullYear(s.getFullYear() + offset, 0, 1);
-  const e = new Date(s);
-  if (kind === "day") e.setDate(e.getDate() + 1);
-  if (kind === "week") e.setDate(e.getDate() + 7);
-  if (kind === "month") e.setMonth(e.getMonth() + 1);
-  if (kind === "year") e.setFullYear(e.getFullYear() + 1);
-  return { start: s, end: e };
+/** [start, end) of the range `offset` steps away from the current one, on the house clock (DST-safe). */
+function rangeBounds(kind: RangeKind, offset: number): HousePeriod {
+  return housePeriod(kind, Date.now(), houseTimeZone(), offset);
 }
 
-function rangeLabel(kind: RangeKind, start: Date, end: Date): string {
-  // Range bounds are local calendar dates (rangeBounds): formatted without a zone shift.
+function rangeLabel(kind: RangeKind, r: HousePeriod): string {
+  // House days as calendar dates: formatted without a zone shift.
+  const start = localDate(r.startDay);
   if (kind === "day") return formatCalendarDate(start, { weekday: "long", day: "numeric", month: "long" });
   if (kind === "week") {
-    const last = new Date(end.getTime() - 86400_000);
+    const last = localDate(addDays(r.endDay, -1));
     return `${formatCalendarDate(start, { day: "numeric", month: "short" })} – ${formatCalendarDate(last, { day: "numeric", month: "short", year: "numeric" })}`;
   }
   if (kind === "month") return formatCalendarDate(start, { month: "long", year: "numeric" });
-  return String(start.getFullYear());
+  return r.startDay.slice(0, 4);
 }
 
 const sum = (l: { value: number }[] | undefined) => (l ?? []).reduce((a, p) => a + p.value, 0);
@@ -111,13 +102,13 @@ export function Energy() {
     const o = offset();
     const c = config();
     if (!c) return;
-    const { start, end } = rangeBounds(k, o);
-    label.set(rangeLabel(k, start, end));
+    const range = rangeBounds(k, o);
+    label.set(rangeLabel(k, range));
     loading.set(true);
     loadError.set("");
     let cancelled = false;
     api
-      .energySummary(start.toISOString(), end.toISOString(), PERIOD_OF[k])
+      .energySummary(new Date(range.start).toISOString(), new Date(range.end).toISOString(), PERIOD_OF[k])
       .then((s) => !cancelled && summary.set(s))
       .catch((err) => !cancelled && loadError.set(errorMessage(err)))
       .finally(() => !cancelled && loading.set(false));

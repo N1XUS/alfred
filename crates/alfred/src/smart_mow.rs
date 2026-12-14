@@ -16,7 +16,7 @@
 //! Services: `smart_mow.get`, admin-only `smart_mow.set {entity_id, …}` / `smart_mow.remove {entity_id}`.
 
 use crate::brief::text::Text;
-use crate::core::{Context, Hub, Target};
+use crate::core::{Context, Hub, State, Target};
 use crate::moves::{Amount, Move};
 use anyhow::{anyhow, bail, Result};
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, TimeZone, Utc};
@@ -223,26 +223,79 @@ pub struct Day {
 /// A fetched forecast: (fetched at, hours).
 type Cached = (DateTime<Utc>, Vec<Hour>);
 
+/// The mower's weather entity, else the first `weather.*` entity.
+fn weather_entity(hub: &Hub, m: &Mower) -> Option<String> {
+    m.weather_entity.clone().or_else(|| hub.states.domain("weather").into_iter().map(|s| s.entity_id).min())
+}
+
+/// Until when the grass is wet from rain or watering that already happened (recorded history).
+pub fn wet_until(hub: &Hub, m: &Mower, now: DateTime<Utc>) -> DateTime<Utc> {
+    let dry = Duration::minutes((m.dry_hours * 60.0).round() as i64);
+    let since = now - dry;
+    let mut last: Option<DateTime<Utc>> = None;
+    let mut seen = |t: DateTime<Utc>| last = Some(last.map_or(t, |l: DateTime<Utc>| l.max(t)));
+    let weather = weather_entity(hub, m);
+    // Only the domains that can say "wet", not every state in the house.
+    let mut states: Vec<State> = ["valve", "switch", "binary_sensor"].iter().flat_map(|d| hub.states.domain(d)).collect();
+    states.extend(weather.as_deref().and_then(|w| hub.states.get(w)));
+    for s in &states {
+        let wet_state: &[&str] = if Some(&s.entity_id) == weather.as_ref() {
+            &RAINY
+        } else if s.entity_id.starts_with("valve.") {
+            &["open", "opening"]
+        } else if (s.entity_id.starts_with("switch.") && s.attributes.get("icon").and_then(Value::as_str).is_some_and(|i| i.contains("sprinkler")))
+            || (s.entity_id.starts_with("binary_sensor.") && s.attributes.get("device_class").and_then(Value::as_str) == Some("moisture"))
+        {
+            &["on"]
+        } else {
+            continue;
+        };
+        if wet_state.contains(&s.state.as_str()) {
+            seen(now);
+            continue;
+        }
+        // Wet within the drying time: the state it left counts until it changed.
+        let mut prev = hub.storage.history_before(&s.entity_id, since).ok().flatten();
+        for p in hub.storage.history(&s.entity_id, since, now, 500).unwrap_or_default() {
+            if prev.as_ref().is_some_and(|x| wet_state.contains(&x.state.as_str())) {
+                seen(p.last_changed);
+            }
+            prev = Some(p);
+        }
+    }
+    last.map_or(now - Duration::seconds(1), |t| t + dry)
+}
+
 pub struct SmartMow {
     hub: Arc<Hub>,
     days: Mutex<BTreeMap<String, Day>>,
     /// Forecast cache per weather entity: (fetched at, hours).
     forecasts: Mutex<BTreeMap<String, Cached>>,
+    /// Ticks read-modify-write `days` across awaits: one at a time.
+    tick_lock: tokio::sync::Mutex<()>,
 }
 
 impl SmartMow {
     pub fn start(hub: Arc<Hub>) -> Arc<Self> {
+        Self::start_with(hub, true)
+    }
+
+    /// `run_loop: false` (tests): no minute loop, ticks only when called, so a
+    /// wall-clock tick can't interleave with simulated times.
+    fn start_with(hub: Arc<Hub>, run_loop: bool) -> Arc<Self> {
         let days = hub.storage.get(K_DAYS).ok().flatten().unwrap_or_default();
-        let me = Arc::new(Self { hub, days: Mutex::new(days), forecasts: Mutex::new(BTreeMap::new()) });
-        let weak: Weak<Self> = Arc::downgrade(&me);
-        tokio::spawn(async move {
-            let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
-            loop {
-                tick.tick().await;
-                let Some(s) = weak.upgrade() else { break };
-                s.tick(Utc::now()).await;
-            }
-        });
+        let me = Arc::new(Self { hub, days: Mutex::new(days), forecasts: Mutex::new(BTreeMap::new()), tick_lock: tokio::sync::Mutex::new(()) });
+        if run_loop {
+            let weak: Weak<Self> = Arc::downgrade(&me);
+            tokio::spawn(async move {
+                let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+                loop {
+                    tick.tick().await;
+                    let Some(s) = weak.upgrade() else { break };
+                    s.tick(Utc::now()).await;
+                }
+            });
+        }
         me.register_services();
         me
     }
@@ -259,7 +312,7 @@ impl SmartMow {
     }
 
     fn weather_entity(&self, m: &Mower) -> Option<String> {
-        m.weather_entity.clone().or_else(|| self.hub.states.all().into_iter().map(|s| s.entity_id).filter(|e| e.starts_with("weather.")).min())
+        weather_entity(&self.hub, m)
     }
 
     /// Hourly forecast (cached for 10 min).
@@ -280,38 +333,7 @@ impl SmartMow {
 
     /// Until when the grass is wet from rain or watering that already happened (recorded history).
     pub fn wet_until(&self, m: &Mower, now: DateTime<Utc>) -> DateTime<Utc> {
-        let dry = Duration::minutes((m.dry_hours * 60.0).round() as i64);
-        let since = now - dry;
-        let mut last: Option<DateTime<Utc>> = None;
-        let mut seen = |t: DateTime<Utc>| last = Some(last.map_or(t, |l: DateTime<Utc>| l.max(t)));
-        let states = self.hub.states.all();
-        let weather = self.weather_entity(m);
-        for s in &states {
-            let wet_state: &[&str] = if Some(&s.entity_id) == weather.as_ref() {
-                &RAINY
-            } else if s.entity_id.starts_with("valve.") {
-                &["open", "opening"]
-            } else if (s.entity_id.starts_with("switch.") && s.attributes.get("icon").and_then(Value::as_str).is_some_and(|i| i.contains("sprinkler")))
-                || (s.entity_id.starts_with("binary_sensor.") && s.attributes.get("device_class").and_then(Value::as_str) == Some("moisture"))
-            {
-                &["on"]
-            } else {
-                continue;
-            };
-            if wet_state.contains(&s.state.as_str()) {
-                seen(now);
-                continue;
-            }
-            // Wet within the drying time: the state it left counts until it changed.
-            let mut prev = self.hub.storage.history_before(&s.entity_id, since).ok().flatten();
-            for p in self.hub.storage.history(&s.entity_id, since, now, 500).unwrap_or_default() {
-                if prev.as_ref().is_some_and(|x| wet_state.contains(&x.state.as_str())) {
-                    seen(p.last_changed);
-                }
-                prev = Some(p);
-            }
-        }
-        last.map_or(now - Duration::seconds(1), |t| t + dry)
+        wet_until(&self.hub, m, now)
     }
 
     fn ctx() -> Context {
@@ -340,6 +362,7 @@ impl SmartMow {
     }
 
     pub async fn tick(&self, now: DateTime<Utc>) {
+        let _one = self.tick_lock.lock().await;
         let tz = self.hub.core_config().tz();
         let today = now.with_timezone(&tz).date_naive();
         let mut changed = false;
@@ -355,7 +378,9 @@ impl SmartMow {
                 changed |= day != before;
                 continue;
             };
-            let wet_until = self.wet_until(&m, now);
+            // recorder history reads hit redb: off the async workers
+            let (hub, mc) = (self.hub.clone(), m.clone());
+            let wet_until = tokio::task::spawn_blocking(move || wet_until(&hub, &mc, now)).await.unwrap_or(now - Duration::seconds(1));
             let hm = |t: DateTime<Utc>| t.with_timezone(&tz).format("%H:%M").to_string();
 
             // Someone started it again after Alfred docked it: theirs for the rest of the day.

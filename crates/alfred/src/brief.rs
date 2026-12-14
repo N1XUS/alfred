@@ -544,7 +544,7 @@ impl Brief {
                 }
                 let Some(run) = l.run_of(&ev.context) else { return };
                 l.link(&ev.context.id, &run);
-                let target: Target = serde_json::from_value(ev.data.get("target").cloned().unwrap_or(Value::Null)).unwrap_or_default();
+                let target: Target = ev.data.get("target").and_then(|v| Target::deserialize(v).ok()).unwrap_or_default();
                 let mut ids = self.hub.resolve_target(&target);
                 if let Some(d) = ev.data.get("service_data").and_then(|d| d.get("entity_id")) {
                     ids.extend(crate::core::value_to_list(d));

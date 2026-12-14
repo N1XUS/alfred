@@ -26,7 +26,7 @@ const DAY_MS = 86_400_000;
 const dayMs = (day: string): number => Date.parse(`${day}T00:00:00Z`);
 const fromMs = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 /** A `YYYY-MM-DD` day as a local calendar date (for `formatCalendarDate`, no zone shift). */
-function localDate(day: string): Date {
+export function localDate(day: string): Date {
   const [y, m, d] = day.split("-").map(Number);
   return new Date(y, m - 1, d);
 }
@@ -141,6 +141,77 @@ export function wallClock(value: string | number, tz: string | undefined): strin
 /** The house day a value falls on. */
 export function wallDay(value: string | number, tz: string | undefined): string {
   return wallClock(value, tz).slice(0, 10);
+}
+
+// ------------------------------------------------------------------ house-zone periods (DST-safe)
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 3_600_000;
+
+/** Offset of `tz` from UTC at instant `t` (wall clock minus UTC, ms; minute resolution). */
+function zoneOffset(t: number, tz: string | undefined): number {
+  return Date.parse(`${wallClock(t, tz)}:00Z`) - Math.floor(t / MINUTE_MS) * MINUTE_MS;
+}
+
+/**
+ * The instant the wall clock of `tz` reads `day` 00:00. Where DST skips midnight, the first instant of that day.
+ * (Never `Date.setHours(0)`: that is the viewer's midnight, and a remote viewer can be in another zone.)
+ */
+export function zonedMidnight(day: string, tz: string | undefined): number {
+  const utc = dayMs(day);
+  const a = utc - zoneOffset(utc, tz);
+  const b = utc - zoneOffset(a, tz);
+  const midnight = `${day}T00:00`;
+  if (wallClock(b, tz) === midnight) return b;
+  if (wallClock(a, tz) === midnight) return a;
+  return Math.max(a, b);
+}
+
+/** Start of the house-clock hour containing `t` (an instant; the two 01:00 hours of a DST fall-back stay apart). */
+export function zonedHourStart(t: number, tz: string | undefined): number {
+  const minutes = Number(wallClock(t, tz).slice(14, 16)) || 0;
+  return Math.floor(t / MINUTE_MS) * MINUTE_MS - minutes * MINUTE_MS;
+}
+
+export type HousePeriodKind = "hour" | "day" | "week" | "month" | "year";
+
+export interface HousePeriod {
+  /** Instants, `[start, end)`. A DST day is 23 or 25 hours long. */
+  start: number;
+  end: number;
+  /** House days (`YYYY-MM-DD`) of `start` and `end` (end exclusive): for labels. */
+  startDay: string;
+  endDay: string;
+}
+
+/**
+ * The period of the house clock (`tz`) containing `at`, moved `offset` periods (-1 = the one before). Weeks start on
+ * `firstDay` (default Monday). Day arithmetic is on calendar days, so DST days are 23 / 25 hours, never ±24 h.
+ */
+export function housePeriod(kind: HousePeriodKind, at: number, tz: string | undefined, offset = 0, firstDay = 1): HousePeriod {
+  if (kind === "hour") {
+    const start = zonedHourStart(at, tz) + offset * HOUR_MS;
+    const end = start + HOUR_MS;
+    return { start, end, startDay: wallDay(start, tz), endDay: wallDay(end, tz) };
+  }
+  const today = wallDay(at, tz);
+  let startDay: string;
+  let endDay: string;
+  if (kind === "day") {
+    startDay = addDays(today, offset);
+    endDay = addDays(startDay, 1);
+  } else if (kind === "week") {
+    startDay = addDays(weekStart(today, firstDay), 7 * offset);
+    endDay = addDays(startDay, 7);
+  } else if (kind === "month") {
+    startDay = addMonths(`${today.slice(0, 8)}01`, offset);
+    endDay = addMonths(startDay, 1);
+  } else {
+    const y = Number(today.slice(0, 4)) + offset;
+    startDay = `${String(y).padStart(4, "0")}-01-01`;
+    endDay = `${String(y + 1).padStart(4, "0")}-01-01`;
+  }
+  return { start: zonedMidnight(startDay, tz), end: zonedMidnight(endDay, tz), startDay, endDay };
 }
 
 /** In progress at `now`: a date-only event by house day (end date exclusive), a timed one by instant. */

@@ -3,13 +3,8 @@
 #
 #   curl -fsSL https://github.com/@REPO@/releases/latest/download/install.sh | sudo sh
 #
-# Options (after `sh -s --` when piped, e.g. `| sudo sh -s -- --version 0.1.0`):
-#   --version X   install version X instead of the latest
-#   --uninstall   stop and remove Alfred; keeps your data in /var/lib/alfred
-#   --purge       with --uninstall: also delete /var/lib/alfred and the alfred user
-#   --port N      HTTP port to check after starting (default 8123)
-# Env: ALFRED_VERSION, ALFRED_ARCH (armv7 | aarch64 | x86_64, overrides detection),
-# ALFRED_BASE_URL (a GitHub-style releases URL; default: this project's GitHub Releases).
+# Options: see usage() below (`-h`; after `sh -s --` when piped, e.g. `| sudo sh -s -- -h`).
+# scripts/install.sh (install from a local build) is a thin wrapper around --binary / --archive.
 #
 # Downloads use the GitHub Releases layout:
 #   <base>/latest/download/<asset>      newest release
@@ -30,9 +25,11 @@ set -eu
 BASE_URL="${ALFRED_BASE_URL:-https://github.com/@REPO@/releases}"
 BASE_URL="${BASE_URL%/}"
 VERSION="${ALFRED_VERSION:-latest}"
-PORT=8123
 ACTION=install
 PURGE=0
+ARCHIVE=""
+LOCAL_BIN=""
+MIN_FREE_MB=50
 
 BIN=/usr/local/bin/alfred
 LIB=/usr/local/lib/alfred
@@ -52,7 +49,30 @@ die() {
   printf '%sError:%s %s\n' "$R" "$N" "$*" >&2
   exit 1
 }
+warn() { printf '%s!%s %s\n' "$R" "$N" "$*"; }
 cleanup() { [ -n "$TMP" ] && rm -rf "$TMP"; }
+
+usage() {
+  cat <<'EOF'
+Alfred installer: installs or upgrades the Alfred hub as a systemd service.
+
+  curl -fsSL https://github.com/@REPO@/releases/latest/download/install.sh | sudo sh
+  ... | sudo sh -s -- [options]
+
+Options:
+  --version X     install version X instead of the latest
+  --archive FILE  install from a local release archive (alfred-linux-<arch>.tar.gz); no download
+  --binary FILE   install a local alfred binary; the units and update helper come from the
+                  repository checkout this script lives in (scripts/, deploy/hub/)
+  --uninstall     stop and remove Alfred; keeps your data (/var/lib/alfred) and secrets (/etc/alfred/env)
+  --purge         remove Alfred and also delete /var/lib/alfred, /etc/alfred and the alfred user
+  -h, --help      this help
+
+Env: ALFRED_VERSION, ALFRED_ARCH (armv7 | aarch64 | x86_64, overrides detection),
+     ALFRED_BASE_URL (a GitHub-style releases URL; default: this project's GitHub Releases).
+The hub's HTTP port is [http] port in /var/lib/alfred/alfred.toml (default 8123).
+EOF
+}
 
 has() { command -v "$1" >/dev/null 2>&1; }
 
@@ -98,6 +118,53 @@ detect_arch() {
     armv6l) die "this is an ARMv6 board (Raspberry Pi 1 / Zero). Alfred needs a Raspberry Pi 2 or newer." ;;
     *) die "unsupported CPU: $m (supported: ARMv7, ARM64, x86_64)" ;;
   esac
+}
+
+hub_port() { # [http] port from the hub config, default 8123 (same parser as apply-update.sh)
+  p=""
+  [ -r "$DATA/alfred.toml" ] && p="$(awk '
+    /^[[:space:]]*\[/ { s = ($0 ~ /^[[:space:]]*\[http\][[:space:]]*(#.*)?$/) }
+    s && /^[[:space:]]*port[[:space:]]*=/ { sub(/^[^=]*=[[:space:]]*/, ""); sub(/[^0-9].*$/, ""); print; exit }
+  ' "$DATA/alfred.toml" 2>/dev/null)"
+  case "$p" in "" | *[!0-9]*) p=8123 ;; esac
+  echo "$p"
+}
+
+free_mb() { # free MiB on the filesystem holding $1 (nearest existing parent)
+  d="$1"
+  while [ ! -d "$d" ]; do d="$(dirname "$d")"; done
+  df -Pk "$d" 2>/dev/null | awk 'NR == 2 {print int($4 / 1024)}'
+}
+
+preflight() { # bin_bytes; nothing has been changed yet when this fails
+  # Port: free, or held by our own hub (an upgrade).
+  if has ss; then
+    holder="$(ss -Hltnp "sport = :$PORT" 2>/dev/null)"
+    if [ -n "$holder" ] && ! printf '%s' "$holder" | grep -q '"alfred"'; then
+      die "port $PORT is already in use by another program:
+$holder
+Stop it, or set another [http] port in $DATA/alfred.toml, then run this again."
+    fi
+  fi
+  # Disk: new binary + the kept previous one + a temporary copy, and room for the database to grow.
+  need=$((($1 * 3) / 1048576 + 10))
+  have="$(free_mb "$BIN")"
+  [ -z "$have" ] || [ "$have" -ge "$need" ] || die "not enough disk space for $BIN: ${have} MiB free, ${need} MiB needed"
+  have="$(free_mb "$DATA")"
+  [ -z "$have" ] || [ "$have" -ge "$MIN_FREE_MB" ] || die "not enough disk space for $DATA: ${have} MiB free, at least ${MIN_FREE_MB} MiB needed"
+  # Clock: a Pi has no real-time clock; schedules, certificates and history need the right time.
+  if has timedatectl; then
+    synced="$(timedatectl show -p NTPSynchronized --value 2>/dev/null || true)"
+    if [ "$synced" = no ]; then
+      warn "The system clock is not synchronised yet (timedatectl: NTPSynchronized=no; now: $(date -u '+%Y-%m-%d %H:%M UTC'))."
+      say "  Alfred installs anyway; schedules and sign-ins need the right time. Check: timedatectl status"
+    fi
+  fi
+}
+
+swap_in() { # src: atomically replace $BIN (copy next to it, flush, rename)
+  rm -f "$BIN.new"
+  cp -f "$1" "$BIN.new" && chmod 0755 "$BIN.new" && sync && mv -f "$BIN.new" "$BIN" && sync
 }
 
 healthy() {
@@ -155,64 +222,105 @@ lan_address() {
 install_alfred() {
   [ "$(uname -s)" = Linux ] || die "Alfred installs on Linux (Raspberry Pi OS, Debian, Ubuntu…)."
   [ "$(id -u)" -eq 0 ] || die "run as root: curl -fsSL $BASE_URL/latest/download/install.sh | sudo sh"
-  case "$BASE_URL" in
-    https://*) ;;
-    *) local_url "$BASE_URL" || die "download location must be https:// (got: $BASE_URL)" ;;
-  esac
-  has tar || die "need tar"
   has useradd || die "need useradd (package: passwd)"
+  [ -z "$ARCHIVE" ] || [ -z "$LOCAL_BIN" ] || die "use --archive or --binary, not both"
 
-  arch="$(detect_arch)"
   TMP="$(mktemp -d)"
   trap cleanup EXIT
   trap 'cleanup; exit 130' INT TERM
-
-  VERSION="${VERSION#v}"
-  case "$VERSION" in *[!0-9A-Za-z.+-]* | "") die "bad version: $VERSION" ;; esac
-  if [ "$VERSION" = latest ]; then dl="$BASE_URL/latest/download"; else dl="$BASE_URL/download/v$VERSION"; fi
-
-  asset="alfred-linux-$arch.tar.gz"
-  step "Downloading Alfred ${VERSION} for $arch"
-  fetch "$dl/$asset" "$TMP/$asset" || die "no Alfred $VERSION build for $arch at $dl/"
-  fetch "$dl/SHA256SUMS" "$TMP/SHA256SUMS" || die "could not download checksums from $dl/"
-  want="$(awk -v f="$asset" '$2 == f || $2 == "*" f {print $1}' "$TMP/SHA256SUMS")"
-  [ -n "$want" ] || die "$asset is not listed in SHA256SUMS"
-  got="$(sha256 "$TMP/$asset")"
-  [ "$want" = "$got" ] || die "checksum mismatch for $asset (download corrupted or tampered with)"
-  ok "Downloaded and verified"
-
   mkdir "$TMP/pkg"
-  tar -xzf "$TMP/$asset" -C "$TMP/pkg"
-  pkg="$TMP/pkg/$(ls "$TMP/pkg" | head -1)"
-  [ -f "$pkg/VERSION" ] && VERSION="$(tr -d ' \r\n' <"$pkg/VERSION")"
-  case "$VERSION" in *[!0-9A-Za-z.+-]* | "") die "bad version in archive: $VERSION" ;; esac
+
+  if [ -n "$LOCAL_BIN" ]; then
+    # A local build plus the units and update helper from this repository checkout.
+    [ -f "$LOCAL_BIN" ] || die "no such file: $LOCAL_BIN"
+    src="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)" || src=""
+    [ -n "$src" ] && [ -f "$src/scripts/apply-update.sh" ] && [ -f "$src/deploy/hub/alfred.service" ] ||
+      die "--binary needs scripts/apply-update.sh and deploy/hub/*.service next to this script (a repository checkout); or use --archive"
+    pkg="$TMP/pkg/alfred-local"
+    mkdir -p "$pkg/systemd"
+    cp "$LOCAL_BIN" "$pkg/alfred"
+    cp "$src/scripts/apply-update.sh" "$pkg/"
+    cp "$src/deploy/hub/alfred.service" "$src/deploy/hub/alfred-update.path" "$src/deploy/hub/alfred-update.service" "$pkg/systemd/"
+    VERSION=local
+  else
+    has tar || die "need tar"
+    if [ -n "$ARCHIVE" ]; then
+      [ -f "$ARCHIVE" ] || die "no such file: $ARCHIVE"
+      step "Installing from $ARCHIVE"
+      tar -xzf "$ARCHIVE" -C "$TMP/pkg" || die "$ARCHIVE is not a release archive (.tar.gz)"
+    else
+      case "$BASE_URL" in
+        https://*) ;;
+        *) local_url "$BASE_URL" || die "download location must be https:// (got: $BASE_URL)" ;;
+      esac
+      arch="$(detect_arch)"
+      VERSION="${VERSION#v}"
+      case "$VERSION" in *[!0-9A-Za-z.+-]* | "") die "bad version: $VERSION" ;; esac
+      if [ "$VERSION" = latest ]; then dl="$BASE_URL/latest/download"; else dl="$BASE_URL/download/v$VERSION"; fi
+
+      asset="alfred-linux-$arch.tar.gz"
+      step "Downloading Alfred ${VERSION} for $arch"
+      fetch "$dl/$asset" "$TMP/$asset" || die "no Alfred $VERSION build for $arch at $dl/"
+      fetch "$dl/SHA256SUMS" "$TMP/SHA256SUMS" || die "could not download checksums from $dl/"
+      want="$(awk -v f="$asset" '$2 == f || $2 == "*" f {print $1}' "$TMP/SHA256SUMS")"
+      [ -n "$want" ] || die "$asset is not listed in SHA256SUMS"
+      got="$(sha256 "$TMP/$asset")"
+      [ "$want" = "$got" ] || die "checksum mismatch for $asset (download corrupted or tampered with)"
+      ok "Downloaded and verified"
+      tar -xzf "$TMP/$asset" -C "$TMP/pkg"
+    fi
+    pkg="$TMP/pkg/$(ls "$TMP/pkg" | head -1)"
+    [ -f "$pkg/VERSION" ] && VERSION="$(tr -d ' \r\n' <"$pkg/VERSION")"
+    case "$VERSION" in *[!0-9A-Za-z.+-]* | "") die "bad version in archive: $VERSION" ;; esac
+  fi
 
   current=""
   if [ -x "$BIN" ]; then current="$("$BIN" --version 2>/dev/null | awk '{print $NF}')" || current=""; fi
+  shown="$VERSION"
+  [ "$VERSION" = local ] && shown="(local build)"
   if [ -n "$current" ]; then
-    step "Upgrading Alfred $current → $VERSION"
+    step "Upgrading Alfred $current → $shown"
   else
-    step "Installing Alfred $VERSION"
+    step "Installing Alfred $shown"
   fi
   for f in alfred apply-update.sh systemd/alfred.service systemd/alfred-update.path systemd/alfred-update.service; do
     [ -f "$pkg/$f" ] || die "archive is missing $f"
   done
 
+  PORT="$(hub_port)"
+  preflight "$(wc -c <"$pkg/alfred" | tr -d ' ')"
+
   ensure_user
 
   # Sanity-check the new build as the unprivileged user before it goes anywhere near root.
   install -m 0755 "$pkg/alfred" "$LIB/alfred.new"
-  as_alfred "$LIB/alfred.new" --version >/dev/null 2>&1 || {
+  newver="$(as_alfred "$LIB/alfred.new" --version 2>/dev/null)" || {
     rm -f "$LIB/alfred.new"
-    die "the downloaded build does not run on this system"
+    die "the new build does not run on this system"
   }
+  if [ "$VERSION" = local ]; then
+    VERSION="$(printf '%s' "$newver" | awk '{print $NF}')"
+    case "$VERSION" in *[!0-9A-Za-z.+-]* | "") VERSION=local ;; esac
+  fi
 
   has_systemd=0
   [ -d /run/systemd/system ] && has_systemd=1
 
+  # Block the no-sudo update helper while we swap, and drop a stale "installing" status
+  # (an update cut off earlier): the boot-time repair would otherwise undo this install.
+  if has flock; then
+    exec 9>"$LIB/.lock"
+    flock -w 120 9 || die "an update is being installed right now; try again in a few minutes"
+  fi
+  if grep -q '"state":"installing"' "$LIB/update-status.json" 2>/dev/null; then rm -f "$LIB/update-status.json"; fi
+
   if [ $has_systemd = 1 ] && systemctl is-active --quiet alfred 2>/dev/null; then systemctl stop alfred; fi
-  [ -x "$BIN" ] && cp -f "$BIN" "$LIB/alfred.prev"
-  mv -f "$LIB/alfred.new" "$BIN"
+  if [ -x "$BIN" ]; then
+    cp -f "$BIN" "$LIB/alfred.prev.tmp" && sync && mv -f "$LIB/alfred.prev.tmp" "$LIB/alfred.prev" ||
+      die "could not keep a copy of the current build in $LIB (disk full?); nothing changed"
+  fi
+  swap_in "$LIB/alfred.new" || die "could not install $BIN (disk full?)"
+  rm -f "$LIB/alfred.new"
   install -m 0755 "$pkg/apply-update.sh" "$LIB/apply-update.sh"
   install -m 0644 "$pkg/systemd/alfred.service" "$pkg/systemd/alfred-update.path" "$pkg/systemd/alfred-update.service" "$UNITS/"
   ok "Installed $BIN"
@@ -232,9 +340,9 @@ install_alfred() {
   if wait_healthy; then
     ok "Alfred $VERSION is running"
   elif [ -f "$LIB/alfred.prev" ] && [ -n "$current" ]; then
-    printf '%s!%s The new version did not start; restoring %s\n' "$R" "$N" "$current"
+    warn "The new version did not start; restoring $current"
     systemctl stop alfred || true
-    cp -f "$LIB/alfred.prev" "$BIN"
+    swap_in "$LIB/alfred.prev" || die "could not restore $LIB/alfred.prev; see: journalctl -u alfred -n 50"
     systemctl start alfred
     wait_healthy && ok "Alfred $current is running again"
     die "upgrade to $VERSION failed; see: journalctl -u alfred -n 50"
@@ -250,6 +358,9 @@ install_alfred() {
   if [ -z "$current" ]; then
     say ""
     say "The first person to open it creates the owner account."
+    say "From another device it asks for a one-time setup code:"
+    say "  sudo alfred setup-code"
+    say "  ${D}(older builds: journalctl -u alfred | grep -i 'setup code')${N}"
   fi
   say "${D}Updates: Settings → System in Alfred, or run this installer again.${N}"
 }
@@ -269,7 +380,11 @@ uninstall_alfred() {
     id alfred >/dev/null 2>&1 && userdel alfred 2>/dev/null || true
     ok "Alfred and all its data removed"
   else
-    ok "Alfred removed. Your data is still in $DATA (remove it with --uninstall --purge)."
+    ok "Alfred removed. Kept (reinstalling picks them up again):"
+    say "  $DATA          settings, history, backups"
+    say "  /etc/alfred/env          secrets (API keys)"
+    id alfred >/dev/null 2>&1 && say "  user alfred"
+    say "Remove them too with: --purge"
   fi
 }
 
@@ -278,14 +393,17 @@ main() {
     case "$1" in
       --version) [ $# -ge 2 ] || die "--version needs a value"; VERSION="$2"; shift 2 ;;
       --version=*) VERSION="${1#*=}"; shift ;;
-      --port) [ $# -ge 2 ] || die "--port needs a value"; PORT="$2"; shift 2 ;;
+      --archive) [ $# -ge 2 ] || die "--archive needs a file"; ARCHIVE="$2"; shift 2 ;;
+      --archive=*) ARCHIVE="${1#*=}"; shift ;;
+      --binary) [ $# -ge 2 ] || die "--binary needs a file"; LOCAL_BIN="$2"; shift 2 ;;
+      --binary=*) LOCAL_BIN="${1#*=}"; shift ;;
+      --port | --port=*) die "--port is gone: the port comes from [http] port in $DATA/alfred.toml (default 8123)" ;;
       --uninstall) ACTION=uninstall; shift ;;
-      --purge) PURGE=1; shift ;;
-      -h | --help) sed -n '2,20p' "$0" 2>/dev/null || true; exit 0 ;;
-      *) die "unknown option: $1" ;;
+      --purge) ACTION=uninstall; PURGE=1; shift ;;
+      -h | --help) usage; exit 0 ;;
+      *) die "unknown option: $1 (see -h)" ;;
     esac
   done
-  case "$PORT" in *[!0-9]* | "") die "bad port: $PORT" ;; esac
   if [ $ACTION = uninstall ]; then uninstall_alfred; else install_alfred; fi
 }
 

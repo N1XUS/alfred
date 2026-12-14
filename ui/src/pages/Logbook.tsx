@@ -18,7 +18,8 @@ import { Empty, LoadError, Loading, PageHeader, Panel } from "../components/comm
 import { openEntity } from "../components/entityDialog.ts";
 import { HistoryChart } from "../components/HistoryChart.tsx";
 import { StatisticsChart, statisticsMeta } from "../components/StatisticsChart.tsx";
-import { isNumeric, now, timeOnly } from "../lib/format.ts";
+import { addDays, zonedHourStart, zonedMidnight } from "../lib/calendar.ts";
+import { houseDay, houseTimeZone, isNumeric, now, timeOnly } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { domainIcon } from "../lib/icons.ts";
 import { Tip } from "../components/Tip.tsx";
@@ -59,12 +60,10 @@ export function Logbook(props: { tab: "logbook" | "history" }) {
   );
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-
 function LogbookView() {
-  const today = signal(isoDay(new Date(now())));
-  const day = signal(today());
+  // Days are house days (`YYYY-MM-DD` on the house clock); `today` follows the clock, so it moves on after midnight.
+  const today = computed(() => houseDay(now()));
+  const day = signal(untrack(today));
   const entityFilter = signal("");
   const entries = signal<LogbookEntry[] | null>(null);
   const error = signal("");
@@ -73,9 +72,9 @@ function LogbookView() {
   let seq = 0;
   const load = async () => {
     const my = ++seq;
-    const [y, m, d] = day().split("-").map(Number);
-    const start = new Date(y, m - 1, d);
-    const end = new Date(y, m - 1, d + 1);
+    const tz = houseTimeZone();
+    const start = new Date(zonedMidnight(day(), tz));
+    const end = new Date(zonedMidnight(addDays(day(), 1), tz));
     const eid = entityFilter().trim();
     entries.set(null);
     error.set("");
@@ -92,26 +91,29 @@ function LogbookView() {
 
   clientEffect(() => {
     day();
+    houseTimeZone(); // day bounds are house midnights: reload once the house zone is known
     const eid = entityFilter().trim();
     // Reload when the filter is empty or names a known entity (not on every keystroke).
     if (!eid || untrack(() => entity(eid)())) void untrack(load);
   });
 
   const shift = (days: number) => {
-    const [y, m, d] = day().split("-").map(Number);
-    day.set(isoDay(new Date(y, m - 1, d + days)));
+    day.set(addDays(day(), days));
   };
   const isToday = computed(() => day() >= today());
 
+  // Grouped by house-clock hour, keyed by the hour's start instant: the two 01:00 hours of a DST fall-back stay apart.
   const hours = computed(() => {
-    const groups = new Map<string, { at: number; items: LogbookEntry[] }>();
+    const tz = houseTimeZone();
+    const groups = new Map<number, LogbookEntry[]>();
     for (const e of entries() ?? []) {
-      const h = new Date(e.when);
-      const key = `${pad(h.getHours())}:00`;
-      if (!groups.has(key)) groups.set(key, { at: new Date(h.getFullYear(), h.getMonth(), h.getDate(), h.getHours()).getTime(), items: [] });
-      groups.get(key)!.items.push(e);
+      const t = Date.parse(e.when);
+      const at = Number.isNaN(t) ? 0 : zonedHourStart(t, tz);
+      let g = groups.get(at);
+      if (!g) groups.set(at, (g = []));
+      g.push(e);
     }
-    return [...groups.entries()].map(([hour, g]) => ({ hour, at: g.at, items: g.items }));
+    return [...groups.entries()].map(([at, items]) => ({ at, items }));
   });
 
   return (
@@ -164,7 +166,7 @@ function LogbookView() {
           <Empty icon={ScrollText} title={t("logbook.empty_title")} description={t("logbook.empty_hint")} />
         ) : (
           <div class="flex flex-col gap-4">
-            <For each={hours()} by={(g) => g.hour}>
+            <For each={hours()} by={(g) => g.at}>
               {(g) => (
                 <section>
                   <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">{timeOnly(g().at)}</p>

@@ -8,8 +8,8 @@ import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { ref, Show } from "@rivetjs/runtime/dom";
 import { Flame, Navigation2, Snowflake, User, Wind } from "lucide";
 import type { DEmitter, DEquipment, DOpening, DRoom, Emitter, Equipment, HouseResponse, Pt } from "../../api/house.ts";
-import { heating } from "../../api/heating.ts";
-import { entityName } from "../../api/store.ts";
+import { fmtPower, fmtTemp, heating } from "../../api/heating.ts";
+import { entityName, isAdmin } from "../../api/store.ts";
 import { entity } from "../../api/ws.ts";
 import { resolvedTheme } from "../../lib/theme.ts";
 import {
@@ -154,6 +154,8 @@ export function HouseScene(props: SceneProps) {
                 data={data}
                 drag={drag}
                 toPlan={toPlan}
+                // Moving a device is a house edit (admin-only on the hub): only with a handler, and only for admins.
+                canMove={() => !!props.onMove && isAdmin()}
                 onMove={async (eid, x, y) => {
                   await props.onMove?.(eid, g.floorId, x, y);
                   drag.set(null);
@@ -271,6 +273,9 @@ function SceneBody(props: {
         // current floor
         const doors = d.doors.filter((o) => o.floor_id === f.id);
         const windows = d.windows.filter((o) => o.floor_id === f.id);
+        // Opening id → bound entity, once per floor (not a find per opening).
+        const doorEntity = new Map(f.doors.map((x) => [x.id, x.entity_id ?? null]));
+        const windowEntity = new Map(f.windows.map((x) => [x.id, x.entity_id ?? null]));
         const pieces = wallPieces(df.walls, doors, windows, plan, f.id, mode === "plan" ? 0 : CUT);
         const faces = wallFaces(g.P, pieces, z, mode === "plan" ? WALL_T * 1.1 : WALL_T);
         const [bx0, by0, bx1, by1] = df.bbox;
@@ -315,13 +320,13 @@ function SceneBody(props: {
               <EmitterLayer id={id} floorId={f.id} data={data} live={props.live} />
               <EquipmentLayer id={id} floorId={f.id} data={data} />
               {doors.map((o) => (
-                <DoorMark o={o} entityId={f.doors.find((x) => x.id === o.id)?.entity_id ?? null} centroid={roomCentroid(d.rooms, o.room_id)} />
+                <DoorMark o={o} entityId={doorEntity.get(o.id) ?? null} centroid={roomCentroid(d.rooms, o.room_id)} />
               ))}
-              {mode === "plan" && windows.map((o) => <WindowMark o={o} entityId={f.windows.find((x) => x.id === o.id)?.entity_id ?? null} />)}
+              {mode === "plan" && windows.map((o) => <WindowMark o={o} entityId={windowEntity.get(o.id) ?? null} />)}
               {windows.map((o) => (
                 <Draught
                   o={o}
-                  entityId={f.windows.find((x) => x.id === o.id)?.entity_id ?? null}
+                  entityId={windowEntity.get(o.id) ?? null}
                   heating={() => props.live().get(o.room_id ?? "")?.action === "heating"}
                   centroid={roomCentroid(d.rooms, o.room_id)}
                 />
@@ -343,8 +348,15 @@ function SceneBody(props: {
   );
 }
 
-const fmt = (v: number | null) => (v === null ? t("home.house.no_reading") : `${v.toFixed(1)}°`);
-const roomCentroid = (rooms: DRoom[], id: string | null): Pt | null => rooms.find((r) => r.id === id)?.centroid ?? null;
+const fmt = (v: number | null) => (v === null ? t("home.house.no_reading") : fmtTemp(v));
+// Room id → centroid, built once per rooms array (a Map lookup per opening / emitter instead of a find).
+const centroids = new WeakMap<DRoom[], Map<string, DRoom["centroid"]>>();
+const roomCentroid = (rooms: DRoom[], id: string | null): Pt | null => {
+  if (!id) return null;
+  let m = centroids.get(rooms);
+  if (!m) centroids.set(rooms, (m = new Map(rooms.map((r) => [r.id, r.centroid]))));
+  return m.get(id) ?? null;
+};
 
 function Stairs(props: { polygon: Pt[] }) {
   const xs = props.polygon.map((p) => p[0]);
@@ -536,7 +548,7 @@ function EquipmentMark(props: { id: string; q: Equipment; dq: DEquipment }) {
   const live = computed(() => equipmentLive(q));
   const title = computed(() => {
     const l = live();
-    const p = l.power !== undefined ? ` · ${Math.abs(l.power) >= 1000 ? `${(l.power / 1000).toFixed(1)} kW` : `${Math.round(l.power)} W`}` : "";
+    const p = l.power !== undefined ? ` · ${fmtPower(l.power)}` : "";
     const lv = l.level != null ? ` · ${Math.round(l.level * 100)}%` : "";
     const tp = l.temp != null ? ` · ${Math.round(l.temp)}°` : "";
     const name = q.name ?? (q.entity_id ? entityName(q.entity_id) : EQ_NAME[q.kind] ? t(EQ_NAME[q.kind]!) : q.kind);
@@ -730,6 +742,7 @@ function Devices(props: {
   data: HouseResponse;
   drag: ReturnType<typeof signal<{ id: string; x: number; y: number; moved: boolean } | null>>;
   toPlan: (e: PointerEvent) => Pt | null;
+  canMove: () => boolean;
   onMove: (entityId: string, x: number, y: number) => void;
   onTap: (entityId: string) => void;
   lod: boolean;
@@ -740,7 +753,7 @@ function Devices(props: {
   return (
     <g>
       {list.map((p) => (
-        <Device id={props.id} g={g} z={z} p={p} drag={props.drag} toPlan={props.toPlan} onMove={props.onMove} onTap={props.onTap} lod={props.lod} />
+        <Device id={props.id} g={g} z={z} p={p} drag={props.drag} toPlan={props.toPlan} canMove={props.canMove} onMove={props.onMove} onTap={props.onTap} lod={props.lod} />
       ))}
     </g>
   );
@@ -753,6 +766,7 @@ function Device(props: {
   p: { entity_id: string; x: number; y: number; height_m: number };
   drag: ReturnType<typeof signal<{ id: string; x: number; y: number; moved: boolean } | null>>;
   toPlan: (e: PointerEvent) => Pt | null;
+  canMove: () => boolean;
   onMove: (entityId: string, x: number, y: number) => void;
   onTap: (entityId: string) => void;
   lod: boolean;
@@ -797,7 +811,7 @@ function Device(props: {
       }}
       onPointerMove={(e) => {
         const dr = props.drag();
-        if (!dr || dr.id !== eid || !start) return;
+        if (!dr || dr.id !== eid || !start || !props.canMove()) return;
         if (!dr.moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 6) return;
         const q = props.toPlan(e);
         if (q) props.drag.set({ id: eid, x: q[0], y: q[1], moved: true });
@@ -853,7 +867,7 @@ function RoomLabel(props: { room: DRoom; assumed?: boolean; at: { left: string; 
         </span>
         {v()?.felt != null && (
           <span class="hv3d-pill__temp">
-            {`${v()!.felt!.toFixed(1)}°`}
+            {fmtTemp(v()!.felt)}
             {v()?.action === "heating" && !v()?.windowOpen && <Icon icon={Flame} size={11} class="hv3d-pill__glyph" data-tone="heat" />}
             {v()?.action === "cooling" && <Icon icon={Snowflake} size={11} class="hv3d-pill__glyph" data-tone="cool" />}
             {v()?.windowOpen && <Icon icon={Wind} size={11} class="hv3d-pill__glyph" data-tone="cool" />}

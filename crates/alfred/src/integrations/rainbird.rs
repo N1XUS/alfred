@@ -378,7 +378,7 @@ impl Controller {
 
     /// Rain expected in the next 24 h (mm) from the weather entity's hourly forecast.
     async fn rain_ahead(&self, now: DateTime<Utc>) -> Option<f64> {
-        let entity = self.opts.weather.clone().or_else(|| self.hub.states.all().into_iter().map(|s| s.entity_id).filter(|e| e.starts_with("weather.")).min())?;
+        let entity = self.opts.weather.clone().or_else(|| self.hub.states.domain("weather").into_iter().map(|s| s.entity_id).min())?;
         let mut data = Map::new();
         data.insert("type".into(), json!("hourly"));
         let r = self.hub.call_service("weather", "get_forecasts", Target::entities(vec![entity.clone()]), data, Context::new()).await.ok()?;

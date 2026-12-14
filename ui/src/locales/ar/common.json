@@ -106,5 +106,7 @@
   "toast.session_expired": "انتهت الجلسة",
   "toast.sign_in_again": "يُرجى تسجيل الدخول مجددًا.",
   "toast.service_failed": "فشلت {service}",
-  "toast.copy_failed": "فشل النسخ: حدّد النص وانسخه يدويًا"
+  "toast.copy_failed": "فشل النسخ: حدّد النص وانسخه يدويًا",
+  "admin_only.title": "للمسؤولين فقط",
+  "admin_only.body": "اطلب من مسؤول هذا المنزل إذا كنت بحاجة إلى هذه الصفحة."
 }

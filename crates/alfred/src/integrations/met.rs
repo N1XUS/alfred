@@ -59,15 +59,13 @@ impl Integration for Met {
         let (lat, lon) = (ctx.opt_f64("latitude"), ctx.opt_f64("longitude"));
         let hub = ctx.hub.clone();
         ctx.spawn(async move {
-            let client = match reqwest::Client::builder().timeout(Duration::from_secs(30)).user_agent(concat!("alfred-hub/", env!("CARGO_PKG_VERSION"), " (self-hosted home hub)")).build() {
-                Ok(c) => c,
-                Err(e) => return tracing::error!("met: {e:#}"),
-            };
+            // the shared client identifies the hub, as api.met.no requires
+            let client = crate::integrations::public_http();
             let mut last_modified: Option<String> = None;
             loop {
                 let cfg = hub.core_config();
                 let (la, lo) = (round2(lat.unwrap_or(cfg.latitude)), round2(lon.unwrap_or(cfg.longitude)));
-                let wait = match fetch(&client, &base, la, lo, last_modified.as_deref()).await {
+                let wait = match fetch(client, &base, la, lo, last_modified.as_deref()).await {
                     Ok(Fetched::New { body, last_modified: lm, expires }) => {
                         last_modified = lm;
                         match parse(&body) {
@@ -113,7 +111,7 @@ enum Fetched {
 }
 
 async fn fetch(client: &reqwest::Client, base: &str, lat: f64, lon: f64, ims: Option<&str>) -> Result<Fetched> {
-    let mut req = client.get(base).query(&[("lat", format!("{lat:.2}")), ("lon", format!("{lon:.2}"))]);
+    let mut req = client.get(base).timeout(Duration::from_secs(30)).query(&[("lat", format!("{lat:.2}")), ("lon", format!("{lon:.2}"))]);
     if let Some(v) = ims {
         req = req.header("If-Modified-Since", v);
     }

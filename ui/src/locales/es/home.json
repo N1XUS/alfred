@@ -312,5 +312,7 @@
   "interview.first_soon": "Primera automatización en marcha en menos de un minuto.",
   "interview.first_after": "Primera automatización en marcha dentro de {n} min.",
   "interview.sizes_note": "Los tamaños de las habitaciones son una primera estimación: arrastra los dispositivos sobre la casa o dile a Alfred «la cocina mide 4 por 5 metros».",
-  "interview.start": "Empezar a usar Alfred"
+  "interview.start": "Empezar a usar Alfred",
+  "house.not_set_up": "La casa aún no está configurada",
+  "house.not_set_up_hint": "Tu administrador aún no ha configurado la casa. Cuando añada el plano, aparecerá aquí."
 }

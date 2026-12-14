@@ -53,7 +53,7 @@ impl Integration for OctopusEnergy {
             bail!("product code may only contain letters, digits and '-'");
         }
         let feed = Arc::new(Agile {
-            client: reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).build()?,
+            client: crate::integrations::public_http().clone(),
             url: format!("{}/products/{product}/electricity-tariffs/E-1R-{product}-{region}/standard-unit-rates/", ctx.opt_str("x_base_url").unwrap_or_else(|| API.into()).trim_end_matches('/')),
             vat: ctx.opt_bool("include_vat").unwrap_or(true),
         });
@@ -77,7 +77,7 @@ impl Feed for Agile {
     async fn fetch(&self, now: DateTime<Utc>) -> Result<Vec<Slot>> {
         let from = (now - Duration::days(1)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         let to = (now + Duration::days(2)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-        let r = self.client.get(&self.url).query(&[("period_from", from), ("period_to", to), ("page_size", "1500".into())]).send().await.map_err(|e| anyhow!("Octopus unreachable: {e}"))?;
+        let r = self.client.get(&self.url).timeout(std::time::Duration::from_secs(30)).query(&[("period_from", from), ("period_to", to), ("page_size", "1500".into())]).send().await.map_err(|e| anyhow!("Octopus unreachable: {e}"))?;
         if r.status() == reqwest::StatusCode::NOT_FOUND {
             bail!("unknown Octopus product or region");
         }

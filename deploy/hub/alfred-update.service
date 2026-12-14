@@ -4,3 +4,6 @@ Description=Install a staged Alfred hub binary (health-checked, rolls back on fa
 [Service]
 Type=oneshot
 ExecStart=/usr/local/lib/alfred/apply-update.sh
+# Needs root for /usr/local and systemctl; nothing it does touches /home or /tmp.
+ProtectHome=yes
+PrivateTmp=yes

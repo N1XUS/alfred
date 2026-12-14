@@ -33,12 +33,31 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+      # i18n:todo only lists hard-coded strings in files not marked `// i18n: strict`; CI wants none.
+      - name: i18n (no hard-coded strings)
+        run: |
+          npm run i18n:todo | tee "$RUNNER_TEMP/i18n-todo.txt"
+          grep -q 'hard-coded strings (not yet extracted): 0 in' "$RUNNER_TEMP/i18n-todo.txt"
       - run: npm run build
       - uses: actions/upload-artifact@v4
         with:
           name: ui-dist
           path: ui/dist
           retention-days: 3
+
+  sdk:
+    name: Plugin SDKs (Node, Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - run: node --test sdk/node/test/*.test.mjs
+      - run: python3 -m unittest discover -s sdk/testing
 
   rust:
     name: Rust (clippy, test)
@@ -60,6 +79,9 @@ jobs:
     name: Raspberry Pi 2 build (armv7 musl)
     needs: ui
     runs-on: ubuntu-latest
+    env:
+      # Pull requests: thin LTO, parallel codegen (much faster). main: the real release profile.
+      PROFILE: ${{ github.event_name == 'push' && 'release' || 'ci-pi' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -69,13 +91,13 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
-          key: armv7
+          key: armv7-${{ github.event_name == 'push' && 'release' || 'ci-pi' }}
       - uses: mlugg/setup-zig@v2
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-zigbuild
-      - run: cargo zigbuild -p alfred --release --target armv7-unknown-linux-musleabihf
+      - run: cargo zigbuild -p alfred --profile "$PROFILE" --target armv7-unknown-linux-musleabihf
       - name: Binary size
         run: |
-          bin=target/armv7-unknown-linux-musleabihf/release/alfred
-          echo "armv7 \`alfred\`: $(du -h "$bin" | cut -f1) ($(stat -c %s "$bin") bytes)" >> "$GITHUB_STEP_SUMMARY"
+          bin=target/armv7-unknown-linux-musleabihf/$PROFILE/alfred
+          echo "armv7 \`alfred\` ($PROFILE profile): $(du -h "$bin" | cut -f1) ($(stat -c %s "$bin") bytes)" >> "$GITHUB_STEP_SUMMARY"

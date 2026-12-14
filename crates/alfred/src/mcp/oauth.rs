@@ -599,7 +599,8 @@ async fn token(State(st): State<AppState>, req: Request) -> Response {
             let Some(info) = st.auth.token_info(rt).filter(|i| i.kind == TokenKind::OauthRefresh) else { return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "unknown refresh token") };
             let Some(g) = info.grant.clone() else { return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "unknown refresh token") };
             if info.expires_at.is_some_and(|e| e < Utc::now()) {
-                st.auth.revoke_raw(rt);
+                // expired anyway (validation checks expiry); the delete only reclaims space
+                let _ = st.auth.revoke_raw(rt);
                 return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "refresh token expired");
             }
             if g.client_id.as_deref() != Some(client.client_id.as_str()) {
@@ -611,8 +612,9 @@ async fn token(State(st): State<AppState>, req: Request) -> Response {
             let scope = f("scope").map(|s| parse_scope(Some(s))).unwrap_or(granted).min(granted).min(max_scope(&user));
             let family = g.family.clone().unwrap_or_else(|| ulid::Ulid::new().to_string().to_lowercase());
             // Rotation: the old refresh token and access tokens of the family die.
-            let _ = st.auth.revoke_family(&family);
-            st.auth.revoke_raw(rt);
+            if let Err(e) = st.auth.revoke_family(&family).and_then(|_| st.auth.revoke_raw(rt)) {
+                return oauth_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error", &e.to_string());
+            }
             match issue_pair(&st, &info.user_id, &client, scope, g.allow_sensitive, g.resource.as_deref().unwrap_or_default(), &family) {
                 Ok(v) => no_store(Json(v).into_response()),
                 Err(e) => oauth_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error", &e.to_string()),
