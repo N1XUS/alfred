@@ -50,6 +50,17 @@ export function zoneForArea(areaId: string | null): ZoneStatus | null {
 
 /** Per-room live climate (room id → RoomLive). Recomputes on entity changes; cheap for house-sized plans. */
 export function roomLiveMap(h: () => HouseResponse | null) {
+  // Placed entity ids per room: rebuilt when the house changes, not on every state change.
+  const placedByRoom = computed(() => {
+    const m = new Map<string, string[]>();
+    for (const p of h()?.derived?.placements ?? []) {
+      if (!p.room_id) continue;
+      const list = m.get(p.room_id);
+      if (list) list.push(p.entity_id);
+      else m.set(p.room_id, [p.entity_id]);
+    }
+    return m;
+  });
   return computed(() => {
     const out = new Map<string, RoomLive>();
     const d = h()?.derived;
@@ -68,7 +79,7 @@ export function roomLiveMap(h: () => HouseResponse | null) {
         roomLive(
           r,
           byArea.get(r.area_id ?? "") ?? [],
-          d.placements.filter((p) => p.room_id === r.id).map((p) => entity(p.entity_id)()),
+          (placedByRoom().get(r.id) ?? []).map((id) => entity(id)()),
         ),
       );
     return out;

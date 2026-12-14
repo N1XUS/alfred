@@ -2,23 +2,32 @@
 // ⌘K search index: a client-side list over what the app already holds (entity states, areas, house rooms,
 // automations / scripts / scenes as entities, pages, settings sections, a few commands). Ranked by lib/search.ts.
 // No backend call (v2: `/api/search` for bodies / logbook).
+import { computed, untrack } from "@rivetjs/reactivity";
 import { house } from "../api/house.ts";
 import { areaById, areas, domainOf, entityAreaId, entityName, isAdmin } from "../api/store.ts";
-import { allStates } from "../api/ws.ts";
+import { entity, entityIds } from "../api/ws.ts";
 import { advancedGroups } from "./nav.ts";
 import type { SearchDoc } from "./search.ts";
 import { t } from "./i18n.ts";
 import { sectionGroups } from "../pages/settings/sections.ts";
 
-export function searchDocs(): SearchDoc[] {
+/**
+ * The index, memoised: rebuilt when entity ids, the registry, areas, rooms, the role or the language change, not per
+ * keystroke and not on every state change (names come from the registry or the untracked state; only automations,
+ * whose on / off shows in the detail, track their state).
+ */
+export const searchDocs = computed(buildSearchDocs);
+
+function buildSearchDocs(): SearchDoc[] {
   const byArea = areaById();
   const out: SearchDoc[] = [
     { id: "cmd:new-chat", group: "Commands", label: t("shell.nav.new_chat"), detail: t("shell.search.new_chat_detail"), terms: [t("shell.nav.new_chat"), "new chat", "ask", "assistant"], action: { kind: "command", command: "new-chat" } },
   ];
-  for (const st of allStates()) {
-    const id = st.entity_id;
+  for (const id of entityIds()) {
     const domain = domainOf(id);
-    const name = entityName(id);
+    const st = domain === "automation" ? entity(id)() : untrack(entity(id));
+    if (!st) continue;
+    const name = entityName(id, st);
     if (domain === "automation") {
       const aid = st.attributes.id;
       out.push({ id: `e:${id}`, group: "Automations", label: name, detail: st.state === "off" ? t("shell.search.automation_off") : t("shell.search.automation"), terms: [name, id], action: typeof aid === "string" ? { kind: "route", path: `/automations/edit/${encodeURIComponent(aid)}` } : { kind: "entity", entityId: id } });
@@ -36,7 +45,7 @@ export function searchDocs(): SearchDoc[] {
   const roomAreas = new Set(rooms.map((r) => r.area_id).filter(Boolean));
   for (const a of areas()) {
     if (roomAreas.has(a.id)) continue;
-    out.push({ id: `area:${a.id}`, group: "Rooms", label: a.name, detail: t("shell.search.area"), terms: [a.name], action: { kind: "route", path: `/entities?area=${encodeURIComponent(a.name)}` } });
+    out.push({ id: `area:${a.id}`, group: "Rooms", label: a.name, detail: t("shell.search.area"), terms: [a.name], action: { kind: "route", path: `/entities?area=${encodeURIComponent(a.id)}` } });
   }
   out.push({ id: "page:home", group: "Pages", label: t("shell.nav.home"), terms: [t("shell.nav.home"), "home", "house"], action: { kind: "route", path: "/" } });
   out.push({ id: "page:assistant", group: "Pages", label: t("shell.search.chats"), detail: t("shell.search.chats_detail"), terms: [t("shell.search.chats"), "chats", "conversations", "assistant", "history"], action: { kind: "route", path: "/assistant" } });
