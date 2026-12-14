@@ -33,4 +33,4 @@ Every `states.set` fans out to ~10 subscribers (automations, recorder, websocket
 
 ## Timing
 - `cargo test -p alfred --release bench_state_changes -- --ignored --nocapture` (`automation/bench.rs`): 10k state changes (4 attrs), 20 automations (state + numeric_state + sentinel triggers, every 4th a template trigger), until all listeners have seen them
-- M-series Mac, release w/o LTO: BENCH
+- Mac, release w/o LTO: before 1.43 s total (143 µs / change, `set()` 26 ms); after 54–65 ms (5.4–6.5 µs / change, `set()` 11–12 ms) → ~22× less work per change; biggest win = entity filter before decoding (most changes touch no automation), then no JSON under the lock
