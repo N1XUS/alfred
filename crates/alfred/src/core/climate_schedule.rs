@@ -669,7 +669,7 @@ impl ClimateScheduler {
                     // missed a change point gets the current block again.
                     let mut recs = self.records.lock();
                     if let Some(r) = recs.get_mut(&ch.entity_id) {
-                        if r.schedule.enabled && r.override_until.is_none() && r.applied.as_ref().is_some_and(|t| deviates(t, &new)) {
+                        if r.schedule.enabled && r.override_until.is_none() && r.applied.as_ref().is_some_and(|t| deviates(t, new)) {
                             r.applied_since = None;
                             self.failures.lock().remove(&ch.entity_id);
                             self.wake.notify_one();
@@ -677,7 +677,7 @@ impl ClimateScheduler {
                     }
                     return;
                 }
-                if relevant(&old) == relevant(&new) {
+                if relevant(old) == relevant(new) {
                     return;
                 }
                 let deviation = {
@@ -686,7 +686,7 @@ impl ClimateScheduler {
                     if r.override_until.is_some() || r.applied_at.is_some_and(|t| now - t < Duration::seconds(GRACE)) {
                         return;
                     }
-                    r.applied.as_ref().is_some_and(|t| deviates(t, &new))
+                    r.applied.as_ref().is_some_and(|t| deviates(t, new))
                 };
                 if deviation {
                     self.mark_override(&ch.entity_id, now);

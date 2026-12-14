@@ -558,7 +558,7 @@ impl Brief {
             EVENT_STATE_CHANGED => {
                 let Some(ch) = ev.state_change() else { return };
                 let (Some(old), Some(new)) = (ch.old_state.as_deref(), ch.new_state.as_deref()) else { return };
-                let (a, b) = (snapshot(&old), snapshot(&new));
+                let (a, b) = (snapshot(old), snapshot(new));
                 if a == b {
                     return; // only unrelated attributes changed
                 }
@@ -575,10 +575,10 @@ impl Brief {
                 };
                 // a person's change (by hand, or through an agent they asked) may put back what a run did
                 if run.is_none() || ev.context.user_id.is_some() {
-                    self.check_revert(&new, ev.time_fired);
+                    self.check_revert(new, ev.time_fired);
                 }
                 if let Some(run) = run {
-                    self.record(&run, &old, &new);
+                    self.record(&run, old, new);
                 }
             }
             _ => {}

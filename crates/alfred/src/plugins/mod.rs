@@ -776,11 +776,10 @@ impl PluginManager {
                 Ok(serde_json::to_value(hub.states.get(&eid))?)
             }
             "get_states" => {
-                let all = match s("domain") {
-                    Some(d) => hub.states.domain(&d),
-                    None => hub.states.all(),
-                };
-                Ok(serde_json::to_value(all.into_iter().filter(|st| self.may_read(id, &st.entity_id)).collect::<Vec<_>>())?)
+                // Shared states (no copies); only the readable ones are serialized.
+                let domain = s("domain");
+                let all: Vec<_> = hub.states.snapshot().into_iter().filter(|st| domain.as_deref().is_none_or(|d| st.domain() == d) && self.may_read(id, &st.entity_id)).collect();
+                Ok(serde_json::to_value(all.iter().map(|st| &**st).collect::<Vec<_>>())?)
             }
             "subscribe_events" => {
                 let et = s("event_type");

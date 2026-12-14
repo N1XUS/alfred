@@ -22,11 +22,15 @@ pub const MAX_DOMAIN_TOOLS: usize = 40;
 const SKIP_DOMAINS: &[&str] = &["ai", "system", "homeassistant", "python_script", "shell_command", "command_line"];
 
 fn candidates(hub: &Hub, grant: &Grant) -> Vec<ServiceDesc> {
+    // A restricted grant sees a domain's services only when it may use one of its entities.
+    let allowed: Option<std::collections::HashSet<String>> = grant.restricted().then(|| {
+        hub.states.entity_ids().into_iter().filter(|e| grant.allows(hub, e)).filter_map(|e| crate::core::split_entity_id(&e).map(|(d, _)| d.to_owned())).collect()
+    });
     hub.describe_services()
         .into_iter()
         .filter(|d| !SKIP_DOMAINS.contains(&d.domain.as_str()))
         .filter(|d| grant.level >= Level::Admin || !crate::auth::perm::service_admin_only(hub, &d.domain, &d.service))
-        .filter(|d| !grant.restricted() || hub.states.all().iter().any(|s| s.domain() == d.domain && grant.allows(hub, &s.entity_id)))
+        .filter(|d| allowed.as_ref().is_none_or(|a| a.contains(&d.domain)))
         .collect()
 }
 

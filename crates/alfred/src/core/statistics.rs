@@ -17,7 +17,7 @@ use anyhow::Result;
 use chrono::{DateTime, Datelike, Duration, TimeZone, Utc};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 const HOUR_MS: i64 = 3_600_000;
@@ -167,9 +167,8 @@ fn round(v: f64) -> f64 {
 pub fn compile_pending(hub: &Hub, now: DateTime<Utc>) -> Result<usize> {
     let current = hour_floor(now);
     let mut rows = vec![];
-    for st in hub.states.all() {
-        let Some(kind) = kind_of(&st) else { continue };
-        let last = hub.storage.stats_last_before(&st.entity_id, current.timestamp_millis())?;
+    for (entity_id, kind) in hub.states.filter_map(|s| kind_of(s).map(|k| (s.entity_id.clone(), k))) {
+        let last = hub.storage.stats_last_before(&entity_id, current.timestamp_millis())?;
         let mut h = match &last {
             Some((ts, _)) => Utc.timestamp_millis_opt(ts + HOUR_MS).single().unwrap_or(current),
             None => current - Duration::hours(BACKFILL_HOURS),
@@ -177,8 +176,8 @@ pub fn compile_pending(hub: &Hub, now: DateTime<Utc>) -> Result<usize> {
         let mut prev = last.map(|x| x.1);
         while h < current {
             let end = h + Duration::hours(1);
-            if let Some(row) = compute(hub, &st.entity_id, kind, h, end, prev.as_ref())? {
-                rows.push((st.entity_id.clone(), h.timestamp_millis(), row.clone()));
+            if let Some(row) = compute(hub, &entity_id, kind, h, end, prev.as_ref())? {
+                rows.push((entity_id.clone(), h.timestamp_millis(), row.clone()));
                 prev = Some(row);
             }
             h = end;
@@ -213,9 +212,8 @@ pub fn compile_short_pending(hub: &Hub, now: DateTime<Utc>, st: &mut ShortTerm) 
     let horizon = hour_ceil(current - Duration::days(st.keep_days as i64));
     let backfill = hour_ceil(current - Duration::hours(BACKFILL_HOURS)).max(horizon);
     let (mut rows, mut n) = (vec![], 0);
-    for s in hub.states.all() {
-        let Some(kind) = kind_of(&s) else { continue };
-        let id = s.entity_id.as_str();
+    for (entity_id, kind, inc) in hub.states.filter_map(|s| kind_of(s).map(|k| (s.entity_id.clone(), k, increasing(Some(s))))) {
+        let id = entity_id.as_str();
         let last = hub.storage.stats_short_last_before(id, current.timestamp_millis())?;
         let mut t = match &last {
             Some((ts, _)) => at(ts + FIVE_MIN_MS).max(horizon),
@@ -231,7 +229,6 @@ pub fn compile_short_pending(hub: &Hub, now: DateTime<Utc>, st: &mut ShortTerm) 
             Some((_, row)) => Some(row),
             None => hub.storage.stats_last_before(id, t.timestamp_millis())?.map(|x| x.1),
         };
-        let inc = increasing(Some(&s));
         while t < current {
             // One history read per hour; slice it into periods.
             let chunk_end = (hour_floor(t) + Duration::hours(1)).min(current);
@@ -332,11 +329,8 @@ pub struct Meta {
 
 pub fn meta(hub: &Hub) -> Vec<Meta> {
     let mut ids: Vec<String> = hub.storage.stats_entities().unwrap_or_default();
-    for st in hub.states.all() {
-        if kind_of(&st).is_some() && !ids.contains(&st.entity_id) {
-            ids.push(st.entity_id.clone());
-        }
-    }
+    let known: HashSet<String> = ids.iter().cloned().collect();
+    ids.extend(hub.states.filter_map(|s| (kind_of(s).is_some() && !known.contains(&s.entity_id)).then(|| s.entity_id.clone())));
     ids.sort();
     ids.into_iter()
         .map(|id| {
