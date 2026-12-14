@@ -245,6 +245,28 @@ export interface OnboardingRequest {
   longitude?: number;
   time_zone?: string;
   setup_code?: string;
+  /** UI language picked in the first step: the owner's and the hub's. */
+  language?: string;
+}
+
+/** An open member invite (`GET /api/invites`); the code itself is shown once, at creation. */
+export interface Invite {
+  id: string;
+  /** Display name for the new account ("" = the username they pick). */
+  name: string;
+  role: Role;
+  expires_at: string;
+  created_at: string;
+  created_by: string;
+}
+
+/** What the accept page shows before the account exists (`POST /api/invites/check`). */
+export interface InviteInfo {
+  name: string;
+  role: Role;
+  expires_at: string;
+  /** The home's name (hub location name). */
+  home: string;
 }
 
 export interface TokenInfo {

@@ -31,6 +31,11 @@ const GuestRedeem = lazyComponent(
   (m) => chunkLoaded(m).GuestRedeem,
   authOpts,
 );
+const InviteAccept = lazyComponent(
+  () => import("./pages/InviteAccept.tsx"),
+  (m) => chunkLoaded(m).InviteAccept,
+  authOpts,
+);
 const Kiosk = lazyComponent(
   () => import("./components/Kiosk.tsx"),
   (m) => chunkLoaded(m).Kiosk,
@@ -72,6 +77,8 @@ export function App() {
               return <Login />;
             case "guest":
               return <GuestRedeem />;
+            case "invite":
+              return <InviteAccept />;
             case "onboarding":
               return <Onboarding />;
             case "offline":

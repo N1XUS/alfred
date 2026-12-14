@@ -94,6 +94,14 @@ export function accessSentence(e: AccessEntry, name: (id: string) => string = (i
       return t("admin.access.s.link_refused", { ...p, name: quoted || t("admin.access.unknown") });
     case "guest_link_revoke":
       return t("admin.access.s.link_ended", p);
+    case "invite_create":
+      if (denied) return t("admin.access.s.invite_refused", { ...p, detail: paren(e.action) });
+      return t("admin.access.s.invite_created", { ...p, name: quoted || t("admin.access.a_person"), detail: paren(e.action) });
+    case "invite_accept":
+      if (ok) return t("admin.access.s.invite_accepted", { ...p, detail: paren(e.action) });
+      return t("admin.access.s.invite_refused_accept", p);
+    case "invite_revoke":
+      return t("admin.access.s.invite_revoked", { ...p, name: quoted || t("admin.access.a_person") });
     case "user_create":
       if (denied) return t("admin.access.s.user_add_refused", { ...p, target: target || t("admin.access.a_person") });
       return t("admin.access.s.user_added", { ...p, detail: paren(e.action) });

@@ -1,22 +1,29 @@
 // i18n: strict
-// Sign-in, first-run onboarding and the "hub unreachable" screen.
+// Sign-in, first-run setup (language → new home or restore from a backup) and the "hub unreachable" screen.
 import { Icon } from "@rivetjs/kit/icon";
-import { signal } from "@rivetjs/reactivity";
+import { signal, untrack } from "@rivetjs/reactivity";
+import { clientEffect, ref } from "@rivetjs/runtime/dom";
 import type { Content } from "@rivetjs/runtime/jsx-runtime";
 import { Alert } from "@rivetjs/ui/alert";
 import { Button } from "@rivetjs/ui/button";
 import { Card } from "@rivetjs/ui/card";
+import { Spinner } from "@rivetjs/ui/spinner";
 import { TextField } from "@rivetjs/ui/textfield";
-import { ArrowLeft, CloudOff, DoorOpen, KeyRound, LogIn, MapPin, RefreshCw, ShieldCheck, Sparkles } from "lucide";
-import { api, errorCode, errorMessage, token } from "../api/client.ts";
+import { toast } from "@rivetjs/ui/toast";
+import { ArchiveRestore, ArrowLeft, ArrowRight, CloudOff, DoorOpen, Home, KeyRound, Languages, LogIn, MapPin, RefreshCw, ShieldCheck, Sparkles, Upload } from "lucide";
+import { api, errorCode, errorMessage, errorStatus, token } from "../api/client.ts";
 import { bootError, completeAuth, guestCode, redeemGuest, setupCodeRequired, startApp } from "../api/store.ts";
 import { FIELD } from "../components/common.tsx";
 import { LocateButton } from "../components/LocateButton.tsx";
 import { OtpField } from "../components/OtpField.tsx";
 import { TimeZonePicker } from "../components/TimeZonePicker.tsx";
-import { t } from "../lib/i18n.ts";
+import { bytes } from "../lib/format.ts";
+import { restartDone } from "../lib/hubRestart.ts";
+import { LOCALES, locale, t } from "../lib/i18n.ts";
+import { applyLocale } from "../lib/i18nLoad.ts";
+import { accountProblem, browserLocale, isEncryptedBackup, looksLikeBackup, MIN_PASSWORD } from "../lib/onboarding.ts";
 
-function AuthFrame(props: { title: string; subtitle: string; children?: Content }) {
+export function AuthFrame(props: { title: string; subtitle: string; children?: Content }) {
   return (
     <main class="flex min-h-dvh items-center justify-center bg-background p-4 sm:p-6">
       <div class="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
@@ -146,7 +153,55 @@ export function Login() {
   );
 }
 
+/** Progress dots of a multi-step screen. */
+function Steps(props: { at: number; total: number }) {
+  return (
+    <div class="flex justify-center gap-1.5" role="img" aria-label={t("auth.onboarding.step_of", { n: props.at, total: props.total })}>
+      {Array.from({ length: props.total }, (_, i) => (
+        <span class={["h-1.5 rounded-full transition-all", i + 1 === props.at ? "w-6 bg-accent" : i + 1 < props.at ? "w-1.5 bg-accent/60" : "w-1.5 bg-default"]} />
+      ))}
+    </div>
+  );
+}
+
+function ErrorAlert(props: { message: string }) {
+  return (
+    <Alert status="danger">
+      <Alert.Indicator />
+      <Alert.Content>
+        <Alert.Description>{props.message}</Alert.Description>
+      </Alert.Content>
+    </Alert>
+  );
+}
+
+/** One language button of the first step (native names: each reads its own). */
+function LanguageChoice(props: { code: string; name: string; dir: "ltr" | "rtl"; selected: boolean; onPick: (code: string) => void }) {
+  return (
+    <Button
+      variant={props.selected ? "primary" : "secondary"}
+      class="w-full justify-start"
+      aria-pressed={props.selected}
+      onPress={() => props.onPick(props.code)}
+    >
+      <span lang={props.code} dir={props.dir} class="truncate">
+        {props.name}
+      </span>
+    </Button>
+  );
+}
+
+type SetupStep = "language" | "choice" | "account" | "home" | "restore" | "restarting";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * First run: language → new home or restore → (new home) owner account → location and time zone, or (restore) archive +
+ * password → wait for the hub to restart → sign in.
+ */
 export function Onboarding() {
+  const step = signal<SetupStep>("language");
+  const lang = signal(locale());
   const name = signal("");
   const username = signal("");
   const password = signal("");
@@ -158,24 +213,49 @@ export function Onboarding() {
   const error = signal("");
   const busy = signal(false);
   const setupCode = signal("");
+  // Restore
+  const fileInput = ref<HTMLInputElement>();
+  const backup = signal<{ name: string; size: number; encrypted: boolean } | null>(null);
+  let backupFile: File | null = null;
+  const backupPassword = signal("");
+  const restorePhase = signal<"upload" | "wait" | "gone">("upload");
+
+  const pickLanguage = async (code: string) => {
+    lang.set(code);
+    // The home's default name follows the language until someone types their own.
+    const untouched = !location().trim() || location() === t("auth.onboarding.default_location");
+    await applyLocale(code);
+    if (untouched) location.set(t("auth.onboarding.default_location"));
+  };
+
+  // The first screen offers the browser's language (the page itself may have started in the hub's).
+  clientEffect(() => {
+    const preferred = browserLocale(navigator.language);
+    if (untrack(step) === "language" && preferred !== untrack(locale)) void pickLanguage(preferred);
+  });
 
 
-  const submit = async (e?: Event) => {
+  const go = (s: SetupStep) => {
+    error.set("");
+    step.set(s);
+  };
+
+  const problem = (key: string | null): boolean => {
+    if (!key) return false;
+    error.set(t(key, { n: MIN_PASSWORD }));
+    return true;
+  };
+
+  const accountNext = (e?: Event) => {
+    e?.preventDefault();
+    if (problem(accountProblem({ name: name(), username: username(), password: password(), password2: password2(), setupCode: setupCode(), codeRequired: setupCodeRequired(), needsName: true }))) return;
+    go("home");
+  };
+
+  const create = async (e?: Event) => {
     e?.preventDefault();
     if (busy()) return;
     error.set("");
-    if (password() !== password2()) {
-      error.set(t("auth.onboarding.password_mismatch"));
-      return;
-    }
-    if (password().length < 8) {
-      error.set(t("auth.onboarding.password_short", { n: 8 }));
-      return;
-    }
-    if (setupCodeRequired() && !setupCode().trim()) {
-      error.set(t("auth.onboarding.setup_code_missing"));
-      return;
-    }
     busy.set(true);
     try {
       const res = await api.onboard({
@@ -187,69 +267,257 @@ export function Onboarding() {
         latitude: lat() ? Number(lat()) : undefined,
         longitude: lon() ? Number(lon()) : undefined,
         time_zone: tz().trim() || undefined,
+        language: lang(),
       });
       await completeAuth(res.token, res.user);
     } catch (err) {
+      // The account step holds what the hub refused (setup code, username): show it there.
+      if (errorStatus(err) === 403 || /username|password/i.test(errorMessage(err))) step.set("account");
       error.set(errorMessage(err));
     } finally {
       busy.set(false);
     }
   };
 
+  const chooseFile = async (f: File | undefined) => {
+    error.set("");
+    if (!f) return;
+    const head = new Uint8Array(await f.slice(0, 16).arrayBuffer());
+    if (!looksLikeBackup(head)) {
+      backupFile = null;
+      backup.set(null);
+      error.set(t("auth.onboarding.restore_not_backup"));
+      return;
+    }
+    backupFile = f;
+    backupPassword.set("");
+    backup.set({ name: f.name, size: f.size, encrypted: isEncryptedBackup(head) });
+  };
+
+  const restore = async (e?: Event) => {
+    e?.preventDefault();
+    if (busy()) return;
+    error.set("");
+    const b = backup();
+    if (!b || !backupFile) return void error.set(t("auth.onboarding.restore_file_missing"));
+    if (b.encrypted && !backupPassword()) return void error.set(t("auth.onboarding.restore_password_missing"));
+    if (setupCodeRequired() && !setupCode().trim()) return void error.set(t("auth.onboarding.setup_code_missing"));
+    busy.set(true);
+    try {
+      await api.restoreBeforeOnboarding(backupFile, b.encrypted ? backupPassword() : undefined, setupCodeRequired() ? setupCode().trim() : undefined);
+    } catch (err) {
+      error.set(errorMessage(err));
+      busy.set(false);
+      return;
+    }
+    restorePhase.set("wait");
+    go("restarting");
+    // The hub answers, then restarts into the backup: wait until a new process is up, then sign in.
+    const watch = { since: Date.now(), wentDown: false };
+    for (let i = 0; i < 150; i++) {
+      await sleep(2000);
+      const h = await api.health().catch(() => null);
+      if (restartDone(watch, h, Date.now())) {
+        busy.set(false);
+        toast.success(t("auth.onboarding.restored"), { description: t("auth.onboarding.restored_hint") });
+        await startApp();
+        return;
+      }
+    }
+    busy.set(false);
+    restorePhase.set("gone");
+  };
+
+  const titles: Record<SetupStep, () => [string, string]> = {
+    language: () => [t("auth.onboarding.title"), t("auth.onboarding.language_subtitle")],
+    choice: () => [t("auth.onboarding.choice_title"), t("auth.onboarding.choice_subtitle")],
+    account: () => [t("auth.onboarding.account_title"), t("auth.onboarding.subtitle")],
+    home: () => [t("auth.onboarding.home_title"), t("auth.onboarding.home_subtitle")],
+    restore: () => [t("auth.onboarding.restore"), t("auth.onboarding.restore_subtitle")],
+    restarting: () => [t("auth.onboarding.restoring_title"), t("auth.onboarding.restoring_subtitle")],
+  };
+  const stepNo = (): [number, number] => {
+    const s = step();
+    if (s === "language") return [1, 3];
+    if (s === "choice") return [2, 3];
+    if (s === "account") return [3, 4];
+    if (s === "home") return [4, 4];
+    return [3, 3];
+  };
+
+  const codeField = () =>
+    setupCodeRequired() && (
+      <TextField
+        isReadOnly={busy()}
+        variant={FIELD}
+        label={t("auth.onboarding.setup_code")}
+        value={setupCode}
+        autoComplete="one-time-code"
+        spellCheck={false}
+        isRequired
+        autoFocus
+        description={t("auth.onboarding.setup_code_hint")}
+      />
+    );
+
+  const back = (to: SetupStep) => (
+    <Button variant="ghost" size="sm" class="self-center" isDisabled={busy()} onPress={() => go(to)}>
+      <Icon icon={ArrowLeft} size={14} class="rtl:-scale-x-100" />
+      {t("common.action.back")}
+    </Button>
+  );
+
   return (
-    <AuthFrame title={t("auth.onboarding.title")} subtitle={t("auth.onboarding.subtitle")}>
-      <form class="flex flex-col gap-4" aria-busy={busy()} onSubmit={submit}>
-        {error() && (
-          <Alert status="danger">
-            <Alert.Indicator />
-            <Alert.Content>
-              <Alert.Description>{error()}</Alert.Description>
-            </Alert.Content>
-          </Alert>
-        )}
-        {setupCodeRequired() && (
-          <TextField isReadOnly={busy()}
-            variant={FIELD}
-            label={t("auth.onboarding.setup_code")}
-            value={setupCode}
-            autoComplete="one-time-code"
-            spellCheck={false}
-            isRequired
-            autoFocus
-            description={t("auth.onboarding.setup_code_hint")}
-          />
-        )}
-        <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.onboarding.your_name")} value={name} autoComplete="name" isRequired autoFocus={!setupCodeRequired()} />
-        <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.field.username")} value={username} autoComplete="username" isRequired />
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.field.password")} type="password" value={password} autoComplete="new-password" isRequired />
-          <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.onboarding.confirm")} type="password" value={password2} autoComplete="new-password" isRequired />
-        </div>
-        <div class="mt-1 border-t border-separator pt-4">
-          <p class="mb-3 flex items-center gap-2 text-sm font-medium">
-            <Icon icon={MapPin} size={16} class="text-muted" />
-            {t("auth.onboarding.home_location")}
-          </p>
-          <div class="flex flex-col gap-4">
-            <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.onboarding.location_name")} value={location} />
-            <div class="grid grid-cols-2 gap-3">
-              <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.onboarding.latitude")} value={lat} inputMode="decimal" />
-              <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.onboarding.longitude")} value={lon} inputMode="decimal" />
-            </div>
-            <LocateButton lat={lat} lon={lon} size="sm" variant="tertiary" isDisabled={busy()} />
-            {(!lat().trim() || !lon().trim()) && (
-              <p class="-mt-2 text-xs text-muted" role="status">
-                {t("auth.onboarding.location_unset")}
-              </p>
-            )}
-            <TimeZonePicker value={tz} isReadOnly={busy()} />
-          </div>
-        </div>
-        <Button type="submit" variant="primary" class="w-full" isPending={busy()}>
-          <Icon icon={Sparkles} size={16} />
-          {t("auth.onboarding.create_account")}
-        </Button>
-      </form>
+    <AuthFrame title={titles[step()]()[0]} subtitle={titles[step()]()[1]}>
+      {step() !== "restarting" && <Steps at={stepNo()[0]} total={stepNo()[1]} />}
+      {error() && <ErrorAlert message={error()} />}
+      {() => {
+        switch (step()) {
+          case "language":
+            return untrack(() => (
+              <div class="flex flex-col gap-4">
+                <p class="flex items-center gap-2 text-sm font-medium">
+                  <Icon icon={Languages} size={16} class="text-muted" />
+                  {t("auth.onboarding.language_title")}
+                </p>
+                <div class="grid grid-cols-2 gap-2" role="group" aria-label={t("auth.onboarding.language_title")}>
+                  {LOCALES.map((l) => (
+                    <LanguageChoice code={l.code} name={l.name} dir={l.dir} selected={lang() === l.code} onPick={(c) => void pickLanguage(c)} />
+                  ))}
+                </div>
+                <Button variant="primary" class="w-full" onPress={() => go("choice")}>
+                  {t("common.action.continue")}
+                  <Icon icon={ArrowRight} size={16} class="rtl:-scale-x-100" />
+                </Button>
+              </div>
+            ));
+          case "choice":
+            return untrack(() => (
+              <div class="flex flex-col gap-3">
+                <Button variant="secondary" class="h-auto w-full flex-col items-start gap-1 whitespace-normal py-3 text-start" onPress={() => go("account")}>
+                  <span class="flex items-center gap-2 font-medium">
+                    <Icon icon={Home} size={16} />
+                    {t("auth.onboarding.new_home")}
+                  </span>
+                  <span class="text-xs font-normal text-muted">{t("auth.onboarding.new_home_hint")}</span>
+                </Button>
+                <Button variant="secondary" class="h-auto w-full flex-col items-start gap-1 whitespace-normal py-3 text-start" onPress={() => go("restore")}>
+                  <span class="flex items-center gap-2 font-medium">
+                    <Icon icon={ArchiveRestore} size={16} />
+                    {t("auth.onboarding.restore")}
+                  </span>
+                  <span class="text-xs font-normal text-muted">{t("auth.onboarding.restore_hint")}</span>
+                </Button>
+                {back("language")}
+              </div>
+            ));
+          case "account":
+            return untrack(() => (
+              <form class="flex flex-col gap-4" aria-busy={busy()} onSubmit={accountNext}>
+                {codeField()}
+                <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.onboarding.your_name")} value={name} autoComplete="name" isRequired autoFocus={!setupCodeRequired()} />
+                <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.field.username")} value={username} autoComplete="username" isRequired />
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.field.password")} type="password" value={password} autoComplete="new-password" isRequired />
+                  <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.onboarding.confirm")} type="password" value={password2} autoComplete="new-password" isRequired />
+                </div>
+                <Button type="submit" variant="primary" class="w-full">
+                  {t("common.action.next")}
+                  <Icon icon={ArrowRight} size={16} class="rtl:-scale-x-100" />
+                </Button>
+                {back("choice")}
+              </form>
+            ));
+          case "home":
+            return untrack(() => (
+              <form class="flex flex-col gap-4" aria-busy={busy()} onSubmit={create}>
+                <p class="flex items-center gap-2 text-sm font-medium">
+                  <Icon icon={MapPin} size={16} class="text-muted" />
+                  {t("auth.onboarding.home_location")}
+                </p>
+                <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.onboarding.location_name")} value={location} />
+                <div class="grid grid-cols-2 gap-3">
+                  <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.onboarding.latitude")} value={lat} inputMode="decimal" />
+                  <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.onboarding.longitude")} value={lon} inputMode="decimal" />
+                </div>
+                <LocateButton lat={lat} lon={lon} size="sm" variant="tertiary" isDisabled={busy()} />
+                {(!lat().trim() || !lon().trim()) && (
+                  <p class="-mt-2 text-xs text-muted" role="status">
+                    {t("auth.onboarding.location_unset")}
+                  </p>
+                )}
+                <TimeZonePicker value={tz} isReadOnly={busy()} />
+                <Button type="submit" variant="primary" class="w-full" isPending={busy()}>
+                  <Icon icon={Sparkles} size={16} />
+                  {t("auth.onboarding.create_account")}
+                </Button>
+                {back("account")}
+              </form>
+            ));
+          case "restore":
+            return untrack(() => (
+              <form class="flex flex-col gap-4" aria-busy={busy()} onSubmit={restore}>
+                {codeField()}
+                <div class="flex flex-col gap-2">
+                  <p class="text-sm font-medium">{t("auth.onboarding.restore_file")}</p>
+                  <input ref={fileInput} type="file" accept=".gz,.enc,application/gzip,application/octet-stream" class="hidden" onChange={(e) => void chooseFile((e.currentTarget as HTMLInputElement).files?.[0])} />
+                  <Button
+                    variant="secondary"
+                    class="w-full justify-start"
+                    isDisabled={busy()}
+                    onPress={() => {
+                      const el = fileInput();
+                      if (el) {
+                        el.value = "";
+                        el.click();
+                      }
+                    }}
+                  >
+                    <Icon icon={Upload} size={16} />
+                    <span class="truncate">{backup() ? t("auth.onboarding.restore_selected", { name: backup()!.name, size: bytes(backup()!.size) }) : t("auth.onboarding.restore_choose")}</span>
+                  </Button>
+                  <p class="text-xs text-muted">{t("auth.onboarding.restore_file_hint")}</p>
+                </div>
+                {backup()?.encrypted && (
+                  <TextField
+                    isReadOnly={busy()}
+                    variant={FIELD}
+                    label={t("auth.onboarding.restore_password")}
+                    type="password"
+                    value={backupPassword}
+                    autoComplete="off"
+                    isRequired
+                    description={t("auth.onboarding.restore_encrypted")}
+                  />
+                )}
+                <Button type="submit" variant="primary" class="w-full" isPending={busy()} isDisabled={!backup()}>
+                  <Icon icon={ArchiveRestore} size={16} />
+                  {busy() ? t("auth.onboarding.restoring_upload") : t("auth.onboarding.restore_start")}
+                </Button>
+                {back("choice")}
+              </form>
+            ));
+          default:
+            return untrack(() => (
+              <div class="flex flex-col items-center gap-4 text-center" role="status" aria-live="polite">
+                {restorePhase() === "gone" ? (
+                  <>
+                    <p class="text-sm text-muted">{t("auth.onboarding.restore_no_comeback")}</p>
+                    <Button variant="primary" class="w-full" onPress={() => void startApp()}>
+                      <Icon icon={RefreshCw} size={16} />
+                      {t("common.action.try_again")}
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Spinner size="md" />
+                    <p class="text-sm text-muted">{t("auth.onboarding.restoring_wait")}</p>
+                  </>
+                )}
+              </div>
+            ));
+        }
+      }}
     </AuthFrame>
   );
 }

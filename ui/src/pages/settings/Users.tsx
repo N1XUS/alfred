@@ -1,6 +1,6 @@
 // i18n: strict
 // Settings › Users: who can sign in, their role and access (rooms / devices, view as), password and two-factor reset,
-// ownership transfer, guest links.
+// ownership transfer, member invites (link / QR; setting a password stays as a secondary option), guest links.
 import { Icon } from "@rivetjs/kit/icon";
 import { Tip } from "../../components/Tip.tsx";
 import { signal, untrack } from "@rivetjs/reactivity";
@@ -10,7 +10,7 @@ import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
-import { Crown, KeyRound, Pencil, Plus, ShieldCheck, ShieldOff, Trash2 } from "lucide";
+import { Crown, KeyRound, Pencil, ShieldCheck, ShieldOff, Trash2, UserPlus } from "lucide";
 import { api } from "../../api/client.ts";
 import { attempt, isAdmin, isAdminRole, isOwner, ROLE_LABEL, roleOf, user } from "../../api/store.ts";
 import type { Role, User } from "../../api/types.ts";
@@ -19,6 +19,7 @@ import { FIELD, Loaded, useLoad, FormDialog } from "../../components/common.tsx"
 import { confirm } from "../../components/confirm.tsx";
 import { AdminOnly } from "./AdminOnly.tsx";
 import { GuestLinksSection } from "./GuestLinks.tsx";
+import { InvitesSection } from "./Invites.tsx";
 import { ScopeSheet } from "./ScopeSheet.tsx";
 import { dateTime } from "../../lib/format.ts";
 import { t } from "../../lib/i18n.ts";
@@ -45,6 +46,8 @@ function canManage(u: User): boolean {
 export function UsersSection() {
   const loader = useLoad(async (): Promise<User[]> => (untrack(isAdmin) ? api.users() : []));
   const list = loader.data;
+  // "Add person" invites by link; `open` is the secondary "set a password instead" form.
+  const inviteOpen = signal(false);
   const open = signal(false);
   const username = signal("");
   const name = signal("");
@@ -214,8 +217,8 @@ export function UsersSection() {
     <div>
       <div class="mb-4 flex items-center justify-between gap-2">
         <p class="text-sm text-muted">{t("admin.users.intro")}</p>
-        <Button variant="primary" size="sm" onPress={() => open.set(true)}>
-          <Icon icon={Plus} size={14} />
+        <Button variant="primary" size="sm" onPress={() => inviteOpen.set(true)}>
+          <Icon icon={UserPlus} size={14} />
           {t("admin.users.add")}
         </Button>
       </div>
@@ -326,6 +329,7 @@ export function UsersSection() {
           list.update((l) => (l ?? []).map((x) => (x.id === u.id ? u : x)));
         }}
       />
+      <InvitesSection open={inviteOpen} onPasswordInstead={() => open.set(true)} />
       <div class="mt-6">
         <GuestLinksSection onChanged={() => void loader.reload()} />
       </div>

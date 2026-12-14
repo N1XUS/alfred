@@ -11,7 +11,7 @@ import { roleOf } from "../lib/roles.ts";
 
 export { roleOf };
 
-type BootStatus = "loading" | "onboarding" | "login" | "guest" | "ready" | "offline";
+type BootStatus = "loading" | "onboarding" | "login" | "guest" | "invite" | "ready" | "offline";
 
 export const boot = signal<BootStatus>("loading");
 export const bootError = signal<string>("");
@@ -59,6 +59,8 @@ export const isKiosk = computed(() => !!user()?.session?.kiosk);
 export const chatAllowed = computed(() => user()?.session?.chat ?? true);
 /** Code of a guest link opened in this tab (`#guest=…`), waiting to be redeemed. */
 export const guestCode = signal<string | null>(null);
+/** Code of a member invite opened in this tab (`#invite=…`), waiting to be accepted. */
+export const inviteCode = signal<string | null>(null);
 
 export function isAdminRole(r: Role): boolean {
   return r === "owner" || r === "admin";
@@ -204,6 +206,29 @@ export function consumeGuestCode(): void {
   window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
+/** `#invite=<code>` from a member invite: kept in memory and stripped from the URL, like a guest link. */
+export function consumeInviteCode(): void {
+  const m = /[#&]invite=([^&]+)/.exec(location.hash);
+  if (!m) return;
+  inviteCode.set(decodeURIComponent(m[1]));
+  history.replaceState(null, "", location.pathname + location.search + "#/");
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+}
+
+/** An invite link opened in a tab that already runs the app (hash change, no reload): show the accept screen. */
+export function openInvite(): void {
+  consumeInviteCode();
+  if (!inviteCode()) return;
+  // The socket belongs to whoever is signed in here; accepting signs in as someone else.
+  stopSocket();
+  void startApp();
+}
+
+/** Leave the invite screen (accepted, or the person cancelled): continue as a normal start. */
+export function leaveInvite(): void {
+  inviteCode.set(null);
+}
+
 /** Redeem the pending guest link (with its PIN, when it has one) and sign this tab in as the guest. */
 export async function redeemGuest(pin?: string): Promise<void> {
   const code = guestCode();
@@ -220,7 +245,7 @@ function toLogin(): void {
   stopSocket();
   setToken(null);
   user.set(null);
-  if (boot() !== "onboarding" && boot() !== "guest") boot.set("login");
+  if (boot() !== "onboarding" && boot() !== "guest" && boot() !== "invite") boot.set("login");
 }
 
 onUnauthorized(() => {
@@ -267,6 +292,10 @@ export async function startApp(): Promise<void> {
     }
     if (guestCode()) {
       boot.set("guest");
+      return;
+    }
+    if (inviteCode()) {
+      boot.set("invite");
       return;
     }
     if (!token()) {

@@ -76,6 +76,8 @@ import type {
   Scope,
   User,
   GuestLink,
+  Invite,
+  InviteInfo,
   NewGuestLink,
   ViewAs,
   AccessLogPage,
@@ -313,6 +315,28 @@ export const api = {
   /** Unauthenticated: a 401 here means a wrong / missing PIN or a dead link, not an expired session. */
   redeemGuest: (code: string, pin?: string) =>
     request<{ token: string; user: User; link: { name: string; expires_at: string; kiosk: boolean; chat: boolean } }>("guest/redeem", { method: "POST", body: { code, pin }, auth: false }),
+  /** Admin: open member invites. */
+  invites: () => request<Invite[]>("invites"),
+  /** Admin: a single-use invite link (`url`: the hub's remote address or this page's origin; null → build it here). */
+  createInvite: (body: { role: Role; name?: string; days?: number }) => request<{ code: string; url: string | null; invite: Invite }>("invites", { method: "POST", body }),
+  revokeInvite: (id: string) => request<Dict>(`invites/${enc(id)}`, { method: "DELETE" }),
+  /** Unauthenticated: what an invite code is for (404: unknown / used / expired / revoked; 429: too many tries). */
+  checkInvite: (code: string) => request<InviteInfo>("invites/check", { method: "POST", body: { code }, auth: false }),
+  acceptInvite: (body: { code: string; username: string; password: string; language?: string }) =>
+    request<AuthResponse>("invites/accept", { method: "POST", body, auth: false }),
+  /** Unauthenticated, before onboarding only: restore an archive; the hub restarts into it. */
+  restoreBeforeOnboarding: async (file: Blob, password?: string, setupCode?: string): Promise<void> => {
+    const headers: Record<string, string> = { Accept: "application/json", "Content-Type": "application/octet-stream" };
+    if (password) headers["X-Alfred-Backup-Password"] = encodeURIComponent(password);
+    if (setupCode) headers["X-Alfred-Setup-Code"] = setupCode;
+    let res: Response;
+    try {
+      res = await fetch(apiUrl("onboarding/restore"), { method: "POST", headers, body: file });
+    } catch {
+      throw new ApiError("Cannot reach the hub. Check your connection.", 0, "network");
+    }
+    if (!res.ok) throw await errorFromResponse(res);
+  },
   // phase 3: access log, security settings, step-up, temporary access
   accessLog: (q: AccessLogQuery = {}) =>
     request<AccessLogPage>("audit", { query: Object.fromEntries(Object.entries(q).map(([k, v]) => [k, v === undefined ? undefined : String(v)])) }),
@@ -585,6 +609,11 @@ export async function downloadBackup(stored?: string): Promise<void> {
 /** The hub's machine-readable error code (e.g. `pin_required`), when it sent one. */
 export function errorCode(err: unknown): string | undefined {
   return err instanceof ApiError ? err.code : undefined;
+}
+
+/** HTTP status of a failed call (0: the hub could not be reached; undefined: not an API error). */
+export function errorStatus(err: unknown): number | undefined {
+  return err instanceof ApiError ? err.status : undefined;
 }
 
 /** The hub's parsed error body (extra fields beyond the message), when it sent one. */

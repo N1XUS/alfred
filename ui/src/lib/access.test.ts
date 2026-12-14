@@ -44,6 +44,11 @@ describe("accessSentence", () => {
     assert.equal(accessSentence(E({ kind: "guest_cleanup", source: "system", target: "Babysitter", action: "ended 2026-12-01" })), "Removed expired guest Babysitter (ended 2026-12-01)");
     assert.equal(accessSentence(E({ kind: "guest_link_redeem", outcome: "failed", target: "Plumber", reason: "wrong PIN" })), "Guest link “Plumber” refused: wrong PIN");
     assert.equal(accessSentence(E({ kind: "token_revoke", user: "Ann", target: "Laptop" })), "Ann revoked “Laptop”");
+    assert.equal(accessSentence(E({ kind: "invite_create", user: "Ann", target: "Bob", action: "role member, until 2026-12-17 10:00 UTC" })), "Ann invited “Bob” (role member, until 2026-12-17 10:00 UTC)");
+    assert.equal(accessSentence(E({ kind: "invite_create", outcome: "denied", user: "Ann", action: "role admin" })), "Ann was refused an invite (role admin)");
+    assert.equal(accessSentence(E({ kind: "invite_accept", user: "Bob", target: "Bob", action: "role member" })), "Bob joined with an invite (role member)");
+    assert.equal(accessSentence(E({ kind: "invite_accept", outcome: "failed", source: "relay", target: "unknown invite", reason: "invalid, expired or revoked invite" })), "An invite was refused from away: invalid, expired or revoked invite");
+    assert.equal(accessSentence(E({ kind: "invite_revoke", user: "Ann", target: "Bob" })), "Ann revoked the invite for “Bob”");
     assert.equal(accessSentence(E({ kind: "something_new", outcome: "denied", user: "Ann" })), "Ann: something new (denied)");
   });
 
