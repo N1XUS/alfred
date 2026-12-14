@@ -617,17 +617,17 @@ impl Runner {
     async fn wait_for_trigger(&self, trigs: &Value, timeout: Option<Duration>) -> Result<(Value, Option<f64>)> {
         let hub = &self.hub;
         let parsed: Vec<super::model::Trigger> = as_list(Some(trigs)).iter().map(super::model::parse_trigger).collect::<Result<_>>()?;
-        let mut topics = vec![];
+        // Released on every exit, the run being aborted (script stopped) included.
+        let mut topics = super::engine::TriggerTopics::default();
         for t in &parsed {
             match t {
                 super::model::Trigger::Time { .. } | super::model::Trigger::TimePattern { .. } | super::model::Trigger::Sun { .. } | super::model::Trigger::Calendar { .. } | super::model::Trigger::Start => bail!("wait_for_trigger supports state, numeric_state, event, webhook, mqtt and template triggers"),
-                super::model::Trigger::Mqtt { topic, .. } => {
-                    crate::integrations::mqtt::add_trigger_topic(topic);
-                    topics.push(topic.clone());
-                }
+                super::model::Trigger::Mqtt { topic, .. } => topics.add(topic),
                 _ => {}
             }
         }
+        // Entities each trigger reads (state changes of others are skipped early).
+        let refs: Vec<_> = parsed.iter().map(super::engine::trigger_entities).collect();
         let mut last: Vec<bool> = parsed.iter().map(|t| match t {
             super::model::Trigger::Template { value_template, .. } => template::render_bool(hub, value_template, &Map::new()).unwrap_or(false),
             _ => false,
@@ -637,7 +637,7 @@ impl Runner {
         let wait = async {
             while let Some(ev) = recv(&mut rx).await {
                 for (i, t) in parsed.iter().enumerate() {
-                    if let Some(v) = super::engine::match_wait_trigger(hub, t, &ev, &mut last[i]) {
+                    if let Some(v) = super::engine::match_wait_trigger(hub, t, refs[i].as_ref(), &ev, &mut last[i]) {
                         // `for:` — the entity must keep that state for the duration.
                         let hold = match t {
                             super::model::Trigger::State { r#for: Some(d), .. } | super::model::Trigger::NumericState { r#for: Some(d), .. } => Some(*d),
@@ -666,9 +666,7 @@ impl Runner {
             Some(d) => tokio::time::timeout(d, wait).await.unwrap_or(Value::Null),
             None => wait.await,
         };
-        for t in topics {
-            crate::integrations::mqtt::remove_trigger_topic(&t);
-        }
+        drop(topics);
         let remaining = timeout.map(|d| d.saturating_sub(start.elapsed()).as_secs_f64());
         Ok((fired, remaining))
     }

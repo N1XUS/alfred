@@ -31,8 +31,12 @@ pub const EVENT_TAG_SCANNED: &str = "tag_scanned";
 const SENTENCE_WAIT: Duration = Duration::from_secs(30);
 
 struct AutoRuntime {
-    def: Automation,
+    /// Shared with the runs it starts (no copy per trigger).
+    def: Arc<Automation>,
     listeners: Vec<JoinHandle<()>>,
+    /// MQTT topics its triggers subscribed to: released when the runtime goes
+    /// (automation edited, disabled, deleted).
+    _topics: TriggerTopics,
     /// Active runs (for single/restart modes) with their retry state.
     runs: Vec<(JoinHandle<()>, Arc<RetryState>)>,
     queue: Arc<tokio::sync::Mutex<()>>,
@@ -45,6 +49,26 @@ struct ScriptRuntime {
     queue: Arc<tokio::sync::Mutex<()>>,
     /// Runs past the queue; the entity is "on" while any is.
     active: Arc<AtomicUsize>,
+}
+
+/// MQTT topics subscribed for triggers (automations, `wait_for_trigger`),
+/// unsubscribed when dropped: an aborted listener or script never leaks them.
+#[derive(Default)]
+pub(crate) struct TriggerTopics(Vec<String>);
+
+impl TriggerTopics {
+    pub(crate) fn add(&mut self, topic: &str) {
+        crate::integrations::mqtt::add_trigger_topic(topic);
+        self.0.push(topic.to_owned());
+    }
+}
+
+impl Drop for TriggerTopics {
+    fn drop(&mut self) {
+        for t in self.0.drain(..) {
+            crate::integrations::mqtt::remove_trigger_topic(&t);
+        }
+    }
 }
 
 pub struct Engine {
@@ -166,7 +190,7 @@ impl Engine {
                 return;
             }
         };
-        let autos: Vec<Automation> = self.autos.lock().values().map(|r| r.def.clone()).collect();
+        let autos: Vec<Arc<Automation>> = self.autos.lock().values().map(|r| r.def.clone()).collect();
         let (mut ran, mut skipped) = (vec![], vec![]);
         let mut due = vec![];
         for a in autos.iter().filter(|a| a.enabled) {
@@ -212,13 +236,13 @@ impl Engine {
     // ------------------------------------------------------------------ CRUD
 
     pub fn list(&self) -> Vec<Automation> {
-        let mut v: Vec<Automation> = self.autos.lock().values().map(|r| r.def.clone()).collect();
+        let mut v: Vec<Automation> = self.autos.lock().values().map(|r| Automation::clone(&r.def)).collect();
         v.sort_by_key(|a| a.alias.to_lowercase());
         v
     }
 
     pub fn get(&self, id: &str) -> Option<Automation> {
-        self.autos.lock().get(id).map(|r| r.def.clone())
+        self.autos.lock().get(id).map(|r| Automation::clone(&r.def))
     }
 
     pub fn save(&self, mut a: Automation) -> Result<Automation> {
@@ -300,7 +324,7 @@ impl Engine {
         attrs.insert("friendly_name".into(), json!(a.alias));
         attrs.insert("id".into(), json!(a.id));
         self.hub.set_state(&entity_id, "unavailable", attrs, Context::new());
-        self.autos.lock().insert(a.id.clone(), AutoRuntime { def: a, listeners: vec![], runs: vec![], queue: Arc::new(tokio::sync::Mutex::new(())) });
+        self.autos.lock().insert(a.id.clone(), AutoRuntime { def: Arc::new(a), listeners: vec![], _topics: TriggerTopics::default(), runs: vec![], queue: Arc::new(tokio::sync::Mutex::new(())) });
     }
 
     pub fn delete(&self, id: &str) -> Result<bool> {
@@ -331,16 +355,18 @@ impl Engine {
         self.hub.services.set_owner(&entity_id, owner);
         self.hub.registry.get_or_create_entity("automation", Some(&a.id), &entity_id, None, None);
         self.publish_entity(&a, 0);
-        let listeners = if a.enabled { self.spawn_listeners(&a) } else { vec![] };
-        self.autos.lock().insert(a.id.clone(), AutoRuntime { def: a, listeners, runs: vec![], queue: Arc::new(tokio::sync::Mutex::new(())) });
+        let (listeners, topics) = if a.enabled { self.spawn_listeners(&a) } else { Default::default() };
+        self.autos.lock().insert(a.id.clone(), AutoRuntime { def: Arc::new(a), listeners, _topics: topics, runs: vec![], queue: Arc::new(tokio::sync::Mutex::new(())) });
         Ok(())
     }
 
     fn uninstall(&self, id: &str) {
-        if let Some(r) = self.autos.lock().remove(id) {
-            for h in r.listeners.into_iter().chain(r.runs.into_iter().map(|(h, _)| h)) {
+        let removed = self.autos.lock().remove(id);
+        if let Some(r) = removed {
+            for h in r.listeners.iter().chain(r.runs.iter().map(|(h, _)| h)) {
                 h.abort();
             }
+            // Dropping `r` releases its MQTT trigger topics.
         }
     }
 
@@ -357,9 +383,10 @@ impl Engine {
 
     // ------------------------------------------------------------------ triggers
 
-    fn spawn_listeners(&self, a: &Automation) -> Vec<JoinHandle<()>> {
+    fn spawn_listeners(&self, a: &Automation) -> (Vec<JoinHandle<()>>, TriggerTopics) {
         let triggers: Vec<(usize, Trigger, Value)> = a.triggers.iter().enumerate().filter_map(|(i, t)| parse_trigger(t).ok().map(|p| (i, p, t.clone()))).collect();
         let mut handles = vec![];
+        let mut topics = TriggerTopics::default();
         let id = a.id.clone();
         let has_bus = triggers.iter().any(|(_, t, _)| matches!(t, Trigger::State { .. } | Trigger::NumericState { .. } | Trigger::Event { .. } | Trigger::Webhook { .. } | Trigger::Template { .. } | Trigger::Mqtt { .. } | Trigger::Zone { .. } | Trigger::Tag { .. } | Trigger::EntityEvent { .. }));
         if has_bus {
@@ -383,11 +410,11 @@ impl Engine {
                 }
                 Trigger::Sun { event, offset } => handles.push(tokio::spawn(async move { sun_listener(eng, hub, id, event, offset, user_id).await })),
                 Trigger::Calendar { entity_id, event, offset } => handles.push(tokio::spawn(async move { calendar_listener(eng, hub, id, entity_id, event, offset, user_id).await })),
-                Trigger::Mqtt { topic, .. } => crate::integrations::mqtt::add_trigger_topic(&topic),
+                Trigger::Mqtt { topic, .. } => topics.add(&topic),
                 _ => {}
             }
         }
-        handles
+        (handles, topics)
     }
 
     /// Run an automation. `skip_conditions` for manual triggers.
@@ -416,16 +443,12 @@ impl Engine {
     /// unsent when the run is skipped, e.g. single mode already running).
     fn trigger_with(&self, id: &str, trigger: Value, ctx: Context, skip_conditions: bool, done: Option<tokio::sync::oneshot::Sender<SharedTrace>>, actor: Option<Arc<crate::auth::Actor>>) {
         let eng = self.arc();
-        let (def, queue) = {
-            let autos = self.autos.lock();
-            let Some(r) = autos.get(id) else { return };
-            (r.def.clone(), r.queue.clone())
-        };
-        if !def.enabled && !skip_conditions {
-            return;
-        }
         let mut autos = self.autos.lock();
         let Some(rt) = autos.get_mut(id) else { return };
+        if !rt.def.enabled && !skip_conditions {
+            return;
+        }
+        let (def, queue) = (rt.def.clone(), rt.queue.clone());
         rt.runs.retain(|(h, _)| !h.is_finished());
         // A run that is only waiting to retry is stale once a newer trigger
         // arrives: cancel the retry (it ends as "superseded") in every mode,
@@ -510,7 +533,7 @@ impl Engine {
     }
 
     /// Continue a run saved before a restart, at its due time.
-    fn resume(&self, def: Automation, saved: SavedRun) {
+    fn resume(&self, def: Arc<Automation>, saved: SavedRun) {
         let eng = self.arc();
         let id = def.id.clone();
         let st = Arc::new(RetryState::default());
@@ -542,7 +565,7 @@ impl Engine {
             let window = chrono::Duration::minutes(def.recovery.resume_within_min as i64);
             if def.enabled && unchanged && def.recovery.resume_within_min > 0 && now - run.resume_at <= window {
                 resumed.push(def.alias.clone());
-                self.resume(def, run);
+                self.resume(Arc::new(def), run);
             } else {
                 dropped.push(def.alias.clone());
             }
@@ -551,7 +574,7 @@ impl Engine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn execute(&self, id: &str, def: Automation, trigger: Value, ctx: Context, skip_conditions: bool, retry_state: Arc<RetryState>, resume: Option<SavedRun>, actor: Option<Arc<crate::auth::Actor>>) -> SharedTrace {
+    async fn execute(&self, id: &str, def: Arc<Automation>, trigger: Value, ctx: Context, skip_conditions: bool, retry_state: Arc<RetryState>, resume: Option<SavedRun>, actor: Option<Arc<crate::auth::Actor>>) -> SharedTrace {
         let hub = self.hub.clone();
         let trace = Arc::new(Mutex::new(Trace::new(trigger.clone())));
         if let Some(r) = resume {
@@ -595,14 +618,14 @@ impl Engine {
 
     /// Run the actions from `start` (0, or after a resumed delay) and record the outcome.
     #[allow(clippy::too_many_arguments)]
-    async fn run_actions(&self, id: &str, def: Automation, trigger: Value, ctx: Context, retry_state: Arc<RetryState>, trace: SharedTrace, mut vars: Map<String, Value>, start: usize, actor: Option<Arc<crate::auth::Actor>>) {
+    async fn run_actions(&self, id: &str, def: Arc<Automation>, trigger: Value, ctx: Context, retry_state: Arc<RetryState>, trace: SharedTrace, mut vars: Map<String, Value>, start: usize, actor: Option<Arc<crate::auth::Actor>>) {
         let hub = self.hub.clone();
         // Mark triggered.
         let now = Utc::now();
         let updated = {
             let mut autos = self.autos.lock();
             autos.get_mut(id).map(|r| {
-                r.def.last_triggered = Some(now);
+                Arc::make_mut(&mut r.def).last_triggered = Some(now);
                 (r.def.clone(), r.runs.iter().filter(|(h, _)| !h.is_finished()).count())
             })
         };
@@ -1161,8 +1184,15 @@ impl EntityOwner for SceneOwner {
 // ------------------------------------------------------------------ listeners
 
 /// Match one bus event against an event-driven trigger, ignoring `for:`.
-/// Used by the `wait_for_trigger` action. `tmpl_last` tracks template edges.
-pub(crate) fn match_wait_trigger(hub: &Arc<Hub>, t: &Trigger, ev: &crate::core::Event, tmpl_last: &mut bool) -> Option<Value> {
+/// Used by the `wait_for_trigger` action. `tmpl_last` tracks template edges;
+/// `refs` ([`trigger_entities`], computed once per wait) are the entities a
+/// template reads: other state changes are skipped without rendering.
+pub(crate) fn match_wait_trigger(hub: &Arc<Hub>, t: &Trigger, refs: Option<&std::collections::HashSet<String>>, ev: &crate::core::Event, tmpl_last: &mut bool) -> Option<Value> {
+    if let (Some(r), Some(eid)) = (refs, ev.changed_entity_id()) {
+        if !r.contains(eid) {
+            return None;
+        }
+    }
     match t {
         Trigger::State { entity_ids, from, to, attribute, .. } if ev.event_type == EVENT_STATE_CHANGED => {
             let ch = ev.state_change()?;
@@ -1380,6 +1410,30 @@ fn log_dropped(level: Option<&str>, msg: &str) {
     }
 }
 
+/// Entities whose `state_changed` events can matter to `t`: `Some(set)`, or
+/// `None` for any entity (and for triggers that never look at state changes).
+pub(crate) fn trigger_entities(t: &Trigger) -> Option<std::collections::HashSet<String>> {
+    match t {
+        Trigger::State { entity_ids, .. } | Trigger::NumericState { entity_ids, .. } | Trigger::Zone { entity_ids, .. } => Some(entity_ids.iter().cloned().collect()),
+        Trigger::EntityEvent { entity_id, .. } => Some([entity_id.clone()].into()),
+        Trigger::Template { value_template, .. } => Some(template::referenced_entities(value_template).into_iter().collect::<std::collections::HashSet<_>>()).filter(|r| !r.is_empty()),
+        _ => None,
+    }
+}
+
+/// Does a `state_changed` event matter to some trigger? `None`: some trigger wants every entity.
+fn state_filter(triggers: &[(usize, Trigger, Value)]) -> Option<std::collections::HashSet<String>> {
+    let mut all = std::collections::HashSet::new();
+    for (_, t, _) in triggers {
+        match t {
+            Trigger::State { .. } | Trigger::NumericState { .. } | Trigger::Zone { .. } | Trigger::EntityEvent { .. } | Trigger::Template { .. } => all.extend(trigger_entities(t)?),
+            Trigger::Event { event_type, .. } if event_type.iter().any(|e| e == EVENT_STATE_CHANGED || e == "*") => return None,
+            _ => {}
+        }
+    }
+    Some(all)
+}
+
 async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Vec<(usize, Trigger, Value)>, tvars: Map<String, Value>, mut rx: tokio::sync::broadcast::Receiver<std::sync::Arc<crate::core::Event>>) {
     // template trigger last values
     let mut tmpl_last: HashMap<usize, bool> = HashMap::new();
@@ -1388,17 +1442,27 @@ async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Ve
             tmpl_last.insert(*i, template::render_bool(&hub, value_template, &tvars).unwrap_or(false));
         }
     }
+    // Per trigger, computed once: its `id` / `idx` and (templates) the entities it reads.
+    let ids: Vec<(Value, Value)> = triggers.iter().map(|(idx, _, raw)| (raw.get("id").cloned().unwrap_or_else(|| json!(idx.to_string())), json!(idx.to_string()))).collect();
+    let tmpl_refs: Vec<Option<std::collections::HashSet<String>>> = triggers.iter().map(|(_, t, _)| if matches!(t, Trigger::Template { .. }) { trigger_entities(t) } else { None }).collect();
+    // State changes of entities no trigger reads are dropped before any work.
+    let wanted = state_filter(&triggers);
     // `for:` timers die with this listener (automation edited, disabled or
     // deleted) and when replaced: dropping an `AbortOnDrop` aborts the task.
     let mut pending_for: HashMap<(usize, String), AbortOnDrop> = HashMap::new();
     while let Some(ev) = recv(&mut rx).await {
+        if let (Some(w), Some(eid)) = (&wanted, ev.changed_entity_id()) {
+            if !w.contains(eid) {
+                continue;
+            }
+        }
         let Some(engine) = eng.upgrade() else { return };
-        for (idx, t, raw) in &triggers {
-            let tid = raw.get("id").cloned().unwrap_or_else(|| json!(idx.to_string()));
+        for (n, (idx, t, _)) in triggers.iter().enumerate() {
+            let (tid, idx_v) = &ids[n];
             let fire = |vars: Value, ctx: &Context| {
                 let mut v = vars;
                 v["id"] = tid.clone();
-                v["idx"] = json!(idx.to_string());
+                v["idx"] = idx_v.clone();
                 match &ev.actor {
                     // An event fired by a caller's action (a phone's notification answer):
                     // the run acts as them, step-up from away checked up front (#44).
@@ -1546,9 +1610,8 @@ async fn bus_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, triggers: Ve
                     }
                 }
                 Trigger::Template { value_template, r#for } if ev.event_type == EVENT_STATE_CHANGED => {
-                    let refs = template::referenced_entities(value_template);
-                    let changed = ev.data.get("entity_id").and_then(Value::as_str).unwrap_or("");
-                    if !refs.is_empty() && !refs.iter().any(|r| r == changed) {
+                    let changed = ev.changed_entity_id().unwrap_or("");
+                    if tmpl_refs[n].as_ref().is_some_and(|r| !r.contains(changed)) {
                         continue;
                     }
                     let now = template::render_bool(&hub, value_template, &tvars).unwrap_or(false);
@@ -1606,10 +1669,38 @@ async fn sleep_until(at: DateTime<Utc>) {
     tokio::time::sleep(d).await;
 }
 
+/// `local` in `tz` as an instant: the earlier one when the clock goes back, and
+/// the first valid instant after the gap when `local` is skipped (spring forward:
+/// 02:30 on a 02:00 → 03:00 night is 03:00).
+fn local_instant(tz: chrono_tz::Tz, local: chrono::NaiveDateTime) -> Option<DateTime<Utc>> {
+    if let Some(t) = tz.from_local_datetime(&local).earliest() {
+        return Some(t.with_timezone(&Utc));
+    }
+    // In a gap: gaps start and end on whole minutes; step to the first valid one.
+    let mut m = local.with_second(0)?.with_nanosecond(0)?;
+    for _ in 0..(26 * 60) {
+        m += chrono::Duration::minutes(1);
+        if let Some(t) = tz.from_local_datetime(&m).earliest() {
+            return Some(t.with_timezone(&Utc));
+        }
+    }
+    None
+}
+
+/// Next instant strictly after `after` (and after `fired`, the last one fired) at
+/// local time `t` in `tz`: today's or tomorrow's.
+fn next_time_at(t: chrono::NaiveTime, tz: chrono_tz::Tz, after: DateTime<Utc>, fired: Option<DateTime<Utc>>) -> Option<DateTime<Utc>> {
+    let after = fired.map_or(after, |f| f.max(after));
+    let today = after.with_timezone(&tz).date_naive();
+    (0..3).find_map(|day| local_instant(tz, (today + chrono::Duration::days(day)).and_time(t)).filter(|c| *c > after))
+}
+
 async fn time_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, at: Vec<TimeAt>, tid: Value) {
+    // Last instant fired: never fired again (no double fire when the wall
+    // clock and the timer disagree by a few ms, or the clock steps back).
+    let mut fired: Option<DateTime<Utc>> = None;
     loop {
         let tz = hub.core_config().tz();
-        let now_local = Utc::now().with_timezone(&tz);
         // Next occurrence among all `at` values.
         let mut next: Option<(DateTime<Utc>, String)> = None;
         for a in &at {
@@ -1620,15 +1711,9 @@ async fn time_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, at: Vec<Tim
                 }),
             };
             let Some(t) = t else { continue };
-            for day in 0..2 {
-                let date = now_local.date_naive() + chrono::Duration::days(day);
-                let Some(cand) = tz.from_local_datetime(&date.and_time(t)).earliest() else { continue };
-                let cand = cand.with_timezone(&Utc);
-                if cand > Utc::now() {
-                    if next.as_ref().is_none_or(|(n, _)| cand < *n) {
-                        next = Some((cand, t.format("%H:%M:%S").to_string()));
-                    }
-                    break;
+            if let Some(cand) = next_time_at(t, tz, Utc::now(), fired) {
+                if next.as_ref().is_none_or(|(n, _)| cand < *n) {
+                    next = Some((cand, t.format("%H:%M:%S").to_string()));
                 }
             }
         }
@@ -1643,9 +1728,13 @@ async fn time_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, at: Vec<Tim
             continue;
         }
         sleep_until(when).await;
+        // Clock stepped back while sleeping: not due yet.
+        if Utc::now() + chrono::Duration::seconds(1) < when {
+            continue;
+        }
         let Some(e) = eng.upgrade() else { return };
+        fired = Some(when);
         e.trigger(&id, json!({ "platform": "time", "now": Utc::now(), "at": label, "id": tid, "description": format!("time {label}") }), Context::new(), false);
-        tokio::time::sleep(Duration::from_millis(1100)).await;
     }
 }
 
@@ -1701,12 +1790,17 @@ async fn pattern_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, (h, m, s
 }
 
 async fn sun_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, event: String, offset: chrono::Duration, tid: Value) {
+    // Last instant fired. Recomputing right after firing can yield the same
+    // event again (a few ms later), so search past it: sunrises / sunsets are
+    // ~24 h apart, an hour after the last one is well clear of it.
+    let mut fired: Option<DateTime<Utc>> = None;
     loop {
         let cfg = hub.core_config();
         let ev = if event == "sunrise" { crate::integrations::sun::SunEvent::Sunrise } else { crate::integrations::sun::SunEvent::Sunset };
+        let from = fired.map_or(Utc::now(), |f| (f + chrono::Duration::hours(1)).max(Utc::now()));
         // Search from (now - offset) so negative offsets still find today's event.
         // Offsets are bounded at parse time; checked anyway (a panic kills the hub).
-        let at = Utc::now().checked_sub_signed(offset).and_then(|base| crate::integrations::sun::next_sun_event(cfg.latitude, cfg.longitude, ev, base)).and_then(|n| n.checked_add_signed(offset));
+        let at = from.checked_sub_signed(offset).and_then(|base| crate::integrations::sun::next_sun_event(cfg.latitude, cfg.longitude, ev, base)).and_then(|n| n.checked_add_signed(offset));
         let Some(at) = at else {
             tokio::time::sleep(Duration::from_secs(3600)).await;
             continue;
@@ -1717,9 +1811,12 @@ async fn sun_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, event: Strin
             continue;
         }
         sleep_until(at).await;
+        if Utc::now() + chrono::Duration::seconds(1) < at {
+            continue;
+        }
         let Some(e) = eng.upgrade() else { return };
+        fired = Some(at);
         e.trigger(&id, json!({ "platform": "sun", "event": event, "offset": offset.num_seconds(), "id": tid, "description": event }), Context::new(), false);
-        tokio::time::sleep(Duration::from_secs(61)).await;
     }
 }
 
@@ -1741,7 +1838,9 @@ fn event_time(v: &Value, tz: chrono_tz::Tz) -> Option<DateTime<Utc>> {
 /// HA `calendar` trigger: fires at each event's start (or end) + offset. Events
 /// whose moment passed before the automation was loaded do not fire.
 async fn calendar_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, entity_id: String, event: String, offset: chrono::Duration, tid: Value) {
-    let mut fired: std::collections::HashSet<(String, String)> = Default::default();
+    // Instances fired, with their moment: one is due only while its moment is
+    // after `since - 1 s`, so older entries can never fire again and are dropped.
+    let mut fired: HashMap<(String, String), DateTime<Utc>> = HashMap::new();
     let mut since = Utc::now();
     loop {
         let now = Utc::now();
@@ -1757,14 +1856,14 @@ async fn calendar_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, entity_
         for ev in &events {
             let Some(t) = event_time(&ev[event.as_str()], tz).map(|t| t + offset) else { continue };
             let key = (ev["uid"].as_str().unwrap_or_default().to_owned(), ev["start"].to_string());
-            if t <= now && t > since - chrono::Duration::seconds(1) && !fired.contains(&key) {
-                due.push((key, ev.clone()));
+            if t <= now && t > since - chrono::Duration::seconds(1) && !fired.contains_key(&key) {
+                due.push((key, t, ev.clone()));
             } else if t > now && t < next {
                 next = t;
             }
         }
-        for (key, ev) in due {
-            fired.insert(key);
+        for (key, t, ev) in due {
+            fired.insert(key, t);
             let Some(e) = eng.upgrade() else { return };
             let all_day = ev["start"].as_str().is_some_and(|s| s.len() == 10);
             let mut cal = ev.clone();
@@ -1773,9 +1872,7 @@ async fn calendar_listener(eng: Weak<Engine>, hub: Arc<Hub>, id: String, entity_
             e.trigger(&id, trig, Context::new(), false);
         }
         since = now;
-        if fired.len() > 2000 {
-            fired.clear();
-        }
+        fired.retain(|_, t| *t > since - chrono::Duration::seconds(1));
         sleep_until(next).await;
     }
 }
@@ -2261,6 +2358,60 @@ mod tests {
         assert_eq!(next_pattern_match(p, tz, fired.max(now)), Some(at(12, 5, 0, 0)));
         // Nothing within 25 h.
         assert_eq!(next_pattern_match((&Pattern::Exact(30), &m, &s), tz, now), None);
+    }
+
+    #[test]
+    fn time_trigger_in_the_spring_forward_gap_fires_after_it() {
+        let tz: chrono_tz::Tz = "Europe/Berlin".parse().unwrap();
+        let t = |h: u32, m: u32| chrono::NaiveTime::from_hms_opt(h, m, 0).unwrap();
+        let utc = |s: &str| s.parse::<DateTime<Utc>>().unwrap();
+        // 2026-03-29: 02:00 → 03:00 local. 02:30 does not exist: fire at 03:00 (01:00 UTC).
+        let gap = chrono::NaiveDate::from_ymd_opt(2026, 3, 29).unwrap().and_time(t(2, 30));
+        assert_eq!(local_instant(tz, gap), Some(utc("2026-03-29T01:00:00Z")));
+        assert_eq!(next_time_at(t(2, 30), tz, utc("2026-03-28T12:00:00Z"), None), Some(utc("2026-03-29T01:00:00Z")), "the day is not skipped");
+        // …and the next day at 02:30 again.
+        assert_eq!(next_time_at(t(2, 30), tz, utc("2026-03-29T01:00:00Z"), Some(utc("2026-03-29T01:00:00Z"))), Some(utc("2026-03-30T00:30:00Z")));
+        // 2026-10-25: 03:00 → 02:00 local. 02:30 happens twice: the first one.
+        assert_eq!(next_time_at(t(2, 30), tz, utc("2026-10-24T12:00:00Z"), None), Some(utc("2026-10-25T00:30:00Z")));
+        // Woken a few ms early (wall clock behind the timer): the instant fired is not returned again.
+        let fired = utc("2026-12-09T07:00:00Z");
+        let early = fired - chrono::Duration::milliseconds(3);
+        assert_eq!(next_time_at(t(8, 0), tz, early, None), Some(fired), "naive search repeats");
+        assert_eq!(next_time_at(t(8, 0), tz, early, Some(fired)), Some(utc("2026-12-10T07:00:00Z")));
+    }
+
+    #[tokio::test]
+    async fn mqtt_trigger_topics_are_released_on_edit_disable_delete_and_abort() {
+        use crate::integrations::mqtt::trigger_topics;
+        let has = |t: &str| trigger_topics().iter().any(|x| x == t);
+        let (h, _d) = hub();
+        let eng = Engine::new(h.clone());
+        eng.start().await.unwrap();
+        let auto = |topic: &str, enabled: bool| -> Automation {
+            serde_json::from_value(json!({"id": "mq_topics", "alias": "MQ", "enabled": enabled, "triggers": [{"trigger": "mqtt", "topic": topic}], "actions": []})).unwrap()
+        };
+        eng.save(auto("test/release/a", true)).unwrap();
+        assert!(has("test/release/a"));
+        // Edit to another topic: the old one goes.
+        eng.save(auto("test/release/b", true)).unwrap();
+        assert!(!has("test/release/a") && has("test/release/b"));
+        // Saving the same one again keeps exactly one subscription (released on delete below).
+        eng.save(auto("test/release/b", true)).unwrap();
+        eng.set_enabled("mq_topics", false).unwrap();
+        assert!(!has("test/release/b"), "disabled");
+        eng.set_enabled("mq_topics", true).unwrap();
+        assert!(has("test/release/b"));
+        eng.delete("mq_topics").unwrap();
+        assert!(!has("test/release/b"), "deleted");
+
+        // A run aborted inside wait_for_trigger releases its topic too.
+        let a: Automation = serde_json::from_value(json!({"id": "mq_wait", "alias": "Wait", "triggers": [{"trigger": "event", "event_type": "go_wait"}],
+            "actions": [{"wait_for_trigger": [{"trigger": "mqtt", "topic": "test/release/wait"}]}]})).unwrap();
+        eng.save(a).unwrap();
+        eng.trigger("mq_wait", json!({}), Context::new(), false);
+        assert!(wait_for(|| has("test/release/wait")).await);
+        eng.delete("mq_wait").unwrap();
+        assert!(wait_for(|| !has("test/release/wait")).await, "aborted wait leaks its topic");
     }
 
     #[tokio::test]
