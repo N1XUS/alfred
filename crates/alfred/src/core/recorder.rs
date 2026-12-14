@@ -41,7 +41,7 @@ pub fn spawn(hub: Arc<Hub>, cfg: RecorderConfig) {
                     }
                 }
                 _ = flush.tick() => flush_now(&hub, &mut hist, &mut log).await,
-                _ = snapshot.tick() => hub.snapshot_states(),
+                _ = snapshot.tick() => hub.snapshot_states_if_changed().await,
                 _ = purge.tick() => {
                     let before = chrono::Utc::now() - chrono::Duration::days(cfg.keep_days as i64);
                     let s = hub.storage.clone();
@@ -193,5 +193,24 @@ fn describe_change(domain: &str, state: &str) -> String {
         (_, "on") => "turned on".into(),
         (_, "off") => "turned off".into(),
         (_, s) => format!("changed to {s}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn attribute_size_estimate_tracks_the_json_length() {
+        let small = [json!(1), json!(21.5), json!("on"), json!(null), json!([1, 2, 3]), json!({"x": 1, "y": [true, "z"]}), json!("x".repeat(400))];
+        for v in small {
+            assert!(json_len_below(&v, 512), "{v}");
+        }
+        let big = [json!("x".repeat(600)), json!(vec![12345; 200]), json!((0..100).map(|i| (format!("key{i}"), json!(i))).collect::<serde_json::Map<_, _>>()), json!([[["y".repeat(520)]]])];
+        for v in big {
+            assert!(v.to_string().len() >= 512);
+            assert!(!json_len_below(&v, 512), "{v}");
+        }
     }
 }

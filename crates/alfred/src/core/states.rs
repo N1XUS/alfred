@@ -59,6 +59,13 @@ impl StateMachine {
         v
     }
 
+    /// Every state, shared (no copies), sorted by entity id.
+    pub fn snapshot(&self) -> Vec<Arc<State>> {
+        let mut v: Vec<Arc<State>> = self.states.read().values().cloned().collect();
+        v.sort_by(|a, b| a.entity_id.cmp(&b.entity_id));
+        v
+    }
+
     pub fn domain(&self, domain: &str) -> Vec<State> {
         self.filter(|s| s.domain() == domain)
     }
@@ -66,6 +73,13 @@ impl StateMachine {
     /// Some entity of `domain` exists (no cloning).
     pub fn has_domain(&self, domain: &str) -> bool {
         self.states.read().keys().any(|k| k.split_once('.').is_some_and(|(d, _)| d == domain))
+    }
+
+    /// The distinct domains of the current entities, sorted.
+    pub fn domains(&self) -> Vec<String> {
+        let map = self.states.read();
+        let set: std::collections::BTreeSet<&str> = map.keys().map(|k| split_entity_id(k).map_or("", |(d, _)| d)).collect();
+        set.into_iter().map(str::to_owned).collect()
     }
 
     pub fn entity_ids(&self) -> Vec<String> {

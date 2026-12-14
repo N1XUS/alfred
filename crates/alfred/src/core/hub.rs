@@ -164,6 +164,8 @@ pub struct Hub {
     /// Last successful command per entity (not persisted): lets a late retry or
     /// catch-up see that someone else has acted on the entity since.
     commands: RwLock<std::collections::HashMap<String, Command>>,
+    /// [`StateMachine::change_count`] at the last state snapshot (`u64::MAX`: none yet).
+    snapshot_at: std::sync::atomic::AtomicU64,
 }
 
 /// A successful service call that targeted an entity.
@@ -202,6 +204,7 @@ impl Hub {
             shutdown_tx,
             overlays: RwLock::new(Default::default()),
             commands: RwLock::new(Default::default()),
+            snapshot_at: std::sync::atomic::AtomicU64::new(u64::MAX),
         });
         Ok(hub)
     }
@@ -348,14 +351,52 @@ impl Hub {
     /// Persist current states so they survive restarts (restored as-is on boot,
     /// integrations then overwrite them).
     pub fn snapshot_states(&self) {
-        if let Err(e) = self.storage.set(K_STATES, &self.states.all()) {
-            tracing::error!("saving state snapshot: {e:#}");
+        let n = self.states.change_count();
+        if self.write_snapshot(Some(&self.states.snapshot())) {
+            self.snapshot_at.store(n, std::sync::atomic::Ordering::Relaxed);
         }
+    }
+
+    /// [`Self::snapshot_states`] for the periodic tick: the states only when they
+    /// changed since the last snapshot (the heartbeat always), serialized and
+    /// written on a blocking thread.
+    pub async fn snapshot_states_if_changed(self: &Arc<Self>) {
+        let n = self.states.change_count();
+        let changed = self.snapshot_at.load(std::sync::atomic::Ordering::Relaxed) != n;
+        let states = changed.then(|| self.states.snapshot());
+        let hub = self.clone();
+        match tokio::task::spawn_blocking(move || hub.write_snapshot(states.as_deref())).await {
+            Ok(true) if changed => self.snapshot_at.store(n, std::sync::atomic::Ordering::Relaxed),
+            Ok(_) => {}
+            Err(e) => tracing::error!("state snapshot task failed: {e}"),
+        }
+    }
+
+    /// Write `states` (if given) and the heartbeat. Returns whether the states were saved.
+    fn write_snapshot(&self, states: Option<&[Arc<State>]>) -> bool {
+        /// Serializes like `Vec<State>`.
+        struct Seq<'a>(&'a [Arc<State>]);
+        impl serde::Serialize for Seq<'_> {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                s.collect_seq(self.0.iter().map(|st| &**st))
+            }
+        }
+        let saved = match states {
+            Some(st) => match self.storage.set(K_STATES, &Seq(st)) {
+                Ok(()) => true,
+                Err(e) => {
+                    tracing::error!("saving state snapshot: {e:#}");
+                    false
+                }
+            },
+            None => false,
+        };
         // Never move the heartbeat backwards (clock not synced yet after a power cut).
         let now = Utc::now();
         if self.previous_alive.is_none_or(|p| now >= p) {
             let _ = self.storage.set(K_ALIVE, &now);
         }
+        saved
     }
 
     pub fn restore_states(&self) {
@@ -415,10 +456,7 @@ impl Hub {
     }
 
     pub fn describe_services(&self) -> Vec<ServiceDesc> {
-        let mut domains: Vec<String> = self.states.all().iter().map(|s| s.domain().to_owned()).collect();
-        domains.sort();
-        domains.dedup();
-        self.services.describe(&domains)
+        self.services.describe(&self.states.domains())
     }
 
     /// Resolve a target into concrete entity ids.
@@ -653,5 +691,33 @@ pub fn take_target(target: &mut Target, data: &mut Map<String, Value>) {
         if let Some(v) = data.remove(key) {
             list.extend(value_to_list(&v));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn periodic_snapshot_skips_unchanged_states() {
+        let (h, _d) = crate::testkit::hub();
+        h.set_state("light.a", "on", Default::default(), Context::new());
+        h.snapshot_states_if_changed().await;
+        let saved = h.storage.get::<Vec<State>>(K_STATES).unwrap().unwrap();
+        assert_eq!(saved, h.states.all(), "same form as Vec<State>");
+        // Nothing changed: the states are not written again (the heartbeat is).
+        h.storage.delete(K_STATES).unwrap();
+        h.storage.delete(K_ALIVE).unwrap();
+        h.snapshot_states_if_changed().await;
+        assert!(h.storage.get::<Vec<State>>(K_STATES).unwrap().is_none());
+        assert!(h.storage.get::<DateTime<Utc>>(K_ALIVE).unwrap().is_some());
+        h.set_state("light.b", "off", Default::default(), Context::new());
+        h.snapshot_states_if_changed().await;
+        assert_eq!(h.storage.get::<Vec<State>>(K_STATES).unwrap().unwrap().len(), 2);
+        // The explicit snapshot (shutdown, backups) always writes.
+        h.storage.delete(K_STATES).unwrap();
+        h.snapshot_states();
+        assert!(h.storage.get::<Vec<State>>(K_STATES).unwrap().is_some());
+        assert_eq!(h.states.domains(), vec!["light"]);
     }
 }
