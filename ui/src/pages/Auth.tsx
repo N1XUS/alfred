@@ -237,6 +237,11 @@ export function Onboarding() {
               <TextField isReadOnly={busy()} variant={FIELD} label={t("auth.onboarding.longitude")} value={lon} inputMode="decimal" />
             </div>
             <LocateButton lat={lat} lon={lon} size="sm" variant="tertiary" isDisabled={busy()} />
+            {(!lat().trim() || !lon().trim()) && (
+              <p class="-mt-2 text-xs text-muted" role="status">
+                {t("auth.onboarding.location_unset")}
+              </p>
+            )}
             <TimeZonePicker value={tz} isReadOnly={busy()} />
           </div>
         </div>

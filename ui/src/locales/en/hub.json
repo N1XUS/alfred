@@ -1071,5 +1071,12 @@
   "template.limit.timeout": "Rendering the template took too long.",
   "template.limit.nesting": "A value in the template is nested too deeply (more than {n} levels).",
   "remote.cloudflare.error.binary_path_owner": "Only the owner can change the cloudflared program path.",
-  "voice.sensitive_use_app": "That's a sensitive action I can't do by voice or chat. Please do that in the app."
+  "voice.sensitive_use_app": "That's a sensitive action I can't do by voice or chat. Please do that in the app.",
+  "config.error.time_zone": "Unknown time zone “{tz}”. Pick one from the list (for example Europe/Amsterdam).",
+  "config.error.coordinates": "Latitude must be between -90 and 90 and longitude between -180 and 180.",
+  "repairs.location.title": "Home location not set",
+  "repairs.location.description": "Alfred is using a placeholder location (Amsterdam), so sunrise and sunset, weather and the home zone are wrong. Set where your home is.",
+  "repairs.fix.set_location": "Set location",
+  "repairs.mdns.title": "Device discovery (mDNS) is not working",
+  "repairs.mdns.description": "Alfred couldn't open the mDNS network port (UDP 5353), so devices that announce themselves (ESPHome, Shelly, HomeKit, Chromecast…) aren't found automatically. Usually another mDNS service on the hub (avahi-daemon) holds the port, or the hub is on a different network or VLAN than your devices. Adding devices by IP address still works. Error: {error}"
 }

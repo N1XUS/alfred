@@ -1,6 +1,6 @@
 //! REST endpoints.
 
-use super::{not_found, Admin, ApiError, ApiResult, AppState, ClientIp, CurrentUser, Owner, ReqCtx};
+use super::{not_found, Admin, ApiError, ApiResult, AppState, ClientIp, CurrentUser, MsgApiError, Owner, ReqCtx};
 use crate::ai::{AiConfig, AiEvent, Caller};
 use crate::auth::audit::{kind, Outcome};
 use crate::auth::perm::Cap;
@@ -140,10 +140,24 @@ async fn health(State(s): State<AppState>, Query(q): Query<HashMap<String, Strin
     Json(v)
 }
 
+/// Onboarding from this machine needs no setup code. A tunnel (relay, cloudflared) or a
+/// reverse proxy on this machine connects from loopback too: any forwarding header makes
+/// the request remote, even when the proxy is not in `trusted_proxies`.
+fn onboarding_local(ip: &ClientIp, headers: &axum::http::HeaderMap) -> bool {
+    ip.is_loopback() && !super::via_relay(headers) && !["x-forwarded-for", "forwarded", "x-real-ip"].iter().any(|h| headers.contains_key(*h))
+}
+
+/// A time zone the hub knows (IANA name), else 400 with a hub message.
+fn check_time_zone(tz: &str) -> Result<(), MsgApiError> {
+    if tz.parse::<chrono_tz::Tz>().is_err() {
+        return Err(MsgApiError::msg(StatusCode::BAD_REQUEST, crate::i18n::Msg::new("config.error.time_zone").p("tz", tz.to_owned())));
+    }
+    Ok(())
+}
+
 async fn onboarding_status(State(s): State<AppState>, ip: ClientIp, headers: axum::http::HeaderMap) -> Json<Value> {
     let needs = s.auth.needs_onboarding();
-    // A tunnel on this machine (relay, cloudflared) connects from loopback too: not local.
-    let local = ip.is_loopback() && !super::via_relay(&headers);
+    let local = onboarding_local(&ip, &headers);
     Json(json!({ "needs_onboarding": needs, "setup_code_required": needs && !local }))
 }
 
@@ -162,12 +176,19 @@ struct OnboardReq {
     unit_system: Option<String>,
 }
 
-async fn onboard(State(s): State<AppState>, ip: ClientIp, headers: axum::http::HeaderMap, Json(r): Json<OnboardReq>) -> ApiResult<Json<Value>> {
+async fn onboard(State(s): State<AppState>, ip: ClientIp, headers: axum::http::HeaderMap, Json(r): Json<OnboardReq>) -> Result<Json<Value>, MsgApiError> {
     if !s.auth.needs_onboarding() {
-        return Err(ApiError(StatusCode::FORBIDDEN, "already onboarded".into()));
+        return Err(ApiError(StatusCode::FORBIDDEN, "already onboarded".into()).into());
+    }
+    // Checked before the account exists: a bad request must not use up onboarding.
+    if let Some(tz) = r.time_zone.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        check_time_zone(tz)?;
+    }
+    if r.latitude.is_some_and(|v| !(-90.0..=90.0).contains(&v)) || r.longitude.is_some_and(|v| !(-180.0..=180.0).contains(&v)) {
+        return Err(MsgApiError::msg(StatusCode::BAD_REQUEST, crate::i18n::Msg::new("config.error.coordinates")));
     }
     let auth = s.auth.clone();
-    let local = ip.is_loopback() && !super::via_relay(&headers);
+    let local = onboarding_local(&ip, &headers);
     let (username, password, name, code) = (r.username.clone(), r.password.clone(), r.name.clone(), r.setup_code.clone());
     let u = tokio::task::spawn_blocking(move || auth.onboard(&username, &password, &name, code.as_deref(), local))
         .await
@@ -180,13 +201,10 @@ async fn onboard(State(s): State<AppState>, ip: ClientIp, headers: axum::http::H
     if let Some(v) = r.location_name {
         c.location_name = v;
     }
-    if let Some(v) = r.latitude {
-        c.latitude = v;
+    if let (Some(lat), Some(lon)) = (r.latitude, r.longitude) {
+        (c.latitude, c.longitude, c.location_confirmed) = (lat, lon, true);
     }
-    if let Some(v) = r.longitude {
-        c.longitude = v;
-    }
-    if let Some(v) = r.time_zone.filter(|t| t.parse::<chrono_tz::Tz>().is_ok()) {
+    if let Some(v) = r.time_zone.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()) {
         c.time_zone = v;
     }
     if let Some(v) = r.unit_system {
@@ -649,21 +667,24 @@ async fn get_config(State(s): State<AppState>, _u: CurrentUser) -> Json<Value> {
     Json(v)
 }
 
-async fn patch_config(State(s): State<AppState>, _a: Admin, Json(patch): Json<Map<String, Value>>) -> ApiResult<Json<Value>> {
-    let mut cur = serde_json::to_value(s.hub.core_config())?;
+async fn patch_config(State(s): State<AppState>, _a: Admin, Json(patch): Json<Map<String, Value>>) -> Result<Json<Value>, MsgApiError> {
+    let old = s.hub.core_config();
+    let mut cur = serde_json::to_value(&old).map_err(ApiError::from)?;
     for (k, v) in patch {
         if cur.get(&k).is_some() {
             cur[k] = v;
         }
     }
-    let mut cfg: crate::core::CoreConfig = serde_json::from_value(cur)?;
+    let mut cfg: crate::core::CoreConfig = serde_json::from_value(cur).map_err(ApiError::from)?;
     cfg.language = crate::i18n::normalize_opt(cfg.language.as_deref()).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e.to_string()))?;
     cfg.languages = crate::i18n::normalize_list(&cfg.languages).map_err(|e| ApiError(StatusCode::BAD_REQUEST, e.to_string()))?;
-    if cfg.time_zone.parse::<chrono_tz::Tz>().is_err() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, format!("unknown time zone {}", cfg.time_zone)));
-    }
+    check_time_zone(&cfg.time_zone)?;
     if !(crate::integrations::zone::MIN_RADIUS..=crate::integrations::zone::MAX_RADIUS).contains(&cfg.home_radius) {
-        return Err(ApiError(StatusCode::BAD_REQUEST, "home_radius out of range".into()));
+        return Err(ApiError(StatusCode::BAD_REQUEST, "home_radius out of range".into()).into());
+    }
+    // Moving the home (or confirming it explicitly) clears the "location not set" repair.
+    if cfg.latitude != old.latitude || cfg.longitude != old.longitude {
+        cfg.location_confirmed = true;
     }
     cfg.map_tiles.url = cfg.map_tiles.url.trim().to_owned();
     cfg.map_tiles.validate().map_err(|e| ApiError(StatusCode::BAD_REQUEST, e))?;

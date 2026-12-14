@@ -1071,5 +1071,12 @@
   "template.limit.timeout": "テンプレートの処理に時間がかかりすぎました。",
   "template.limit.nesting": "テンプレート内の値の入れ子が深すぎます（{n} 段階超）。",
   "remote.cloudflare.error.binary_path_owner": "cloudflared プログラムのパスを変更できるのはオーナーだけです。",
-  "voice.sensitive_use_app": "これは重要な操作のため、音声やチャットでは実行できません。アプリで操作してください。"
+  "voice.sensitive_use_app": "これは重要な操作のため、音声やチャットでは実行できません。アプリで操作してください。",
+  "config.error.time_zone": "不明なタイムゾーン「{tz}」です。リストから選んでください（例: Asia/Tokyo）。",
+  "config.error.coordinates": "緯度は -90〜90、経度は -180〜180 の範囲で指定してください。",
+  "repairs.location.title": "自宅の位置が設定されていません",
+  "repairs.location.description": "Alfred は仮の位置（アムステルダム）を使っているため、日の出・日の入り、天気、自宅ゾーンが正しくありません。自宅の位置を設定してください。",
+  "repairs.fix.set_location": "位置を設定",
+  "repairs.mdns.title": "デバイス検出（mDNS）が動作していません",
+  "repairs.mdns.description": "Alfred は mDNS のネットワークポート（UDP 5353）を開けなかったため、自分自身を告知するデバイス（ESPHome、Shelly、HomeKit、Chromecast…）を自動で見つけられません。多くの場合、ハブ上の別の mDNS サービス（avahi-daemon）がポートを使用しているか、ハブがデバイスと異なるネットワークまたは VLAN にあります。IP アドレスでのデバイス追加は引き続き使えます。エラー: {error}"
 }

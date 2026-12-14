@@ -10,7 +10,7 @@
 
 pub mod matchers;
 mod bluetooth;
-mod mdns;
+pub mod mdns;
 mod mqtt;
 mod ssdp;
 mod tuya;

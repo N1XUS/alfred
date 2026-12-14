@@ -248,6 +248,12 @@ fn system_issues(hub: &Hub, now: DateTime<Utc>, out: &mut Vec<Issue>) {
             ));
         }
     }
+    if hub.core_config().location_unset() {
+        out.push(Issue::msg("system:location", Severity::Warning, Msg::new("repairs.location.title"), Msg::new("repairs.location.description")).fix(link("#/settings/general", "repairs.fix.set_location")));
+    }
+    if let Some(error) = crate::discovery::mdns::unavailable() {
+        out.push(Issue::msg("discovery:mdns", Severity::Warning, Msg::new("repairs.mdns.title"), Msg::new("repairs.mdns.description").p("error", error)));
+    }
     if now.year() < 2025 {
         out.push(Issue::msg("system:clock", Severity::Error, Msg::new("repairs.clock.title"), Msg::new("repairs.clock.description").p("now", now.format("%Y-%m-%d %H:%M").to_string())));
     }
