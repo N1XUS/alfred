@@ -14,7 +14,7 @@ import { TextField } from "@rivetjs/ui/textfield";
 import { ToggleButton } from "@rivetjs/ui/toggle-button";
 import { Clock, Eye, EyeOff, Plus, RefreshCw } from "lucide";
 import { api, errorMessage } from "../../api/client.ts";
-import { areas, attempt, entityAreaId, entityName, ROLE_LABEL } from "../../api/store.ts";
+import { areas, attempt, entityAreaId, entityName, ROLE_LABEL, roleOf } from "../../api/store.ts";
 import type { Role, Scope, TempGrant, TempKind, User, ViewAs } from "../../api/types.ts";
 import { entity, entityIds } from "../../api/ws.ts";
 import { EntityField } from "../../components/EntityField.tsx";
@@ -24,8 +24,6 @@ import { activeGrants, grantText, presetsFor, remainingText } from "../../lib/ac
 import { dateTime, now } from "../../lib/format.ts";
 import { t } from "../../lib/i18n.ts";
 import { domainPatterns, isAdminRole, isScopedRole, normalizeScope, SENSITIVE_GRANTS, summarizeScope, summaryText, type ScopeEntity } from "../../lib/scope.ts";
-
-const roleOf = (u: User): Role => u.role ?? (u.is_admin ? "admin" : "member");
 
 /** Every entity the hub knows, with its effective area and cover class (for the live summary). */
 export function homeEntities(): ScopeEntity[] {

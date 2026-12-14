@@ -7,6 +7,9 @@ import type { Area, Config, Device, Dict, EntityEntry, I18nInfo, Role, State, Us
 import { setTimeZoneSource } from "../lib/format.ts";
 import { locale, t } from "../lib/i18n.ts";
 import { applyLocale, initialLocale } from "../lib/i18nLoad.ts";
+import { roleOf } from "../lib/roles.ts";
+
+export { roleOf };
 
 type BootStatus = "loading" | "onboarding" | "login" | "guest" | "ready" | "offline";
 
@@ -46,10 +49,7 @@ const deviceById = computed(() => {
 });
 
 /** The signed-in user's role (hubs before roles: from `is_admin`). */
-export const role = computed<Role>(() => {
-  const u = user();
-  return u?.role ?? (u?.is_admin ? "admin" : "member");
-});
+export const role = computed<Role>(() => roleOf(user()));
 /** Owner or admin: may change settings, integrations, users. */
 export const isAdmin = computed(() => isAdminRole(role()));
 export const isOwner = computed(() => role() === "owner");
