@@ -1,6 +1,8 @@
 //! Automations, scripts and scenes.
 
 pub mod actions;
+#[cfg(test)]
+mod bench;
 pub mod blueprint;
 pub mod check;
 pub mod conditions;
