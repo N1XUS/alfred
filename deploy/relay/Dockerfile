@@ -2,7 +2,8 @@
 #   docker build -f deploy/relay/Dockerfile -t alfred-relay .
 #   docker run -d -p 8443:8443 -v alfred-relay:/data \
 #     -e ALFRED_RELAY_PUBLIC_URL=https://relay.example.com alfred-relay
-FROM rust:1-slim-bookworm AS build
+# Same compiler as rust-toolchain.toml (bump both together).
+FROM rust:1.97-slim-bookworm AS build
 WORKDIR /src
 COPY . .
 RUN cargo build --release -p alfred-relay --features tls \

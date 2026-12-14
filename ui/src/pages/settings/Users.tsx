@@ -12,7 +12,7 @@ import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
 import { Crown, KeyRound, Pencil, Plus, ShieldCheck, ShieldOff, Trash2 } from "lucide";
 import { api } from "../../api/client.ts";
-import { attempt, isAdmin, isAdminRole, isOwner, ROLE_LABEL, user } from "../../api/store.ts";
+import { attempt, isAdmin, isAdminRole, isOwner, ROLE_LABEL, roleOf, user } from "../../api/store.ts";
 import type { Role, User } from "../../api/types.ts";
 import { Pick } from "../../components/Pick.tsx";
 import { FIELD, Loaded, useLoad, FormDialog } from "../../components/common.tsx";
@@ -29,8 +29,6 @@ const roleHint = (r: Role): string => t(`admin.users.role_hint.${r}`);
 
 const expiryOptions = () => EXPIRY_PRESETS.map((p) => ({ value: p.value, label: p.label }));
 const hoursOf = (v: string): number => EXPIRY_PRESETS.find((p) => p.value === v)?.hours ?? 168;
-
-const roleOf = (u: User): Role => u.role ?? (u.is_admin ? "admin" : "member");
 
 /** Roles the signed-in user may hand out. */
 function assignable(): { value: string; label: string }[] {

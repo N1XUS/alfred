@@ -312,5 +312,7 @@
   "interview.first_soon": "Prima automatizare pornește în mai puțin de un minut.",
   "interview.first_after": "Prima automatizare pornește după {n} min.",
   "interview.sizes_note": "Dimensiunile camerelor sunt o primă estimare: trageți dispozitivele pe casă sau spuneți-i lui Alfred „bucătăria are 4 pe 5 metri”.",
-  "interview.start": "Începeți să folosiți Alfred"
+  "interview.start": "Începeți să folosiți Alfred",
+  "house.not_set_up": "Casa nu este încă configurată",
+  "house.not_set_up_hint": "Administratorul nu a configurat încă casa. După ce adaugă planul, acesta apare aici."
 }

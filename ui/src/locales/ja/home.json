@@ -312,5 +312,7 @@
   "interview.first_soon": "最初のオートメーションは1分以内に稼働します。",
   "interview.first_after": "最初のオートメーションは{n}分後に稼働します。",
   "interview.sizes_note": "部屋のサイズは仮の推定です。デバイスを家にドラッグするか、Alfredに「キッチンは4×5メートル」のように伝えてください。",
-  "interview.start": "Alfredを使い始める"
+  "interview.start": "Alfredを使い始める",
+  "house.not_set_up": "家はまだ設定されていません",
+  "house.not_set_up_hint": "管理者がまだ家を設定していません。間取りが追加されるとここに表示されます。"
 }

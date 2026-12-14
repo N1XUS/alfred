@@ -16,7 +16,7 @@ import { api, errorMessage } from "../../api/client.ts";
 import { attempt, config } from "../../api/store.ts";
 import type { Geocoding, MapTiles, ZoneCfg } from "../../api/types.ts";
 import { allStates } from "../../api/ws.ts";
-import { FIELD, FormDialog } from "../../components/common.tsx";
+import { FIELD, FormDialog, Loaded, useLoad } from "../../components/common.tsx";
 import { confirm } from "../../components/confirm.tsx";
 import { PlaceFinder, type FoundPlace } from "../../components/map/PlaceFinder.tsx";
 import { distanceLabel, MapView, type CircleChange, type MapCircle, type MapMarker } from "../../components/map/MapView.tsx";
@@ -69,16 +69,9 @@ export function ZonesSection() {
   const geoLocal = signal(false);
   const savingGeo = signal(false);
 
-  const load = async () => {
-    try {
-      zones.set(await api.zones());
-    } catch (e) {
-      toast.danger(t("map.zones.load_failed", { error: errorMessage(e) }));
-    }
-  };
-  clientEffect(() => {
-    void load();
-  });
+  // Loading and load errors show in place of the map (not an empty zone list).
+  const loader = useLoad(() => api.zones(), { onLoad: (v) => zones.set(v) });
+  const load = () => loader.reload();
   clientEffect(() => {
     const c = config();
     if (!c) return;
@@ -257,88 +250,92 @@ export function ZonesSection() {
 
   return (
     <div class="flex flex-col gap-6">
-      <section class="flex flex-col gap-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <p class="text-sm text-muted">{t("map.zones.intro")}</p>
-          <Button variant={placing() ? "secondary" : "primary"} size="sm" onPress={() => placing.set(!untrack(placing))}>
-            <Icon icon={placing() ? X : Plus} size={14} />
-            {placing() ? t("map.zones.cancel_place") : t("map.zones.add")}
-          </Button>
-        </div>
-        {placing() && (
-          <p class="flex items-center gap-1.5 rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent-soft-foreground" role="status">
-            <Icon icon={MousePointerClick} size={15} />
-            <span class="flex-1">{t("map.zones.place_hint")}</span>
-            <Button size="sm" variant="ghost" onPress={() => place(untrack(origin))}>
-              <Icon icon={Search} size={14} />
-              {t("map.find.instead")}
-            </Button>
-          </p>
-        )}
-        <MapView
-          origin={origin()}
-          circles={circles()}
-          markers={markers()}
-          tiles={config()?.map_tiles}
-          imperial={config()?.unit_system === "imperial"}
-          label={t("map.zones.map_aria")}
-          class="h-[420px]"
-          edit
-          placing={placing()}
-          selected={selected()}
-          focus={focus()}
-          onPlace={place}
-          onChangeCircle={(id, next) => void change(id, next)}
-          onSelectCircle={edit}
-        />
-        <p class="text-xs text-muted">{t("map.zones.drag_hint")}</p>
-        <ul class="grid gap-2 xl:grid-cols-2">
-          <li class="flex items-center gap-3 rounded-2xl border border-separator bg-surface p-3 shadow-xs">
-            <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent">
-              <Icon icon={House} size={18} />
-            </span>
-            <span class="min-w-0 flex-1">
-              <span class="block truncate font-medium">{config()?.location_name || t("map.home")}</span>
-              <span class="block truncate text-xs text-muted">{t("map.zones.radius_is", { radius: distanceLabel(homeRadius(), "m") })}</span>
-            </span>
-            <Tip label={t("map.zones.edit")}>
-              <Button isIconOnly size="sm" variant="ghost" aria-label={t("map.zones.edit_named", { name: config()?.location_name || t("map.home") })} onPress={() => edit(HOME)}>
-                <Icon icon={Pencil} size={14} />
+      <Loaded of={loader} keepData>
+        {() => (
+          <section class="flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p class="text-sm text-muted">{t("map.zones.intro")}</p>
+              <Button variant={placing() ? "secondary" : "primary"} size="sm" onPress={() => placing.set(!untrack(placing))}>
+                <Icon icon={placing() ? X : Plus} size={14} />
+                {placing() ? t("map.zones.cancel_place") : t("map.zones.add")}
               </Button>
-            </Tip>
-          </li>
-          <For each={zones()} by={(z) => z.id}>
-            {(z) => (
-              <li class={["flex items-center gap-3 rounded-2xl border bg-surface p-3 shadow-xs", selected() === z().id ? "border-focus" : "border-separator"]}>
-                <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-warning/15 text-warning">
-                  <Icon icon={MapPin} size={18} />
+            </div>
+            {placing() && (
+              <p class="flex items-center gap-1.5 rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent-soft-foreground" role="status">
+                <Icon icon={MousePointerClick} size={15} />
+                <span class="flex-1">{t("map.zones.place_hint")}</span>
+                <Button size="sm" variant="ghost" onPress={() => place(untrack(origin))}>
+                  <Icon icon={Search} size={14} />
+                  {t("map.find.instead")}
+                </Button>
+              </p>
+            )}
+            <MapView
+              origin={origin()}
+              circles={circles()}
+              markers={markers()}
+              tiles={config()?.map_tiles}
+              imperial={config()?.unit_system === "imperial"}
+              label={t("map.zones.map_aria")}
+              class="h-[420px]"
+              edit
+              placing={placing()}
+              selected={selected()}
+              focus={focus()}
+              onPlace={place}
+              onChangeCircle={(id, next) => void change(id, next)}
+              onSelectCircle={edit}
+            />
+            <p class="text-xs text-muted">{t("map.zones.drag_hint")}</p>
+            <ul class="grid gap-2 xl:grid-cols-2">
+              <li class="flex items-center gap-3 rounded-2xl border border-separator bg-surface p-3 shadow-xs">
+                <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent">
+                  <Icon icon={House} size={18} />
                 </span>
                 <span class="min-w-0 flex-1">
-                  <span class="flex min-w-0 items-center gap-2">
-                    <span class="min-w-0 truncate font-medium">{z().name}</span>
-                    {z().passive && (
-                      <Chip size="sm" variant="soft" class="shrink-0">
-                        {t("map.zones.passive")}
-                      </Chip>
-                    )}
-                  </span>
-                  <span class="block truncate text-xs text-muted">{t("map.zones.radius_is", { radius: distanceLabel(z().radius, "m") })}</span>
+                  <span class="block truncate font-medium">{config()?.location_name || t("map.home")}</span>
+                  <span class="block truncate text-xs text-muted">{t("map.zones.radius_is", { radius: distanceLabel(homeRadius(), "m") })}</span>
                 </span>
                 <Tip label={t("map.zones.edit")}>
-                  <Button isIconOnly size="sm" variant="ghost" aria-label={t("map.zones.edit_named", { name: z().name })} onPress={() => edit(z().id)}>
+                  <Button isIconOnly size="sm" variant="ghost" aria-label={t("map.zones.edit_named", { name: config()?.location_name || t("map.home") })} onPress={() => edit(HOME)}>
                     <Icon icon={Pencil} size={14} />
                   </Button>
                 </Tip>
-                <Tip label={t("map.zones.delete")}>
-                  <Button isIconOnly size="sm" variant="ghost" aria-label={t("map.zones.delete_named", { name: z().name })} onPress={() => void remove(z())}>
-                    <Icon icon={Trash2} size={14} />
-                  </Button>
-                </Tip>
               </li>
-            )}
-          </For>
-        </ul>
-      </section>
+              <For each={zones()} by={(z) => z.id}>
+                {(z) => (
+                  <li class={["flex items-center gap-3 rounded-2xl border bg-surface p-3 shadow-xs", selected() === z().id ? "border-focus" : "border-separator"]}>
+                    <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-warning/15 text-warning">
+                      <Icon icon={MapPin} size={18} />
+                    </span>
+                    <span class="min-w-0 flex-1">
+                      <span class="flex min-w-0 items-center gap-2">
+                        <span class="min-w-0 truncate font-medium">{z().name}</span>
+                        {z().passive && (
+                          <Chip size="sm" variant="soft" class="shrink-0">
+                            {t("map.zones.passive")}
+                          </Chip>
+                        )}
+                      </span>
+                      <span class="block truncate text-xs text-muted">{t("map.zones.radius_is", { radius: distanceLabel(z().radius, "m") })}</span>
+                    </span>
+                    <Tip label={t("map.zones.edit")}>
+                      <Button isIconOnly size="sm" variant="ghost" aria-label={t("map.zones.edit_named", { name: z().name })} onPress={() => edit(z().id)}>
+                        <Icon icon={Pencil} size={14} />
+                      </Button>
+                    </Tip>
+                    <Tip label={t("map.zones.delete")}>
+                      <Button isIconOnly size="sm" variant="ghost" aria-label={t("map.zones.delete_named", { name: z().name })} onPress={() => void remove(z())}>
+                        <Icon icon={Trash2} size={14} />
+                      </Button>
+                    </Tip>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </section>
+        )}
+      </Loaded>
 
       <section id="settings-street-map" class="flex flex-col gap-3 rounded-2xl border border-separator bg-surface p-4 shadow-xs">
         <h3 class="font-semibold">{t("map.tiles.title")}</h3>

@@ -1,5 +1,5 @@
 // i18n: strict
-// Settings › General: home name, location, time zone, units, appearance and your account.
+// Settings › General: home name, location, time zone, units, hub languages and themes, and your account.
 import { Icon } from "@rivetjs/kit/icon";
 import { signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect } from "@rivetjs/runtime/dom";
@@ -14,7 +14,7 @@ import { Panel, FIELD, SETTINGS_GRID } from "../../components/common.tsx";
 import { Pick } from "../../components/Pick.tsx";
 import { LocateButton } from "../../components/LocateButton.tsx";
 import { TimeZonePicker } from "../../components/TimeZonePicker.tsx";
-import { HubThemes, MyAppearance } from "../../components/AppearanceSettings.tsx";
+import { HubThemes } from "../../components/AppearanceSettings.tsx";
 import { AdminOnly } from "./AdminOnly.tsx";
 import { t } from "../../lib/i18n.ts";
 import { HubLanguages } from "../../components/LanguageSettings.tsx";
@@ -159,14 +159,13 @@ export function GeneralSection() {
               </p>
               <p class="truncate text-xs text-muted">
                 @{user()?.username}
-                {user()?.is_admin ? ` · ${t("settings.account.administrator")}` : ""}
+                {isAdmin() ? ` · ${t("settings.account.administrator")}` : ""}
               </p>
             </div>
           </div>
         </Panel>
       </div>
       <div class="flex flex-col gap-5">
-        <MyAppearance />
         <HubLanguages />
         {isAdmin() && <HubThemes />}
       </div>

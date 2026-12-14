@@ -106,5 +106,7 @@
   "toast.session_expired": "सत्र समाप्त हो गया",
   "toast.sign_in_again": "कृपया फिर से साइन इन करें।",
   "toast.service_failed": "{service} विफल रहा",
-  "toast.copy_failed": "कॉपी नहीं हो सका: टेक्स्ट चुनकर खुद कॉपी करें"
+  "toast.copy_failed": "कॉपी नहीं हो सका: टेक्स्ट चुनकर खुद कॉपी करें",
+  "admin_only.title": "केवल एडमिनिस्ट्रेटर",
+  "admin_only.body": "अगर आपको यह पेज चाहिए, तो इस घर के किसी एडमिनिस्ट्रेटर से कहें।"
 }

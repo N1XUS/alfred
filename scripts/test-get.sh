@@ -77,6 +77,7 @@ if out="$(sh /get.sh 2>&1)"; then
   echo "$out" | sed 's/^/   /'
   echo "$out" | grep -q "Alfred $V is running" && pass "fresh install starts the hub" || bad "no running message"
   echo "$out" | grep -q "creates the owner account" && pass "first-run hint shown" || bad "no first-run hint"
+  echo "$out" | grep -q "alfred setup-code" && pass "setup-code hint shown" || bad "no setup-code hint"
 else
   echo "$out"; bad "fresh install exited non-zero"
 fi
@@ -93,6 +94,7 @@ touch /var/lib/alfred/keep-me
 out="$(sh /get.sh 2>&1)" && echo "$out" | grep -q "Upgrading Alfred $V" && pass "re-run upgrades" || { echo "$out"; bad "re-run"; }
 [ -f /var/lib/alfred/keep-me ] && pass "data survives upgrade" || bad "data lost"
 [ -f /usr/local/lib/alfred/alfred.prev ] && pass "previous binary kept for rollback" || bad "no alfred.prev"
+out="$(ALFRED_BASE_URL=http://127.0.0.1:9/none sh /get.sh --archive "/srv/$TAG/alfred-linux-$ARCH.tar.gz" 2>&1)" && echo "$out" | grep -q "Alfred $V is running" && pass "--archive installs without downloading" || { echo "$out"; bad "--archive"; }
 
 echo "== 3. tampered download is refused"
 cp "/srv/$TAG/SHA256SUMS" /tmp/sums.bak
@@ -118,17 +120,20 @@ out="$(sh /get.sh --version $B 2>&1)" && bad "broken upgrade reported success" |
 curl -fs http://127.0.0.1:8123/api/health >/dev/null && pass "hub back up after rollback" || bad "hub down after rollback"
 
 echo "== 5. bad input"
+cat /get.sh | sh -s -- -h | grep -q -- "--archive" && pass "-h works when piped" || bad "-h piped"
+out="$(sh /get.sh --port 9000 2>&1)" && bad "--port accepted" || pass "--port refused (port comes from alfred.toml)"
 out="$(ALFRED_BASE_URL=http://example.com sh /get.sh 2>&1)" && bad "plain http to a remote host accepted" || pass "remote http refused"
 out="$(ALFRED_ARCH=mips sh /get.sh 2>&1)" && bad "bad arch accepted" || pass "bad ALFRED_ARCH refused"
 out="$(runuser -u nobody -- sh /get.sh 2>&1)" && bad "non-root accepted" || { echo "$out" | grep -q "run as root" && pass "non-root refused with sudo hint" || bad "non-root msg"; }
 
 echo "== 6. uninstall keeps data, purge removes it"
-sh /get.sh --uninstall >/dev/null 2>&1
+out="$(sh /get.sh --uninstall 2>&1)"
+echo "$out" | grep -q "/etc/alfred/env" && pass "uninstall lists what it keeps" || { echo "$out"; bad "uninstall keep list"; }
 [ ! -e /usr/local/bin/alfred ] && [ ! -e /etc/systemd/system/alfred.service ] && pass "uninstall removes binary + units" || bad "uninstall left files"
 [ -f /var/lib/alfred/keep-me ] && pass "uninstall keeps data" || bad "uninstall deleted data"
 curl -fs http://127.0.0.1:8123/api/health >/dev/null && bad "hub still running" || pass "hub stopped"
-sh /get.sh --uninstall --purge >/dev/null 2>&1
-[ ! -e /var/lib/alfred ] && ! id alfred >/dev/null 2>&1 && pass "purge removes data + user" || bad "purge incomplete"
+sh /get.sh --purge >/dev/null 2>&1
+[ ! -e /var/lib/alfred ] && ! id alfred >/dev/null 2>&1 && pass "--purge alone uninstalls and removes data + user" || bad "purge incomplete"
 
 echo
 [ $fail = 0 ] && echo "ALL PASSED" || { echo "SOME FAILED"; tail -20 /run/alfred.log 2>/dev/null; }

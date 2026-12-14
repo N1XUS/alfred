@@ -138,6 +138,16 @@ export class Entry {
  * named like the source and carry `entry` ({entry_id, title, options}); their
  * `createEntry` result is merged into that entry's options (same id).
  */
+/** Waits for `promise` at most `ms` (resolves undefined then); the timer never outlives the wait. */
+async function withTimeout(promise, ms) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((r) => { timer = setTimeout(r, ms); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function withStep(r, title, totalSteps) {
   if (title) r.title = title;
   if (totalSteps) r.total_steps = totalSteps;
@@ -236,7 +246,7 @@ export class Plugin {
     this._ownProcess = !output;
     const out = output ?? process.stdout;
     this._out = out;
-    this._write = (line) => out.write(line);
+    this._write = (line, cb) => out.write(line, cb);
     // Keep stdout clean for the protocol.
     if (this._ownProcess) for (const k of ['log', 'info', 'debug']) console[k] = (...a) => process.stderr.write(format(...a) + '\n');
 
@@ -402,10 +412,16 @@ export class Plugin {
     await this.request('request_reauth', { entry_id: typeof entry === 'string' ? entry : entry.entry_id, message });
   }
 
-  /** setInterval that is cleared on shutdown and logs errors; runs immediately by default. */
+  /**
+   * setInterval that is cleared on shutdown and logs errors; runs immediately by default.
+   * A tick is skipped while the previous run is still going (slow polls never overlap).
+   */
   every(ms, fn, { immediately = true } = {}) {
+    let running = false;
     const tick = async () => {
-      try { await fn(); } catch (e) { this.log.error(`periodic task failed: ${e?.stack ?? e}`); }
+      if (running) return;
+      running = true;
+      try { await fn(); } catch (e) { this.log.error(`periodic task failed: ${e?.stack ?? e}`); } finally { running = false; }
     };
     const t = setInterval(tick, ms);
     this._timers.add(t);
@@ -423,7 +439,14 @@ export class Plugin {
         reject(new RpcError(`timeout waiting for hub reply to ${method}`));
       }, timeout);
       this._pending.set(id, { resolve, reject, timer, onResult });
-      this._send({ jsonrpc: '2.0', id, method, params });
+      // A failed write (hub gone, stream closed) fails the request now, not after the timeout.
+      this._send({ jsonrpc: '2.0', id, method, params }, (e) => {
+        const p = this._pending.get(id);
+        if (!p) return;
+        this._pending.delete(id);
+        clearTimeout(p.timer);
+        reject(new RpcError(`cannot send ${method} to hub: ${e?.message ?? e}`));
+      });
     });
   }
 
@@ -431,8 +454,10 @@ export class Plugin {
     this._send({ jsonrpc: '2.0', method, params });
   }
 
-  _send(msg) {
-    try { this._write(JSON.stringify(msg) + '\n'); } catch { /* hub gone */ }
+  /** onError(e): the line could not be written (thrown, or reported by the stream later). */
+  _send(msg, onError) {
+    const cb = (e) => { if (e) onError?.(e); };
+    try { this._write(JSON.stringify(msg) + '\n', cb); } catch (e) { cb(e); /* hub gone */ }
   }
 
   async _onLine(line) {
@@ -572,9 +597,19 @@ export class Plugin {
 
   async _runFlow(flow, stepId, input) {
     const fn = this._flowSteps.get(stepId);
-    if (!fn) throw new RpcError(`unknown flow step: ${stepId}`, INVALID_PARAMS);
-    const r = await fn(flow, input);
-    if (!r || typeof r !== 'object' || !r.type) throw new RpcError(`flow step ${stepId} must return Flow.form/menu/... (got ${JSON.stringify(r)})`);
+    if (!fn) {
+      this._flows.delete(flow.flow_id);
+      throw new RpcError(`unknown flow step: ${stepId}`, INVALID_PARAMS);
+    }
+    let r;
+    try {
+      r = await fn(flow, input);
+      if (!r || typeof r !== 'object' || !r.type) throw new RpcError(`flow step ${stepId} must return Flow.form/menu/... (got ${JSON.stringify(r)})`);
+    } catch (e) {
+      // The hub aborts a flow whose step failed: forget it here too.
+      this._flows.delete(flow.flow_id);
+      throw e;
+    }
     if (r.type === 'create_entry' || r.type === 'abort') this._flows.delete(flow.flow_id);
     return r;
   }
@@ -593,11 +628,11 @@ export class Plugin {
     this._stopping = true;
     // Answer requests that arrived before the shutdown (and let onInit start).
     await new Promise((r) => setImmediate(r));
-    await Promise.race([Promise.allSettled([...this._inflight].filter(([id]) => id !== selfId).map(([, run]) => run)), new Promise((r) => setTimeout(r, 4000))]);
+    await withTimeout(Promise.allSettled([...this._inflight].filter(([id]) => id !== selfId).map(([, run]) => run)), 4000);
     for (const t of this._timers) clearInterval(t);
     for (const h of this._shutdownHandlers) {
       try {
-        await Promise.race([h(), new Promise((r) => setTimeout(r, 4000))]);
+        await withTimeout(h(), 4000);
       } catch (e) { console.error(e); }
     }
     for (const p of this._pending.values()) { clearTimeout(p.timer); p.reject(new RpcError('shutting down')); }
