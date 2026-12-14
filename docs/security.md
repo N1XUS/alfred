@@ -21,7 +21,12 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Triggered, scheduled and system runs stay hub runs (no actor); a caller's runs are not resumed after a restart
 - Saving automations / scripts / scenes: admin only (REST, WS, AI) — unchanged, covered by tests
 - HomeKit writes run as the integration's "acts as" user (#48), steps included
-- Not yet threaded (start runs as the hub): offline voice intents, plugin JSON-RPC calls (#47: capability-scoped instead), phone webhooks
+- Offline intents (voice pipelines, satellites, offline chat fallback): service calls and the scripts / scenes they start run as the speaker (`intents::ACTOR`, `Caller::actor`): signed-in user, else the satellite principal (restricted, own area — never sensitive). No voice ID / per-satellite user yet
+  - No confirmation prompt in voice / offline chat: without `ai.allow_sensitive`, sensitive actions and scripts whose steps are sensitive (same walker as the AI confirmation gate, `ai::tools::sensitive_step`) refused up front → reply `voice.sensitive_use_app` ("do that in the app"; `Reply.i18n` / pipeline `intent-end.i18n`, UI translates; spoken text English like every offline reply)
+  - Via relay (offline chat from away): step-up actions refused (no step-up prompt there)
+  - Conversation-trigger automations (`trigger: conversation`) stay triggered runs (hub)
+- Phone webhooks (`notification_action`): automations the answer triggers run as the phone's user (`Event::actor` → `Engine::trigger_by`): their rights per step; via relay / Cloudflare with step-up on → automations with unlock / disarm / open-entry steps refused before the first step (a webhook has no step-up; logged). Location / sensor / registration updates only touch the phone's own entities (unchanged)
+- Not yet threaded (start runs as the hub): plugin JSON-RPC calls (#47: capability-scoped instead); `tag_scanned` events from members (tag automations stay hub runs)
 
 ## Assistant / MCP
 - `run_script` / `call_service` on scripts: entities in variables count as targets (allowlist + scope)
@@ -68,6 +73,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 ## Hub updates (README: Raspberry Pi)
 - Upload (`POST /api/system/update`) and online install: owner only; status / check: admins (#51)
 - Uploaded build must carry a detached Ed25519 signature (`X-Alfred-Signature`, `alfred-linux-<arch>.tar.gz.sig` from `scripts/release.sh`) over `alfred-upload-v1 sha256:<hex>` of the file, checked against the release key (baked in / `[update] public_key`); domain tag → a `release.json` signature never passes; hashed while streaming
+- Online install (#52): release archive streamed to `<config>/update/download-*.part` (cap 64 MiB and the signed size, SHA-256 while streaming), size + hash checked against the signed `release.json`, binary extracted file-to-file; temp files removed on every error; never whole in RAM
 - No downgrade check for manual uploads (owner may roll back on purpose); online install still needs a higher version
 - Owner-only developer switch `allow_unsigned` (`PUT /api/system/update/config`, default off, logged) accepts unsigned builds; UI warns while on
 - Plugin installs (`POST /api/plugins/install`, `/api/plugins/registry/install`) and plugin sources (`PUT /api/plugins/registry`): owner only, since plugins run code on the hub. Admins can still configure, start/stop and remove installed plugins
@@ -94,7 +100,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Phone token (`mobile`): normal API as its user; no credential endpoints (above); revoked with the phone
 - Webhook: dead once the token is gone (revoke, sign out everywhere, password reset, account deleted / expired); home-only accounts refused remotely; unknown ids rate-limited per IP without taking the phone lock; per-phone limit keyed by device; limiter tables capped (4096 keys)
 - Phone writes (counter, revoke, rename, push bookkeeping) under one lock: no resurrected phones, no counter rollback
-- Push (`notify.mobile_*`, #53): members only to their own phones (`mobile_all` allowed, not critical); `data.critical` (bypasses Silent / DND) only admins, automations, scripts; checked at the call gate (REST, WS, assistant, MCP, voice) — automations / scripts run as the hub, so a member-triggered automation keeps full ability
+- Push (`notify.mobile_*`, #53): members only to their own phones (`mobile_all` allowed, not critical); `data.critical` (bypasses Silent / DND) only admins, automations, scripts; checked at the call gate (REST, WS, assistant, MCP, voice) — triggered automations run as the hub, so a member-triggered (e.g. tag) automation keeps full ability; exception: automations started by a phone's notification answer run as that phone's user (#44)
 - `notification_action`: only actions pushed to that phone (7 days, 20 notifications, one answer each) — no arbitrary events from members
 - Push `data.image`: plain `/api/…` path only; `.p8` key write-only (owner-only backups)
 - Location privacy also in templates and diagnostics bundles; admins can still exfiltrate via automations (documented limit)

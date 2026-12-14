@@ -449,7 +449,7 @@ pub fn gate_for(hub: &Arc<Hub>, cfg: &crate::ai::AiConfig, caller: &Caller) -> c
         if let Some(h) = hub.upgrade() {
             who.check_call(&h, domain, service, &Target::entities(ids.iter().cloned()), &Map::new()).map_err(|d| d.0)?;
         } else if crate::api::is_sensitive_service(domain, service) && !who.is_admin() {
-            return Err(format!("{domain}.{service} requires an admin"));
+            return Err(format!("{domain}.{service} requires an admin").into());
         }
         let mut doms: Vec<String> = ids.iter().filter_map(|i| split_entity_id(i).map(|d| d.0.to_owned())).collect();
         // homeassistant.* fans out: judge the real targets.
@@ -459,7 +459,7 @@ pub fn gate_for(hub: &Arc<Hub>, cfg: &crate::ai::AiConfig, caller: &Caller) -> c
         let d: Vec<&str> = doms.iter().map(String::as_str).collect();
         let declared = hub.upgrade().is_some_and(|h| crate::auth::perm::service_sensitive(&h, domain, service));
         if (crate::ai::ai_sensitive_action(domain, service, &d) || declared) && !allow_sensitive {
-            return Err(format!("{domain}.{service} is a sensitive action the assistant can't do (voice or chat). Use the app."));
+            return Err(crate::intents::Refusal::msg(crate::i18n::Msg::new("voice.sensitive_use_app")));
         }
         Ok(())
     })

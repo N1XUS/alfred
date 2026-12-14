@@ -250,7 +250,8 @@ Hub on Apple M4 Pro (aarch64, 14 cores). Docker whisper `tiny-int8` and piper `e
   - sensitive services (locks, alarms …) refused for non-admins
   - with `ai_sensitive_action` on, refused unless `allow_sensitive`
   - verified: "unlock the front door" by voice → refused, lock stays locked
-- Offline intents run inside the same gate (`intents::GATE`) when started by voice.
+- Offline intents run inside the same gate (`intents::GATE`) when started by voice, and act as the speaker (`intents::ACTOR`, #44): scripts / scenes they start check every step against the speaker's (or satellite's) rights.
+- No confirmation prompt by voice: without `allow_sensitive`, sensitive actions and scripts with sensitive steps are refused up front with "do that in the app" (`voice.sensitive_use_app`, translated in the app; `intent-end` carries `i18n`).
 - TTS proxy tokens are random, expire, and are capped in number. Cache files are named by hash and never listed.
 - No ML runs in the hub. All Wyoming connections have connect/read timeouts and frame caps (64 KiB header line, 1 MiB data, 4 MiB payload).
 

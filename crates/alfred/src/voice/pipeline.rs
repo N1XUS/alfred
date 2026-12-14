@@ -156,7 +156,7 @@ async fn stages(voice: &Arc<Voice>, req: &mut RunRequest, em: &Emitter, out: &mu
                 "response": { "speech": { "plain": { "speech": r.reply, "extra_data": null } }, "language": p.language, "response_type": "action_done", "data": {} },
                 "conversation_id": r.conversation_id,
                 "continue_conversation": false,
-            }, "processed_locally": r.local }),
+            }, "processed_locally": r.local, "i18n": r.i18n }),
         );
         out.conversation_id = Some(r.conversation_id.clone());
         out.reply = Some(r.reply.clone());

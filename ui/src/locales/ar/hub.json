@@ -1070,5 +1070,6 @@
   "template.limit.busy": "يتم عرض عدد كبير جدًا من القوالب في الوقت نفسه. حاول مرة أخرى.",
   "template.limit.timeout": "استغرق عرض القالب وقتًا طويلًا جدًا.",
   "template.limit.nesting": "قيمة في القالب متداخلة بعمق كبير جدًا (أكثر من {n} مستوى).",
-  "remote.cloudflare.error.binary_path_owner": "يمكن للمالك فقط تغيير مسار برنامج cloudflared."
+  "remote.cloudflare.error.binary_path_owner": "يمكن للمالك فقط تغيير مسار برنامج cloudflared.",
+  "voice.sensitive_use_app": "هذا إجراء حساس لا يمكنني تنفيذه بالصوت أو الدردشة. يُرجى القيام به من التطبيق."
 }

@@ -1070,5 +1070,6 @@
   "template.limit.busy": "Se están procesando demasiadas plantillas a la vez. Inténtalo de nuevo.",
   "template.limit.timeout": "La plantilla tardó demasiado en procesarse.",
   "template.limit.nesting": "Un valor de la plantilla está anidado demasiado profundamente (más de {n} niveles).",
-  "remote.cloudflare.error.binary_path_owner": "Solo el propietario puede cambiar la ruta del programa cloudflared."
+  "remote.cloudflare.error.binary_path_owner": "Solo el propietario puede cambiar la ruta del programa cloudflared.",
+  "voice.sensitive_use_app": "Es una acción delicada que no puedo hacer por voz ni por chat. Hazlo en la app."
 }

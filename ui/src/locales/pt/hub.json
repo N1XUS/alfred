@@ -1070,5 +1070,6 @@
   "template.limit.busy": "Há modelos demais sendo renderizados ao mesmo tempo. Tente de novo.",
   "template.limit.timeout": "A renderização do modelo demorou demais.",
   "template.limit.nesting": "Um valor no modelo está aninhado com profundidade demais (mais de {n} níveis).",
-  "remote.cloudflare.error.binary_path_owner": "Só o proprietário pode alterar o caminho do programa cloudflared."
+  "remote.cloudflare.error.binary_path_owner": "Só o proprietário pode alterar o caminho do programa cloudflared.",
+  "voice.sensitive_use_app": "Esta é uma ação sensível que não posso fazer por voz nem por chat. Faça isso no app."
 }
