@@ -10,9 +10,9 @@ import { Modal } from "@rivetjs/ui/modal";
 import { Segment } from "@rivetjs/ui/segment";
 import { Skeleton } from "@rivetjs/ui/skeleton";
 import { Box, Building2, Droplet, Flame, Info, Layers, Map as MapIcon, MapPinPlus, X } from "lucide";
-import { watchHeating } from "../../api/heating.ts";
+import { fmtPower, fmtTemp, watchHeating } from "../../api/heating.ts";
 import { house, houseError, loadHouse, type Compass, type DRoom, type HouseResponse } from "../../api/house.ts";
-import { callService, entityName } from "../../api/store.ts";
+import { callService, entityName, isAdmin } from "../../api/store.ts";
 import { entity } from "../../api/ws.ts";
 import { HeatingRoomCard } from "../heating/RoomCard.tsx";
 import { HeatingTiles } from "../heating/Tiles.tsx";
@@ -23,7 +23,7 @@ import { tempColor, type ViewMode } from "./geom.ts";
 import { resolvedTheme } from "../../lib/theme.ts";
 import { roomLiveMap, zoneForArea, type RoomLive } from "./live.ts";
 import { chunkLoaded } from "../../lib/chunks.ts";
-import { lazyOptions } from "../common.tsx";
+import { lazyOptions, LoadError } from "../common.tsx";
 import { webglTier } from "./tier.ts";
 import { Tip } from "../Tip.tsx";
 import { onHubEvent } from "../live.tsx";
@@ -62,7 +62,9 @@ export function HouseView(props: { tiles?: boolean; onDevice?: (entityId: string
             <HouseModel onDevice={props.onDevice} compass={props.compass} />
           ) : s === "none" ? (
             <NoPlan tiles={props.tiles !== false} />
-          ) : null,
+          ) : (
+            <LoadError message={houseError() || t("home.house.load_failed")} onRetry={() => void loadHouse()} />
+          ),
         );
       }}
     </section>
@@ -132,11 +134,11 @@ function HouseModel(props: { onDevice?: (entityId: string) => void; compass?: Co
           <Show when={kw() !== null && kw()! > 0}>
             <span
               class="inline-flex min-w-0 items-center gap-1 rounded-full bg-orange-500/12 px-2 py-0.5 text-xs font-medium text-orange-600 dark:text-orange-400"
-              title={`${data().plan?.heat_source?.name ?? t("home.heating.title")} · ${kw()!.toFixed(1)} kW`}
+              title={`${data().plan?.heat_source?.name ?? t("home.heating.title")} · ${fmtPower(kw()! * 1000)}`}
             >
               <Icon icon={Flame} size={12} class="shrink-0 animate-pulse motion-reduce:animate-none" />
               <span class="min-w-0 max-w-[40vw] truncate sm:max-w-none">{data().plan?.heat_source?.name ?? t("home.heating.title")}</span>
-              <span class="shrink-0 whitespace-nowrap">{`· ${kw()!.toFixed(1)} kW`}</span>
+              <span class="shrink-0 whitespace-nowrap">{`· ${fmtPower(kw()! * 1000)}`}</span>
             </span>
           </Show>
         </div>
@@ -169,7 +171,8 @@ function HouseModel(props: { onDevice?: (entityId: string) => void; compass?: Co
       </div>
 
       <div class="relative overflow-hidden rounded-3xl border border-separator bg-[radial-gradient(120%_80%_at_50%_0%,var(--color-surface),var(--color-surface-secondary))] p-2 shadow-sm sm:p-4">
-        <Show when={!placing()}>
+        {/* Placing and moving devices edit the plan (house.* services): admins only. */}
+        <Show when={isAdmin() && !placing()}>
           <div class="absolute start-3 top-3 z-10 sm:start-5 sm:top-5">
             <Tip label={t("home.house.place")}>
               <Button size="sm" variant="secondary" isIconOnly aria-label={t("home.house.place")} class="shadow-sm" onPress={() => placeOpen.set(true)}>
@@ -198,8 +201,8 @@ function HouseModel(props: { onDevice?: (entityId: string) => void; compass?: Co
                   live={live()}
                   placing={placing()}
                   onRoom={openRoom}
-                  onPlace={(fid: string, x: number, y: number) => void place(fid, x, y)}
-                  onMove={(id: string, fid: string, x: number, y: number) => move(id, fid, x, y)}
+                  onPlace={isAdmin() ? (fid: string, x: number, y: number) => void place(fid, x, y) : undefined}
+                  onMove={isAdmin() ? (id: string, fid: string, x: number, y: number) => move(id, fid, x, y) : undefined}
                   onDevice={props.onDevice}
                   compass={props.compass}
                   pageScroll
@@ -213,8 +216,8 @@ function HouseModel(props: { onDevice?: (entityId: string) => void; compass?: Co
                   live={live()}
                   placing={placing()}
                   onRoom={openRoom}
-                  onPlace={(fid, x, y) => void place(fid, x, y)}
-                  onMove={(id, fid, x, y) => move(id, fid, x, y)}
+                  onPlace={isAdmin() ? (fid, x, y) => void place(fid, x, y) : undefined}
+                  onMove={isAdmin() ? (id, fid, x, y) => move(id, fid, x, y) : undefined}
                   onDevice={props.onDevice}
                   compass={props.compass}
                   class="mx-auto max-h-[var(--hv-max-h)] max-w-5xl [--hv-max-h:70vh]"
@@ -244,27 +247,29 @@ function HouseModel(props: { onDevice?: (entityId: string) => void; compass?: Co
         </Modal.Body>
       </Modal.Content>
 
-      <Modal.Content isOpen={placeOpen} size="sm">
-        <Modal.Header>{t("home.house.place")}</Modal.Header>
-        <Modal.Body>
-          <p class="mb-3 text-sm text-muted">{t("home.house.place_hint")}</p>
-          <EntityField id="house-place-entity" value={() => pick()} onChange={(v) => pick.set(typeof v === "string" ? v : undefined)} />
-        </Modal.Body>
-        <Modal.Footer>
-          <Button slot="close" variant="tertiary">
-            {t("common.action.cancel")}
-          </Button>
-          <Button
-            isDisabled={!pick()}
-            onPress={() => {
-              placing.set(pick() ?? null);
-              placeOpen.set(false);
-            }}
-          >
-            {t("home.house.choose_spot")}
-          </Button>
-        </Modal.Footer>
-      </Modal.Content>
+      <Show when={isAdmin()}>
+        <Modal.Content isOpen={placeOpen} size="sm">
+          <Modal.Header>{t("home.house.place")}</Modal.Header>
+          <Modal.Body>
+            <p class="mb-3 text-sm text-muted">{t("home.house.place_hint")}</p>
+            <EntityField id="house-place-entity" value={() => pick()} onChange={(v) => pick.set(typeof v === "string" ? v : undefined)} />
+          </Modal.Body>
+          <Modal.Footer>
+            <Button slot="close" variant="tertiary">
+              {t("common.action.cancel")}
+            </Button>
+            <Button
+              isDisabled={!pick()}
+              onPress={() => {
+                placing.set(pick() ?? null);
+                placeOpen.set(false);
+              }}
+            >
+              {t("home.house.choose_spot")}
+            </Button>
+          </Modal.Footer>
+        </Modal.Content>
+      </Show>
     </>
   );
 }
@@ -286,7 +291,7 @@ function FloatingRoom(props: { roomId: string; live: Map<string, RoomLive>; onCl
               <div>
                 <p class="mb-1 font-semibold tracking-tight text-foreground">{r.name}</p>
                 <p class="text-4xl font-light leading-none tracking-tighter tabular-nums text-foreground">
-                  {props.live.get(r.id)?.felt == null ? <span class="text-xl text-muted">{t("home.house.no_sensor")}</span> : `${props.live.get(r.id)!.felt!.toFixed(1)}°`}
+                  {props.live.get(r.id)?.felt == null ? <span class="text-xl text-muted">{t("home.house.no_sensor")}</span> : fmtTemp(props.live.get(r.id)!.felt)}
                 </p>
               </div>
               <Tip label={t("common.action.close")}>
@@ -338,8 +343,7 @@ function RoomDetail(props: { room: DRoom; live: () => RoomLive | undefined; onCl
               <p class="mb-2 text-base font-semibold tracking-tight text-foreground">{r.name}</p>
               <p class="text-xs font-medium text-muted">{t("home.house.temperature")}</p>
               <p class="text-5xl font-light leading-none tracking-tighter tabular-nums text-foreground">
-                {props.live()?.felt == null ? <span class="text-2xl text-muted">{t("home.house.no_sensor")}</span> : props.live()!.felt!.toFixed(1)}
-                {props.live()?.felt != null && <span class="align-top text-2xl text-muted">°</span>}
+                {props.live()?.felt == null ? <span class="text-2xl text-muted">{t("home.house.no_sensor")}</span> : fmtTemp(props.live()!.felt)}
               </p>
             </div>
             {props.live()?.humidity != null && (
@@ -361,7 +365,7 @@ function RoomDetail(props: { room: DRoom; live: () => RoomLive | undefined; onCl
         <Fact label={t("home.fact.windows")} value={wins.length ? wins.map((c) => `${t(`home.compass.${c}`)} ${r.window_m2[c].toFixed(1)} m²`).join(" · ") : t("home.fact.none")} />
         <Fact label={t("home.fact.heat_loss")} value={`${r.priors.ua_w_k.toFixed(0)} W/K`} />
         <Fact label={t("home.fact.heat_capacity")} value={`${Math.round(r.priors.heat_capacity_kj_k)} kJ/K`} />
-        <Fact label={t("home.fact.emitters")} value={r.priors.emitter_w ? `${(r.priors.emitter_w / 1000).toFixed(1)} kW` : t("home.fact.none")} />
+        <Fact label={t("home.fact.emitters")} value={r.priors.emitter_w ? fmtPower(r.priors.emitter_w) : t("home.fact.none")} />
         <Fact label={t("home.fact.sun")} value={`${r.priors.solar_aperture_m2.toFixed(1)} m²`} />
       </dl>
       <Show when={devices().length > 0}>

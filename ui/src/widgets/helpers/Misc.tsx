@@ -6,7 +6,7 @@ import { Button } from "@rivetjs/ui/button";
 import { ProgressBar } from "@rivetjs/ui/progress-bar";
 import { signal } from "@rivetjs/reactivity";
 import { ArrowDown, ArrowUp, Download, ExternalLink, RotateCcw, SkipForward, Square } from "lucide";
-import { callService, entityName, isUnavailable } from "../../api/store.ts";
+import { callService, entityName, isAdmin, isUnavailable } from "../../api/store.ts";
 import { confirm } from "../../components/confirm.tsx";
 import { entity } from "../../api/ws.ts";
 import { EntitySlider } from "../../components/controls.tsx";
@@ -85,7 +85,8 @@ export function UpdatePanel(props: { entityId: string }) {
   const available = () => st()?.state === "on";
   const skipped = () => !!a().skipped_version && a().skipped_version === a().latest_version;
   const progress = () => updateProgress(a());
-  const canInstall = () => ((num(a().supported_features) ?? 0) & UPDATE_INSTALL) !== 0 && !isUnavailable(st());
+  // update.* is admin-only on the hub (ADMIN_ENTITY_DOMAINS): install / skip / show again for admins only.
+  const canInstall = () => isAdmin() && ((num(a().supported_features) ?? 0) & UPDATE_INSTALL) !== 0 && !isUnavailable(st());
   // Installable: offered, or skipped but still newer than what is installed.
   const offered = () => available() || (skipped() && a().latest_version !== a().installed_version);
   const starting = signal(false);
@@ -136,13 +137,13 @@ export function UpdatePanel(props: { entityId: string }) {
             {t("dashboards.widget.update.install")}
           </Button>
         )}
-        {available() && !progress().busy && (
+        {isAdmin() && available() && !progress().busy && (
           <Button size="sm" variant="ghost" onPress={() => run("skip")}>
             <Icon icon={SkipForward} size={14} />
             {t("dashboards.widget.update.skip")}
           </Button>
         )}
-        {skipped() && (
+        {isAdmin() && skipped() && (
           <Button size="sm" variant="ghost" onPress={() => run("clear_skipped")}>
             <Icon icon={RotateCcw} size={14} />
             {t("dashboards.widget.update.show_again")}

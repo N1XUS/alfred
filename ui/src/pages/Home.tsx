@@ -27,7 +27,7 @@ import { openInbox, unreadMessages } from "../lib/inbox.ts";
 import { roomLiveMap, type RoomLive } from "../components/house/live.ts";
 import type { ViewMode } from "../components/house/geom.ts";
 import { webglTier } from "../components/house/tier.ts";
-import { lazyOptions } from "../components/common.tsx";
+import { Empty, lazyOptions, LoadError } from "../components/common.tsx";
 import { chunkLoaded } from "../lib/chunks.ts";
 import { activeId, ask, loadConversations, openConversation, sheetOpen } from "../lib/chat.ts";
 import { navigate, route } from "../router.ts";
@@ -153,12 +153,19 @@ export function Home() {
               <HouseStage card={card} live={live} />
             ) : s === "none" && asking ? (
               <InterviewWelcome onImport={() => importing.set(true)} />
-            ) : s === "none" ? (
+            ) : s === "none" && isAdmin() ? (
               <div class="home-firstrun">
                 <FirstRun />
               </div>
+            ) : s === "none" ? (
+              // Members can't import or draw the house: tell them who can.
+              <div class="home-firstrun">
+                <Empty icon={House} title={t("home.house.not_set_up")} description={t("home.house.not_set_up_hint")} />
+              </div>
             ) : s === "error" ? (
-              <p class="self-center text-center text-sm text-muted">{t("home.house.load_failed")}</p>
+              <div class="self-center">
+                <LoadError message={houseError() || t("home.house.load_failed")} onRetry={() => void loadHouse()} />
+              </div>
             ) : (
               <Skeleton class="m-auto h-2/3 w-2/3 rounded-[2rem] opacity-60" />
             ),
@@ -299,13 +306,13 @@ function HouseStage(props: { card: CardSignal; live: () => Map<string, RoomLive>
                 class="home-3d"
                 onRoom={onRoom}
                 onDevice={onDevice}
-                onPlace={() => {}}
-                onMove={move}
+                onPlace={isAdmin() ? () => {} : undefined}
+                onMove={isAdmin() ? move : undefined}
               />
             </div>
           ) : (
             <div class="home-fit home-fit--svg">
-              <HouseScene data={data()} floorId={floorId()} mode={m} live={props.live()} compass="bottom-right" class="home-svg" lod onRoom={onRoom} onDevice={onDevice} onMove={move} />
+              <HouseScene data={data()} floorId={floorId()} mode={m} live={props.live()} compass="bottom-right" class="home-svg" lod onRoom={onRoom} onDevice={onDevice} onMove={isAdmin() ? move : undefined} />
             </div>
           ),
         );
@@ -534,7 +541,7 @@ function SummaryCard(props: { card: CardSignal; live: () => Map<string, RoomLive
             () => (brief()?.attention.length ? "warn" : undefined),
           )}
         </Show>
-        <Show when={ideas().length > 0}>{row(Sparkles, t("home.ideas.title"), () => t("home.common.new_count", { n: ideas().length }), "ideas")}</Show>
+        <Show when={isAdmin() && ideas().length > 0}>{row(Sparkles, t("home.ideas.title"), () => t("home.common.new_count", { n: ideas().length }), "ideas")}</Show>
         <Show when={isAdmin() && repairs() !== null}>
           <li>
             <Button variant="ghost" size="sm" class="home-row -mx-2 w-[calc(100%+1rem)]" onPress={() => navigate("/settings/system")}>
