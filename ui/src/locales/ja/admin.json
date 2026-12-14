@@ -895,5 +895,6 @@
   "backups.webdav_allow_local_hint": "WebDAV サーバーが自宅のネットワークまたはこのハブ上にあります（NAS、Nextcloud）。オフ: 公開インターネットのアドレスのみ。",
   "remote.cf.origin": "Cloudflare に設定するサービス",
   "remote.cf.misrouted.title": "トンネルをトンネル用ポートに向けてください",
-  "remote.cf.misrouted.body": "Cloudflare からのリクエストがハブのメインポートに届いているため、Alfred はそこに含まれる訪問者のアドレスを信頼しません（サインイン制限とアクセスログにはハブ自身が記録されます）。Cloudflare ダッシュボードで、公開ホスト名のサービスを {url} に設定してください。"
+  "remote.cf.misrouted.body": "Cloudflare からのリクエストがハブのメインポートに届いているため、Alfred はそこに含まれる訪問者のアドレスを信頼しません（サインイン制限とアクセスログにはハブ自身が記録されます）。Cloudflare ダッシュボードで、公開ホスト名のサービスを {url} に設定してください。",
+  "remote.cf.binary_path_owner": "これを変更できるのはオーナーだけです。ハブがこのプログラムを実行します。"
 }

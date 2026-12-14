@@ -657,5 +657,6 @@
   "homekit.act_as_gone": "The user HomeKit acts as no longer exists, so Apple Home cannot operate any accessory. Choose another user in the entry options.",
   "homekit.withheld_title": "Not exposed (need opt-in)",
   "homekit.withheld_hint": "Locks, alarms, garage doors, gates, valves, scripts and scenes are only exposed when added to “Include entities” in the entry options.",
-  "homekit.sensitive": "Sensitive"
+  "homekit.sensitive": "Sensitive",
+  "store.owner_only": "Only the owner can install or update plugins and choose plugin sources: plugins run code on the hub."
 }

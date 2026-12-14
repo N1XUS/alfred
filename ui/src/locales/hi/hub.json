@@ -1069,5 +1069,6 @@
   "template.limit.source": "टेम्पलेट {kib} KiB से लंबा है।",
   "template.limit.busy": "एक साथ बहुत सारे टेम्पलेट रेंडर हो रहे हैं। फिर से कोशिश करें।",
   "template.limit.timeout": "टेम्पलेट रेंडर करने में बहुत समय लगा।",
-  "template.limit.nesting": "टेम्पलेट में एक मान बहुत गहराई तक नेस्टेड है ({n} स्तरों से अधिक)।"
+  "template.limit.nesting": "टेम्पलेट में एक मान बहुत गहराई तक नेस्टेड है ({n} स्तरों से अधिक)।",
+  "remote.cloudflare.error.binary_path_owner": "केवल स्वामी cloudflared प्रोग्राम का पथ बदल सकता है।"
 }

@@ -70,7 +70,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Uploaded build must carry a detached Ed25519 signature (`X-Alfred-Signature`, `alfred-linux-<arch>.tar.gz.sig` from `scripts/release.sh`) over `alfred-upload-v1 sha256:<hex>` of the file, checked against the release key (baked in / `[update] public_key`); domain tag → a `release.json` signature never passes; hashed while streaming
 - No downgrade check for manual uploads (owner may roll back on purpose); online install still needs a higher version
 - Owner-only developer switch `allow_unsigned` (`PUT /api/system/update/config`, default off, logged) accepts unsigned builds; UI warns while on
-- Open: plugin installs (admin) still run arbitrary code → admin ≈ owner remains via plugins / tunnel `binary_path`
+- Plugin installs (`POST /api/plugins/install`, `/api/plugins/registry/install`) and plugin sources (`PUT /api/plugins/registry`): owner only, since plugins run code on the hub. Admins can still configure, start/stop and remove installed plugins
 
 ## Templates
 - User-supplied (`/api/template`, WS, AI): source ≤32 KiB, ≤2 concurrent renders (slot held until a timed-out render really ends), 5 s timeout, fuel + 256 KiB output cap
@@ -103,7 +103,7 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - Every request with `CF-Connecting-IP` is remote (`via_relay`): onboarding code, `local_only`, trusted networks, guest links, step-up
 - Client IP from `CF-Connecting-IP` only on the tunnel origin listener (`127.0.0.1:8124`, `http.tunnel_port`), loopback peer, tunnel on, not via relay (#54); main port: header ignored for the IP, so a local reverse proxy can't pick it. Tunnel page warns when Cloudflare traffic still hits the main port. Left: other processes on the hub can reach the origin port (per-IP throttle / log only)
 - Token write-only (env, never argv; scrubbed from logs); `GET /api/remote/cloudflare` for non-admins: summary only
-- `binary_path` (admin) runs any executable: same trust as plugin installs (open, see #51)
+- `binary_path` names a program the hub runs: only the owner may change it (403 `remote.cloudflare.error.binary_path_owner`); admins may resend the current value and edit the rest of the tunnel settings
 
 ## HomeKit (docs/homekit.md)
 - Locks, alarms, garage / gate / door covers, valves, scripts, scenes: not exposed by default; opt-in per entity (`include_entities`) or by naming the sensitive domain; area / `cover` includes never expose them (#48)
@@ -134,5 +134,4 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - No cookies: auth is bearer tokens only → no CSRF / cross-site WebSocket hijack
 
 ## Open items (GitHub, label `bug`)
-- P2: rest of #51: plugin installs and tunnel `binary_path` still let an admin run code on the hub (admin ≈ owner); needs owner-only or step-up decision
 - #6: move the legacy tables in `auth/perm.rs` into registrations

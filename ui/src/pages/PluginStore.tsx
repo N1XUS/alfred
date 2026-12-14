@@ -12,7 +12,7 @@ import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
 import { ArrowLeft, Check, Download, ExternalLink, Info, Library, PackageSearch, Plus, RefreshCw, Trash2 } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
-import { attempt, isAdmin } from "../api/store.ts";
+import { attempt, isAdmin, isOwner } from "../api/store.ts";
 import type { Plugin, PluginRegistryResponse, RegistryPlugin } from "../api/types.ts";
 import { Empty, LoadError, Loading, FIELD_CLASS, FIELD, FormDialog } from "../components/common.tsx";
 import { Tip } from "../components/Tip.tsx";
@@ -90,7 +90,7 @@ export function PluginStore(props: { onBack: () => void; onInstalled: (p: Plugin
               {t("devices.store.refresh")}
             </Button>
           )}
-          {isAdmin() && (
+          {isOwner() && (
             <Button variant="secondary" size="sm" onPress={() => regsOpen.set(true)}>
               <Icon icon={Library} size={14} />
               {t("devices.store.registries")}
@@ -98,6 +98,7 @@ export function PluginStore(props: { onBack: () => void; onInstalled: (p: Plugin
           )}
         </div>
       </div>
+      {isAdmin() && !isOwner() && <p class="text-xs text-muted">{t("devices.store.owner_only")}</p>}
 
       <div class="flex flex-col gap-3">
         <SearchField value={query} aria-label={t("devices.store.search")} class={`${FIELD_CLASS.searchField} max-w-md`}>
@@ -252,7 +253,7 @@ function StoreCard(props: { plugin: RegistryPlugin; busy: boolean; disabled: boo
               size="sm"
               variant={p().update_available ? "secondary" : "primary"}
               isPending={props.busy}
-              isDisabled={!isAdmin() || props.disabled}
+              isDisabled={!isOwner() || props.disabled}
               onPress={() => props.onInstall()}
             >
               <Icon icon={p().update_available ? RefreshCw : Download} size={14} />

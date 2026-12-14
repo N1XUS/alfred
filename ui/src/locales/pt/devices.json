@@ -657,5 +657,6 @@
   "homekit.act_as_gone": "O utilizador com que o HomeKit atua já não existe, por isso o Apple Home não consegue operar nenhum acessório. Escolha outro utilizador nas opções da entrada.",
   "homekit.withheld_title": "Não expostos (requerem ativação)",
   "homekit.withheld_hint": "Fechaduras, alarmes, portões de garagem, portões, válvulas, scripts e cenas só são expostos se forem adicionados a “Incluir entidades” nas opções da entrada.",
-  "homekit.sensitive": "Sensível"
+  "homekit.sensitive": "Sensível",
+  "store.owner_only": "Só o proprietário pode instalar ou atualizar plugins e escolher as suas fontes: os plugins executam código no hub."
 }

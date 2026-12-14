@@ -1069,5 +1069,6 @@
   "template.limit.source": "範本超過 {kib} KiB。",
   "template.limit.busy": "同時轉譯的範本過多，請重試。",
   "template.limit.timeout": "範本轉譯耗時過長。",
-  "template.limit.nesting": "範本中的某個值巢狀過深（超過 {n} 層）。"
+  "template.limit.nesting": "範本中的某個值巢狀過深（超過 {n} 層）。",
+  "remote.cloudflare.error.binary_path_owner": "只有擁有者可以變更 cloudflared 程式路徑。"
 }

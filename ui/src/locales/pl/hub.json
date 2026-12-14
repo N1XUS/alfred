@@ -1069,5 +1069,6 @@
   "template.limit.source": "Szablon jest dłuższy niż {kib} KiB.",
   "template.limit.busy": "Zbyt wiele szablonów jest renderowanych jednocześnie. Spróbuj ponownie.",
   "template.limit.timeout": "Renderowanie szablonu trwało zbyt długo.",
-  "template.limit.nesting": "Wartość w szablonie jest zagnieżdżona zbyt głęboko (ponad {n} poziomów)."
+  "template.limit.nesting": "Wartość w szablonie jest zagnieżdżona zbyt głęboko (ponad {n} poziomów).",
+  "remote.cloudflare.error.binary_path_owner": "Tylko właściciel może zmienić ścieżkę programu cloudflared."
 }

@@ -1069,5 +1069,6 @@
   "template.limit.source": "התבנית ארוכה מ-{kib} KiB.",
   "template.limit.busy": "יותר מדי תבניות מעובדות בו-זמנית. נסה שוב.",
   "template.limit.timeout": "עיבוד התבנית נמשך זמן רב מדי.",
-  "template.limit.nesting": "ערך בתבנית מקונן לעומק רב מדי (יותר מ-{n} רמות)."
+  "template.limit.nesting": "ערך בתבנית מקונן לעומק רב מדי (יותר מ-{n} רמות).",
+  "remote.cloudflare.error.binary_path_owner": "רק הבעלים יכול לשנות את נתיב התוכנה cloudflared."
 }

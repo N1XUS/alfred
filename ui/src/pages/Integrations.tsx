@@ -41,7 +41,7 @@ import { HomeKitPanel } from "../components/HomeKitPanel.tsx";
 import { Network as NetworkIcon } from "lucide";
 import { navigate, route } from "../router.ts";
 import { api, errorMessage } from "../api/client.ts";
-import { attempt, isAdmin } from "../api/store.ts";
+import { attempt, isAdmin, isOwner } from "../api/store.ts";
 import type { ConfigEntry, Dict, Integration, Plugin, PluginLogLine, PluginScope } from "../api/types.ts";
 import { Empty, lazyOptions, LoadError, Loading, PageHeader, FIELD_CLASS, FIELD, Loaded, useLoad, FormDialog, StatusChip, toneOf, type StatusMap } from "../components/common.tsx";
 import { chunkLoaded } from "../lib/chunks.ts";
@@ -700,7 +700,7 @@ function InstalledPlugins(props: { onBrowse: () => void }) {
             <Icon icon={Store} size={14} />
             {t("devices.plugin.browse")}
           </Button>
-          {isAdmin() && (
+          {isOwner() && (
             <Button variant="secondary" size="sm" onPress={() => installOpen.set(true)}>
               <Icon icon={Download} size={14} />
               {t("devices.plugin.install_url")}

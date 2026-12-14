@@ -1367,7 +1367,7 @@ struct InstallReq {
     source: String,
 }
 
-async fn install_plugin(State(s): State<AppState>, _a: Admin, Json(r): Json<InstallReq>) -> ApiResult<Json<Value>> {
+async fn install_plugin(State(s): State<AppState>, _o: Owner, Json(r): Json<InstallReq>) -> ApiResult<Json<Value>> {
     Ok(Json(json!(redacted_plugin(s.plugins.install(r.source.trim()).await?))))
 }
 
@@ -1568,6 +1568,18 @@ struct CloudflareReq {
 }
 
 async fn put_cloudflare(State(s): State<AppState>, a: Admin, Json(r): Json<CloudflareReq>) -> Result<Json<Value>, super::MsgApiError> {
+    // The cloudflared path names a program the hub runs: changing it is owner-only.
+    // Admins may resend the current value (the settings form always includes it).
+    if let Some(p) = r.binary_path.as_deref() {
+        if a.0.role != crate::auth::Role::Owner {
+            let wanted = crate::remote::cloudflare::normalize_binary_path(p).map_err(|e| super::MsgApiError(StatusCode::BAD_REQUEST, e))?;
+            let current = s.remote.cloudflare.info(false)["binary_path"].as_str().map(str::to_owned);
+            if wanted != current {
+                tracing::warn!("cloudflare tunnel: {} (not the owner) tried to change the cloudflared path", a.0.username);
+                return Err(super::MsgApiError::msg(StatusCode::FORBIDDEN, crate::i18n::Msg::new("remote.cloudflare.error.binary_path_owner")));
+            }
+        }
+    }
     let v = s.remote.cloudflare.configure(r.enabled, r.token, r.public_url, r.binary_path).map_err(|e| super::MsgApiError(StatusCode::BAD_REQUEST, e))?;
     tracing::info!("cloudflare tunnel: settings changed by {}", a.0.username);
     Ok(Json(v))
@@ -1803,7 +1815,7 @@ struct RegistriesReq {
     registries: Vec<String>,
 }
 
-async fn store_set(State(s): State<AppState>, _a: Admin, Json(r): Json<RegistriesReq>) -> ApiResult<Json<Value>> {
+async fn store_set(State(s): State<AppState>, _o: Owner, Json(r): Json<RegistriesReq>) -> ApiResult<Json<Value>> {
     s.store.set_registries(r.registries)?;
     Ok(Json(s.store.listing(true).await))
 }
@@ -1814,7 +1826,7 @@ struct StoreInstallReq {
     registry: Option<String>,
 }
 
-async fn store_install(State(s): State<AppState>, _a: Admin, Json(r): Json<StoreInstallReq>) -> ApiResult<Json<Value>> {
+async fn store_install(State(s): State<AppState>, _o: Owner, Json(r): Json<StoreInstallReq>) -> ApiResult<Json<Value>> {
     Ok(Json(json!(redacted_plugin(s.store.install(&r.id, r.registry.as_deref()).await?))))
 }
 

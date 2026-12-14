@@ -895,5 +895,6 @@
   "backups.webdav_allow_local_hint": "The WebDAV server is on your home network or on this hub (NAS, Nextcloud). Off: public internet addresses only.",
   "remote.cf.origin": "Service to set in Cloudflare",
   "remote.cf.misrouted.title": "Point the tunnel at the tunnel port",
-  "remote.cf.misrouted.body": "Requests from Cloudflare arrive on the hub's main port, so Alfred does not trust the visitor addresses they carry (sign-in limits and the access log see the hub itself). In the Cloudflare dashboard, set the public hostname's service to {url}."
+  "remote.cf.misrouted.body": "Requests from Cloudflare arrive on the hub's main port, so Alfred does not trust the visitor addresses they carry (sign-in limits and the access log see the hub itself). In the Cloudflare dashboard, set the public hostname's service to {url}.",
+  "remote.cf.binary_path_owner": "Only the owner can change this: the hub runs this program."
 }

@@ -1069,5 +1069,6 @@
   "template.limit.source": "テンプレートが {kib} KiB を超えています。",
   "template.limit.busy": "同時に処理中のテンプレートが多すぎます。もう一度お試しください。",
   "template.limit.timeout": "テンプレートの処理に時間がかかりすぎました。",
-  "template.limit.nesting": "テンプレート内の値の入れ子が深すぎます（{n} 段階超）。"
+  "template.limit.nesting": "テンプレート内の値の入れ子が深すぎます（{n} 段階超）。",
+  "remote.cloudflare.error.binary_path_owner": "cloudflared プログラムのパスを変更できるのはオーナーだけです。"
 }

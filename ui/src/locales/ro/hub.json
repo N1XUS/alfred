@@ -1069,5 +1069,6 @@
   "template.limit.source": "Șablonul depășește {kib} KiB.",
   "template.limit.busy": "Prea multe șabloane sunt randate în același timp. Încearcă din nou.",
   "template.limit.timeout": "Randarea șablonului a durat prea mult.",
-  "template.limit.nesting": "O valoare din șablon este imbricată prea adânc (peste {n} niveluri)."
+  "template.limit.nesting": "O valoare din șablon este imbricată prea adânc (peste {n} niveluri).",
+  "remote.cloudflare.error.binary_path_owner": "Doar proprietarul poate schimba calea programului cloudflared."
 }

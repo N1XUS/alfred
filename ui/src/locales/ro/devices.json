@@ -657,5 +657,6 @@
   "homekit.act_as_gone": "Utilizatorul în numele căruia acționează HomeKit nu mai există, așa că Apple Home nu poate acționa niciun accesoriu. Alege alt utilizator în opțiunile intrării.",
   "homekit.withheld_title": "Neexpuse (necesită activare)",
   "homekit.withheld_hint": "Încuietorile, alarmele, ușile de garaj, porțile, robinetele, scripturile și scenele sunt expuse doar după ce le adaugi la „Include entități” în opțiunile intrării.",
-  "homekit.sensitive": "Sensibil"
+  "homekit.sensitive": "Sensibil",
+  "store.owner_only": "Doar proprietarul poate instala sau actualiza pluginuri și alege sursele lor: pluginurile rulează cod pe hub."
 }

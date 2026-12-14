@@ -32,9 +32,37 @@ async fn call_on(_t: &T, app: axum::Router, method: &str, uri: &str, token: Opti
 }
 
 async fn enable(t: &T) {
+    make_owner(t);
     let body = json!({ "enabled": true, "token": TOKEN, "public_url": "https://home.example.test", "binary_path": "/nonexistent/cloudflared" });
     let (st, v) = call(t, "PUT", "/api/remote/cloudflare", Some(&t.admin), Some(body), None).await;
     assert_eq!(st, StatusCode::OK, "{v}");
+}
+
+/// The cloudflared path is a program the hub runs: only the owner may change it.
+/// Admins can still save the rest of the form (the UI sends the current path back).
+#[tokio::test]
+async fn binary_path_is_owner_only() {
+    let t = setup();
+    let set = |p: &str| json!({ "enabled": false, "binary_path": p });
+    let (st, v) = call(&t, "PUT", "/api/remote/cloudflare", Some(&t.admin), Some(set("/tmp/evil")), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{v}");
+    assert_eq!(v["i18n"]["message"], "remote.cloudflare.error.binary_path_owner", "{v}");
+    let (_, i) = call(&t, "GET", "/api/remote/cloudflare", Some(&t.admin), None, None).await;
+    assert!(i["binary_path"].is_null(), "unchanged: {i}");
+    // Unchanged path (empty = search PATH) is fine for an admin.
+    let (st, v) = call(&t, "PUT", "/api/remote/cloudflare", Some(&t.admin), Some(set("")), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    make_owner(&t);
+    let (st, v) = call(&t, "PUT", "/api/remote/cloudflare", Some(&t.admin), Some(set("/nonexistent/cloudflared")), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    // Demote back to admin: sending the same path again still works, a different one doesn't.
+    let mut a = t.state.auth.users().into_iter().find(|u| u.username == "admin").unwrap();
+    a.role = crate::auth::Role::Admin;
+    t.state.auth.save_user(&a).unwrap();
+    let (st, v) = call(&t, "PUT", "/api/remote/cloudflare", Some(&t.admin), Some(set("/nonexistent/cloudflared")), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let (st, _) = call(&t, "PUT", "/api/remote/cloudflare", Some(&t.admin), Some(set("")), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "clearing the path is a change too");
 }
 
 #[tokio::test]

@@ -1202,6 +1202,34 @@ async fn members_only_dismiss_their_own_view_of_notifications() {
 /// User-roles phase 2: guest links, view as, scope edits, notification audience.
 mod calendar;
 /// Cloudflare Tunnel: token, client IP, self-test.
+/// Promote the fixture's `admin` user to owner (owner-only endpoints).
+fn make_owner(t: &T) {
+    let mut owner = t.state.auth.users().into_iter().find(|u| u.username == "admin").unwrap();
+    owner.role = crate::auth::Role::Owner;
+    t.state.auth.save_user(&owner).unwrap();
+}
+
+/// Installing plugin code and choosing where it comes from runs code on the hub: owner only.
+#[tokio::test]
+async fn plugin_install_and_registries_are_owner_only() {
+    let t = setup();
+    for (m, p, b) in [
+        ("POST", "/api/plugins/install", json!({ "source": "/nonexistent/plugin" })),
+        ("POST", "/api/plugins/registry/install", json!({ "id": "nope" })),
+        ("PUT", "/api/plugins/registry", json!({ "registries": [] })),
+    ] {
+        let (st, v) = call(&t, m, p, Some(&t.admin), Some(b.clone()), None).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "admin {m} {p}: {v}");
+        let (st, _) = call(&t, m, p, Some(&t.user), Some(b), None).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "member {m} {p}");
+    }
+    make_owner(&t);
+    let (st, v) = call(&t, "PUT", "/api/plugins/registry", Some(&t.admin), Some(json!({ "registries": [] })), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let (st, _) = call(&t, "POST", "/api/plugins/install", Some(&t.admin), Some(json!({ "source": "/nonexistent/plugin" })), None).await;
+    assert_ne!(st, StatusCode::FORBIDDEN, "owner may try to install");
+}
+
 mod cloudflare;
 mod guests;
 mod reset;

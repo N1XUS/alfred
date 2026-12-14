@@ -169,6 +169,7 @@ async fn phone_token_scope_list_rename_revoke() {
     assert!(v["remote_url"].is_null(), "no remote access yet: {v}");
     // Remote access set up after pairing: the phone learns the address from its registration.
     let tunnel = json!({ "enabled": true, "token": "eyJhIjoiZmFrZWFjY291bnQiLCJ0IjoiZmFrZXR1bm5lbCIsInMiOiJmYWtlc2VjcmV0In0FAKE", "public_url": "https://home.example.test/", "binary_path": "/nonexistent/cloudflared" });
+    make_owner(&t);
     let (st, cf) = call(&t, "PUT", "/api/remote/cloudflare", Some(&t.admin), Some(tunnel), None).await;
     assert_eq!(st, StatusCode::OK, "{cf}");
     let (_, v) = call(&t, "GET", "/api/mobile/registration", Some(&ph.token), None, None).await;

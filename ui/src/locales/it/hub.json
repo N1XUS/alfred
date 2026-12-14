@@ -1069,5 +1069,6 @@
   "template.limit.source": "Il modello supera {kib} KiB.",
   "template.limit.busy": "Troppi modelli in elaborazione contemporaneamente. Riprova.",
   "template.limit.timeout": "L'elaborazione del modello ha richiesto troppo tempo.",
-  "template.limit.nesting": "Un valore nel modello è annidato troppo in profondità (oltre {n} livelli)."
+  "template.limit.nesting": "Un valore nel modello è annidato troppo in profondità (oltre {n} livelli).",
+  "remote.cloudflare.error.binary_path_owner": "Solo il proprietario può modificare il percorso del programma cloudflared."
 }

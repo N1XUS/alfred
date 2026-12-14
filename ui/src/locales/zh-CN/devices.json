@@ -657,5 +657,6 @@
   "homekit.act_as_gone": "HomeKit 代表的用户已不存在，因此 Apple 家庭无法操作任何配件。请在条目选项中选择其他用户。",
   "homekit.withheld_title": "未公开（需选择加入）",
   "homekit.withheld_hint": "门锁、警报、车库门、大门、阀门、脚本和场景只有添加到条目选项的“包含实体”后才会公开。",
-  "homekit.sensitive": "敏感"
+  "homekit.sensitive": "敏感",
+  "store.owner_only": "只有所有者可以安装或更新插件并选择插件来源：插件会在中枢上运行代码。"
 }

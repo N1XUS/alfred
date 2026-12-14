@@ -657,5 +657,6 @@
   "homekit.act_as_gone": "L'utente con cui agisce HomeKit non esiste più, quindi Apple Home non può azionare nessun accessorio. Scegli un altro utente nelle opzioni della voce.",
   "homekit.withheld_title": "Non esposti (richiedono attivazione)",
   "homekit.withheld_hint": "Serrature, allarmi, porte del garage, cancelli, valvole, script e scene vengono esposti solo se aggiunti a «Includi entità» nelle opzioni della voce.",
-  "homekit.sensitive": "Sensibile"
+  "homekit.sensitive": "Sensibile",
+  "store.owner_only": "Solo il proprietario può installare o aggiornare plugin e sceglierne le fonti: i plugin eseguono codice sull'hub."
 }

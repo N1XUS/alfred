@@ -895,5 +895,6 @@
   "backups.webdav_allow_local_hint": "Serverul WebDAV este în rețeaua de acasă sau pe acest hub (NAS, Nextcloud). Dezactivat: doar adrese publice de internet.",
   "remote.cf.origin": "Serviciul de setat în Cloudflare",
   "remote.cf.misrouted.title": "Îndreaptă tunelul spre portul tunelului",
-  "remote.cf.misrouted.body": "Cererile de la Cloudflare ajung pe portul principal al hubului, așa că Alfred nu are încredere în adresele vizitatorilor din ele (limitele de autentificare și jurnalul de acces văd hubul însuși). În panoul Cloudflare, setează serviciul numelui de gazdă public la {url}."
+  "remote.cf.misrouted.body": "Cererile de la Cloudflare ajung pe portul principal al hubului, așa că Alfred nu are încredere în adresele vizitatorilor din ele (limitele de autentificare și jurnalul de acces văd hubul însuși). În panoul Cloudflare, setează serviciul numelui de gazdă public la {url}.",
+  "remote.cf.binary_path_owner": "Doar proprietarul poate schimba asta: hubul rulează acest program."
 }

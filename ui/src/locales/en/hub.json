@@ -1069,5 +1069,6 @@
   "template.limit.source": "The template is longer than {kib} KiB.",
   "template.limit.busy": "Too many templates are rendering at once. Try again.",
   "template.limit.timeout": "Rendering the template took too long.",
-  "template.limit.nesting": "A value in the template is nested too deeply (more than {n} levels)."
+  "template.limit.nesting": "A value in the template is nested too deeply (more than {n} levels).",
+  "remote.cloudflare.error.binary_path_owner": "Only the owner can change the cloudflared program path."
 }

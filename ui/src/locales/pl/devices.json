@@ -657,5 +657,6 @@
   "homekit.act_as_gone": "Użytkownik, jako który działa HomeKit, już nie istnieje, więc Apple Home nie może sterować żadnym akcesorium. Wybierz innego użytkownika w opcjach wpisu.",
   "homekit.withheld_title": "Nieudostępnione (wymagają włączenia)",
   "homekit.withheld_hint": "Zamki, alarmy, bramy garażowe, bramy, zawory, skrypty i sceny są udostępniane dopiero po dodaniu do „Uwzględnij encje” w opcjach wpisu.",
-  "homekit.sensitive": "Wrażliwe"
+  "homekit.sensitive": "Wrażliwe",
+  "store.owner_only": "Tylko właściciel może instalować i aktualizować wtyczki oraz wybierać ich źródła: wtyczki uruchamiają kod na hubie."
 }

@@ -14,7 +14,7 @@ import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
 import { BookOpen, Globe, RotateCw, Save } from "lucide";
 import { api, errorMessage } from "../../api/client.ts";
-import { attempt, isAdmin } from "../../api/store.ts";
+import { attempt, isAdmin, isOwner } from "../../api/store.ts";
 import type { CloudflareStatus } from "../../api/types.ts";
 import { FIELD, LoadError, Loading, Panel } from "../../components/common.tsx";
 import { poll } from "../../components/live.tsx";
@@ -220,7 +220,8 @@ export function CloudflareTunnel() {
                   value={binaryPath}
                   // i18n-ignore
                   placeholder="/usr/local/bin/cloudflared"
-                  description={t("admin.remote.cf.binary_path_hint")}
+                  description={isOwner() ? t("admin.remote.cf.binary_path_hint") : t("admin.remote.cf.binary_path_owner")}
+                  isDisabled={!isOwner()}
                   dir="ltr"
                 />
               )}
