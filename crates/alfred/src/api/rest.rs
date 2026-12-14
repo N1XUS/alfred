@@ -793,14 +793,19 @@ async fn logbook(State(s): State<AppState>, u: CurrentUser, Query(q): Query<Rang
     let end = q.end.unwrap_or_else(Utc::now);
     let start = clamp_start(&s, &u.0, q.start.unwrap_or(end - chrono::Duration::hours(24)));
     let p = s.principal(&u.0);
-    let entity = q.entity_id.as_deref().filter(|e| !e.is_empty());
+    let entity = q.entity_id.filter(|e| !e.is_empty());
+    // redb reads block: keep them off the async workers.
+    let read = |limit: usize| {
+        let (hub, entity) = (s.hub.clone(), entity.clone());
+        async move { tokio::task::spawn_blocking(move || hub.storage.logbook(start, end, entity.as_deref(), limit)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())) }
+    };
     if p.is_admin() {
-        return Ok(Json(json!(s.hub.storage.logbook(start, end, entity, 1000)?)));
+        return Ok(Json(json!(read(1000).await??)));
     }
-    if entity.is_some_and(|e| !p.can_view(e)) {
+    if entity.as_deref().is_some_and(|e| !p.can_view(e)) {
         return Ok(Json(json!([])));
     }
-    let mut out = s.hub.storage.logbook(start, end, entity, 3000)?;
+    let mut out = read(3000).await??;
     out.retain(|e| e.entity_id.as_deref().is_some_and(|id| p.can_view(id)));
     out.truncate(1000);
     for e in &mut out {
