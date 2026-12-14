@@ -12,6 +12,7 @@
 		2AEF293E546A7059C6F2241A /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 6B93B88547DCB6316705C335 /* InfoPlist.xcstrings */; };
 		2B343D70DE21075CCE85BBF8 /* MessageCounter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AEDB3ED8289248467F1948B /* MessageCounter.swift */; };
 		3AD73CD31B5ACAE7EBD10836 /* EnterCodeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17A7143CFBB07BE95AD0F34E /* EnterCodeView.swift */; };
+		4B97A83FC60D2535BECC21CF /* HubClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DC192EA061BC9595C6BC277 /* HubClientTests.swift */; };
 		55A048EF3E61862987DBA4B2 /* HubClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = A923F2906A81B8F32D841E31 /* HubClient.swift */; };
 		5A46151F2D93FB5ACA9F4392 /* Base64URL.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF11ACF9B775D1BA55A9BBE5 /* Base64URL.swift */; };
 		5F7BDA0C3416EB95B25367FD /* CryptoVectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5116D0719E13C0FC0C324D94 /* CryptoVectorTests.swift */; };
@@ -24,6 +25,7 @@
 		8674E40883B780AA5EAC05D4 /* EndpointSelector.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBB07AE36A7496BA9F8543C1 /* EndpointSelector.swift */; };
 		8C909D2FAC2F69F07831992D /* Credentials.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8AD36DBF99E589E95C4B75C /* Credentials.swift */; };
 		916EAE3B296B31C672755493 /* ShortCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B444E88E4EEA9FA9FD9B613 /* ShortCode.swift */; };
+		959221645FA77A631295A88F /* Persistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30E0F2D2ECB8CDB2F6E9B302 /* Persistence.swift */; };
 		A2C8165EAE500B672D3F9ECB /* SensorService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A07215E124BACE58C25F8A14 /* SensorService.swift */; };
 		A42F4839EBE906D64DBD29DA /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89D7B5A44ECEB12134C0743C /* AppModel.swift */; };
 		AF0C103F25FB51B747C1EE77 /* MobileCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC9ACB7810226DE6F2B2D399 /* MobileCrypto.swift */; };
@@ -55,6 +57,7 @@
 		0CEA2BDA9DDD68ECF837517E /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		17A7143CFBB07BE95AD0F34E /* EnterCodeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnterCodeView.swift; sourceTree = "<group>"; };
 		2F380B8755D0993EACD1614D /* AlfredApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlfredApp.swift; sourceTree = "<group>"; };
+		30E0F2D2ECB8CDB2F6E9B302 /* Persistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Persistence.swift; sourceTree = "<group>"; };
 		3A4FAF78BD2D33E3524D2A47 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		5116D0719E13C0FC0C324D94 /* CryptoVectorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CryptoVectorTests.swift; sourceTree = "<group>"; };
 		56C384BFC1153B1B561CB989 /* E2EHooks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2EHooks.swift; sourceTree = "<group>"; };
@@ -67,6 +70,7 @@
 		8D82183512F640B0E13DA314 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		927A0EF0EB1A0884760EA018 /* MessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageTests.swift; sourceTree = "<group>"; };
 		945907892AF3CCFAB4ABAAB2 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+		9DC192EA061BC9595C6BC277 /* HubClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubClientTests.swift; sourceTree = "<group>"; };
 		9EB37ECBBD6DE2B70AC7CF83 /* AlfredTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = AlfredTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A07215E124BACE58C25F8A14 /* SensorService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensorService.swift; sourceTree = "<group>"; };
 		A887CD0C70EA8624ABC97D3E /* LocationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationService.swift; sourceTree = "<group>"; };
@@ -116,6 +120,7 @@
 			isa = PBXGroup;
 			children = (
 				5116D0719E13C0FC0C324D94 /* CryptoVectorTests.swift */,
+				9DC192EA061BC9595C6BC277 /* HubClientTests.swift */,
 				927A0EF0EB1A0884760EA018 /* MessageTests.swift */,
 				AF3B47C72A147E111482D90B /* ShortCodeTests.swift */,
 				E1D66051A407713FCE0FA962 /* StateTests.swift */,
@@ -145,6 +150,7 @@
 				3A4FAF78BD2D33E3524D2A47 /* Models.swift */,
 				DDFBC6C090EB7DCF2DEBBFA8 /* OfflineQueue.swift */,
 				B780FB4095D865FD92026485 /* Pairing.swift */,
+				30E0F2D2ECB8CDB2F6E9B302 /* Persistence.swift */,
 				0783CD9FC06F312ABD3535F5 /* SecureStore.swift */,
 				7B444E88E4EEA9FA9FD9B613 /* ShortCode.swift */,
 				080DCAB838670F8749EDC164 /* Webhook.swift */,
@@ -329,6 +335,7 @@
 				05F98557450064352E511115 /* OfflineQueue.swift in Sources */,
 				66B81ABD4ABDC26EF25D09BE /* OnboardingView.swift in Sources */,
 				BA398D01491F392A41B9C380 /* Pairing.swift in Sources */,
+				959221645FA77A631295A88F /* Persistence.swift in Sources */,
 				E23762D646297223AA2D4C37 /* PushSupport.swift in Sources */,
 				D09F2FAD550ECA9FB7B0BB93 /* SecureStore.swift in Sources */,
 				A2C8165EAE500B672D3F9ECB /* SensorService.swift in Sources */,
@@ -343,6 +350,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5F7BDA0C3416EB95B25367FD /* CryptoVectorTests.swift in Sources */,
+				4B97A83FC60D2535BECC21CF /* HubClientTests.swift in Sources */,
 				C92FFBAB6D435BCCB699F813 /* MessageTests.swift in Sources */,
 				BD4ECD2021D14F0DAA213FF0 /* ShortCodeTests.swift in Sources */,
 				6516028FE9C0951CAC135F60 /* StateTests.swift in Sources */,
