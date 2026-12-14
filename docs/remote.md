@@ -7,7 +7,7 @@ Options (combinable):
 3. **Reverse proxy** (Caddy/nginx/Traefik/Tailscale Funnel): set `http.trusted_proxies` in `alfred.toml` so `X-Forwarded-For` is honoured. Examples in `deploy/`.
 4. **Tailscale/WireGuard** LAN access — nothing to configure.
 
-Mobile: UI is a PWA (Add to Home Screen). `Settings → Remote → Pair phone` shows a QR code with `public_url#token=<long-lived token>`; scanning opens the app logged in.
+Mobile: UI is a PWA (Add to Home Screen). `Settings → Remote → Browser sign-in link` shows a QR code with `public_url#token=<long-lived token>`; scanning opens the web UI in the phone's browser, logged in (no app). The Alfred app pairs elsewhere: Settings → Phones → Add phone (`POST /api/mobile/pair`, docs/mobile-api.md); both panels link to each other.
 
 ## Relay modes (security)
 

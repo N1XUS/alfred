@@ -199,5 +199,15 @@
   "phones.step2_short": "Tap Scan QR code, or tap Enter code and type the hub address and the code above.",
   "phones.short_expired": "This code has expired. Create a new one.",
   "phones.expires_in": "Works once; expires in {time}.",
-  "phones.step2_qr": "Tap Scan QR code and scan this code."
+  "phones.step2_qr": "Tap Scan QR code and scan this code.",
+  "phones.remote_in_code": "Away from home the app uses",
+  "phones.waiting": "Waiting for the phone…",
+  "phones.browser_hint": "Only want Alfred in a phone's browser, without the app?",
+  "phones.browser_link": "Create a sign-in link",
+  "phones.paired": "Paired",
+  "phones.paired_body": "{name} is paired and now in your list of phones.",
+  "section.assistant": "Assistant",
+  "section.assistant_hint": "AI model, MCP apps, agent tokens",
+  "assistant.model": "AI model",
+  "assistant.mcp": "AI apps (MCP)"
 }

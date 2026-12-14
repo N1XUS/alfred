@@ -2,7 +2,7 @@
 
 Goal fit: "a home that runs itself, privately" → the map works without any map service.
 
-## Map panel (`#/map`, nav: Advanced › Views › Map)
+## Map panel (`#/map`, nav: Home › Views › Map)
 - Shows: home, zones (`zone.*` circles, true metres), people (`person.*`) and device trackers with GPS (marker + `gps_accuracy` circle).
 - Tracker followed by a visible person → drawn as the person only. Trackers without GPS: not drawn (listed only if a person has no GPS).
 - Side list: everyone, where (at home / away / zone name), accuracy, last seen (`last_updated`); click → entity dialog. Markers and zone labels → entity dialog too.

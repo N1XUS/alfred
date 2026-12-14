@@ -14,7 +14,7 @@ export type SearchGroup = "Recent" | "Commands" | "Entities" | "Rooms" | "Automa
 export type SearchAction =
   | { kind: "route"; path: string }
   | { kind: "entity"; entityId: string }
-  | { kind: "command"; command: "new-chat" }
+  | { kind: "command"; command: "new-chat" | "add-device" }
   | { kind: "ask"; query: string };
 
 export interface SearchDoc {

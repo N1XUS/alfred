@@ -138,7 +138,7 @@ All `wifi_sensing.*` services are agent tools automatically. Config ones are adm
 | `set_receiver {receiver, room}` | where a BLE proxy / AP is |
 | `report_rssi {receiver, device, rssi, distance_m?}` | feed signal strengths from scripts |
 
-Advanced → Wi-Fi sensing: node list with live motion bar and one Calibrate button.
+Devices → Wi-Fi sensing: node list with live motion bar and one Calibrate button.
 
 ## Device auto-placement
 

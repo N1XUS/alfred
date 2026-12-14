@@ -314,5 +314,7 @@
   "interview.sizes_note": "Rozmiary pokoi są wstępnym oszacowaniem: przeciągnij urządzenia na dom albo powiedz Alfredowi „kuchnia ma 4 na 5 metrów”.",
   "interview.start": "Zacznij korzystać z Alfreda",
   "house.not_set_up": "Dom nie jest jeszcze skonfigurowany",
-  "house.not_set_up_hint": "Administrator nie skonfigurował jeszcze domu. Gdy doda plan, pojawi się on tutaj."
+  "house.not_set_up_hint": "Administrator nie skonfigurował jeszcze domu. Gdy doda plan, pojawi się on tutaj.",
+  "views.label": "Widoki",
+  "views.menu": "Inne widoki Twojego domu"
 }

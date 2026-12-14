@@ -391,6 +391,26 @@ html {
   gap: 0.5rem;
   z-index: 5;
 }
+/* Top start: views menu + Add device (clear of the menu button on phones, which sits in the top bar) */
+.home-tools {
+  position: absolute;
+  top: calc(3.75rem + env(safe-area-inset-top, 0px));
+  inset-inline-start: var(--home-pad);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  z-index: 5;
+}
+.home-tool.button {
+  height: 2.25rem;
+  min-width: 2.25rem;
+}
+@media (max-width: 639.98px) {
+  .home-tools {
+    top: calc(3.5rem + env(safe-area-inset-top, 0px));
+    inset-inline-start: 0.75rem;
+  }
+}
 .home-view-toggle.button {
   width: 2.25rem;
   height: 2.25rem;
@@ -877,19 +897,6 @@ html {
   }
 }
 
-/* Section labels inside the sidebar's Advanced submenu. */
-.shell-subhead {
-  list-style: none;
-  padding: 0.75rem 0.5rem 0.25rem;
-  font-size: 0.6875rem;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.shell-subhead:first-child {
-  padding-top: 0.25rem;
-}
 
 /* Tiles that are "on" carry their state as light: a warm wash for lights, heat for heating, accent for the rest. */
 [data-widget][data-active="true"] {

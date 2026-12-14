@@ -51,12 +51,14 @@ import { formatNumber, timeOnly } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { DiscoveredSection } from "../components/Discovered.tsx";
 import { BindkeyNotice } from "../components/DiscoveryFlow.tsx";
-import { discoveryApi, refreshDiscovered, type Discovered } from "../api/discovery.ts";
+import { discovered, discoveryApi, refreshDiscovered, type Discovered } from "../api/discovery.ts";
 import { Tip } from "../components/Tip.tsx";
 import { OAuthConnect } from "../components/OAuthConnect.tsx";
 import { SetupFlow } from "../components/SetupFlow.tsx";
 import { downloadDiagnostics, downloadEntryDiagnostics, flowsApi, type EntryFlowSource } from "../api/flows.ts";
 import { integrationIcon } from "../lib/domainIcon.ts";
+import { IntegrationPicker } from "../components/IntegrationPicker.tsx";
+import { openAddDevice } from "../lib/addDevice.ts";
 
 export function Integrations(props: { tab: "integrations" | "plugins" }) {
   const tab = signal<string | number | null>(untrack(() => props.tab));
@@ -142,22 +144,6 @@ function IntegrationsView() {
   });
   const pickerOpen = signal(false);
   const pickQuery = signal("");
-  const available = computed(() => {
-    const q = pickQuery().trim().toLowerCase();
-    const all = [...(list() ?? [])].sort((a, b) => a.name.localeCompare(b.name));
-    if (!q) return all;
-    // Name hits first (prefix, then anywhere), description hits last.
-    const rank = (i: Integration) => {
-      const n = `${i.name} ${i.domain}`.toLowerCase();
-      return n.startsWith(q) ? 0 : n.split(/[\s_-]+/).some((w) => w.startsWith(q)) ? 1 : n.includes(q) ? 2 : i.description.toLowerCase().includes(q) ? 3 : 9;
-    };
-    return all
-      .map((i) => ({ i, r: rank(i) }))
-      .filter((x) => x.r < 9)
-      .sort((a, b) => a.r - b.r)
-      .map((x) => x.i);
-  });
-
   // Step-by-step setup (Hue link button, SDK v2 plugins…) and entry flows (Reconnect / Reconfigure / Options).
   const flowOpen = signal(false);
   const flowFor = signal<{ integration: Integration; prefill?: Dict; entry?: ConfigEntry; source?: EntryFlowSource; key: number } | null>(null);
@@ -195,6 +181,32 @@ function IntegrationsView() {
       return;
     }
     reconnect(integration, entry);
+  });
+
+  // The Add device sheet hands over here: `?configure=<discovery id>` (a found device: its pre-filled form),
+  // `?add=<domain>` (that integration's form / flow), `?add` (the picker). Once the list is loaded; the query is dropped.
+  clientEffect(() => {
+    const q = route().query;
+    const all = list();
+    if (!all || !isAdmin() || (!q.has("configure") && !q.has("add"))) return;
+    const configure = q.get("configure");
+    const add = q.get("add");
+    navigate("/integrations", { replace: true });
+    untrack(() => {
+      if (configure) {
+        const d = (discovered() ?? []).find((x) => x.id === configure);
+        if (d) void configureDiscovered(d);
+        else void refreshDiscovered().then(() => {
+          const found = (discovered() ?? []).find((x) => x.id === configure);
+          if (found) void configureDiscovered(found);
+          else toast.warning(t("devices.integration.gone"));
+        });
+      } else if (add) {
+        const i = all.find((x) => x.domain === add);
+        if (i) edit(i, null);
+        else pickerOpen.set(true);
+      } else pickerOpen.set(true);
+    });
   });
 
   // Reconnect: the entry's reauth flow (password form, or the hub's OAuth sign-in for Spotify / Google / Netatmo /
@@ -339,9 +351,9 @@ function IntegrationsView() {
           </SearchField.Group>
         </SearchField>
         {isAdmin() && (
-          <Button variant="primary" class="ms-auto" onPress={() => pickerOpen.set(true)}>
+          <Button id="integrations-add-device" variant="primary" class="ms-auto" onPress={() => openAddDevice()}>
             <Icon icon={Plus} size={16} />
-            {t("devices.integrations.add")}
+            {t("shell.add_device.title")}
           </Button>
         )}
       </div>
@@ -459,47 +471,15 @@ function IntegrationsView() {
           <Modal.Heading>{t("devices.integrations.add")}</Modal.Heading>
         </Modal.Header>
         <Modal.Body class="flex flex-col gap-3">
-          <SearchField value={pickQuery} aria-label={t("devices.integrations.search_all")} class={FIELD_CLASS.searchField} autoFocus>
-            <SearchField.Group>
-              <SearchField.SearchIcon />
-              <SearchField.Input placeholder={t("devices.integrations.pick_placeholder")} />
-              <SearchField.ClearButton />
-            </SearchField.Group>
-          </SearchField>
-          {() =>
-            !available().length ? (
-              <p class="py-6 text-center text-sm text-muted">{t("devices.integrations.no_match_q", { q: pickQuery() })}</p>
-            ) : (
-              <ul class="-mx-2 flex flex-col">
-                <For each={available()} by={(i) => i.domain}>
-                  {(i) => (
-                    <li>
-                      <button
-                        type="button"
-                        class="flex w-full min-w-0 items-center gap-3 rounded-xl px-2 py-2.5 text-start transition-colors hover:bg-default focus-visible:bg-default focus-visible:outline-none"
-                        onClick={() => {
-                          pickerOpen.set(false);
-                          edit(i(), null);
-                        }}
-                      >
-                        <div class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-default text-muted">
-                          <Icon icon={integrationIcon(i().domain, i().kind === "plugin")} size={18} />
-                        </div>
-                        <div class="min-w-0 flex-1">
-                          <p class="flex items-center gap-2 truncate text-sm font-medium text-foreground">
-                            {i().name}
-                            {i().entries.length > 0 && <span class="text-xs font-normal text-muted">· {t("devices.integrations.set_up_count", { n: i().entries.length })}</span>}
-                          </p>
-                          <p class="line-clamp-1 text-xs text-muted">{i().description}</p>
-                        </div>
-                        <Icon icon={ChevronRight} size={16} class="shrink-0 text-muted rtl:-scale-x-100" />
-                      </button>
-                    </li>
-                  )}
-                </For>
-              </ul>
-            )
-          }
+          <IntegrationPicker
+            integrations={() => list() ?? []}
+            query={pickQuery}
+            autoFocus
+            onPick={(i) => {
+              pickerOpen.set(false);
+              edit(i, null);
+            }}
+          />
         </Modal.Body>
       </Modal.Content>
 
