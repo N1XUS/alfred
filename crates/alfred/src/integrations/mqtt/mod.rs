@@ -628,6 +628,26 @@ impl Drop for Guard {
     }
 }
 
+/// TLS client config for the broker: platform root store, ring provider (explicit, so
+/// rustls never needs a process-wide default provider).
+fn tls_config() -> Result<rustls::ClientConfig> {
+    let mut roots = rustls::RootCertStore::empty();
+    for cert in rustls_native_certs::load_native_certs().certs {
+        let _ = roots.add(cert);
+    }
+    if roots.is_empty() {
+        return Err(anyhow!("TLS: could not load platform root certificates"));
+    }
+    // ring, like the rest of the hub's TLS (no aws-lc on the Pi).
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    Ok(rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| anyhow!("TLS: {e}"))?
+        .with_root_certificates(roots)
+        .with_no_client_auth())
+}
+
 async fn run_eventloop(conn: Arc<Conn>, mut el: EventLoop, tx: mpsc::Sender<rumqttc::Publish>, host: String) {
     let mut backoff = 1u64;
     loop {
@@ -706,9 +726,7 @@ impl Integration for Mqtt {
             opts.set_credentials(u, ctx.opt_str("password").unwrap_or_default());
         }
         if tls {
-            // rumqttc panics when the platform has no CA store; turn that into an error.
-            let cfg = std::panic::catch_unwind(rumqttc::TlsConfiguration::default).map_err(|_| anyhow!("TLS: could not load platform root certificates"))?;
-            opts.set_transport(Transport::tls_with_config(cfg));
+            opts.set_transport(Transport::tls_with_config(tls_config()?.into()));
         }
         let (client, eventloop) = AsyncClient::new(opts, 64);
         let conn = Arc::new_cyclic(|me| Conn {
@@ -782,6 +800,16 @@ mod tests {
             me: me.clone(),
         });
         (conn, hub, d, el)
+    }
+
+    #[test]
+    fn tls_config_builds_without_global_provider() {
+        // No process-wide rustls provider is installed here: building must not panic,
+        // and fails only with a clear error when the platform has no CA store.
+        match tls_config() {
+            Ok(cfg) => assert!(cfg.alpn_protocols.is_empty()),
+            Err(e) => assert!(e.to_string().contains("root certificates"), "{e}"),
+        }
     }
 
     #[tokio::test]
