@@ -357,6 +357,8 @@ impl Conn {
         }
         let mut inner = self.inner.lock();
         let mut targets: Vec<(String, Role)> = inner.routes.get(topic).cloned().unwrap_or_default();
+        // Parsed (as JSON) at most once, however many entities share the topic.
+        let msg = discovery::Payload::new(&text);
         for (f, r) in inner.routes.iter() {
             if is_wildcard(f) && topic_matches(f, topic) {
                 targets.extend(r.iter().cloned());
@@ -365,13 +367,13 @@ impl Conn {
         for (did, role) in targets {
             let Some(ent) = inner.ents.get_mut(&did) else { continue };
             if ent.disc.component == "device_trigger" {
-                self.fire_device_trigger(ent, topic, &text);
+                self.fire_device_trigger(ent, topic, &msg);
                 continue;
             }
             let changed = match role {
                 Role::Key(k @ ("image_topic" | "url_topic")) if ent.disc.component == "image" => self.apply_image(ent, k, payload, &text),
-                Role::Avail(i) => ent.disc.apply_availability(&self.hub, i, &text, &mut ent.rt),
-                Role::Key(k) => match ent.disc.apply_message(&self.hub, k, &text, &mut ent.rt) {
+                Role::Avail(i) => ent.disc.apply_availability_payload(&self.hub, i, &msg, &mut ent.rt),
+                Role::Key(k) => match ent.disc.apply_payload(&self.hub, k, &msg, &mut ent.rt) {
                     Ok(c) => c,
                     Err(e) => {
                         tracing::debug!("mqtt {did} ({topic}): {e:#}");
@@ -409,7 +411,7 @@ impl Conn {
         }
     }
 
-    fn fire_device_trigger(&self, ent: &Ent, topic: &str, payload: &str) {
+    fn fire_device_trigger(&self, ent: &Ent, topic: &str, payload: &discovery::Payload) {
         let d = &ent.disc;
         let value = match d.render(&self.hub, Some("value_template"), payload) {
             Ok(v) => v,

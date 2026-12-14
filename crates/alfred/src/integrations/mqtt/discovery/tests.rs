@@ -646,3 +646,19 @@ fn image_payloads() {
     assert!(!raw.optimistic());
     assert_eq!(raw.state_topics().iter().map(|(k, _)| *k).collect::<Vec<_>>(), vec!["image_topic"]);
 }
+
+#[tokio::test]
+async fn one_payload_feeds_every_entity_on_the_topic() {
+    let (h, _d) = hub();
+    let temp = Disc::new("sensor", None, "t", &obj(json!({"stat_t": "z/dev", "val_tpl": "{{ value_json.temperature }}"}))).unwrap();
+    let hum = Disc::new("sensor", None, "h", &obj(json!({"stat_t": "z/dev", "val_tpl": "{{ value_json.humidity }}"}))).unwrap();
+    let msg = Payload::new(r#"{"temperature": 21.5, "humidity": 50}"#);
+    let (mut a, mut b) = (Rt::default(), Rt::default());
+    assert!(temp.apply_payload(&h, "state_topic", &msg, &mut a).unwrap());
+    assert!(hum.apply_payload(&h, "state_topic", &msg, &mut b).unwrap());
+    assert_eq!((a.state.as_deref(), b.state.as_deref()), (Some("21.5"), Some("50")));
+    assert_eq!(msg.json().unwrap()["humidity"], 50);
+    assert!(Payload::new("ON").json().is_none());
+    assert_eq!(&*Payload::new("ON"), "ON");
+    assert_eq!(render_value(&h, "{{ value }}/{{ value_json.a }}", r#"{"a": 1}"#).unwrap(), r#"{"a": 1}/1"#);
+}

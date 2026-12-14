@@ -691,13 +691,19 @@ impl Disc {
     // ------------------------------------------------------------------
 
     /// Render the template for `key` (if any) with `value` / `value_json`.
-    pub fn render(&self, hub: &Arc<Hub>, tmpl_key: Option<&str>, payload: &str) -> Result<String> {
-        let Some(t) = tmpl_key.and_then(|k| self.s(k)) else { return Ok(payload.to_owned()) };
-        render_value(hub, &t, payload)
+    pub fn render(&self, hub: &Arc<Hub>, tmpl_key: Option<&str>, payload: &Payload) -> Result<String> {
+        let Some(t) = tmpl_key.and_then(|k| self.s(k)) else { return Ok(payload.to_string()) };
+        payload.render(hub, &t)
     }
 
     /// Feed an incoming message for `key`. Returns whether the runtime changed.
     pub fn apply_message(&self, hub: &Arc<Hub>, key: &str, payload: &str, rt: &mut Rt) -> Result<bool> {
+        self.apply_payload(hub, key, &Payload::new(payload), rt)
+    }
+
+    /// [`Self::apply_message`] with a payload shared by every entity on the topic
+    /// (its JSON is parsed once per message).
+    pub fn apply_payload(&self, hub: &Arc<Hub>, key: &str, payload: &Payload, rt: &mut Rt) -> Result<bool> {
         let before = rt.clone();
         let tk = self.template_key(key);
         if key == "json_attributes_topic" {
@@ -745,17 +751,22 @@ impl Disc {
 
     /// Process an availability message for source `idx`.
     pub fn apply_availability(&self, hub: &Arc<Hub>, idx: usize, payload: &str, rt: &mut Rt) -> bool {
+        self.apply_availability_payload(hub, idx, &Payload::new(payload), rt)
+    }
+
+    /// [`Self::apply_availability`] with a payload shared by every entity on the topic.
+    pub fn apply_availability_payload(&self, hub: &Arc<Hub>, idx: usize, payload: &Payload, rt: &mut Rt) -> bool {
         let av = self.availability();
         let Some(a) = av.get(idx) else { return false };
         let v = match &a.template {
-            Some(t) => match render_value(hub, t, payload) {
+            Some(t) => match payload.render(hub, t) {
                 Ok(v) => v,
                 Err(e) => {
                     tracing::debug!("mqtt availability template: {e:#}");
                     return false;
                 }
             },
-            None => payload.to_owned(),
+            None => payload.to_string(),
         };
         let v = v.trim();
         let flag = if v == a.on {
@@ -911,12 +922,49 @@ pub fn payload_matches(v: &str, expected: &str) -> bool {
 
 /// Render a template with `value` and `value_json` (when the payload is JSON).
 pub fn render_value(hub: &Arc<Hub>, template: &str, payload: &str) -> Result<String> {
-    let mut vars = Map::new();
-    vars.insert("value".into(), json!(payload));
-    if let Ok(j) = serde_json::from_str::<Value>(payload) {
-        vars.insert("value_json".into(), j);
+    Payload::new(payload).render(hub, template)
+}
+
+/// An incoming message's text. Reads as `&str`; its template variables
+/// (`value`, `value_json`) are built once, on first use, and shared by every
+/// entity (and availability source) the message is routed to.
+pub struct Payload<'a> {
+    text: &'a str,
+    vars: std::cell::OnceCell<Map<String, Value>>,
+}
+
+impl<'a> Payload<'a> {
+    pub fn new(text: &'a str) -> Self {
+        Self { text, vars: Default::default() }
     }
-    crate::template::render(hub, template, &vars)
+
+    fn vars(&self) -> &Map<String, Value> {
+        self.vars.get_or_init(|| {
+            let mut vars = Map::new();
+            vars.insert("value".into(), json!(self.text));
+            if let Ok(j) = serde_json::from_str::<Value>(self.text) {
+                vars.insert("value_json".into(), j);
+            }
+            vars
+        })
+    }
+
+    /// Render `template` with `value` / `value_json`.
+    pub fn render(&self, hub: &Arc<Hub>, template: &str) -> Result<String> {
+        crate::template::render(hub, template, self.vars())
+    }
+
+    /// The parsed JSON payload, if it is JSON.
+    pub fn json(&self) -> Option<&Value> {
+        self.vars().get("value_json")
+    }
+}
+
+impl std::ops::Deref for Payload<'_> {
+    type Target = str;
+    fn deref(&self) -> &str {
+        self.text
+    }
 }
 
 #[cfg(test)]

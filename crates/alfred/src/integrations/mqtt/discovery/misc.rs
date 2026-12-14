@@ -179,9 +179,9 @@ impl Disc {
     /// `update_percentage`, `title`, ...). Templates HA can render but ours
     /// can't (Zigbee2MQTT uses dict `.get`) fall back to the raw payload's
     /// `update` object, which is where Zigbee2MQTT keeps OTA state.
-    pub(super) fn apply_update(&self, hub: &Arc<Hub>, key: &str, tk: Option<&str>, payload: &str, rt: &mut Rt) {
+    pub(super) fn apply_update(&self, hub: &Arc<Hub>, key: &str, tk: Option<&str>, payload: &Payload, rt: &mut Rt) {
         let rendered = self.render(hub, tk, payload).ok();
-        let raw_update = || serde_json::from_str::<Value>(payload).ok().and_then(|j| j.get("update").and_then(Value::as_object).cloned());
+        let raw_update = || payload.json().and_then(|j| j.get("update").and_then(Value::as_object).cloned());
         let parsed = rendered.as_deref().and_then(|r| serde_json::from_str::<Value>(r.trim()).ok()).and_then(|v| v.as_object().cloned());
         let version = |v: Option<&Value>| -> Option<Value> {
             let s = v.and_then(val_str)?;
@@ -247,7 +247,7 @@ impl Disc {
     /// Zigbee2MQTT's template needs HA-only Jinja (regex_findall,
     /// dict.from_keys), so when it doesn't render to that, fall back to the
     /// payload's `action` / `event_type`. Messages without one are ignored.
-    pub(super) fn apply_event(&self, hub: &Arc<Hub>, tk: Option<&str>, payload: &str, rt: &mut Rt) -> Result<()> {
+    pub(super) fn apply_event(&self, hub: &Arc<Hub>, tk: Option<&str>, payload: &Payload, rt: &mut Rt) -> Result<()> {
         let rendered = self.render(hub, tk, payload).ok();
         let mut attrs = Map::new();
         let from_template = rendered.as_deref().and_then(|r| serde_json::from_str::<Value>(r.trim()).ok()).and_then(|v| v.as_object().cloned()).filter(|o| o.get("event_type").and_then(Value::as_str).is_some_and(|s| !s.is_empty()));
@@ -257,10 +257,10 @@ impl Disc {
             }
             attrs.get("event_type").and_then(Value::as_str).map(str::to_owned)
         } else {
-            match serde_json::from_str::<Value>(payload) {
-                Ok(Value::Object(o)) => o.get("event_type").or_else(|| o.get("action")).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned),
-                Ok(_) => None,
-                Err(_) => rendered.map(|r| r.trim().to_owned()).filter(|s| !s.is_empty() && s != "None"),
+            match payload.json() {
+                Some(Value::Object(o)) => o.get("event_type").or_else(|| o.get("action")).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned),
+                Some(_) => None,
+                None => rendered.map(|r| r.trim().to_owned()).filter(|s| !s.is_empty() && s != "None"),
             }
         };
         let Some(et) = event_type else { return Ok(()) };
