@@ -574,7 +574,7 @@ fn bool_arg(call: &ServiceCall, k: &str) -> Option<bool> {
 fn obj_arg(call: &ServiceCall, k: &str) -> Result<Value> {
     match call.data.get(k) {
         Some(Value::Object(o)) => Ok(Value::Object(o.clone())),
-        Some(Value::String(s)) => match serde_json::from_str::<Value>(s).or_else(|_| serde_yaml::from_str::<Value>(s)) {
+        Some(Value::String(s)) => match serde_json::from_str::<Value>(s).or_else(|_| serde_yaml_ng::from_str::<Value>(s)) {
             Ok(v @ Value::Object(_)) => Ok(v),
             _ => bail!("{k} must be an object"),
         },

@@ -39,7 +39,7 @@ pub const DOMAINS: [&str; 2] = ["automation", "script"];
 
 // ------------------------------------------------------------------ YAML (bounded)
 
-/// Deserialize seed that rebuilds a `serde_yaml::Value` (tags included) while
+/// Deserialize seed that rebuilds a `serde_yaml_ng::Value` (tags included) while
 /// spending one unit of `budget` per node; aliases are replayed by the parser, so
 /// expansion is counted too.
 struct Bounded<'a>(&'a Cell<usize>);
@@ -56,44 +56,44 @@ impl Bounded<'_> {
 }
 
 impl<'de> DeserializeSeed<'de> for Bounded<'_> {
-    type Value = serde_yaml::Value;
+    type Value = serde_yaml_ng::Value;
     fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
         d.deserialize_any(self)
     }
 }
 
 impl<'de> Visitor<'de> for Bounded<'_> {
-    type Value = serde_yaml::Value;
+    type Value = serde_yaml_ng::Value;
     fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str("any YAML value")
     }
     fn visit_bool<E: serde::de::Error>(self, v: bool) -> Result<Self::Value, E> {
         self.spend()?;
-        Ok(serde_yaml::Value::Bool(v))
+        Ok(serde_yaml_ng::Value::Bool(v))
     }
     fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
         self.spend()?;
-        Ok(serde_yaml::Value::Number(v.into()))
+        Ok(serde_yaml_ng::Value::Number(v.into()))
     }
     fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
         self.spend()?;
-        Ok(serde_yaml::Value::Number(v.into()))
+        Ok(serde_yaml_ng::Value::Number(v.into()))
     }
     fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Self::Value, E> {
         self.spend()?;
-        Ok(serde_yaml::Value::Number(v.into()))
+        Ok(serde_yaml_ng::Value::Number(v.into()))
     }
     fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
         self.spend()?;
-        Ok(serde_yaml::Value::String(v.to_owned()))
+        Ok(serde_yaml_ng::Value::String(v.to_owned()))
     }
     fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
         self.spend()?;
-        Ok(serde_yaml::Value::String(v))
+        Ok(serde_yaml_ng::Value::String(v))
     }
     fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
         self.spend()?;
-        Ok(serde_yaml::Value::Null)
+        Ok(serde_yaml_ng::Value::Null)
     }
     fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
         self.visit_unit()
@@ -107,60 +107,60 @@ impl<'de> Visitor<'de> for Bounded<'_> {
         while let Some(v) = seq.next_element_seed(Bounded(self.0))? {
             out.push(v);
         }
-        Ok(serde_yaml::Value::Sequence(out))
+        Ok(serde_yaml_ng::Value::Sequence(out))
     }
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
         self.spend()?;
-        let mut out = serde_yaml::Mapping::new();
+        let mut out = serde_yaml_ng::Mapping::new();
         while let Some(k) = map.next_key_seed(Bounded(self.0))? {
             let v = map.next_value_seed(Bounded(self.0))?;
             out.insert(k, v);
         }
-        Ok(serde_yaml::Value::Mapping(out))
+        Ok(serde_yaml_ng::Value::Mapping(out))
     }
     fn visit_enum<A: EnumAccess<'de>>(self, data: A) -> Result<Self::Value, A::Error> {
         self.spend()?;
         let (tag, contents): (String, _) = data.variant()?;
         let value = contents.newtype_variant_seed(Bounded(self.0))?;
-        Ok(serde_yaml::Value::Tagged(Box::new(serde_yaml::value::TaggedValue { tag: serde_yaml::value::Tag::new(tag), value })))
+        Ok(serde_yaml_ng::Value::Tagged(Box::new(serde_yaml_ng::value::TaggedValue { tag: serde_yaml_ng::value::Tag::new(tag), value })))
     }
 }
 
 /// Parse YAML with the size and node limits.
-pub fn parse_yaml(text: &str) -> Result<serde_yaml::Value> {
+pub fn parse_yaml(text: &str) -> Result<serde_yaml_ng::Value> {
     if text.len() > MAX_YAML {
         bail!("YAML too large ({} KiB, max {} KiB)", text.len() / 1024, MAX_YAML / 1024);
     }
     if text.trim().is_empty() {
-        return Ok(serde_yaml::Value::Null);
+        return Ok(serde_yaml_ng::Value::Null);
     }
     let budget = Cell::new(MAX_NODES);
-    let de = serde_yaml::Deserializer::from_str(text);
+    let de = serde_yaml_ng::Deserializer::from_str(text);
     Bounded(&budget).deserialize(de).map_err(|e| anyhow!("invalid YAML: {e}"))
 }
 
-fn tag_name(t: &serde_yaml::value::TaggedValue) -> String {
+fn tag_name(t: &serde_yaml_ng::value::TaggedValue) -> String {
     t.tag.to_string().trim_start_matches('!').to_owned()
 }
 
-fn yaml_key(k: &serde_yaml::Value) -> String {
+fn yaml_key(k: &serde_yaml_ng::Value) -> String {
     match k {
-        serde_yaml::Value::String(s) => s.clone(),
-        serde_yaml::Value::Bool(b) => b.to_string(),
-        serde_yaml::Value::Number(n) => n.to_string(),
-        serde_yaml::Value::Null => "null".into(),
-        other => serde_yaml::to_string(other).unwrap_or_default().trim().to_owned(),
+        serde_yaml_ng::Value::String(s) => s.clone(),
+        serde_yaml_ng::Value::Bool(b) => b.to_string(),
+        serde_yaml_ng::Value::Number(n) => n.to_string(),
+        serde_yaml_ng::Value::Null => "null".into(),
+        other => serde_yaml_ng::to_string(other).unwrap_or_default().trim().to_owned(),
     }
 }
 
-fn num_json(n: &serde_yaml::Number) -> Value {
+fn num_json(n: &serde_yaml_ng::Number) -> Value {
     n.as_i64().map(|i| json!(i)).or_else(|| n.as_u64().map(|u| json!(u))).or_else(|| n.as_f64().and_then(|f| serde_json::Number::from_f64(f).map(Value::Number))).unwrap_or(Value::Null)
 }
 
 /// YAML → JSON, replacing every `!input name` with the resolved input value.
 /// Any other tag is an error (blueprints must be self contained).
-pub fn substitute(v: &serde_yaml::Value, inputs: &Map<String, Value>) -> Result<Value> {
-    use serde_yaml::Value as Y;
+pub fn substitute(v: &serde_yaml_ng::Value, inputs: &Map<String, Value>) -> Result<Value> {
+    use serde_yaml_ng::Value as Y;
     Ok(match v {
         Y::Null => Value::Null,
         Y::Bool(b) => json!(b),
@@ -185,21 +185,21 @@ pub fn substitute(v: &serde_yaml::Value, inputs: &Map<String, Value>) -> Result<
 }
 
 /// Plain YAML → JSON (tags kept as their literal value). For metadata only.
-fn to_json(v: &serde_yaml::Value) -> Value {
+fn to_json(v: &serde_yaml_ng::Value) -> Value {
     substitute(v, &Map::new()).unwrap_or_else(|_| match v {
-        serde_yaml::Value::Tagged(t) => to_json(&t.value),
-        serde_yaml::Value::Mapping(m) => Value::Object(m.iter().map(|(k, x)| (yaml_key(k), to_json(x))).collect()),
-        serde_yaml::Value::Sequence(s) => Value::Array(s.iter().map(to_json).collect()),
+        serde_yaml_ng::Value::Tagged(t) => to_json(&t.value),
+        serde_yaml_ng::Value::Mapping(m) => Value::Object(m.iter().map(|(k, x)| (yaml_key(k), to_json(x))).collect()),
+        serde_yaml_ng::Value::Sequence(s) => Value::Array(s.iter().map(to_json).collect()),
         _ => Value::Null,
     })
 }
 
 /// Every `!input` name referenced in a YAML tree.
-fn referenced_inputs(v: &serde_yaml::Value, out: &mut Vec<String>) {
+fn referenced_inputs(v: &serde_yaml_ng::Value, out: &mut Vec<String>) {
     match v {
-        serde_yaml::Value::Sequence(s) => s.iter().for_each(|x| referenced_inputs(x, out)),
-        serde_yaml::Value::Mapping(m) => m.iter().for_each(|(_, x)| referenced_inputs(x, out)),
-        serde_yaml::Value::Tagged(t) if tag_name(t) == "input" => {
+        serde_yaml_ng::Value::Sequence(s) => s.iter().for_each(|x| referenced_inputs(x, out)),
+        serde_yaml_ng::Value::Mapping(m) => m.iter().for_each(|(_, x)| referenced_inputs(x, out)),
+        serde_yaml_ng::Value::Tagged(t) if tag_name(t) == "input" => {
             if let Some(n) = t.value.as_str() {
                 if !out.iter().any(|x| x == n) {
                     out.push(n.to_owned());
@@ -252,7 +252,7 @@ pub struct Blueprint {
     pub inputs: Vec<Input>,
     pub sections: Vec<InputSection>,
     /// Document without the `blueprint:` header (still tagged).
-    pub body: serde_yaml::Mapping,
+    pub body: serde_yaml_ng::Mapping,
     pub yaml: String,
     pub builtin: bool,
     pub imported_at: Option<DateTime<Utc>>,
@@ -328,11 +328,11 @@ pub fn check_path(path: &str) -> Result<()> {
 pub fn parse(text: &str, path: &str) -> Result<Blueprint> {
     check_path(path)?;
     let doc = parse_yaml(text)?;
-    let serde_yaml::Value::Mapping(mut body) = doc else { bail!("a blueprint must be a YAML mapping") };
+    let serde_yaml_ng::Value::Mapping(mut body) = doc else { bail!("a blueprint must be a YAML mapping") };
     let header = body.remove("blueprint").ok_or_else(|| anyhow!("not a blueprint: missing the 'blueprint:' section"))?;
-    let serde_yaml::Value::Mapping(header) = header else { bail!("'blueprint:' must be a mapping") };
+    let serde_yaml_ng::Value::Mapping(header) = header else { bail!("'blueprint:' must be a mapping") };
     let input_yaml = header.get("input").cloned();
-    let meta = match to_json(&serde_yaml::Value::Mapping(header)) {
+    let meta = match to_json(&serde_yaml_ng::Value::Mapping(header)) {
         Value::Object(o) => o,
         _ => Map::new(),
     };
@@ -343,7 +343,7 @@ pub fn parse(text: &str, path: &str) -> Result<Blueprint> {
     }
     let mut inputs = vec![];
     let mut sections = vec![];
-    if let Some(serde_yaml::Value::Mapping(m)) = input_yaml {
+    if let Some(serde_yaml_ng::Value::Mapping(m)) = input_yaml {
         for (k, v) in m {
             let key = yaml_key(&k);
             let def = match to_json(&v) {
@@ -375,7 +375,7 @@ pub fn parse(text: &str, path: &str) -> Result<Blueprint> {
         }
     }
     let mut used = vec![];
-    referenced_inputs(&serde_yaml::Value::Mapping(body.clone()), &mut used);
+    referenced_inputs(&serde_yaml_ng::Value::Mapping(body.clone()), &mut used);
     if let Some(missing) = used.iter().find(|u| !inputs.iter().any(|i| &i.key == *u)) {
         bail!("!input {missing} is used but not declared under blueprint.input");
     }
@@ -652,7 +652,7 @@ pub fn resolve_inputs(hub: Option<&Hub>, bp: &Blueprint, provided: &Map<String, 
 /// Body with inputs substituted, as a JSON object.
 fn render_body(hub: Option<&Hub>, bp: &Blueprint, provided: &Map<String, Value>) -> Result<Map<String, Value>> {
     let inputs = resolve_inputs(hub, bp, provided)?;
-    match substitute(&serde_yaml::Value::Mapping(bp.body.clone()), &inputs)? {
+    match substitute(&serde_yaml_ng::Value::Mapping(bp.body.clone()), &inputs)? {
         Value::Object(o) => Ok(o),
         _ => bail!("blueprint body must be a mapping"),
     }
@@ -1314,7 +1314,7 @@ h: &h [*g,*g,*g,*g,*g,*g,*g,*g,*g,*g]
         assert!(parse_yaml(&big).unwrap_err().to_string().contains("too large"));
         // Small, legitimate aliases still work.
         let v = parse_yaml("base: &b {x: 1}\nother: *b\n").unwrap();
-        assert_eq!(v["other"]["x"], serde_yaml::Value::Number(1.into()));
+        assert_eq!(v["other"]["x"], serde_yaml_ng::Value::Number(1.into()));
     }
 
     #[test]

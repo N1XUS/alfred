@@ -238,7 +238,7 @@ pub async fn run(t: &Arc<Toolbox>, grant: &Grant, name: &str, args: &Value) -> R
             check_visible(t, grant, &format!("automation.{}", crate::core::slugify(&id)))?;
             let a = t.engine.get(&id).ok_or_else(|| anyhow!("automation not found"))?;
             let a = if grant.narrowed() { crate::automation::redact::config_for_viewer(json!(a)) } else { json!(a) };
-            let yaml = serde_yaml::to_string(&a).unwrap_or_default();
+            let yaml = serde_yaml_ng::to_string(&a).unwrap_or_default();
             Ok(json!({ "automation": a, "yaml": yaml }))
         }
         // Templates read any entity: not for tokens with an allowlist.

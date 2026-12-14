@@ -251,13 +251,13 @@ fn tuya_found_is_passive_prefill_and_merges() {
     let f = tuya::found(&a);
     assert_eq!(f.key(), "tuya:bf9876543210fedcba01x2");
     assert_eq!(f.options["discovery"], false, "pre-filled entry keeps the integration's active probing off");
-    let devs: Vec<Value> = serde_yaml::from_str(f.options["devices"].as_str().unwrap()).unwrap();
+    let devs: Vec<Value> = serde_yaml_ng::from_str(f.options["devices"].as_str().unwrap()).unwrap();
     assert_eq!(devs[0]["ip"], "192.168.1.60");
     assert_eq!(devs[0]["local_key"], "");
 
     let mut existing = json!({"devices": "- device_id: other\n  local_key: k\n"}).as_object().cloned().unwrap();
     tuya_merge_device(&mut existing, &f).unwrap();
-    let devs: Vec<Value> = serde_yaml::from_str(existing["devices"].as_str().unwrap()).unwrap();
+    let devs: Vec<Value> = serde_yaml_ng::from_str(existing["devices"].as_str().unwrap()).unwrap();
     assert_eq!(devs.len(), 2);
     assert_eq!(devs[0]["device_id"], "other");
     assert_eq!(devs[1]["device_id"], "bf9876543210fedcba01x2");

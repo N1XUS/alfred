@@ -83,7 +83,7 @@ fn parse_def<T: serde::de::DeserializeOwned>(args: &Value, key: &str) -> Result<
         return Ok(serde_json::from_value(v.clone())?);
     }
     if let Some(y) = str_arg(args, "yaml") {
-        let v: serde_yaml::Value = serde_yaml::from_str(&y)?;
+        let v: serde_yaml_ng::Value = serde_yaml_ng::from_str(&y)?;
         return Ok(serde_json::from_value(serde_json::to_value(v)?)?);
     }
     bail!("{key} (object) or yaml (text) required")

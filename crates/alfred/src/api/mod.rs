@@ -344,7 +344,7 @@ fn parse_structured(s: &str) -> Option<serde_json::Value> {
     let v: serde_json::Value = if t.starts_with('[') || t.starts_with('{') {
         serde_json::from_str(t).ok()?
     } else if t.contains('\n') {
-        serde_yaml::from_str(t).ok()?
+        serde_yaml_ng::from_str(t).ok()?
     } else {
         return None;
     };

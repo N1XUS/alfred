@@ -269,7 +269,7 @@ pub fn parse_custom(text: &str) -> std::result::Result<BTreeMap<String, ThemeVar
         return Ok(BTreeMap::new());
     }
     // YAML is a superset of JSON: one parser reads both.
-    let raw: BTreeMap<String, ThemeVars> = serde_yaml::from_str(text).map_err(|e| vec![format!("not valid JSON / YAML: {e}")])?;
+    let raw: BTreeMap<String, ThemeVars> = serde_yaml_ng::from_str(text).map_err(|e| vec![format!("not valid JSON / YAML: {e}")])?;
     validate_custom(raw)
 }
 

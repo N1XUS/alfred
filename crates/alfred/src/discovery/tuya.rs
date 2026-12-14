@@ -26,7 +26,7 @@ pub fn found(a: &crate::integrations::tuya::protocol::Announcement) -> Found {
     // Pre-fill: this one device with its IP and version, no key (the admin
     // adds it), and the integration's own active discovery off.
     let dev = json!({ "device_id": a.id, "ip": a.ip, "version": a.version, "name": name, "local_key": "" });
-    let devices = serde_yaml::to_string(&vec![dev]).unwrap_or_default();
+    let devices = serde_yaml_ng::to_string(&vec![dev]).unwrap_or_default();
     let mut options = Map::new();
     options.insert("devices".into(), Value::String(devices));
     options.insert("discovery".into(), Value::Bool(false));
