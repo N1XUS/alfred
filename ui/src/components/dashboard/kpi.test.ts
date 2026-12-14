@@ -104,3 +104,25 @@ describe("kpiFigures", () => {
     assert.equal(trendOf(-0.2), "down");
   });
 });
+
+describe("periodStart in the house zone", () => {
+  const AMS = "Europe/Amsterdam";
+  const at = (s: string) => Date.parse(s);
+  it("day / week / month start on house midnights, whatever the runtime zone", () => {
+    // 30 Mar 2026 10:00 in Amsterdam (CEST, the day after the switch).
+    const now = at("2026-03-30T08:00:00Z");
+    assert.equal(periodStart(now, "day", 0, AMS), at("2026-03-29T22:00:00Z"));
+    // Yesterday was the 23-hour spring-forward day: its midnight is still CET.
+    assert.equal(periodStart(now, "day", 1, AMS), at("2026-03-28T23:00:00Z"));
+    assert.equal(periodStart(now, "week", 0, AMS), at("2026-03-29T22:00:00Z"));
+    assert.equal(periodStart(now, "week", 1, AMS), at("2026-03-22T23:00:00Z"));
+    assert.equal(periodStart(now, "month", 0, AMS), at("2026-02-28T23:00:00Z"));
+  });
+  it("kpi windows across a fall-back day compare the same elapsed time", () => {
+    const now = at("2026-10-26T09:00:00Z"); // 10:00 CET, day after the 25-hour day
+    const w = kpiWindows(now, "day", AMS);
+    assert.equal(w.curStart, at("2026-10-25T23:00:00Z"));
+    assert.equal(w.prevStart, at("2026-10-24T22:00:00Z"));
+    assert.equal(w.prevEnd, w.prevStart + (now - w.curStart));
+  });
+});

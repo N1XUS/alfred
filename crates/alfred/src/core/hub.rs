@@ -44,6 +44,10 @@ pub struct CoreConfig {
     /// Address search in the zone editor / for the assistant (Nominatim): off by default.
     #[serde(default)]
     pub geocoding: crate::geocode::Geocoding,
+    /// Someone set the home location (onboarding or Settings › General). While false and
+    /// the coordinates are still the placeholder ([`CoreConfig::location_unset`]), Repairs asks for it.
+    #[serde(default)]
+    pub location_confirmed: bool,
 }
 
 fn metric() -> String {
@@ -109,6 +113,7 @@ impl Default for CoreConfig {
             home_radius: home_radius(),
             map_tiles: MapTiles::default(),
             geocoding: Default::default(),
+            location_confirmed: false,
         }
     }
 }
@@ -121,6 +126,12 @@ impl CoreConfig {
     /// The language someone sees: [`crate::i18n::resolve`] among the enabled languages.
     pub fn resolve_language(&self, user: Option<&str>, accept_language: Option<&str>) -> &'static str {
         crate::i18n::resolve(user, self.language.as_deref(), accept_language, &self.enabled_languages())
+    }
+    /// Still the placeholder location (Amsterdam) nobody confirmed: sun, weather and the
+    /// home zone are wrong until it is set.
+    pub fn location_unset(&self) -> bool {
+        let d = Self::default();
+        !self.location_confirmed && self.latitude == d.latitude && self.longitude == d.longitude
     }
     pub fn tz(&self) -> chrono_tz::Tz {
         self.time_zone.parse().unwrap_or(chrono_tz::UTC)

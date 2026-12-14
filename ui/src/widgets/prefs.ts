@@ -51,7 +51,7 @@ function parseDoc(d: Dashboard | undefined): Record<string, WidgetChoice> {
   return out;
 }
 
-/** Load the kv fallback once (idempotent; cheap to call from every widget). */
+/** Load the kv fallback once (idempotent; cheap to call from every widget). A failed load is retried on the next call. */
 export function ensurePrefs(): Promise<void> {
   if (!loading) {
     loading = api
@@ -59,7 +59,9 @@ export function ensurePrefs(): Promise<void> {
       .then((list) => {
         kvPrefs.set(parseDoc((Array.isArray(list) ? list : []).find((d) => d.id === PREFS_DOC_ID)));
       })
-      .catch(() => {})
+      .catch(() => {
+        loading = null;
+      })
       .finally(() => prefsLoaded.set(true));
   }
   return loading!;

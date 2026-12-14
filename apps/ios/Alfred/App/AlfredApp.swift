@@ -26,7 +26,10 @@ struct RootView: View {
     @State private var tab = E2EHooks.tab ?? "home"
 
     var body: some View {
-        if model.isPaired {
+        if !model.isLoaded {
+            // The saved pairing is read off the main actor at launch (a moment): no onboarding flash.
+            Color(.systemBackground).ignoresSafeArea()
+        } else if model.isPaired {
             TabView(selection: $tab) {
                 HomeView()
                     .tabItem { Label("Home", systemImage: "house") }

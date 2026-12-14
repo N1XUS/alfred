@@ -18,7 +18,7 @@ Goal (pillar 1): first boot → first running automation in under 10 minutes, no
 - "I have a floor plan instead" → import; once a plan is saved the interview continues at heating. "Skip setup" ends it; the house built so far stays.
 
 ## Rules
-- Starts on its own only when there is no house plan (`ALFRED_DEMO=0` installs). Existing hubs: `onboarding.restart` (keeps the plan, starts at heating). A restarted interview never rebuilds a plan it did not make.
+- Starts on its own only when there is no house plan (every install without `--demo` / `ALFRED_DEMO=1`). Existing hubs: `onboarding.restart` (keeps the plan, starts at heating). A restarted interview never rebuilds a plan it did not make.
 - State: kv `onboarding/interview`. Answers serialized (one lock).
 - Same steps for the assistant / MCP: services `onboarding.get`, `.answer {choice|choices|text}`, `.describe {text}`, `.back`, `.skip {all}`, `.restart` (exposed as tools automatically). Ideas only with the user's OK.
 - REST: `docs/api.md` → `/api/onboarding/interview`.
@@ -26,4 +26,4 @@ Goal (pillar 1): first boot → first running automation in under 10 minutes, no
 ## Testing without real devices
 - `ALFRED_DEV_DISCOVERY=<file.json>`: discovery lists these items as if found (`[{domain, unique_id, name, host, port?, options?, properties?}]`). Pair with local mock devices (e.g. a fake Shelly Gen2 on `127.0.0.1:18081`) and `mdns/ssdp/tuya = false` so nothing real shows up. Never on real installs.
 - AI reader: point Settings → AI at a local OpenAI-compatible mock (`provider openai`, `base_url http://127.0.0.1:<port>/v1`) returning canned JSON; never a real key in tests.
-- `ALFRED_DEMO=0` + empty data dir = a real first boot (the demo integration would otherwise seed a plan and skip the interview).
+- Empty data dir = a real first boot (demo is off by default). `--demo` / `ALFRED_DEMO=1` seeds the demo house instead (it brings a plan, so the interview does not start).

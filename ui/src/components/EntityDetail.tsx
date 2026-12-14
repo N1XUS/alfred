@@ -14,7 +14,7 @@ import { Tabs } from "@rivetjs/ui/tabs";
 import { TextField } from "@rivetjs/ui/textfield";
 import { Cpu, Save } from "lucide";
 import { api } from "../api/client.ts";
-import { areas, devices, attempt, callService, domainOf, entityAreaId, entityName, isUnavailable, registryById, upsertRegistry, areaById } from "../api/store.ts";
+import { areas, devices, attempt, callService, domainOf, entityAreaId, entityName, isAdmin, isUnavailable, registryById, upsertRegistry, areaById } from "../api/store.ts";
 import { entity } from "../api/ws.ts";
 import { dateTime, formatState, isActive, isNumeric, relativeTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
@@ -118,7 +118,8 @@ function EntityDetailBody(props: { entityId: string }) {
             <Tabs.Tab id="history">{t("devices.entity.tab_history")}</Tabs.Tab>
             <Tabs.Tab id="widget">{t("devices.entity.tab_widget")}</Tabs.Tab>
             <Tabs.Tab id="attributes">{t("devices.entity.tab_attributes")}</Tabs.Tab>
-            <Tabs.Tab id="settings">{t("devices.entity.tab_settings")}</Tabs.Tab>
+            {/* Rename / area / icon / hide change the entity registry: admins only (PATCH /api/entities is admin-gated). */}
+            {isAdmin() ? <Tabs.Tab id="settings">{t("devices.entity.tab_settings")}</Tabs.Tab> : null}
           </Tabs.List>
           <Tabs.Panel id="controls" class="pt-4">
             {() => <DetailControls entityId={props.entityId} />}
@@ -132,9 +133,11 @@ function EntityDetailBody(props: { entityId: string }) {
           <Tabs.Panel id="attributes" class="pt-4">
             {() => <DetailAttributes entityId={props.entityId} />}
           </Tabs.Panel>
-          <Tabs.Panel id="settings" class="pt-4">
-            {() => <DetailSettings entityId={props.entityId} />}
-          </Tabs.Panel>
+          {isAdmin() ? (
+            <Tabs.Panel id="settings" class="pt-4">
+              {() => <DetailSettings entityId={props.entityId} />}
+            </Tabs.Panel>
+          ) : null}
         </Tabs>
       </Modal.Body>
       <Modal.Footer>

@@ -128,7 +128,7 @@ export function WeatherForecast(props: WidgetProps) {
                 <li dir="ltr" class="grid grid-cols-[3.5rem_1.5rem_2.5rem_1fr_2.5rem] items-center gap-2 text-sm">
                   <span class="text-muted">{weekday(d.datetime, i)}</span>
                   <Icon icon={conditionIcon(d.condition)[0]} size={18} style={{ color: conditionIcon(d.condition)[1] }} title={conditionLabel(d.condition)} />
-                  <span class="text-right tabular-nums text-muted">{d.templow !== undefined ? `${formatNumber(d.templow, 0)}°` : ""}</span>
+                  <span class="text-end tabular-nums text-muted">{d.templow !== undefined ? `${formatNumber(d.templow, 0)}°` : ""}</span>
                   <span class="relative h-1.5 rounded-full bg-surface-tertiary">
                     <span
                       class="absolute inset-y-0 rounded-full bg-gradient-to-r from-sky-400 to-amber-400"

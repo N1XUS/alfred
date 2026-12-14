@@ -35,3 +35,10 @@ panic = "abort"
 [profile.release-small]
 inherits = "release"
 opt-level = "s"
+
+# Cheaper release-like build for CI pull requests (Pi job): same opt-level, panic and strip as
+# release, but thin LTO and parallel codegen. Release builds and pushes to main keep `release`.
+[profile.ci-pi]
+inherits = "release"
+lto = "thin"
+codegen-units = 16

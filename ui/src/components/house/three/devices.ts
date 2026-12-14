@@ -336,6 +336,7 @@ export function buildDevices(data: HouseResponse, mats: Mats, floors: FloorObj[]
   const emitters: EmitterObj[] = [];
   const fl = new Map(floors.map((f) => [f.id, f]));
   const walls = new Map(d.floors.map((f) => [f.id, f.walls]));
+  const roomById = new Map(d.rooms.map((r) => [r.id, r]));
   const ownGeo: BufferGeometry[] = [];
 
   // emitters
@@ -381,7 +382,7 @@ export function buildDevices(data: HouseResponse, mats: Mats, floors: FloorObj[]
         const len = Math.max(0.3, de.length_m ?? e.length_m ?? 2);
         const h = Math.max(0.2, de.height_m ?? 1.6);
         const bottom = de.bottom_m ?? 0.3;
-        const dr = d.rooms.find((r) => r.id === de.room_id);
+        const dr = de.room_id ? roomById.get(de.room_id) : undefined;
         const nw = nearestWall(walls.get(pf.id) ?? [], de.at, dr?.centroid ?? null);
         const half = nw ? (nw.w.exterior ? WALL_T : INT_T) / 2 : 0.05;
         const inward: Pt = nw?.inward ?? [0, 1];
@@ -446,7 +447,7 @@ export function buildDevices(data: HouseResponse, mats: Mats, floors: FloorObj[]
     const w = toWorld(q.at, cx, cz);
     g.position.set(w.x, 0, w.z);
     const a = (q.angle_deg * Math.PI) / 180;
-    const nw = nearestWall(walls.get(q.floor_id) ?? [], q.at, d.rooms.find((r) => r.id === q.room_id)?.centroid ?? null);
+    const nw = nearestWall(walls.get(q.floor_id) ?? [], q.at, (q.room_id ? roomById.get(q.room_id)?.centroid : null) ?? null);
     g.rotation.y = nw && nw.d < 0.9 ? faceRot(nw.inward) : -a;
     let body: Mesh;
     let fx: Mesh | null = null;
@@ -493,7 +494,7 @@ export function buildDevices(data: HouseResponse, mats: Mats, floors: FloorObj[]
     g.add(fx);
     f.group.add(g);
     // wall-mounted glyphs (thermostat, climate puck, curtain) sit on the face of the nearest wall
-    const dr = d.rooms.find((r) => r.id === p.room_id);
+    const dr = p.room_id ? roomById.get(p.room_id) : undefined;
     const nw = nearestWall(walls.get(p.floor_id) ?? [], [p.x, p.y], dr?.centroid ?? null);
     let wall: DeviceObj["wall"] = null;
     if (nw && nw.d < 0.4) {

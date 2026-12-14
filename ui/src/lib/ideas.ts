@@ -25,14 +25,14 @@ export async function refreshIdeas(): Promise<void> {
   }
 }
 
-/** Create the automation (admin). Returns the new automation's alias. */
+/** Create the automation (admin-only on the hub: the UI offers it to admins only). Returns the new automation's alias. */
 export async function acceptIdea(id: string): Promise<string> {
   const r = await api.callService("learning", "accept_suggestion", { id });
   ideas.update((v) => v.filter((i) => i.id !== id));
   return String((r.response as { alias?: string } | null)?.alias ?? t("home.ideas.automation"));
 }
 
-/** "Not now" snoozes for a week; otherwise dismissed for good (and similar ideas suppressed). */
+/** "Not now" snoozes for a week; otherwise dismissed for good (and similar ideas suppressed). Admin-only, like accepting. */
 export async function dismissIdea(id: string, snooze: boolean): Promise<void> {
   await api.callService("learning", "dismiss_suggestion", snooze ? { id, snooze_days: 7 } : { id });
   ideas.update((v) => v.filter((i) => i.id !== id));

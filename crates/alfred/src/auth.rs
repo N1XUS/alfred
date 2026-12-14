@@ -331,6 +331,8 @@ pub struct Auth {
     create_lock: Mutex<()>,
     /// One-time onboarding setup code (generated while no user exists).
     setup_code: Mutex<Option<String>>,
+    /// `<config dir>/setup-code`: the code kept across restarts until onboarding completes.
+    setup_code_file: Option<std::path::PathBuf>,
     /// Pending second-factor logins by sha256(challenge token).
     challenges: Mutex<HashMap<String, Challenge>>,
     /// Authenticator secrets offered by setup and not yet confirmed, per user.
@@ -419,6 +421,39 @@ fn argon() -> Argon2<'static> {
     Argon2::default()
 }
 
+/// File in the config dir holding the onboarding setup code until the first account exists.
+pub const SETUP_CODE_FILE: &str = "setup-code";
+
+fn valid_setup_code(c: &str) -> bool {
+    c.len() == 14 && c.char_indices().all(|(i, ch)| if i == 4 || i == 9 { ch == '-' } else { ch.is_ascii_hexdigit() })
+}
+
+fn read_setup_code_file(p: &std::path::Path) -> std::io::Result<Option<String>> {
+    match std::fs::read_to_string(p) {
+        Ok(s) => Ok(Some(s.trim().to_owned()).filter(|c| valid_setup_code(c))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn write_setup_code_file(p: &std::path::Path, code: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    let mut f = o.open(p)?;
+    f.write_all(format!("{code}\n").as_bytes())?;
+    // An older file may have been created with other permissions.
+    crate::core::storage::restrict(p, 0o600);
+    Ok(())
+}
+
+/// The onboarding setup code kept in `dir` (`alfred setup-code`); `None` once onboarding is done.
+pub fn read_setup_code(dir: &std::path::Path) -> std::io::Result<Option<String>> {
+    read_setup_code_file(&dir.join(SETUP_CODE_FILE))
+}
+
 impl Auth {
     pub fn new(storage: Storage) -> Self {
         let a = Self {
@@ -426,6 +461,7 @@ impl Auth {
             last_touch: Mutex::new(HashMap::new()),
             create_lock: Mutex::new(()),
             setup_code: Mutex::new(None),
+            setup_code_file: None,
             challenges: Mutex::new(HashMap::new()),
             pending_totp: Mutex::new(HashMap::new()),
             perms: Default::default(),
@@ -528,21 +564,51 @@ impl Auth {
         self.user(user_id).filter(|u| !u.expired()).map(|u| self.principal(&u, hub))
     }
 
-    /// One-time setup code required by `POST /api/onboarding` from non-loopback clients.
-    /// Generated on first use while the hub has no users; printed to the log at boot.
+    /// Keep the onboarding setup code in `<dir>/setup-code` (owner-only) until the first
+    /// account exists, so it survives restarts and `alfred setup-code` can print it.
+    pub fn with_setup_code_dir(mut self, dir: &std::path::Path) -> Self {
+        self.setup_code_file = Some(dir.join(SETUP_CODE_FILE));
+        self
+    }
+
+    /// One-time setup code required by `POST /api/onboarding` from non-local clients.
+    /// Generated on first use while the hub has no users (or read back from the setup-code
+    /// file); logged at boot. `None` (and the file removed) once onboarding is done.
     pub fn onboarding_setup_code(&self) -> Option<String> {
         if !self.needs_onboarding() {
             *self.setup_code.lock() = None;
+            self.remove_setup_code_file();
             return None;
         }
         let mut c = self.setup_code.lock();
         if c.is_none() {
-            let mut b = [0u8; 6];
-            rand::thread_rng().fill_bytes(&mut b);
-            let h = hex::encode(b);
-            *c = Some(format!("{}-{}-{}", &h[0..4], &h[4..8], &h[8..12]));
+            let kept = self.setup_code_file.as_deref().and_then(|p| read_setup_code_file(p).ok().flatten());
+            let code = kept.clone().unwrap_or_else(|| {
+                let mut b = [0u8; 6];
+                rand::thread_rng().fill_bytes(&mut b);
+                let h = hex::encode(b);
+                format!("{}-{}-{}", &h[0..4], &h[4..8], &h[8..12])
+            });
+            if kept.is_none() {
+                if let Some(p) = &self.setup_code_file {
+                    if let Err(e) = write_setup_code_file(p, &code) {
+                        tracing::warn!("could not save the setup code to {}: {e}", p.display());
+                    }
+                }
+            }
+            *c = Some(code);
         }
         c.clone()
+    }
+
+    fn remove_setup_code_file(&self) {
+        if let Some(p) = &self.setup_code_file {
+            match std::fs::remove_file(p) {
+                Ok(()) => tracing::info!("onboarding done: removed {}", p.display()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => tracing::warn!("could not remove {}: {e}", p.display()),
+            }
+        }
     }
 
     fn setup_code_ok(&self, code: &str) -> bool {
@@ -564,11 +630,12 @@ impl Auth {
                 tracing::warn!("onboarding setup code: {}", c.unwrap_or_default());
             }
             if !setup_code.is_some_and(|c| self.setup_code_ok(c)) {
-                bail!("invalid setup code (printed in the hub's log on startup)");
+                bail!("invalid setup code (run `sudo alfred setup-code` on the hub, or check its log)");
             }
         }
         let u = self.create_user_unlocked(&NewUser { username: username.into(), password: password.into(), name: name.into(), role: Some(Role::Owner), ..Default::default() })?;
         *self.setup_code.lock() = None;
+        self.remove_setup_code_file();
         Ok(u)
     }
 
@@ -1510,6 +1577,32 @@ mod tests {
         assert_eq!(a.users().len(), 1);
         assert!(a.onboarding_setup_code().is_none());
         assert!(a.onboard("late", "password123", "", None, true).is_err(), "even loopback cannot re-onboard");
+    }
+
+    #[test]
+    fn setup_code_is_kept_across_restarts_until_onboarding() {
+        let (s, d) = Storage::temp();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(SETUP_CODE_FILE);
+        let code = Auth::new(s.clone()).with_setup_code_dir(dir.path()).onboarding_setup_code().unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap().trim(), code);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        // A restart keeps the same code; the CLI reads it from the file.
+        let a = Auth::new(s.clone()).with_setup_code_dir(dir.path());
+        assert_eq!(a.onboarding_setup_code().as_deref(), Some(code.as_str()));
+        assert_eq!(read_setup_code(dir.path()).unwrap().as_deref(), Some(code.as_str()));
+        a.onboard("owner", "password123", "", Some(&code), false).unwrap();
+        assert!(!file.exists(), "removed once the first account exists");
+        assert_eq!(read_setup_code(dir.path()).unwrap(), None);
+        // A stale file (e.g. user added from the CLI) is removed at the next boot.
+        std::fs::write(&file, "abcd-ef01-2345\n").unwrap();
+        assert!(Auth::new(s).with_setup_code_dir(dir.path()).onboarding_setup_code().is_none());
+        assert!(!file.exists());
+        drop(d);
     }
 
     /// Schema-1 record as an older hub writes it (and reads it back after a downgrade).

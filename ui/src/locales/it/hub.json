@@ -1071,5 +1071,12 @@
   "template.limit.timeout": "L'elaborazione del modello ha richiesto troppo tempo.",
   "template.limit.nesting": "Un valore nel modello è annidato troppo in profondità (oltre {n} livelli).",
   "remote.cloudflare.error.binary_path_owner": "Solo il proprietario può modificare il percorso del programma cloudflared.",
-  "voice.sensitive_use_app": "È un'azione sensibile che non posso eseguire a voce o in chat. Fallo nell'app."
+  "voice.sensitive_use_app": "È un'azione sensibile che non posso eseguire a voce o in chat. Fallo nell'app.",
+  "config.error.time_zone": "Fuso orario sconosciuto «{tz}». Scegline uno dall'elenco (ad esempio Europe/Rome).",
+  "config.error.coordinates": "La latitudine deve essere tra -90 e 90 e la longitudine tra -180 e 180.",
+  "repairs.location.title": "Posizione della casa non impostata",
+  "repairs.location.description": "Alfred usa una posizione provvisoria (Amsterdam), quindi alba e tramonto, meteo e zona casa sono sbagliati. Imposta dove si trova la tua casa.",
+  "repairs.fix.set_location": "Imposta posizione",
+  "repairs.mdns.title": "Il rilevamento dei dispositivi (mDNS) non funziona",
+  "repairs.mdns.description": "Alfred non è riuscito ad aprire la porta di rete mDNS (UDP 5353), quindi i dispositivi che si annunciano da soli (ESPHome, Shelly, HomeKit, Chromecast…) non vengono trovati automaticamente. Di solito un altro servizio mDNS sull'hub (avahi-daemon) occupa la porta, oppure l'hub è su una rete o VLAN diversa da quella dei dispositivi. Aggiungere dispositivi tramite indirizzo IP funziona comunque. Errore: {error}"
 }

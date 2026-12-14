@@ -5,6 +5,7 @@
 // `canSee` narrows further, e.g. hidden entities). `devices` / `areas` are limited to the ones those entities use
 // (admins: all). `callService` / `callWS` go through the normal API, where the hub enforces the user's permissions.
 import type { Area, Device, EntityEntry, State, User } from "../api/types.ts";
+import { roleOf } from "./roles.ts";
 
 export interface HassEntityEntry {
   entity_id: string;
@@ -105,7 +106,7 @@ export function buildHass(d: HassDeps): Hass {
   const states: Record<string, State> = {};
   for (const st of d.states()) if (canSee(st.entity_id)) states[st.entity_id] = st;
   const u = d.user();
-  const role = u?.role ?? (u?.is_admin ? "admin" : "member");
+  const role = roleOf(u);
   const admin = role === "owner" || role === "admin";
   const entities: Record<string, HassEntityEntry> = {};
   const usedDevices = new Set<string>();

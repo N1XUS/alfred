@@ -9,11 +9,28 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
+/// Why the mDNS socket could not be opened (shown in Repairs), `None` while it works.
+static UNAVAILABLE: Mutex<Option<String>> = Mutex::new(None);
+
+/// The error that keeps mDNS discovery off, for the Repairs list.
+pub fn unavailable() -> Option<String> {
+    UNAVAILABLE.lock().clone()
+}
+
+pub(crate) fn set_unavailable(error: Option<String>) {
+    *UNAVAILABLE.lock() = error;
+}
+
 pub async fn run(d: Arc<Discovery>) {
     let daemon = match ServiceDaemon::new() {
-        Ok(x) => x,
+        Ok(x) => {
+            set_unavailable(None);
+            x
+        }
         Err(e) => {
+            // Typically avahi-daemon holding UDP 5353 without sharing it, or no multicast route.
             tracing::warn!("discovery: mdns unavailable: {e}");
+            set_unavailable(Some(e.to_string()));
             return;
         }
     };

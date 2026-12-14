@@ -55,7 +55,7 @@ Native SwiftUI companion app: pairs with the hub, shares presence (location, zon
 
 ## Develop / test
 
-- Unit tests (crypto vectors from the hub, message encoding, counter, address choice, queue, filters):
+- Unit tests (crypto vectors from the hub, message encoding, counter, address choice, queue, filters, HTTP errors / cancellation via a stub `URLProtocol`, persistence):
   `xcodebuild test -project Alfred.xcodeproj -scheme Alfred -sdk iphonesimulator -destination 'platform=iOS Simulator,name=<iPhone>' CODE_SIGNING_ALLOWED=NO`
 - Unsigned simulator builds have no Keychain (`errSecMissingEntitlement`): the app falls back to a file store (`SimulatorFileStore`, simulator-only code); the Keychain unit test skips.
 - E2E against your own hub (127.0.0.1, other port, discovery off, `ui_dir` pointing at a built `ui/dist`): DEBUG simulator builds read launch env (`E2EHooks.swift`): `SIMCTL_CHILD_ALFRED_E2E_PAIR='<qr json>'`, `SIMCTL_CHILD_ALFRED_E2E_AUTOPAIR=1`, `SIMCTL_CHILD_ALFRED_E2E_TAB=settings`; `xcrun simctl privacy <dev> grant location-always <bundle id>`; move with `xcrun simctl location <dev> set lat,lon`; check `device_tracker.*` via REST.

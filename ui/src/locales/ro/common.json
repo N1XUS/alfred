@@ -106,5 +106,7 @@
   "toast.session_expired": "Sesiunea a expirat",
   "toast.sign_in_again": "Vă rugăm să vă conectați din nou.",
   "toast.service_failed": "{service} a eșuat",
-  "toast.copy_failed": "Copierea a eșuat: selectați textul și copiați-l manual"
+  "toast.copy_failed": "Copierea a eșuat: selectați textul și copiați-l manual",
+  "admin_only.title": "Doar pentru administratori",
+  "admin_only.body": "Rugați un administrator al acestei case dacă aveți nevoie de această pagină."
 }

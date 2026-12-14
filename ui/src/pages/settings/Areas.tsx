@@ -3,15 +3,15 @@
 import { Icon } from "@rivetjs/kit/icon";
 import { Tip } from "../../components/Tip.tsx";
 import { computed, signal } from "@rivetjs/reactivity";
-import { clientEffect, For } from "@rivetjs/runtime/dom";
+import { For } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { TextField } from "@rivetjs/ui/textfield";
 import { toast } from "@rivetjs/ui/toast";
 import { Pencil, Plus, Trash2 } from "lucide";
 import { api } from "../../api/client.ts";
-import { areas, attempt, isAdmin, refreshAreas } from "../../api/store.ts";
+import { areas, attempt, isAdmin } from "../../api/store.ts";
 import type { Area } from "../../api/types.ts";
-import { Empty, FIELD, FormDialog } from "../../components/common.tsx";
+import { Empty, FIELD, FormDialog, Loaded, useLoad } from "../../components/common.tsx";
 import { confirm } from "../../components/confirm.tsx";
 import { t } from "../../lib/i18n.ts";
 import { areaIcon } from "../../lib/icons.ts";
@@ -24,9 +24,9 @@ export function AreasSection() {
   const floor = signal("");
   const saving = signal(false);
 
-  clientEffect(() => {
-    void refreshAreas().catch(() => {});
-  });
+  // Fresh list on open (also refreshes the shared store); loading and errors show instead of an empty list.
+  const loader = useLoad(() => api.areas(), { onLoad: (v) => areas.set(v) });
+  const reload = () => loader.reload();
 
   const sorted = computed(() =>
     [...areas()].sort(
@@ -64,7 +64,7 @@ export function AreasSection() {
     saving.set(false);
     if (!ok) return;
     open.set(false);
-    await refreshAreas().catch(() => {});
+    await reload();
   };
 
   const remove = async (a: Area) => {
@@ -78,7 +78,7 @@ export function AreasSection() {
       t("admin.areas.delete_failed"),
       t("admin.areas.deleted"),
     );
-    if (ok) await refreshAreas().catch(() => {});
+    if (ok) await reload();
   };
 
   return (
@@ -94,14 +94,18 @@ export function AreasSection() {
           </Button>
         )}
       </div>
-      {() =>
-        !areas().length ? (
+      <Loaded
+        of={loader}
+        keepData
+        empty={() => (
           <Empty
             icon={areaIcon("room")}
             title={t("admin.areas.empty")}
             description={t("admin.areas.empty_hint")}
           />
-        ) : (
+        )}
+      >
+        {() => (
           <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <For each={sorted()} by={(a) => a.id}>
               {(a) => (
@@ -149,8 +153,8 @@ export function AreasSection() {
               )}
             </For>
           </div>
-        )
-      }
+        )}
+      </Loaded>
       <FormDialog open={open} title={editing() ? t("admin.areas.edit") : t("admin.areas.new")} size="sm" pending={saving()} onSave={save}>
         <form
           class="flex flex-col gap-4"

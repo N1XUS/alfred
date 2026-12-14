@@ -330,6 +330,54 @@ async fn onboarding_needs_setup_code_unless_local() {
     assert_eq!(st, StatusCode::FORBIDDEN, "only once");
 }
 
+/// A request from loopback carrying a forwarding header came through a proxy on this
+/// machine: it needs the setup code even when that proxy is not in `trusted_proxies`.
+#[tokio::test]
+async fn proxy_headers_force_the_setup_code() {
+    let t = setup_with(false);
+    let body = json!({ "username": "owner", "password": "password123" });
+    for (h, v) in [("forwarded", "for=203.0.113.9"), ("x-real-ip", "203.0.113.9"), ("x-forwarded-for", "203.0.113.9")] {
+        let req = |method: &str, body: Option<&Value>| {
+            let b = Request::builder().method(method).uri("/api/onboarding").header(h, v).header("content-type", "application/json");
+            let mut r = b.body(body.map_or(Body::empty(), |b| Body::from(b.to_string()))).unwrap();
+            r.extensions_mut().insert(ConnectInfo("127.0.0.1:5000".parse::<SocketAddr>().unwrap()));
+            r
+        };
+        let res = t.app.clone().oneshot(req("GET", None)).await.unwrap();
+        let v2: Value = serde_json::from_slice(&res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        assert_eq!(v2["setup_code_required"], true, "{h}");
+        assert_eq!(t.app.clone().oneshot(req("POST", Some(&body))).await.unwrap().status(), StatusCode::FORBIDDEN, "{h}");
+    }
+    let (_, v) = call(&t, "GET", "/api/onboarding", None, None, Some("127.0.0.1:5000")).await;
+    assert_eq!(v["setup_code_required"], false, "plain loopback stays local");
+    assert!(t.state.auth.needs_onboarding());
+}
+
+#[tokio::test]
+async fn onboarding_rejects_an_unknown_time_zone() {
+    let t = setup_with(false);
+    let body = json!({ "username": "owner", "password": "password123", "time_zone": "Mars/Olympus" });
+    let (st, v) = call(&t, "POST", "/api/onboarding", None, Some(body), Some("127.0.0.1:5000")).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
+    assert_eq!(v["i18n"]["message"], "config.error.time_zone", "{v}");
+    assert!(t.state.auth.needs_onboarding(), "a rejected request does not create the account");
+    // Blank location: the placeholder stays and Repairs asks for it.
+    let body = json!({ "username": "owner", "password": "password123", "time_zone": "Europe/Kyiv" });
+    let (st, v) = call(&t, "POST", "/api/onboarding", None, Some(body), Some("127.0.0.1:5000")).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let token = v["token"].as_str().unwrap().to_owned();
+    assert_eq!(t.state.hub.core_config().time_zone, "Europe/Kyiv");
+    let ids = |t: &T| crate::repairs::collect(&t.state.hub, None, None, None).issues.into_iter().map(|i| i.id).collect::<Vec<_>>();
+    assert!(ids(&t).contains(&"system:location".to_owned()));
+    let (st, v) = call(&t, "PATCH", "/api/config", Some(&token), Some(json!({ "time_zone": "Nowhere/Land" })), None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
+    assert_eq!(v["i18n"]["message"], "config.error.time_zone", "{v}");
+    let (st, v) = call(&t, "PATCH", "/api/config", Some(&token), Some(json!({ "latitude": 50.45, "longitude": 30.52 })), None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["location_confirmed"], true);
+    assert!(!ids(&t).contains(&"system:location".to_owned()), "setting the location clears the repair");
+}
+
 #[tokio::test]
 async fn local_onboarding_without_code() {
     let t = setup_with(false);

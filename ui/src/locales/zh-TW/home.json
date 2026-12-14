@@ -312,5 +312,7 @@
   "interview.first_soon": "第一個自動化將在一分鐘內開始執行。",
   "interview.first_after": "第一個自動化將在 {n} 分鐘後開始執行。",
   "interview.sizes_note": "房間尺寸只是初步推估：可以把裝置拖曳到房屋上，或告訴 Alfred「廚房是 4 公尺乘 5 公尺」。",
-  "interview.start": "開始使用 Alfred"
+  "interview.start": "開始使用 Alfred",
+  "house.not_set_up": "房屋尚未設定",
+  "house.not_set_up_hint": "管理員尚未設定房屋。加入平面圖後會顯示在這裡。"
 }

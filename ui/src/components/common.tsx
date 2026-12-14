@@ -148,14 +148,19 @@ export interface Load<T> {
 export function useLoad<T>(fetch: () => Promise<T>, opts: { onLoad?: (v: T) => void; clear?: boolean } = {}): Load<T> {
   const data = signal<T | null>(null);
   const error = signal("");
+  // Only the newest request may land: a slow reply to an older reload must not overwrite a newer one.
+  let seq = 0;
   const reload = async () => {
+    const my = ++seq;
     if (opts.clear) data.set(null);
     error.set("");
     try {
       const v = await untrack(fetch);
+      if (my !== seq) return;
       data.set(v);
       opts.onLoad?.(v);
     } catch (err) {
+      if (my !== seq) return;
       error.set(errorMessage(err));
     }
   };

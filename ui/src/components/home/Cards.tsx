@@ -15,7 +15,7 @@ import { areaById, callService, domainOf, entityAreaId, entityName, isUnavailabl
 import type { State } from "../../api/types.ts";
 import { entity, entityIds } from "../../api/ws.ts";
 import { groupDevices, roomStatus, stripRoom } from "./roomStatus.ts";
-import { formatState, now } from "../../lib/format.ts";
+import { formatNumber, formatState, now } from "../../lib/format.ts";
 import { openEntity } from "../entityDialog.ts";
 import type { RoomLive } from "../house/live.ts";
 import { Tip } from "../Tip.tsx";
@@ -178,8 +178,8 @@ export function RoomCard(props: { room: DRoom; live: () => RoomLive | undefined;
       }
     >
       <div class="flex items-end justify-between gap-3 pb-1 pt-1">
-        <p class="room-temp text-foreground" aria-label={felt() == null ? t("home.room.no_temp") : t("home.room.degrees", { temp: felt()!.toFixed(1) })}>
-          {felt() == null ? "–" : felt()!.toFixed(1)}
+        <p class="room-temp text-foreground" aria-label={felt() == null ? t("home.room.no_temp") : t("home.room.degrees", { temp: formatNumber(felt()!, 1) })}>
+          {felt() == null ? "–" : formatNumber(felt()!, 1)}
           {felt() != null && <span class="room-temp__unit">°</span>}
         </p>
         {props.live()?.humidity != null && (

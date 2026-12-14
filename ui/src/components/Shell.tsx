@@ -13,7 +13,7 @@ import { Sidebar, useSidebar } from "@rivetjs/ui/sidebar";
 import { Status } from "@rivetjs/ui/status";
 import { Button } from "@rivetjs/ui/button";
 import { Bell, Check, ChevronRight, ChevronsUpDown, House, LogOut, MessagesSquare, Monitor, Moon, Search, Settings, SquarePen, Sun, Wrench } from "lucide";
-import { heating } from "../api/heating.ts";
+import { fmtTemp, heating } from "../api/heating.ts";
 import { house, loadHouse } from "../api/house.ts";
 import { chatAllowed, config, displayName, isAdmin, logout, role, ROLE_LABEL } from "../api/store.ts";
 import { connection } from "../api/ws.ts";
@@ -160,7 +160,7 @@ function RoomsNav() {
                 <Sidebar.MenuButton href={href(`/?room=${encodeURIComponent(r().id)}`)} onPress={() => sb.setOpenMobile(false)}>
                   <span class="flex-1 truncate">{r().name}</span>
                   {r().heating && <span class="shell-heat" title={t("shell.nav.heating")} />}
-                  {r().temp !== null && <span class="text-xs tabular-nums text-muted">{`${r().temp!.toFixed(1)}°`}</span>}
+                  {r().temp !== null && <span class="text-xs tabular-nums text-muted">{fmtTemp(r().temp)}</span>}
                 </Sidebar.MenuButton>
               </Sidebar.MenuItem>
             )}
