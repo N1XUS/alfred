@@ -199,5 +199,11 @@
   "phones.step2_short": "點選「掃描 QR 碼」，或點選「輸入代碼」並輸入中樞位址和上方的代碼。",
   "phones.short_expired": "此代碼已過期。請建立新代碼。",
   "phones.expires_in": "僅可使用一次；{time} 後過期。",
-  "phones.step2_qr": "點選「掃描 QR 碼」並掃描此碼。"
+  "phones.step2_qr": "點選「掃描 QR 碼」並掃描此碼。",
+  "phones.remote_in_code": "不在家時 App 使用",
+  "phones.waiting": "正在等待手機…",
+  "phones.browser_hint": "只想在手機瀏覽器中使用 Alfred，不裝 App？",
+  "phones.browser_link": "建立登入連結",
+  "phones.paired": "已配對",
+  "phones.paired_body": "{name} 已配對，現已在你的手機清單中。"
 }

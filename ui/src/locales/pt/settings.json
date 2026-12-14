@@ -199,5 +199,11 @@
   "phones.step2_short": "Toque em Ler código QR, ou em Introduzir código e escreva o endereço do hub e o código acima.",
   "phones.short_expired": "Este código expirou. Crie um novo.",
   "phones.expires_in": "Funciona uma vez; expira em {time}.",
-  "phones.step2_qr": "Toque em Ler código QR e leia este código."
+  "phones.step2_qr": "Toque em Ler código QR e leia este código.",
+  "phones.remote_in_code": "Fora de casa a app usa",
+  "phones.waiting": "À espera do telemóvel…",
+  "phones.browser_hint": "Só quer o Alfred no navegador do telemóvel, sem a app?",
+  "phones.browser_link": "Criar um link de início de sessão",
+  "phones.paired": "Emparelhado",
+  "phones.paired_body": "{name} está emparelhado e já aparece na sua lista de telemóveis."
 }

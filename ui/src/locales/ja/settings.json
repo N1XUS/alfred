@@ -199,5 +199,11 @@
   "phones.step2_short": "「QR コードをスキャン」をタップするか、「コードを入力」をタップしてハブのアドレスと上のコードを入力します。",
   "phones.short_expired": "このコードは期限切れです。新しいコードを作成してください。",
   "phones.expires_in": "1 回のみ有効。残り {time}。",
-  "phones.step2_qr": "「QR コードをスキャン」をタップしてこのコードをスキャンします。"
+  "phones.step2_qr": "「QR コードをスキャン」をタップしてこのコードをスキャンします。",
+  "phones.remote_in_code": "外出先でアプリが使うアドレス:",
+  "phones.waiting": "スマートフォンを待っています…",
+  "phones.browser_hint": "アプリなしで、スマートフォンのブラウザーだけで Alfred を使いますか？",
+  "phones.browser_link": "サインインリンクを作成",
+  "phones.paired": "ペアリング完了",
+  "phones.paired_body": "{name} がペアリングされ、スマートフォンの一覧に追加されました。"
 }
