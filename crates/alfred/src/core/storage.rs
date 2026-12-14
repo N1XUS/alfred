@@ -479,24 +479,8 @@ impl Storage {
     /// Drop short-term rows that start before `before_ms`. Seeks entity by entity
     /// (no full scan of the table). Returns rows removed.
     pub fn stats_short_purge(&self, before_ms: i64) -> Result<usize> {
-        use redb::ReadableTableMetadata;
-        use std::ops::Bound;
         let w = self.db.begin_write()?;
-        let removed;
-        {
-            let mut t = w.open_table(STATS_SHORT)?;
-            let before = t.len()?;
-            let mut ids: Vec<String> = vec![];
-            let mut next = t.first()?.map(|(k, _)| k.value().0.to_owned());
-            while let Some(id) = next {
-                next = t.range::<(&str, i64)>((Bound::Excluded((id.as_str(), i64::MAX)), Bound::Unbounded))?.next().transpose()?.map(|(k, _)| k.value().0.to_owned());
-                ids.push(id);
-            }
-            for id in &ids {
-                t.retain_in((id.as_str(), i64::MIN)..(id.as_str(), before_ms), |_, _| false)?;
-            }
-            removed = before.saturating_sub(t.len()?) as usize;
-        }
+        let removed = purge_per_entity(&mut w.open_table(STATS_SHORT)?, before_ms)?;
         if removed == 0 {
             w.abort()?;
             return Ok(0);
@@ -668,35 +652,40 @@ impl Storage {
     }
 
     /// Remove history + logbook older than `before`. Returns rows removed.
+    /// History is deleted entity by entity, by key range (no table-wide scan and
+    /// no list of every stale key in memory).
     pub fn purge(&self, before: DateTime<Utc>) -> Result<usize> {
+        use redb::ReadableTableMetadata;
         let cutoff = before.timestamp_millis();
         let w = self.db.begin_write()?;
-        let mut removed = 0;
+        let mut removed = purge_per_entity(&mut w.open_table(HISTORY)?, cutoff)?;
         {
-            let mut t = w.open_table(HISTORY)?;
-            let stale: Vec<(String, i64)> = t
-                .iter()?
-                .filter_map(|i| i.ok())
-                .map(|(k, _)| {
-                    let (id, ts) = k.value();
-                    (id.to_owned(), ts)
-                })
-                .filter(|(_, ts)| *ts < cutoff)
-                .collect();
-            for (id, ts) in &stale {
-                t.remove((id.as_str(), *ts))?;
-            }
-            removed += stale.len();
             let mut l = w.open_table(LOGBOOK)?;
-            let stale: Vec<(i64, u64)> = l.range((i64::MIN, 0)..(cutoff, 0))?.filter_map(|i| i.ok()).map(|(k, _)| k.value()).collect();
-            for k in &stale {
-                l.remove(*k)?;
-            }
-            removed += stale.len();
+            let n = l.len()?;
+            l.retain_in((i64::MIN, 0)..(cutoff, 0), |_, _| false)?;
+            removed += n.saturating_sub(l.len()?) as usize;
+        }
+        if removed == 0 {
+            w.abort()?;
+            return Ok(0);
         }
         commit(w, &self.writes, Durability::Immediate)?;
         Ok(removed)
     }
+}
+
+/// Delete the rows of an `(entity_id, time)` table older than `before_ms`, seeking
+/// entity by entity. Returns rows removed.
+fn purge_per_entity(t: &mut redb::Table<(&'static str, i64), &'static [u8]>, before_ms: i64) -> Result<usize> {
+    use redb::ReadableTableMetadata;
+    use std::ops::Bound;
+    let before = t.len()?;
+    let mut next = t.first()?.map(|(k, _)| k.value().0.to_owned());
+    while let Some(id) = next {
+        t.retain_in((id.as_str(), i64::MIN)..(id.as_str(), before_ms), |_, _| false)?;
+        next = t.range::<(&str, i64)>((Bound::Excluded((id.as_str(), i64::MAX)), Bound::Unbounded))?.next().transpose()?.map(|(k, _)| k.value().0.to_owned());
+    }
+    Ok(before.saturating_sub(t.len()?) as usize)
 }
 
 #[cfg(test)]
@@ -790,6 +779,33 @@ mod tests {
         assert_eq!(h[0].last_changed, start);
         let removed = s.purge(t0 + Duration::minutes(1)).unwrap();
         assert_eq!(removed, 1);
+    }
+
+    #[test]
+    fn purge_removes_old_rows_of_every_entity_only() {
+        let (s, _d) = Storage::temp();
+        let now = Utc::now();
+        let p = |st: &str, t| HistoryPoint { state: st.into(), attributes: Default::default(), last_changed: t };
+        let mut pts = vec![];
+        for e in ["light.a", "sensor.b", "sensor.c", "z.only_old"] {
+            for h in [50, 40, 30] {
+                pts.push((e.to_owned(), p("old", now - Duration::hours(h))));
+            }
+            if e != "z.only_old" {
+                pts.push((e.to_owned(), p("new", now - Duration::hours(1))));
+            }
+        }
+        s.history_append(&pts).unwrap();
+        let entry = |h: i64| LogbookEntry { when: now - Duration::hours(h), entity_id: Some("light.a".into()), name: "A".into(), message: "on".into(), domain: None, context_user_id: None };
+        s.logbook_append(&[entry(48), entry(36), entry(2)]).unwrap();
+        assert_eq!(s.purge(now - Duration::hours(24)).unwrap(), 12 + 2);
+        for e in ["light.a", "sensor.b", "sensor.c"] {
+            let h = s.history(e, now - Duration::days(5), now, 100).unwrap();
+            assert_eq!(h.iter().map(|p| p.state.as_str()).collect::<Vec<_>>(), vec!["new"], "{e}");
+        }
+        assert!(s.history("z.only_old", now - Duration::days(5), now, 100).unwrap().is_empty());
+        assert_eq!(s.logbook(now - Duration::days(5), now, None, 100).unwrap().len(), 1);
+        assert_eq!(s.purge(now - Duration::hours(24)).unwrap(), 0, "nothing left to purge");
     }
 }
 
