@@ -6,7 +6,7 @@ import { computed, untrack } from "@rivetjs/reactivity";
 import { house } from "../api/house.ts";
 import { areaById, areas, domainOf, entityAreaId, entityName, isAdmin } from "../api/store.ts";
 import { entity, entityIds } from "../api/ws.ts";
-import { advancedGroups } from "./nav.ts";
+import { pageGroups } from "./nav.ts";
 import type { SearchDoc } from "./search.ts";
 import { t } from "./i18n.ts";
 import { sectionGroups } from "../pages/settings/sections.ts";
@@ -50,9 +50,15 @@ function buildSearchDocs(): SearchDoc[] {
   out.push({ id: "page:home", group: "Pages", label: t("shell.nav.home"), terms: [t("shell.nav.home"), "home", "house"], action: { kind: "route", path: "/" } });
   out.push({ id: "page:assistant", group: "Pages", label: t("shell.search.chats"), detail: t("shell.search.chats_detail"), terms: [t("shell.search.chats"), "chats", "conversations", "assistant", "history"], action: { kind: "route", path: "/assistant" } });
   const admin = isAdmin();
-  for (const g of advancedGroups(admin))
-    for (const p of g.items) out.push({ id: `page:${p.id}`, group: "Pages", label: p.label, detail: t("shell.search.advanced_detail", { group: g.label }), terms: [p.label, p.id], action: { kind: "route", path: p.href.replace(/^#/, "") } });
-  if (admin) out.push({ id: "page:developer-template", group: "Pages", label: t("shell.search.template_editor"), detail: t("shell.search.advanced_detail", { group: t("shell.nav.developer") }), terms: ["template", "jinja", "render template", "fire event", "set state", "call service"], action: { kind: "route", path: "/developer/template" } });
+  if (admin) out.push({ id: "cmd:add-device", group: "Commands", label: t("shell.add_device.title"), detail: t("shell.add_device.search_detail"), terms: [t("shell.add_device.title"), "add device", "pair", "zigbee", "z-wave", "matter", "discover", "integration"], action: { kind: "command", command: "add-device" } });
+  for (const g of pageGroups(admin))
+    for (const p of g.items) {
+      if (!p.href) continue;
+      // old names stay findable: "logbook", "history", "dashboard"
+      const extra = p.id === "logbook" ? [t("shell.nav.logbook"), "logbook", "history"] : p.id === "overview" ? ["dashboard", "overview"] : [];
+      out.push({ id: `page:${p.id}`, group: "Pages", label: p.label, detail: g.label || undefined, terms: [p.label, p.id, ...extra], action: { kind: "route", path: p.href.replace(/^#/, "") } });
+    }
+  if (admin) out.push({ id: "page:developer-template", group: "Pages", label: t("shell.search.template_editor"), detail: t("shell.nav.developer"), terms: ["template", "jinja", "render template", "fire event", "set state", "call service"], action: { kind: "route", path: "/developer/template" } });
   out.push({ id: "page:settings", group: "Pages", label: t("shell.nav.settings"), terms: [t("shell.nav.settings"), "settings", "preferences"], action: { kind: "route", path: "/settings" } });
   for (const s of sectionGroups(admin).flatMap((g) => g.items)) out.push({ id: `settings:${s.id}`, group: "Settings", label: s.label, detail: s.hint, terms: [s.label, s.hint], action: { kind: "route", path: `/settings/${s.id}` } });
   return out;

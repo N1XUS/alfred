@@ -12,7 +12,7 @@ export type SectionId =
   | "tokens"
   | "phones"
   | "security"
-  | "ai"
+  | "assistant"
   | "voice"
   | "remote"
   | "import"
@@ -109,11 +109,12 @@ export const GROUPS: {
       return t("settings.group.assistant");
     },
     items: [
-      { id: "ai", get label() {
-          return t("settings.section.ai");
+      // AI model (admins) and MCP apps / agent tokens (everyone): one section, was Settings › AI + the AI & MCP page.
+      { id: "assistant", get label() {
+          return t("settings.section.assistant");
         }, get hint() {
-          return t("settings.section.ai_hint");
-        }, icon: Sparkles, admin: true },
+          return t("settings.section.assistant_hint");
+        }, icon: Sparkles },
       { id: "voice", get label() {
           return t("settings.section.voice");
         }, get hint() {

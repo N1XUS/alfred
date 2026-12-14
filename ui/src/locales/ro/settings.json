@@ -199,5 +199,15 @@
   "phones.step2_short": "Atinge Scanează codul QR sau Introdu codul și scrie adresa hubului și codul de mai sus.",
   "phones.short_expired": "Acest cod a expirat. Creează unul nou.",
   "phones.expires_in": "Funcționează o dată; expiră în {time}.",
-  "phones.step2_qr": "Atinge Scanează codul QR și scanează acest cod."
+  "phones.step2_qr": "Atinge Scanează codul QR și scanează acest cod.",
+  "phones.remote_in_code": "În afara casei aplicația folosește",
+  "phones.waiting": "Se așteaptă telefonul…",
+  "phones.browser_hint": "Vrei doar Alfred în browserul telefonului, fără aplicație?",
+  "phones.browser_link": "Creează un link de conectare",
+  "phones.paired": "Asociat",
+  "phones.paired_body": "{name} este asociat și apare acum în lista ta de telefoane.",
+  "section.assistant": "Asistent",
+  "section.assistant_hint": "Model AI, aplicații MCP, tokenuri de agenți",
+  "assistant.model": "Model AI",
+  "assistant.mcp": "Aplicații AI (MCP)"
 }

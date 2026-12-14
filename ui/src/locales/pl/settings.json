@@ -199,5 +199,15 @@
   "phones.step2_short": "Stuknij Zeskanuj kod QR albo Wpisz kod i podaj adres huba oraz kod powyżej.",
   "phones.short_expired": "Ten kod wygasł. Utwórz nowy.",
   "phones.expires_in": "Działa raz; wygasa za {time}.",
-  "phones.step2_qr": "Stuknij Zeskanuj kod QR i zeskanuj ten kod."
+  "phones.step2_qr": "Stuknij Zeskanuj kod QR i zeskanuj ten kod.",
+  "phones.remote_in_code": "Poza domem aplikacja używa",
+  "phones.waiting": "Czekam na telefon…",
+  "phones.browser_hint": "Chcesz tylko Alfreda w przeglądarce telefonu, bez aplikacji?",
+  "phones.browser_link": "Utwórz link logowania",
+  "phones.paired": "Sparowano",
+  "phones.paired_body": "{name} jest sparowany i jest już na liście telefonów.",
+  "section.assistant": "Asystent",
+  "section.assistant_hint": "Model AI, aplikacje MCP, tokeny agentów",
+  "assistant.model": "Model AI",
+  "assistant.mcp": "Aplikacje AI (MCP)"
 }

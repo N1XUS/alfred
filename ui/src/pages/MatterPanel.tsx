@@ -22,7 +22,7 @@ import { attempt } from "../api/store.ts";
 import { matterApi, decodeQrImage, type MatterNode, type MatterShare, type MatterStatus } from "../api/zwave_matter.ts";
 import { Empty, FIELD, LoadError, Loading, PageHeader, Panel } from "../components/common.tsx";
 import { confirm } from "../components/confirm.tsx";
-import { navigate } from "../router.ts";
+import { navigate, route } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
 import { copy } from "../lib/clipboard.ts";
 import { formatNumber } from "../lib/format.ts";
@@ -67,6 +67,12 @@ export function MatterPanel(props: { entryId: string }) {
   const connected = computed(() => !!status()?.connected);
 
   const addOpen = signal(false);
+  // `?add` (the Add device sheet): open the add dialog once the controller is connected; the query is dropped.
+  clientEffect(() => {
+    if (!route().query.has("add") || !connected()) return;
+    navigate(`/matter/${encodeURIComponent(entry)}`, { replace: true });
+    addOpen.set(true);
+  });
   const shareOpen = signal(false);
   const share = signal<MatterShare | null>(null);
   const shareBusy = signal<number | null>(null);

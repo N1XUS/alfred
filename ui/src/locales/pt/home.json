@@ -314,5 +314,7 @@
   "interview.sizes_note": "Os tamanhos das divisões são uma primeira estimativa: arraste dispositivos para a casa ou diga ao Alfred “a cozinha tem 4 por 5 metros”.",
   "interview.start": "Começar a usar o Alfred",
   "house.not_set_up": "A casa ainda não foi configurada",
-  "house.not_set_up_hint": "O seu administrador ainda não configurou a casa. Quando adicionar a planta, ela aparece aqui."
+  "house.not_set_up_hint": "O seu administrador ainda não configurou a casa. Quando adicionar a planta, ela aparece aqui.",
+  "views.label": "Vistas",
+  "views.menu": "Outras vistas da sua casa"
 }

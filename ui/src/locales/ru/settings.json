@@ -199,5 +199,15 @@
   "phones.step2_short": "Нажмите «Сканировать QR-код» или «Ввести код» и введите адрес хаба и код выше.",
   "phones.short_expired": "Срок действия кода истёк. Создайте новый.",
   "phones.expires_in": "Действует один раз; истекает через {time}.",
-  "phones.step2_qr": "Нажмите «Сканировать QR-код» и отсканируйте этот код."
+  "phones.step2_qr": "Нажмите «Сканировать QR-код» и отсканируйте этот код.",
+  "phones.remote_in_code": "Вне дома приложение использует",
+  "phones.waiting": "Ожидание телефона…",
+  "phones.browser_hint": "Нужен только Alfred в браузере телефона, без приложения?",
+  "phones.browser_link": "Создать ссылку для входа",
+  "phones.paired": "Сопряжено",
+  "phones.paired_body": "{name} сопряжён и уже в вашем списке телефонов.",
+  "section.assistant": "Ассистент",
+  "section.assistant_hint": "Модель ИИ, приложения MCP, токены агентов",
+  "assistant.model": "Модель ИИ",
+  "assistant.mcp": "Приложения ИИ (MCP)"
 }

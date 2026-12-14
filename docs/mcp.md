@@ -6,7 +6,7 @@ Alfred is configurable and controllable by AI agents. One tool registry (`crates
 
 ## Connect
 
-- Endpoint: `http://<hub>:8123/api/mcp` (LAN) or `https://<relay>/h/<hub_id>/api/mcp` (remote, via relay). Settings → avatar menu → Advanced → **AI & MCP** shows both + copyable snippets.
+- Endpoint: `http://<hub>:8123/api/mcp` (LAN) or `https://<relay>/h/<hub_id>/api/mcp` (remote, via relay). Settings → **Assistant** (`#/settings/assistant`) shows both + copyable snippets.
 - **claude.ai / Claude Desktop "custom connector"**: paste the remote URL. Client discovers OAuth (`/.well-known/oauth-protected-resource`), registers (DCR or client ID metadata document), opens Alfred's consent screen (normal login) → pick scope (read / control / admin) + "allow sensitive actions without asking".
 - **Claude Code**: `claude mcp add --transport http alfred https://<relay>/h/<hub_id>/api/mcp` (OAuth), or with a token: `claude mcp add --transport http alfred http://hub:8123/api/mcp --header "Authorization: Bearer <token>"`.
 - **stdio clients**: `alfred mcp --url http://hub:8123 --token <token>` (bridge: stdin/stdout JSON-RPC ↔ Streamable HTTP; both protocol eras; `notifications/cancelled` aborts the request).

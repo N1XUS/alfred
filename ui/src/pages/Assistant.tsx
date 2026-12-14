@@ -161,7 +161,7 @@ export function Assistant(_props: { conversationId: string | null }) {
                     </Chip>
                     <p class="text-xs text-muted">
                       {t("chat.page.no_provider")}{" "}
-                      <a class="text-accent underline-offset-2 hover:underline" href={href("/settings/ai")}>
+                      <a class="text-accent underline-offset-2 hover:underline" href={href("/settings/assistant")}>
                         {t("chat.page.set_up_ai")}
                       </a>
                     </p>
@@ -186,14 +186,14 @@ export function Assistant(_props: { conversationId: string | null }) {
             {offline() ? (
               <>
                 {t("chat.page.footer_offline")}{" "}
-                <a class="text-accent underline-offset-2 hover:underline" href={href("/settings/ai")}>
+                <a class="text-accent underline-offset-2 hover:underline" href={href("/settings/assistant")}>
                   {t("chat.page.set_up_ai")}
                 </a>
               </>
             ) : (
               <>
                 {t("chat.page.footer_online")}{" "}
-                <a class="text-accent underline-offset-2 hover:underline" href={href("/settings/ai")}>
+                <a class="text-accent underline-offset-2 hover:underline" href={href("/settings/assistant")}>
                   {t("chat.page.ai_settings")}
                 </a>
               </>

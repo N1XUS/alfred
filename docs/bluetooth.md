@@ -1,6 +1,6 @@
 # Bluetooth LE
 
-Passive BLE sensors (HA `bluetooth` stack equivalent). Code: `crates/alfred/src/bluetooth/`, ESPHome proxy: `crates/alfred/src/integrations/esphome/ble_proxy.rs`, UI: diagnostic panel under Advanced → Bluetooth (`#/bluetooth`, admin); no other BLE UI — devices are added and bindkeys entered via the config flow (bindkey is a `format: password` field, redacted in API reads).
+Passive BLE sensors (HA `bluetooth` stack equivalent). Code: `crates/alfred/src/bluetooth/`, ESPHome proxy: `crates/alfred/src/integrations/esphome/ble_proxy.rs`, UI: diagnostic panel under Devices → Bluetooth (`#/bluetooth`, admin); no other BLE UI — devices are added and bindkeys entered via the config flow (bindkey is a `format: password` field, redacted in API reads).
 
 ## Architecture
 

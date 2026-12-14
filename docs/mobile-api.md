@@ -8,6 +8,8 @@ Spec for Alfred's own phone app (iPhone first, Android later). Hub code: `crates
 - Phone → hub: `POST /api/mobile/webhook/<webhook_id>`, always end-to-end encrypted (location, sensors, zones, push registration, notification actions). TLS may end at Cloudflare (remote access); the payload stays sealed.
 - Hub → phone: APNs push (token auth, HTTP/2, direct to Apple, no relay); payload encrypted by default.
 - Normal REST / WebSocket API: usable with the phone token as the paired user (docs/api.md).
+- Not the same as the browser sign-in link (Settings › Remote access › Browser sign-in link, `POST /api/remote/pair`, docs/remote.md): that QR opens the web UI signed in with a long-lived access token (no app, no push, no location); it is not an app pairing and the app does not use it. Each panel links to the other.
+- Add phone dialog (Settings › Phones): QR (holds `local_url` + `remote_url`, so one code covers home and away via relay / Cloudflare Tunnel) + short code. Success: no hub event fires on register, so while the dialog is open and the tab visible it polls `GET /api/mobile/devices` every 2 s; a device not there when the code was made, for the code's `user_id` → "Paired" (name), auto-close after 1.5 s. Any close (Done, Esc, backdrop, auto) reloads the list.
 - Per phone: device registry entry (`mobile_app_<device_id>`, platform `mobile_app`), `device_tracker.<slug>`, sensors, `notify.mobile_<slug>`; tracker attached to the user's `person`.
 
 ## Pairing QR

@@ -1,18 +1,18 @@
 // i18n: strict
-// Settings › Phones (docs/mobile-api.md): pair the Alfred app with a QR code, the paired phones (rename, test
+// Settings › Phones (docs/mobile-api.md): pair the Alfred app with a QR code or short code (the one pairing flow
+// for the app; Settings › Remote access only makes browser sign-in links), the paired phones (rename, test
 // notification, revoke), who may see your location, and the phone settings admins manage (home Wi-Fi, accuracy,
 // history retention, Apple push key).
 import { Icon } from "@rivetjs/kit/icon";
 import { computed, signal } from "@rivetjs/reactivity";
-import { For, Show } from "@rivetjs/runtime/dom";
+import { clientEffect, For, Show } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { Chip } from "@rivetjs/ui/chip";
 import { Modal } from "@rivetjs/ui/modal";
-import { QRCode } from "@rivetjs/ui/qr-code";
 import { TextArea } from "@rivetjs/ui/textarea";
 import { TextField } from "@rivetjs/ui/textfield";
 import { Alert } from "@rivetjs/ui/alert";
-import { BellRing, Copy, Pencil, Plus, Save, Smartphone, Trash2 } from "lucide";
+import { ArrowRight, BellRing, CircleCheck, Copy, Pencil, Plus, Save, Smartphone, Trash2 } from "lucide";
 import { api } from "../../api/client.ts";
 import { mobileApi, type LocationVisibility, type PairCode, type Phone } from "../../api/mobile.ts";
 import { attempt, isAdmin, isAdminRole, roleOf, user } from "../../api/store.ts";
@@ -20,18 +20,26 @@ import type { User } from "../../api/types.ts";
 import { FIELD, FormDialog, Loaded, Panel, useLoad } from "../../components/common.tsx";
 import { poll, ticker } from "../../components/live.tsx";
 import { confirm } from "../../components/confirm.tsx";
+import { PairingQr } from "../../components/PairingQr.tsx";
 import { Pick } from "../../components/Pick.tsx";
 import { Tip } from "../../components/Tip.tsx";
 import { copy } from "../../lib/clipboard.ts";
 import { dateTime, mmss, relativeTime, timeOnly } from "../../lib/format.ts";
 import { t } from "../../lib/i18n.ts";
+import { newPhone } from "../../lib/pairing.ts";
+import { navigate } from "../../router.ts";
+
+/** How often the open Add phone dialog checks whether the phone has registered. */
+const PAIRED_POLL_MS = 2000;
+/** How long the "Paired" confirmation shows before the dialog closes itself. */
+const PAIRED_CLOSE_MS = 1500;
 
 export function PhonesSection() {
   const loader = useLoad(() => mobileApi.phones());
   const { data: list, reload } = loader;
   return (
     <div class="flex flex-col gap-5">
-      <AddPhone onAdded={() => void reload()} />
+      <AddPhone onClosed={() => void reload()} />
       <Loaded of={loader} empty={() => <p class="text-sm text-muted">{t("settings.phones.none")}</p>}>
         {(phones) => (
           <ul class="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface shadow-xs">
@@ -47,12 +55,16 @@ export function PhonesSection() {
   );
 }
 
-function AddPhone(props: { onAdded: () => void }) {
+function AddPhone(props: { onClosed: () => void }) {
   const open = signal(false);
   const code = signal<PairCode | null>(null);
   const busy = signal(false);
   const forUser = signal("");
   const users = signal<User[]>([]);
+  // Phones that existed when the code was made (null: not known yet, the first check takes them), and the one that
+  // paired with it (shows the "Paired" state).
+  let before: Phone[] | null = null;
+  const paired = signal<Phone | null>(null);
   const start = async () => {
     if (isAdmin() && users().length === 0) {
       const u = await attempt(() => api.users(), t("settings.phones.pair_failed"));
@@ -62,12 +74,50 @@ function AddPhone(props: { onAdded: () => void }) {
     await make();
   };
   const make = async () => {
+    before = await mobileApi.phones().catch(() => null);
     const c = await attempt(() => mobileApi.pair(forUser() || undefined), t("settings.phones.pair_failed"), undefined, busy);
     if (!c) return;
     lockedUntil.set(c.short_locked_until);
+    paired.set(null);
     code.set(c);
     open.set(true);
   };
+  // Success: poll the phones list while the dialog is open (no hub event fires on registration) and the tab is
+  // visible; a phone that was not there before, for the code's user, means the code was used.
+  let checking = false;
+  const check = async () => {
+    const c = code();
+    if (checking || !c || paired() || document.visibilityState !== "visible") return;
+    checking = true;
+    try {
+      const now = await mobileApi.phones();
+      if (!before) before = now;
+      const found = newPhone(before, now, c.user_id);
+      if (found && open()) paired.set(found);
+    } catch {
+      // Next tick retries; the dialog keeps showing the code.
+    } finally {
+      checking = false;
+    }
+  };
+  poll(PAIRED_POLL_MS, () => void check(), { when: () => open() && !paired() });
+  clientEffect(() => {
+    if (!paired()) return;
+    const id = setTimeout(() => open.set(false), PAIRED_CLOSE_MS);
+    return () => clearTimeout(id);
+  });
+  // Closed by any means (Done, Esc, backdrop, the close button, auto-close after pairing): drop the code and
+  // reload the list.
+  let wasOpen = false;
+  clientEffect(() => {
+    const now = open();
+    if (wasOpen && !now) {
+      code.set(null);
+      paired.set(null);
+      props.onClosed();
+    }
+    wasOpen = now;
+  });
   // The phone acts as its user: admins add phones only for users they manage (the owner: anyone).
   const manageable = (u: User) => {
     const me = user();
@@ -84,7 +134,7 @@ function AddPhone(props: { onAdded: () => void }) {
         .pairStatus()
         .then((st) => lockedUntil.set(st.short_locked_until))
         .catch(() => undefined),
-    { when: () => open() },
+    { when: () => open() && !paired() },
   );
   const left = computed(() => {
     const exp = code()?.expires_at;
@@ -93,6 +143,7 @@ function AddPhone(props: { onAdded: () => void }) {
   const locked = computed(() => lockedUntil() ?? code()?.short_locked_until ?? null);
   const shortCode = computed(() => (locked() ? null : (code()?.short_code ?? null)));
   const hubAddress = computed(() => (code()?.payload.local_url ?? "").replace(/^http:\/\//, ""));
+  const remoteAddress = computed(() => (code()?.payload.remote_url ?? "").replace(/^https?:\/\//, ""));
   const checkCode = computed(() => {
     const c = code()?.check_code ?? "";
     return c.length === 6 ? `${c.slice(0, 3)} ${c.slice(3)}` : c;
@@ -114,95 +165,127 @@ function AddPhone(props: { onAdded: () => void }) {
           <Modal.Heading>{t("settings.phones.add_title")}</Modal.Heading>
         </Modal.Header>
         <Modal.Body>
-          <div class="flex flex-col items-center gap-4">
-            {isAdmin() && userItems().length > 1 && (
-              <Pick
-                class="w-full"
-                label={t("settings.phones.for_user")}
-                items={userItems()}
-                value={forUser}
-                onChange={() => void make()}
-              />
+          <Show
+            when={paired()}
+            keyed
+            fallback={
+              <div class="flex flex-col items-center gap-4">
+                {isAdmin() && userItems().length > 1 && (
+                  <Pick
+                    class="w-full"
+                    label={t("settings.phones.for_user")}
+                    items={userItems()}
+                    value={forUser}
+                    onChange={() => void make()}
+                  />
+                )}
+                <Show when={code()?.qr} keyed>
+                  {(qr) => (
+                    <PairingQr value={qr()} size={208} label={t("settings.phones.qr")}>
+                      {remoteAddress() && (
+                        <p class="text-center text-xs text-muted">
+                          {t("settings.phones.remote_in_code")}{" "}
+                          <span class="font-mono" dir="ltr">
+                            {remoteAddress()}
+                          </span>
+                        </p>
+                      )}
+                    </PairingQr>
+                  )}
+                </Show>
+                <Show when={shortCode()} keyed>
+                  {(sc) => (
+                    <div class="flex flex-col items-center gap-2 self-stretch rounded-xl border border-separator px-3 py-3">
+                      <p class="text-sm text-muted">{t("settings.phones.short_title")}</p>
+                      <div class="flex items-center gap-1" dir="ltr">
+                        <span
+                          class="select-all font-mono text-3xl font-semibold tracking-[0.18em] tabular-nums"
+                          aria-label={t("settings.phones.short_aria", { code: sc().split("").join(" ") })}
+                        >
+                          {sc()}
+                        </span>
+                        <Tip label={t("settings.phones.short_copy")}>
+                          <Button isIconOnly size="sm" variant="ghost" aria-label={t("settings.phones.short_copy")} onPress={() => void copy(sc().replace("-", ""))}>
+                            <Icon icon={Copy} size={16} />
+                          </Button>
+                        </Tip>
+                      </div>
+                      <p class="text-sm">
+                        {t("settings.phones.hub_address")}{" "}
+                        <span class="font-mono font-semibold" dir="ltr">
+                          {hubAddress()}
+                        </span>
+                      </p>
+                      <p class="text-sm">
+                        {t("settings.phones.check_label")}{" "}
+                        <span class="font-mono font-semibold tabular-nums" dir="ltr">
+                          {checkCode()}
+                        </span>
+                      </p>
+                      <p class="text-center text-xs text-muted">{t("settings.phones.check_hint")}</p>
+                    </div>
+                  )}
+                </Show>
+                <Show when={locked()} keyed>
+                  {(until) => (
+                    <Alert status="warning" class="self-stretch">
+                      <Alert.Indicator />
+                      <Alert.Content>
+                        <Alert.Description>{t("settings.phones.short_locked", { time: timeOnly(until()) })}</Alert.Description>
+                      </Alert.Content>
+                    </Alert>
+                  )}
+                </Show>
+                <ol class="list-decimal self-stretch ps-5 text-sm text-muted">
+                  <li>{t("settings.phones.step1")}</li>
+                  <li>{shortCode() ? t("settings.phones.step2_short") : t("settings.phones.step2_qr")}</li>
+                  <li>{t("settings.phones.step3")}</li>
+                </ol>
+                <p class="text-xs text-muted" aria-live="polite">
+                  {left() === 0
+                    ? t("settings.phones.short_expired")
+                    : left() != null
+                      ? `${t("settings.phones.expires_in", { time: mmss(left() ?? 0) })} ${t("settings.phones.waiting")}`
+                      : t("settings.phones.expires", { time: dateTime(code()?.expires_at ?? "") })}
+                </p>
+                <div class="flex flex-wrap items-center gap-x-2 self-stretch text-xs text-muted">
+                  <span>{t("settings.phones.browser_hint")}</span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onPress={() => {
+                      open.set(false);
+                      navigate("/settings/remote");
+                    }}
+                  >
+                    {t("settings.phones.browser_link")}
+                    <Icon icon={ArrowRight} size={14} class="rtl:-scale-x-100" />
+                  </Button>
+                </div>
+              </div>
+            }
+          >
+            {(p) => (
+              <div class="flex flex-col items-center gap-3 py-6 text-center" role="status">
+                <Icon icon={CircleCheck} size={48} class="text-success" />
+                <p class="text-lg font-semibold">{t("settings.phones.paired")}</p>
+                <p class="text-sm text-muted">{t("settings.phones.paired_body", { name: p().name })}</p>
+              </div>
             )}
-            <Show when={code()?.qr} keyed>
-              {(qr) => (
-                <div class="rounded-xl bg-white p-2">
-                  <QRCode value={qr()} size={208} aria-label={t("settings.phones.qr")} />
-                </div>
-              )}
-            </Show>
-            <Show when={shortCode()} keyed>
-              {(sc) => (
-                <div class="flex flex-col items-center gap-2 self-stretch rounded-xl border border-separator px-3 py-3">
-                  <p class="text-sm text-muted">{t("settings.phones.short_title")}</p>
-                  <div class="flex items-center gap-1" dir="ltr">
-                    <span
-                      class="select-all font-mono text-3xl font-semibold tracking-[0.18em] tabular-nums"
-                      aria-label={t("settings.phones.short_aria", { code: sc().split("").join(" ") })}
-                    >
-                      {sc()}
-                    </span>
-                    <Tip label={t("settings.phones.short_copy")}>
-                      <Button isIconOnly size="sm" variant="ghost" aria-label={t("settings.phones.short_copy")} onPress={() => void copy(sc().replace("-", ""))}>
-                        <Icon icon={Copy} size={16} />
-                      </Button>
-                    </Tip>
-                  </div>
-                  <p class="text-sm">
-                    {t("settings.phones.hub_address")}{" "}
-                    <span class="font-mono font-semibold" dir="ltr">
-                      {hubAddress()}
-                    </span>
-                  </p>
-                  <p class="text-sm">
-                    {t("settings.phones.check_label")}{" "}
-                    <span class="font-mono font-semibold tabular-nums" dir="ltr">
-                      {checkCode()}
-                    </span>
-                  </p>
-                  <p class="text-center text-xs text-muted">{t("settings.phones.check_hint")}</p>
-                </div>
-              )}
-            </Show>
-            <Show when={locked()} keyed>
-              {(until) => (
-                <Alert status="warning" class="self-stretch">
-                  <Alert.Indicator />
-                  <Alert.Content>
-                    <Alert.Description>{t("settings.phones.short_locked", { time: timeOnly(until()) })}</Alert.Description>
-                  </Alert.Content>
-                </Alert>
-              )}
-            </Show>
-            <ol class="list-decimal self-stretch ps-5 text-sm text-muted">
-              <li>{t("settings.phones.step1")}</li>
-              <li>{shortCode() ? t("settings.phones.step2_short") : t("settings.phones.step2_qr")}</li>
-              <li>{t("settings.phones.step3")}</li>
-            </ol>
-            <p class="text-xs text-muted">
-              {left() === 0
-                ? t("settings.phones.short_expired")
-                : left() != null
-                  ? t("settings.phones.expires_in", { time: mmss(left() ?? 0) })
-                  : t("settings.phones.expires", { time: dateTime(code()?.expires_at ?? "") })}
-            </p>
-          </div>
+          </Show>
         </Modal.Body>
         <Modal.Footer>
-          <Button variant="secondary" isPending={busy()} onPress={make}>
-            {t("settings.phones.new_code")}
-          </Button>
-          <Button variant="tertiary" isDisabled={!code()?.qr} onPress={() => void copy(code()?.qr ?? "")}>
-            {t("settings.phones.copy_code")}
-          </Button>
-          <Button
-            variant="primary"
-            onPress={() => {
-              open.set(false);
-              code.set(null);
-              props.onAdded();
-            }}
-          >
+          {!paired() && (
+            <>
+              <Button variant="secondary" isPending={busy()} onPress={make}>
+                {t("settings.phones.new_code")}
+              </Button>
+              <Button variant="tertiary" isDisabled={!code()?.qr} onPress={() => void copy(code()?.qr ?? "")}>
+                {t("settings.phones.copy_code")}
+              </Button>
+            </>
+          )}
+          <Button slot="close" variant="primary">
             {t("common.action.done")}
           </Button>
         </Modal.Footer>
