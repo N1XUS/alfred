@@ -1,5 +1,5 @@
 // i18n: strict
-// Settings › Account & tokens: sessions and long-lived access tokens.
+// Settings › Account & tokens: your language and appearance, sessions and long-lived access tokens (every role).
 import { Icon } from "@rivetjs/kit/icon";
 import { Tip } from "../../components/Tip.tsx";
 import { signal } from "@rivetjs/reactivity";
@@ -18,6 +18,7 @@ import { dateTime, relativeTime } from "../../lib/format.ts";
 import { copy } from "../../lib/clipboard.ts";
 import { t } from "../../lib/i18n.ts";
 import { MyLanguage } from "../../components/LanguageSettings.tsx";
+import { MyAppearance } from "../../components/AppearanceSettings.tsx";
 
 export function TokensSection() {
   const loader = useLoad(() => api.tokens());
@@ -75,6 +76,7 @@ export function TokensSection() {
   return (
     <div class="flex flex-col gap-5">
       <MyLanguage />
+      <MyAppearance />
       <Panel>
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="min-w-[14rem] flex-1">

@@ -15,7 +15,7 @@ import { Alert } from "@rivetjs/ui/alert";
 import { BellRing, Copy, Pencil, Plus, Save, Smartphone, Trash2 } from "lucide";
 import { api } from "../../api/client.ts";
 import { mobileApi, type LocationVisibility, type PairCode, type Phone } from "../../api/mobile.ts";
-import { attempt, isAdmin, user } from "../../api/store.ts";
+import { attempt, isAdmin, isAdminRole, roleOf, user } from "../../api/store.ts";
 import type { User } from "../../api/types.ts";
 import { FIELD, FormDialog, Loaded, Panel, useLoad } from "../../components/common.tsx";
 import { poll, ticker } from "../../components/live.tsx";
@@ -71,7 +71,7 @@ function AddPhone(props: { onAdded: () => void }) {
   // The phone acts as its user: admins add phones only for users they manage (the owner: anyone).
   const manageable = (u: User) => {
     const me = user();
-    return u.id === me?.id || me?.role === "owner" || (u.role !== "owner" && u.role !== "admin" && !u.is_admin);
+    return u.id === me?.id || roleOf(me) === "owner" || !isAdminRole(roleOf(u));
   };
   const userItems = computed(() => users().filter(manageable).map((u) => ({ value: u.id, label: u.name || u.username })));
   // Countdown to expiry; short-code lockout (too many wrong codes hub-wide) noticed while the dialog is open.

@@ -5,22 +5,59 @@ import { computed, signal, untrack } from "@rivetjs/reactivity";
 import { clientEffect, lazyComponent } from "@rivetjs/runtime/dom";
 import { Button } from "@rivetjs/ui/button";
 import { ChevronLeft, ChevronRight } from "lucide";
-import { isAdmin, user } from "../api/store.ts";
+import { isAdmin } from "../api/store.ts";
 import { route } from "../router.ts";
 import { lazyOptions, Loading, PageHeader } from "../components/common.tsx";
 import { chunkLoaded } from "../lib/chunks.ts";
-import { SecuritySection } from "../components/SecuritySection.tsx";
 import { GeneralSection } from "./settings/General.tsx";
-import { AreasSection } from "./settings/Areas.tsx";
-import { UsersSection } from "./settings/Users.tsx";
 import { TokensSection } from "./settings/Tokens.tsx";
-import { PhonesSection } from "./settings/Phones.tsx";
-import { AiSection } from "./settings/Ai.tsx";
-import { RemoteSection } from "./settings/Remote.tsx";
-import { SystemSection } from "./settings/System.tsx";
 import { AdminOnly } from "./settings/AdminOnly.tsx";
 import { sectionGroups, type SectionId } from "./settings/sections.ts";
 import { t } from "../lib/i18n.ts";
+
+// General (admins) and Account & tokens (everyone) open first and stay in this chunk; the other sections are their own
+// chunks, fetched when picked.
+const AreasSection = lazyComponent(
+  () => import("./settings/Areas.tsx"),
+  (m) => chunkLoaded(m).AreasSection,
+  lazyOptions(() => <Loading />, "area settings"), // i18n-ignore
+);
+
+const UsersSection = lazyComponent(
+  () => import("./settings/Users.tsx"),
+  (m) => chunkLoaded(m).UsersSection,
+  lazyOptions(() => <Loading />, "user settings"), // i18n-ignore
+);
+
+const PhonesSection = lazyComponent(
+  () => import("./settings/Phones.tsx"),
+  (m) => chunkLoaded(m).PhonesSection,
+  lazyOptions(() => <Loading />, "phone settings"), // i18n-ignore
+);
+
+const SecuritySection = lazyComponent(
+  () => import("../components/SecuritySection.tsx"),
+  (m) => chunkLoaded(m).SecuritySection,
+  lazyOptions(() => <Loading />, "security settings"), // i18n-ignore
+);
+
+const AiSection = lazyComponent(
+  () => import("./settings/Ai.tsx"),
+  (m) => chunkLoaded(m).AiSection,
+  lazyOptions(() => <Loading />, "AI settings"), // i18n-ignore
+);
+
+const RemoteSection = lazyComponent(
+  () => import("./settings/Remote.tsx"),
+  (m) => chunkLoaded(m).RemoteSection,
+  lazyOptions(() => <Loading />, "remote access settings"), // i18n-ignore
+);
+
+const SystemSection = lazyComponent(
+  () => import("./settings/System.tsx"),
+  (m) => chunkLoaded(m).SystemSection,
+  lazyOptions(() => <Loading />, "system settings"), // i18n-ignore
+);
 
 const VoiceSection = lazyComponent(
   () => import("./Voice.tsx"),
@@ -179,7 +216,7 @@ export function Settings(props: { tab?: string }) {
                 case "voice":
                   return <VoiceSection />;
                 case "import":
-                  return user()?.is_admin ? <ImportSection /> : <AdminOnly />;
+                  return isAdmin() ? <ImportSection /> : <AdminOnly />;
                 case "system":
                   return <SystemSection />;
                 default:

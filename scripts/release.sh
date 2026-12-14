@@ -20,7 +20,8 @@
 #   aarch64 aarch64-unknown-linux-musl       Pi 3/4/5 on 64-bit OS, ARM servers
 #   x86_64  x86_64-unknown-linux-musl        PCs, NUCs, VMs
 # Env: TARGETS="armv7 aarch64 x86_64" to choose, SKIP_BUILD=1 to package existing builds,
-#      SKIP_UI=1 to reuse the current ui/dist, NOTES=file for release notes.
+#      SKIP_UI=1 to reuse the current ui/dist, NOTES=file for release notes,
+#      ALLOW_DIRTY=1 to package from a tree with uncommitted changes (not for real releases).
 #
 # Signing (in-app updates only accept releases signed with this key):
 #   once:  cargo run -p alfred -- release-keygen --out ~/.config/alfred/release.key > deploy/release-key.pub
@@ -30,6 +31,12 @@
 #   UNSIGNED=1 packages without a manifest: those builds cannot update themselves from the app.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+# A release must be reproducible from its tag: refuse uncommitted changes.
+if [ "${ALLOW_DIRTY:-0}" != 1 ] && ! { git diff --quiet && git diff --cached --quiet; }; then
+  echo "uncommitted changes in the working tree; commit or stash them first (ALLOW_DIRTY=1 to override)"
+  exit 1
+fi
 
 REPO="${GITHUB_REPO:?set GITHUB_REPO=owner/name (the GitHub repository that hosts releases)}"
 [[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "GITHUB_REPO must look like owner/name"; exit 1; }

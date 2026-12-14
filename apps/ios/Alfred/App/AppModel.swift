@@ -22,15 +22,24 @@ final class AppModel {
     /// Tracker state after the last delivered fix (`home`, zone name, `not_home`) or why it was dropped.
     private(set) var lastResult: String?
     private(set) var trackingPaused: Bool
+    /// False until the saved pairing and queue were read (off the main actor) at launch.
+    private(set) var isLoaded = false
 
-    @ObservationIgnored let store: SecureStore
     @ObservationIgnored let log: DebugLog
+    /// Keychain / file I/O, off the main actor.
+    @ObservationIgnored private let persistence: Persistence
+    /// One counter for the app's lifetime: every `HubClient` (old and new across re-pairing) and
+    /// the reset in `pair` share its lock.
+    @ObservationIgnored private let counter: MessageCounter
+    /// Order stamp of queue writes (`Persistence.writeQueue`).
+    @ObservationIgnored private var queueStamp = 0
+    /// Hub settings changed but could not be saved: retried on the next registration refresh.
+    @ObservationIgnored private var credentialsUnsaved = false
     @ObservationIgnored private var client: HubClient?
     @ObservationIgnored let location = LocationService()
     @ObservationIgnored private let zones = ZoneMonitor()
     @ObservationIgnored private let sensors = SensorService()
-    @ObservationIgnored private var queue: OfflineQueue
-    @ObservationIgnored private let queueFile: QueueFile
+    @ObservationIgnored private var queue = OfflineQueue()
     @ObservationIgnored private var flushing = false
     @ObservationIgnored private var zonesFetchedAt = Date.distantPast
     @ObservationIgnored private var lastQueued: LocationPayload?
@@ -45,14 +54,12 @@ final class AppModel {
     static let zonesForegroundRefresh: TimeInterval = 15 * 60
 
     init(store: SecureStore = SecureStores.standard(), queueFile: QueueFile = .standard, log: DebugLog = .shared) {
-        self.store = store
         self.log = log
-        self.queueFile = queueFile
-        queue = queueFile.load()
+        counter = MessageCounter(store: store)
+        persistence = Persistence(store: store, queueFile: queueFile, counter: counter)
         trackingPaused = UserDefaults.standard.bool(forKey: "trackingPaused")
         lastSentAt = UserDefaults.standard.object(forKey: "lastSentAt") as? Date
         lastResult = UserDefaults.standard.string(forKey: "lastResult")
-        queueCount = queue.count
         authorization = location.authorization
         location.onFix = { [weak self] in self?.handleFix($0) }
         location.onAuthorizationChange = { [weak self] in self?.authorization = $0 }
@@ -61,7 +68,19 @@ final class AppModel {
             guard let self else { return }
             Task { await self.sendSensors(s) }
         }
-        if let c = Credentials.load(from: store) {
+        Task { await restore() }
+    }
+
+    /// Reads the saved pairing and queue off the main actor, then starts as before.
+    private func restore() async {
+        let saved = await persistence.load()
+        // Nothing is queued before this (not paired yet), but keep anything that was.
+        var q = saved.queue
+        for fix in queue.items { q.push(fix) }
+        queue = q
+        queueCount = queue.count
+        isLoaded = true
+        if credentials == nil, let c = saved.credentials {
             activate(c, fresh: false)
         }
     }
@@ -82,9 +101,10 @@ final class AppModel {
     func pair(_ p: PairingPayload, deviceName: String) async throws {
         let name = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
         let c = try await Registrar.register(p, device: Self.deviceInfo(name: name.isEmpty ? UIDevice.current.name : name))
-        // A new registration starts a new counter on the hub.
-        try MessageCounter(store: store).reset()
-        try c.save(to: store)
+        // A new registration starts a new counter on the hub. The counter is shared with any old
+        // client still sending, so its `next()` never interleaves with the reset.
+        try await persistence.resetCounter()
+        try await persistence.save(c)
         log.add("paired with hub")
         activate(c, fresh: true)
     }
@@ -93,7 +113,7 @@ final class AppModel {
         credentials = c
         needsRepair = false
         do {
-            client = try HubClient(credentials: c, store: store, log: log)
+            client = try HubClient(credentials: c, counter: counter, log: log)
         } catch {
             log.add("stored keys unusable: pair again")
             needsRepair = true
@@ -120,9 +140,9 @@ final class AppModel {
     func forget() async {
         location.stop()
         await zones.clear()
-        try? store.removeAll()
+        do { try await persistence.removeAll() } catch { log.add("could not delete the saved keys: \(error)") }
         queue.removeAll()
-        queueFile.delete()
+        writeQueue(nil)
         for k in ["lastSentAt", "lastResult", "trackingPaused", "zoneStates"] { defaults.removeObject(forKey: k) }
         client = nil
         credentials = nil
@@ -134,6 +154,7 @@ final class AppModel {
         queueCount = 0
         zoneCount = 0
         needsRepair = false
+        credentialsUnsaved = false
         log.add("signed out")
     }
 
@@ -167,6 +188,8 @@ final class AppModel {
         guard let client, var c = credentials else { return }
         do {
             let r = try await client.registration()
+            // Signed out or re-paired meanwhile: these settings belong to the old pairing.
+            guard self.client === client else { return }
             if let m = r.settings?.min_accuracy_m { c.minAccuracyM = m }
             if let n = r.user_name { c.userName = n }
             if let t = r.device_tracker { c.deviceTracker = t }
@@ -176,13 +199,25 @@ final class AppModel {
                 c.remoteURL = remote
                 await client.updateRemoteURL(remote)
             }
-            if c != credentials {
+            if c != credentials || credentialsUnsaved {
                 credentials = c
-                try? c.save(to: store)
+                do {
+                    try await persistence.save(c)
+                    credentialsUnsaved = false
+                } catch {
+                    // Kept in memory; saved again on the next refresh (foreground, relaunch).
+                    credentialsUnsaved = true
+                    log.add("could not save hub settings (will retry): \(error)")
+                }
             }
         } catch let e as HubError where e.needsRepair {
             needsRepair = true
-        } catch {}
+        } catch is CancellationError {
+        } catch let e as HubError {
+            log.add("registration refresh failed: \(HubClient.describe(e))")
+        } catch {
+            log.add("registration refresh failed: \(error)")
+        }
     }
 
     // MARK: tracking
@@ -261,8 +296,15 @@ final class AppModel {
     }
 
     private func saveQueue() {
-        queueFile.save(queue)
+        writeQueue(queue)
         queueCount = queue.count
+    }
+
+    /// Hands a snapshot to `Persistence` (stamped, so writes land in call order).
+    private func writeQueue(_ q: OfflineQueue?) {
+        queueStamp += 1
+        let stamp = queueStamp
+        Task { await persistence.writeQueue(q, stamp: stamp) }
     }
 
     /// Sends queued fixes oldest first; stops at the first transient failure (kept for later).
@@ -277,6 +319,8 @@ final class AppModel {
         queue.dropExpired()
         var movedFar = false
         while let fix = queue.first {
+            // Re-paired or signed out meanwhile: the rest goes with the new client's flush.
+            guard self.client === client else { break }
             do {
                 let r = try await client.send(.updateLocation, fix, as: ResultReply.self)
                 lastSentAt = Date()

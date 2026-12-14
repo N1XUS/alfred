@@ -312,5 +312,7 @@
   "interview.first_soon": "First automation running in under a minute.",
   "interview.first_after": "First automation running after {n} min.",
   "interview.sizes_note": "Room sizes are a first guess: drag devices onto the house, or tell Alfred “the kitchen is 4 by 5 metres”.",
-  "interview.start": "Start using Alfred"
+  "interview.start": "Start using Alfred",
+  "house.not_set_up": "The house isn't set up yet",
+  "house.not_set_up_hint": "Your admin hasn't set up the house yet. Once they add the floor plan, it shows here."
 }

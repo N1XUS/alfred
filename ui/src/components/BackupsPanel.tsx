@@ -21,6 +21,7 @@ import {
   Upload,
 } from "lucide";
 import { api, downloadBackup, errorMessage } from "../api/client.ts";
+import { restartDone } from "../lib/hubRestart.ts";
 import { attempt, isOwner } from "../api/store.ts";
 import type {
   BackupConfigPatch,
@@ -194,17 +195,15 @@ export function BackupsPanel() {
     toast.info(t("admin.backups.restoring"), {
       description: t("admin.backups.restoring_hint"),
     });
-    // Wait for the hub to go away and come back, then reload into the restored state.
-    for (let i = 0; i < 60; i++) {
+    // Wait for the hub to actually go away (a failed request, or a new process by its uptime) and come back, then
+    // reload into the restored state. The old process may keep answering for a while after the request.
+    const watch = { since: Date.now(), wentDown: false };
+    for (let i = 0; i < 90; i++) {
       await sleep(2000);
-      try {
-        await api.system();
-        if (i > 0) {
-          location.reload();
-          return;
-        }
-      } catch {
-        // Restarting.
+      const h = await api.health().catch(() => null);
+      if (restartDone(watch, h, Date.now())) {
+        location.reload();
+        return;
       }
     }
     restoreBusy.set(false);

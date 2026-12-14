@@ -1,7 +1,9 @@
 [Unit]
 Description=Alfred home automation hub
-After=network-online.target
-Wants=network-online.target
+# A Pi 2 has no real-time clock: prefer starting once NTP has set the time (schedules, sun, TLS, history).
+# time-sync.target only waits when a wait-for-sync service is enabled; otherwise this is ordering only.
+After=network-online.target time-sync.target
+Wants=network-online.target time-sync.target
 # Never give up restarting an appliance (safe mode stops a crash loop instead).
 StartLimitIntervalSec=0
 
@@ -14,6 +16,9 @@ Environment=ALFRED_CONFIG=/var/lib/alfred
 Environment=ALFRED_DEMO=0
 # Optional: ANTHROPIC_API_KEY=... (or configure AI in the UI)
 EnvironmentFile=-/etc/alfred/env
+# Boot-time repair, as root ("+") and never fatal ("-"): an update cut off by a power loss
+# (status still "installing") gets the previous build put back. No-op otherwise.
+ExecStartPre=-+/usr/local/lib/alfred/apply-update.sh --recover
 ExecStart=/usr/local/bin/alfred run
 Restart=always
 RestartSec=3

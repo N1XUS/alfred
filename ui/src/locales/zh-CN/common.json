@@ -106,5 +106,7 @@
   "toast.session_expired": "会话已过期",
   "toast.sign_in_again": "请重新登录。",
   "toast.service_failed": "{service} 失败",
-  "toast.copy_failed": "复制失败：请选中文本后手动复制"
+  "toast.copy_failed": "复制失败：请选中文本后手动复制",
+  "admin_only.title": "仅限管理员",
+  "admin_only.body": "如需使用此页面，请联系此家庭的管理员。"
 }

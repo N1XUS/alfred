@@ -1,7 +1,7 @@
 // Node SDK tests: node --test sdk/node/test/   (no dependencies)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PassThrough } from 'node:stream';
+import { PassThrough, Writable } from 'node:stream';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Plugin, Flow, AuthFailed, RpcError } from '../alfred-plugin.mjs';
@@ -228,4 +228,74 @@ p.run();`;
   assert.deepEqual(lines.find((l) => l.id === 2).result, { a: 1 });
   assert.ok(lines.every((l) => l.jsonrpc === '2.0'));
   assert.match(err, /hello from init/);
+});
+
+test('every: a slow async poll never overlaps itself', async () => {
+  const hub = mk(() => {});
+  await hub.call('initialize', { api: 2 });
+  let running = 0;
+  let maxRunning = 0;
+  let runs = 0;
+  const t = hub.p.every(5, async () => {
+    running += 1;
+    runs += 1;
+    maxRunning = Math.max(maxRunning, running);
+    await new Promise((r) => setTimeout(r, 30));
+    running -= 1;
+  });
+  await new Promise((r) => setTimeout(r, 100));
+  clearInterval(t);
+  assert.equal(maxRunning, 1, 'ticks during a run are skipped');
+  assert.ok(runs >= 2, 'later ticks run again once the previous run finished');
+  hub.close();
+  await hub.done;
+});
+
+test('request: a failed write rejects at once instead of waiting for the timeout', async () => {
+  const output = new Writable({ write(_chunk, _enc, cb) { cb(new Error('EPIPE')); } });
+  output.on('error', () => {});
+  const p = new Plugin({ input: new PassThrough(), output, requestTimeout: 10_000 });
+  const started = Date.now();
+  await assert.rejects(p.request('get_state', { entity_id: 'x' }), (e) => e instanceof RpcError && /cannot send get_state/.test(e.message));
+  // A synchronous throw from the writer is handled the same way.
+  p._write = () => { throw new Error('gone'); };
+  await assert.rejects(p.getState('y'), /cannot send get_state to hub: gone/);
+  assert.ok(Date.now() - started < 1000, 'no full-timeout wait');
+  assert.equal(p._pending.size, 0, 'nothing left pending');
+});
+
+test('flows: a step that throws is forgotten', async () => {
+  const hub = mk((p) => {
+    p.flowStep('user', async (_flow, input) => {
+      if (input?.boom) throw new Error('step crashed');
+      return Flow.form('user', {});
+    });
+    p.flowStep('bad', async () => 'not a result');
+  });
+  await hub.call('initialize', { api: 2 });
+  const crashed = await hub.call('flow_start', { flow_id: 'f1', source: 'user' });
+  assert.equal(crashed.result.type, 'form');
+  const err = await hub.call('flow_step', { flow_id: 'f1', step_id: 'user', input: { boom: true } });
+  assert.match(err.error.message, /step crashed/);
+  const gone = await hub.call('flow_step', { flow_id: 'f1', step_id: 'user', input: {} });
+  assert.equal(gone.error.code, -32602, 'flow removed after the throw');
+  const invalid = await hub.call('flow_start', { flow_id: 'f2', source: 'user', step_id: 'bad' });
+  assert.match(invalid.error.message, /must return/);
+  const unknown = await hub.call('flow_start', { flow_id: 'f3', source: 'reauth', step_id: 'reauth' });
+  assert.match(unknown.error.message, /unknown flow step/);
+  assert.equal(hub.p._flows.size, 0, 'no flow leaks');
+  hub.close();
+  await hub.done;
+});
+
+test('shutdown: wait timers are cleared, nothing keeps the process alive', async () => {
+  const timeouts = () => process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
+  const before = timeouts();
+  let stopped = false;
+  const hub = mk((p) => p.onShutdown(async () => { stopped = true; }));
+  await hub.call('initialize', { api: 2 });
+  hub.close();
+  assert.equal(await hub.done, 0);
+  assert.ok(stopped);
+  assert.equal(timeouts(), before, 'no 4 s race timers left behind');
 });

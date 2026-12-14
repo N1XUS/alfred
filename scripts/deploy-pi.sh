@@ -12,8 +12,15 @@ KEY="${ALFRED_SSH_KEY:-$HOME/.ssh/alfred_pi}"
 TARGET="${TARGET:-armv7-unknown-linux-musleabihf}"
 SSH=(ssh -i "$KEY" -o BatchMode=yes "$HOST")
 STATUS=/usr/local/lib/alfred/update-status.json
+# npm ci only when ui/node_modules is missing or older than ui/package-lock.json.
+ui_deps() {
+  if [ ! -f ui/node_modules/.package-lock.json ] || [ ui/package-lock.json -nt ui/node_modules/.package-lock.json ]; then
+    (cd ui && npm ci)
+  fi
+}
 
 if [ "${SKIP_BUILD:-0}" != 1 ]; then
+  ui_deps
   (cd ui && npm run build)
   cargo zigbuild -p alfred --release --target "$TARGET"
 fi

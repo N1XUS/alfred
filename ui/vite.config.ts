@@ -6,7 +6,8 @@ import { alfredPrecompress } from "./scripts/precompress.mjs";
 
 // Client-rendered SPA (no SSR): the Rust hub serves dist/ as static files, at `/` or behind the relay at `/h/<hub_id>/`.
 // `base: "./"` keeps every asset URL relative so the same build works under any path prefix; routing is hash based.
-const hub = process.env.ALFRED_HUB ?? "http://127.0.0.1:8124";
+// Dev proxy target: the hub's main port (8124 is the Cloudflare tunnel origin, see docs/cloudflare-tunnel.md).
+const hub = process.env.ALFRED_HUB ?? "http://127.0.0.1:8123";
 const proxy = { "/api": { target: hub, ws: true, changeOrigin: true } };
 
 export default defineConfig({

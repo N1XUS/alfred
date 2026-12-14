@@ -13,16 +13,13 @@ actor HubClient {
     /// Re-check which address to use after this long (moving between home and away).
     private let recheck: TimeInterval = 120
 
-    init(credentials: Credentials, store: SecureStore, log: DebugLog = .shared) throws {
+    /// `counter` is the app's one counter for this phone (shared with re-pairing, so a late
+    /// call from an old client never races a reset). `session` defaults to `HubHTTP.ephemeral`.
+    init(credentials: Credentials, counter: MessageCounter, session: URLSession = HubHTTP.ephemeral, log: DebugLog = .shared) throws {
         self.credentials = credentials
         codec = WebhookCodec(webhookID: credentials.webhookID, keys: try credentials.keys())
-        counter = MessageCounter(store: store)
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = 15
-        cfg.waitsForConnectivity = false
-        cfg.httpCookieStorage = nil
-        cfg.urlCache = nil
-        session = URLSession(configuration: cfg)
+        self.counter = counter
+        self.session = session
         self.log = log
     }
 
@@ -50,10 +47,7 @@ actor HubClient {
             guard let base = await endpoint(force: attempt > 0)?.url else { throw HubError.offline }
             let n = try counter.next()
             let body = try codec.requestBody(type: type, payload: payload, counter: n, timestamp: Int64(Date().timeIntervalSince1970))
-            var req = URLRequest(url: base.appending(path: "api/mobile/webhook/\(credentials.webhookID)"))
-            req.httpMethod = "POST"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.httpBody = body
+            let req = HubHTTP.jsonRequest(base.appending(path: "api/mobile/webhook/\(credentials.webhookID)"), body: body)
             do {
                 let (data, resp) = try await session.data(for: req)
                 let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
@@ -66,6 +60,7 @@ actor HubClient {
                     throw e
                 }
             } catch let e as URLError {
+                if e.code == .cancelled, Task.isCancelled { throw CancellationError() }
                 log.add("\(type.rawValue): network error \(e.code.rawValue)")
                 checkedAt = .distantPast
                 if attempt == 1 { throw HubError.offline }
@@ -107,6 +102,8 @@ actor HubClient {
             let (data, resp) = try await session.data(for: req)
             return (data, (resp as? HTTPURLResponse)?.statusCode ?? 0)
         } catch {
+            // The caller went away: not a sign that the hub is unreachable.
+            if HubHTTP.isCancellation(error) { throw CancellationError() }
             checkedAt = .distantPast
             throw HubError.offline
         }
@@ -124,6 +121,65 @@ actor HubClient {
     }
 }
 
+// MARK: - HTTP helpers
+
+/// Request building, error bodies and the URL session shared by `HubClient` and `Registrar`.
+enum HubHTTP {
+    /// No cookies, no cache, no waiting for connectivity (the caller decides when to retry).
+    static func makeSession() -> URLSession {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 15
+        cfg.waitsForConnectivity = false
+        cfg.httpCookieStorage = nil
+        cfg.urlCache = nil
+        return URLSession(configuration: cfg)
+    }
+
+    static let ephemeral = makeSession()
+
+    static func jsonRequest(_ url: URL, body: Data, timeout: TimeInterval? = nil) -> URLRequest {
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+        if let timeout { req.timeoutInterval = timeout }
+        return req
+    }
+
+    /// POST a JSON body → (body, HTTP response). Network errors become `HubError.offline`;
+    /// cancellation is rethrown as `CancellationError`.
+    static func postJSON(_ url: URL, _ body: some Encodable, timeout: TimeInterval, session: URLSession) async throws -> (Data, HTTPURLResponse?) {
+        let req = jsonRequest(url, body: try JSONEncoder().encode(body), timeout: timeout)
+        do {
+            let (data, resp) = try await session.data(for: req)
+            return (data, resp as? HTTPURLResponse)
+        } catch {
+            if isCancellation(error) { throw CancellationError() }
+            throw HubError.offline
+        }
+    }
+
+    private struct ErrorBody: Decodable {
+        struct I: Decodable { let message: String? }
+        let error: String?
+        let message: String?
+        let i18n: I?
+    }
+
+    /// The hub's error body (`{error, message, i18n: {message}}`) → `HubError.http`; the code is
+    /// the i18n key when there is one, else `error`.
+    static func decodeHubError(status: Int, data: Data) -> HubError {
+        let e = try? JSONDecoder().decode(ErrorBody.self, from: data)
+        return .http(status: status, code: e?.i18n?.message ?? e?.error, message: e?.message ?? e?.error)
+    }
+
+    static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if let e = error as? URLError, e.code == .cancelled { return true }
+        return false
+    }
+}
+
 // MARK: - registration
 
 enum Registrar {
@@ -137,39 +193,23 @@ enum Registrar {
 
     /// Short code → the pairing payload (what the QR holds), via `POST /api/mobile/pair/lookup` at
     /// the typed address. Sends only the code's hash. The typed address becomes the home address.
-    static func lookup(base: URL, code: String, session: URLSession = .shared) async throws -> PairingPayload {
-        var req = URLRequest(url: base.appending(path: "api/mobile/pair/lookup"))
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(["lookup": ShortCode.lookupID(code)])
-        req.timeoutInterval = 10
-        let data: Data
-        let resp: URLResponse
-        do { (data, resp) = try await session.data(for: req) } catch { throw HubError.offline }
-        let http = resp as? HTTPURLResponse
+    static func lookup(base: URL, code: String, session: URLSession = HubHTTP.ephemeral) async throws -> PairingPayload {
+        let (data, http) = try await HubHTTP.postJSON(base.appending(path: "api/mobile/pair/lookup"), ["lookup": ShortCode.lookupID(code)], timeout: 10, session: session)
         let status = http?.statusCode ?? 0
         guard status == 200 else {
-            let e = try? JSONDecoder().decode(ErrorBody.self, from: data)
-            let key = e?.i18n?.message ?? e?.error
-            if status == 429 {
+            let e = HubHTTP.decodeHubError(status: status, data: data)
+            if status == 429, case let .http(_, key, _) = e {
                 let wait = http?.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0) } ?? 60
                 throw HubError.tooManyAttempts(retryAfter: max(1, wait), hubWide: key == "mobile.pair.short_locked")
             }
-            throw HubError.http(status: status, code: key, message: e?.message ?? e?.error)
+            throw e
         }
         guard let text = String(data: data, encoding: .utf8), let p = try? PairingPayload.parse(text) else { throw HubError.badReply }
         return PairingPayload(v: p.v, hubID: p.hubID, name: p.name, localURL: base, remoteURL: p.remoteURL, pairCode: p.pairCode, hubPub: p.hubPub)
     }
 
-    private struct ErrorBody: Decodable {
-        struct I: Decodable { let message: String? }
-        let error: String?
-        let message: String?
-        let i18n: I?
-    }
-
     /// `POST /api/mobile/register` with a fresh phone key → credentials (not yet saved).
-    static func register(_ p: PairingPayload, device: DeviceInfo, session: URLSession = .shared) async throws -> Credentials {
+    static func register(_ p: PairingPayload, device: DeviceInfo, session: URLSession = HubHTTP.ephemeral) async throws -> Credentials {
         guard let choice = await EndpointSelector.choose(local: p.localURL, remote: p.remoteURL, isReachable: { url, kind in
             await EndpointSelector.probe(url, kind: kind, session: session)
         }) else { throw HubError.offline }
@@ -177,25 +217,9 @@ enum Registrar {
         // Refuse a bad hub key before using up the code.
         _ = try MobileCrypto.deriveKeys(phonePrivate: key, hubPublic: p.hubPublicKey)
         let body = RegisterRequest(pair_code: p.pairCode, device_name: device.name, model: device.model, os_version: device.osVersion, app_version: device.appVersion, app_id: device.appID, phone_pub: Base64URL.encode(key.publicKey.rawRepresentation))
-        var req = URLRequest(url: choice.url.appending(path: "api/mobile/register"))
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(body)
-        req.timeoutInterval = 15
-        let data: Data
-        let resp: URLResponse
-        do { (data, resp) = try await session.data(for: req) } catch { throw HubError.offline }
-        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        guard status == 200 else {
-            struct E: Decodable {
-                struct I: Decodable { let message: String? }
-                let error: String?
-                let message: String?
-                let i18n: I?
-            }
-            let e = try? JSONDecoder().decode(E.self, from: data)
-            throw HubError.http(status: status, code: e?.i18n?.message ?? e?.error, message: e?.message ?? e?.error)
-        }
+        let (data, http) = try await HubHTTP.postJSON(choice.url.appending(path: "api/mobile/register"), body, timeout: 15, session: session)
+        let status = http?.statusCode ?? 0
+        guard status == 200 else { throw HubHTTP.decodeHubError(status: status, data: data) }
         guard let r = try? JSONDecoder().decode(RegisterResponse.self, from: data) else { throw HubError.badReply }
         // Pinned: the key in the reply must be the one in the QR.
         guard Base64URL.decode(r.hub_pub) == p.hubPublicKey else { throw HubError.hubKeyMismatch }
