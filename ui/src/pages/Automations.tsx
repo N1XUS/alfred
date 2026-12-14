@@ -42,19 +42,21 @@ export function Automations(_props: Record<string, never> = {}) {
         actions={
           <>
             {isAdmin() && (
-              <Button variant="secondary" onPress={() => navigate("/automations/new?ai=1")}>
-                <Icon icon={Sparkles} size={16} />
-                {t("automations.list.ask_ai")}
-              </Button>
+              <>
+                <Button variant="secondary" onPress={() => navigate("/automations/new?ai=1")}>
+                  <Icon icon={Sparkles} size={16} />
+                  {t("automations.list.ask_ai")}
+                </Button>
+                <Button variant="secondary" onPress={() => navigate("/blueprints")}>
+                  <Icon icon={LayoutTemplate} size={16} />
+                  {t("automations.list.from_blueprint")}
+                </Button>
+                <Button variant="primary" onPress={() => navigate("/automations/new")}>
+                  <Icon icon={Plus} size={16} />
+                  {t("automations.list.new")}
+                </Button>
+              </>
             )}
-            <Button variant="secondary" onPress={() => navigate("/blueprints")}>
-              <Icon icon={LayoutTemplate} size={16} />
-              {t("automations.list.from_blueprint")}
-            </Button>
-            <Button variant="primary" onPress={() => navigate("/automations/new")}>
-              <Icon icon={Plus} size={16} />
-              {t("automations.list.new")}
-            </Button>
           </>
         }
       />
@@ -68,10 +70,12 @@ export function Automations(_props: Record<string, never> = {}) {
             title={t("automations.list.empty_title")}
             description={t("automations.list.empty_hint")}
             action={
-              <Button variant="primary" onPress={() => navigate("/automations/new")}>
-                <Icon icon={Plus} size={16} />
-                {t("automations.list.new")}
-              </Button>
+              isAdmin() ? (
+                <Button variant="primary" onPress={() => navigate("/automations/new")}>
+                  <Icon icon={Plus} size={16} />
+                  {t("automations.list.new")}
+                </Button>
+              ) : undefined
             }
           />
         )}
@@ -143,7 +147,9 @@ function AutomationRow(props: { automation: Automation; onChanged: (a: Automatio
         aria-label={t("automations.list.enable", { name: props.automation.alias })}
         isSelected={() => props.automation.enabled}
         isDisabled={busy()}
-        onChange={(v: boolean) => void setEnabled(v)}
+        // Enabling / disabling is a configuration change (admins): members see the state only.
+        isReadOnly={!isAdmin()}
+        onChange={(v: boolean) => isAdmin() && void setEnabled(v)}
       />
       <a
         href={href(`/automations/edit/${encodeURIComponent(id())}`)}
@@ -195,12 +201,16 @@ function AutomationRow(props: { automation: Automation; onChanged: (a: Automatio
           <Dropdown.Item id="traces" textValue={t("automations.list.traces")}>
             {t("automations.list.traces")}
           </Dropdown.Item>
-          <Dropdown.Item id="duplicate" textValue={t("automations.list.duplicate")}>
-            {t("automations.list.duplicate")}
-          </Dropdown.Item>
-          <Dropdown.Item id="delete" textValue={t("common.action.delete")} variant="danger">
-            {t("common.action.delete")}
-          </Dropdown.Item>
+          {isAdmin() && (
+            <Dropdown.Item id="duplicate" textValue={t("automations.list.duplicate")}>
+              {t("automations.list.duplicate")}
+            </Dropdown.Item>
+          )}
+          {isAdmin() && (
+            <Dropdown.Item id="delete" textValue={t("common.action.delete")} variant="danger">
+              {t("common.action.delete")}
+            </Dropdown.Item>
+          )}
         </Dropdown.Menu>
       </Dropdown>
     </li>

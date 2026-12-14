@@ -29,6 +29,7 @@ import { t } from "../lib/i18n.ts";
 import { zigbeeTypeLabel } from "../components/ZigbeeNetworkMap.tsx";
 import { navigate } from "../router.ts";
 import { Tip } from "../components/Tip.tsx";
+import { AdminOnlyPage } from "../components/AdminOnlyPage.tsx";
 import { onHubEvent, ticker } from "../components/live.tsx";
 
 interface Row {
@@ -77,7 +78,16 @@ function hex16(n: number | null | undefined): string {
   return n === null || n === undefined ? "–" : `0x${n.toString(16).padStart(4, "0")}`;
 }
 
+/** The Zigbee2MQTT API is admin-only (Admin extractor): others see a notice instead of the page. */
 export function Zigbee(_props: Record<string, never> = {}) {
+  return (
+    <AdminOnlyPage title="Zigbee" subtitle={t("devices.zigbee.subtitle")}>
+      {() => <ZigbeePage />}
+    </AdminOnlyPage>
+  );
+}
+
+function ZigbeePage() {
   // ---------- data + live refresh ----------
   clientEffect(() => {
     void refreshZigbee();

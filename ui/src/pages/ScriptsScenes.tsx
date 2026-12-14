@@ -11,7 +11,7 @@ import { Tabs } from "@rivetjs/ui/tabs";
 import { toast } from "@rivetjs/ui/toast";
 import { Camera, Clapperboard, Pencil, Play, Plus, ScrollText, Trash2 } from "lucide";
 import { api, errorMessage } from "../api/client.ts";
-import { attempt, callService } from "../api/store.ts";
+import { attempt, callService, isAdmin } from "../api/store.ts";
 import type { Dict, Scene, Script } from "../api/types.ts";
 import { entity } from "../api/ws.ts";
 import { Empty, LoadError, Loading, PageHeader, SectionTitle, FIELD } from "../components/common.tsx";
@@ -194,10 +194,13 @@ export function ScriptsScenes(props: { tab: Kind }) {
         title={t("automations.ss.title")}
         subtitle={t("automations.ss.subtitle")}
         actions={
-          <Button variant="primary" onPress={() => openEditor(tab() === "scenes" ? "scenes" : "scripts", null)}>
-            <Icon icon={Plus} size={16} />
-            {tab() === "scenes" ? t("automations.ss.new_scene") : t("automations.ss.new_script")}
-          </Button>
+          // Creating, saving and deleting are admin-only on the hub; members run and read.
+          isAdmin() ? (
+            <Button variant="primary" onPress={() => openEditor(tab() === "scenes" ? "scenes" : "scripts", null)}>
+              <Icon icon={Plus} size={16} />
+              {tab() === "scenes" ? t("automations.ss.new_scene") : t("automations.ss.new_script")}
+            </Button>
+          ) : undefined
         }
       />
       <Tabs class="w-full" selectedKey={tab}>
@@ -308,11 +311,13 @@ function CardShell(props: {
           <Icon icon={Pencil} size={14} />
           {t("common.action.edit")}
         </Button>
-        <Tip label={t("common.action.delete")}>
-          <Button size="sm" variant="ghost" isIconOnly aria-label={t("automations.ss.delete_name", { name: props.title })} class="ms-auto" onPress={props.onDelete}>
-            <Icon icon={Trash2} size={14} />
-          </Button>
-        </Tip>
+        {isAdmin() && (
+          <Tip label={t("common.action.delete")}>
+            <Button size="sm" variant="ghost" isIconOnly aria-label={t("automations.ss.delete_name", { name: props.title })} class="ms-auto" onPress={props.onDelete}>
+              <Icon icon={Trash2} size={14} />
+            </Button>
+          </Tip>
+        )}
       </div>
     </div>
   );
@@ -505,9 +510,11 @@ function EditorDialog() {
         <Button slot="close" variant="secondary">
           {t("common.action.cancel")}
         </Button>
-        <Button variant="primary" isPending={editorSaving()} onPress={save}>
-          {t("common.action.save")}
-        </Button>
+        {isAdmin() && (
+          <Button variant="primary" isPending={editorSaving()} onPress={save}>
+            {t("common.action.save")}
+          </Button>
+        )}
       </Modal.Footer>
     </Modal.Content>
   );

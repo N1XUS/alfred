@@ -42,9 +42,9 @@ import {
   X,
   type IconNode,
 } from "lucide";
-import { heatingCall, heating } from "../../api/heating.ts";
+import { fmtPower, fmtTemp, heatingCall, heating } from "../../api/heating.ts";
 import type { HouseEmitterKind, EquipmentKind, HouseResponse } from "../../api/house.ts";
-import { callService, domainOf, entityName } from "../../api/store.ts";
+import { callService, domainOf, entityName, isAdmin } from "../../api/store.ts";
 import type { State } from "../../api/types.ts";
 import { entity, entityIds } from "../../api/ws.ts";
 import { resolvedTheme } from "../../lib/theme.ts";
@@ -427,7 +427,7 @@ export function House3D(props: House3DProps) {
         </For>
         <div data-chip="" data-always="1" class="absolute left-0 top-0 z-20" style={{ visibility: "hidden" }}>
           <Show when={!!chip()}>
-            <DeviceChip id={chip()!} onGrip={gripDown} onClose={() => chip.set(null)} />
+            <DeviceChip id={chip()!} onGrip={props.onMove ? gripDown : undefined} onClose={() => chip.set(null)} />
           </Show>
         </div>
         <div data-thing="" data-always="1" class="absolute left-0 top-0 z-20" style={{ visibility: "hidden" }}>
@@ -612,7 +612,7 @@ function RoomPill(props: { name: string; assumed?: boolean; live: () => RoomLive
       </span>
       <Show when={l()?.felt != null}>
         <span class="hv3d-pill__temp">
-          {`${l()?.felt?.toFixed(1)}°`}
+          {fmtTemp(l()?.felt)}
           {l()?.action === "heating" && !l()?.windowOpen && <Icon icon={Flame} size={11} class="hv3d-pill__glyph" data-tone="heat" />}
           {l()?.action === "cooling" && <Icon icon={Snowflake} size={11} class="hv3d-pill__glyph" data-tone="cool" />}
           {l()?.windowOpen && <Icon icon={Wind} size={11} class="hv3d-pill__glyph" data-tone="cool" />}
@@ -655,7 +655,8 @@ function entityAction(id: string, st: State | undefined, zone: { entity_id: stri
   return null;
 }
 
-function DeviceChip(props: { id: string; onGrip: (e: PointerEvent) => void; onClose: () => void }) {
+/** `onGrip` (drag to move) only when the plan may be edited (admins). */
+function DeviceChip(props: { id: string; onGrip?: (e: PointerEvent) => void; onClose: () => void }) {
   const st = computed(() => entity(props.id)());
   const busy = signal(false);
   const d = domainOf(props.id);
@@ -671,13 +672,15 @@ function DeviceChip(props: { id: string; onGrip: (e: PointerEvent) => void; onCl
   const action = computed(() => entityAction(props.id, st(), zone()));
   return (
     <div class="hv3d-chip pointer-events-auto flex -translate-y-1/2 items-center gap-1.5 rounded-full border py-1 ps-1 pe-1 text-sm shadow-lg backdrop-blur-xl">
-      <span
-        class="flex h-7 w-5 cursor-grab touch-none items-center justify-center rounded-full text-muted hover:bg-default active:cursor-grabbing"
-        title={t("home.house.drag_hint")}
-        onPointerDown={(e) => props.onGrip(e)}
-      >
-        <Icon icon={GripVertical} size={14} />
-      </span>
+      {props.onGrip && (
+        <span
+          class="flex h-7 w-5 cursor-grab touch-none items-center justify-center rounded-full text-muted hover:bg-default active:cursor-grabbing"
+          title={t("home.house.drag_hint")}
+          onPointerDown={(e) => props.onGrip?.(e)}
+        >
+          <Icon icon={GripVertical} size={14} />
+        </span>
+      )}
       <span class="flex min-w-0 flex-col leading-tight">
         <span class="max-w-40 truncate text-xs font-medium">{entityName(props.id)}</span>
         <span class="text-[11px] tabular-nums text-muted">{stateText()}</span>
@@ -748,7 +751,7 @@ function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<s
         name: e.name ?? (room ? t("home.thing.in_room", { room: room.name, kind }) : cap(kind)),
         kind,
         room,
-        power: de?.power_w ? `${de.power_w >= 1000 ? `${(de.power_w / 1000).toFixed(1)} kW` : `${Math.round(de.power_w)} W`}` : null,
+        power: de?.power_w ? fmtPower(de.power_w) : null,
         state: st === "heat" ? t("home.thing.heating") : st === "cool" ? t("home.thing.cooling") : t("home.thing.idle"),
         tone: st === "heat" ? "heat" : st === "cool" ? "cool" : "",
         entityId: e.entity_id,
@@ -774,7 +777,7 @@ function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<s
                 ? `${dq.width_m.toFixed(1)} m²`
                 : null
             : null;
-    const powerText = w !== undefined ? (Math.abs(w) >= 1000 ? `${(w / 1000).toFixed(1)} kW` : `${Math.round(w)} W`) : null;
+    const powerText = w !== undefined ? fmtPower(w) : null;
     const state =
       q.kind === "solar_panels"
         ? l.on
@@ -783,7 +786,7 @@ function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<s
         : q.kind === "battery"
           ? `${l.level != null ? `${Math.round(l.level * 100)}% · ` : ""}${(w ?? 0) > 5 ? t("home.thing.charging") : (w ?? 0) < -5 ? t("home.thing.discharging") : t("home.thing.idle")}`
           : q.kind === "hot_water_tank" && (l.temp != null || l.level != null)
-            ? `${[l.temp != null ? `${Math.round(l.temp)}°` : "", l.level != null ? `${Math.round(l.level * 100)}%` : ""].filter(Boolean).join(" · ")} · ${l.on ? t("home.thing.charging") : t("home.thing.idle")}`
+            ? `${[l.temp != null ? fmtTemp(l.temp, 0) : "", l.level != null ? `${Math.round(l.level * 100)}%` : ""].filter(Boolean).join(" · ")} · ${l.on ? t("home.thing.charging") : t("home.thing.idle")}`
             : l.on
               ? q.kind === "water_pump"
                 ? t("home.thing.running")
@@ -899,19 +902,22 @@ function ThingChip(props: { thing: Thing; data: HouseResponse; live: () => Map<s
                 ))
               : null;
           }}
-          <Button
-            size="sm"
-            variant="tertiary"
-            class="rounded-full"
-            onPress={() => {
-              linkEntity.set(info()?.entityId ?? "");
-              linkPower.set(info()?.powerEntity ?? "");
-              linking.set(true);
-            }}
-          >
-            <Icon icon={Link2} size={14} />
-            {info()?.entityId ? t("home.thing.change") : t("home.thing.link")}
-          </Button>
+          {/* Linking edits the plan (house.move_emitter / set_equipment): admins only. */}
+          {isAdmin() && (
+            <Button
+              size="sm"
+              variant="tertiary"
+              class="rounded-full"
+              onPress={() => {
+                linkEntity.set(info()?.entityId ?? "");
+                linkPower.set(info()?.powerEntity ?? "");
+                linking.set(true);
+              }}
+            >
+              <Icon icon={Link2} size={14} />
+              {info()?.entityId ? t("home.thing.change") : t("home.thing.link")}
+            </Button>
+          )}
           {() => {
             const r = info()?.room;
             return r

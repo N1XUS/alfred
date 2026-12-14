@@ -14,7 +14,7 @@ import { Empty, LoadError, Loading, PageHeader, SectionTitle, StatusChip, type S
 import { confirm } from "../components/confirm.tsx";
 import { formatNumber, now, relativeTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
-import { attempt } from "../api/store.ts";
+import { attempt, isAdmin } from "../api/store.ts";
 import { poll } from "../components/live.tsx";
 
 const POLL_MS = 3000;
@@ -138,11 +138,14 @@ function NodeCard(props: { node: () => CsiNode; onChanged: () => void }) {
         </div>
       </dl>
       {n().last_calibration && !n().last_calibration!.ok && <p class="text-xs text-danger">{n().last_calibration!.message}</p>}
-      <div class="flex justify-end">
-        <Button size="sm" variant="secondary" isPending={busy()} isDisabled={n().status === "calibrating" || n().status === "offline"} onPress={() => void calibrate()}>
-          {t("devices.wifi.calibrate")}
-        </Button>
-      </div>
+      {/* Calibrating is admin-only on the hub (wifi_sensing ADMIN_ONLY); listing nodes is open to members. */}
+      {isAdmin() && (
+        <div class="flex justify-end">
+          <Button size="sm" variant="secondary" isPending={busy()} isDisabled={n().status === "calibrating" || n().status === "offline"} onPress={() => void calibrate()}>
+            {t("devices.wifi.calibrate")}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
