@@ -416,7 +416,7 @@ AI permissions: continuing someone else's `conversation_id` fails (owner or admi
 | PUT | `/api/remote/cloudflare` (admin) | `{ "enabled"?, "token"?, "public_url"?, "binary_path"? }` (omit = keep, `""` = clear; token may be the pasted install command) | same; 400 with `i18n.message` `remote.cloudflare.error.*` (token required / invalid, URL not https, path not absolute) |
 | POST | `/api/remote/cloudflare/restart` (admin) | – | status |
 | POST | `/api/remote/cloudflare/test` (admin) | – | `{ "ok","reason":"ok"\|"unreachable"\|"http_error"\|"other_server","status"?,"error"?,"via_cloudflare"?,"ms" }`: hub requests `<public_url>/api/health?tunnel_nonce=<random>`; `/api/health` echoes the nonce (and `via_cloudflare`) only while that self-test runs |
-| POST | `/api/remote/pair` | `{ "name", "base_url"? }` | `{ "url": "<base>#token=...", "token", "remote": bool }` → QR code; phone opens UI logged in. `<base>` = relay public_url when connected (Cloudflare Tunnel public URL when the relay is off and the tunnel on), else `base_url` (LAN pairing; http/https only, hash/query stripped); 400 if neither |
+| POST | `/api/remote/pair` | `{ "name", "base_url"? }` | `{ "url": "<base>#token=...", "token", "remote": bool }` → browser sign-in QR (Settings › Remote access › Browser sign-in link); phone browser opens the web UI logged in. Not the Alfred app pairing (`/api/mobile/pair`, docs/mobile-api.md). `<base>` = relay public_url when connected (Cloudflare Tunnel public URL when the relay is off and the tunnel on), else `base_url` (LAN pairing; http/https only, hash/query stripped); 400 if neither |
 
 ### Webhooks / system
 
