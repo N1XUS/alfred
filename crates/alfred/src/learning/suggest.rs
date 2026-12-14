@@ -424,7 +424,7 @@ pub fn mine(topo: &Topology, dicts: &Dicts, mut next: impl FnMut(&mut Vec<Ev>) -
             None
         } else {
             let mut v = ps.values.clone();
-            v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            v.sort_by(f32::total_cmp);
             Some(v[v.len() / 2] / 255.0 * 100.0)
         };
         let Some((verb, service, data)) = action_service(domain, &astate, dim_pct) else { continue };
@@ -506,7 +506,7 @@ pub fn mine(topo: &Topology, dicts: &Dicts, mut next: impl FnMut(&mut Vec<Ev>) -
     let _ = now;
     // One trigger per action: best state of an entity (door opened vs closed),
     // and "someone came home" beats a single person's arrival.
-    cands.sort_by(|a, b| b.confidence.partial_cmp(&a.confidence).unwrap_or(std::cmp::Ordering::Equal));
+    cands.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
     let mut kept: Vec<Candidate> = vec![];
     for c in cands {
         let dup = kept.iter().any(|k| {
@@ -804,7 +804,7 @@ pub fn refresh_store(store: &mut Vec<Suggestion>, cands: Vec<Candidate>, now: Da
             s.snoozed_until = None;
         }
     }
-    store.sort_by(|a, b| b.confidence.partial_cmp(&a.confidence).unwrap_or(std::cmp::Ordering::Equal));
+    store.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
     let mut kept = 0;
     store.retain(|s| {
         kept += 1;

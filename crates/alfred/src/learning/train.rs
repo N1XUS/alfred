@@ -143,7 +143,7 @@ fn quantile(v: &mut [f32], q: f32) -> Option<f32> {
     if v.is_empty() {
         return None;
     }
-    v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    v.sort_by(f32::total_cmp);
     let i = ((v.len() - 1) as f32 * q).round() as usize;
     Some(v[i.min(v.len() - 1)])
 }
@@ -154,11 +154,12 @@ fn median_mad(v: &mut [f32]) -> Option<(f32, f32)> {
     Some((m, quantile(&mut d, 0.5).unwrap_or(0.0)))
 }
 
-fn push_res(v: &mut Vec<f32>, x: f32) {
+/// Bounded reservoir: keeps the latest `RES` samples.
+fn push_res(v: &mut VecDeque<f32>, x: f32) {
     if v.len() >= RES {
-        v.remove(0);
+        v.pop_front();
     }
-    v.push(x);
+    v.push_back(x);
 }
 
 /// Per-entity lookup built once per batch.
@@ -248,13 +249,13 @@ pub fn train(topo: &Topology, dicts: &Dicts, mut next: impl FnMut(&mut Vec<Ev>) 
     let mut presence: Vec<(u32, bool)> = vec![];
     let mut doors: Vec<u32> = vec![];
     let mut motion_last: HashMap<u16, u32> = HashMap::new();
-    let mut motion_gaps: HashMap<u16, Vec<f32>> = HashMap::new();
+    let mut motion_gaps: HashMap<u16, VecDeque<f32>> = HashMap::new();
     let mut pending: HashMap<u16, VecDeque<(u16, u32)>> = HashMap::new();
     let mut cooc: HashMap<u16, (u32, u32)> = HashMap::new();
     let mut on_since: HashMap<u16, u32> = HashMap::new();
-    let mut on_dur: HashMap<u16, Vec<f32>> = HashMap::new();
+    let mut on_dur: HashMap<u16, VecDeque<f32>> = HashMap::new();
     let mut num_last: HashMap<u16, u32> = HashMap::new();
-    let mut num_gaps: HashMap<u16, Vec<f32>> = HashMap::new();
+    let mut num_gaps: HashMap<u16, VecDeque<f32>> = HashMap::new();
     let mut counts: HashMap<u16, u32> = HashMap::new();
     let mut series: HashMap<u16, Vec<(u32, f32)>> = HashMap::new();
     let (mut first, mut last, mut total) = (u32::MAX, 0u32, 0u64);
@@ -561,7 +562,7 @@ pub fn train(topo: &Topology, dicts: &Dicts, mut next: impl FnMut(&mut Vec<Ev>) 
 
     // ---- occupancy parameters
     for (a, mut g) in motion_gaps {
-        let hold = quantile(&mut g, 0.9).map(|x| (x * 1.25).clamp(90.0, 1800.0)).unwrap_or(300.0);
+        let hold = quantile(g.make_contiguous(), 0.9).map(|x| (x * 1.25).clamp(90.0, 1800.0)).unwrap_or(300.0);
         out.hold_s.insert(area_names[a as usize].clone(), hold.round());
     }
     for (e, (hits, total)) in cooc {
@@ -577,12 +578,12 @@ pub fn train(topo: &Topology, dicts: &Dicts, mut next: impl FnMut(&mut Vec<Ev>) 
         let mut b = Baseline { events_per_day: n.to_owned() as f32 / span_days, ..Default::default() };
         if let Some(mut d) = on_dur.remove(e) {
             if d.len() >= 10 {
-                b.on_p99_s = quantile(&mut d, 0.99);
+                b.on_p99_s = quantile(d.make_contiguous(), 0.99);
             }
         }
         if let Some(mut g) = num_gaps.remove(e) {
             if g.len() >= 10 {
-                b.change_median_s = quantile(&mut g, 0.5);
+                b.change_median_s = quantile(g.make_contiguous(), 0.5);
             }
         }
         if let Some(s) = series.get(e) {

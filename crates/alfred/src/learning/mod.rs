@@ -77,6 +77,9 @@ fn days() -> u32 {
 fn nightly() -> String {
     "03:30".into()
 }
+fn parse_nightly(s: &str) -> Result<chrono::NaiveTime> {
+    chrono::NaiveTime::parse_from_str(s.trim(), "%H:%M").map_err(|_| anyhow!("nightly_at must be HH:MM, got '{s}'"))
+}
 
 impl Default for Settings {
     fn default() -> Self {
@@ -85,6 +88,11 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The parsed `nightly_at` (HH:MM).
+    pub fn nightly_time(&self) -> Result<chrono::NaiveTime> {
+        parse_nightly(&self.nightly_at)
+    }
+
     pub fn excludes(&self, entity_id: &str, area: Option<&str>) -> bool {
         self.exclude_entities.iter().any(|p| entity_id == p || (p.ends_with('.') && entity_id.starts_with(p.as_str())))
             || area.is_some_and(|a| self.exclude_areas.iter().any(|x| x == a))
@@ -177,7 +185,13 @@ pub struct Learning {
     notified: Mutex<HashMap<String, u32>>,
     published: Mutex<HashMap<String, (String, String, String)>>,
     last_batch: Mutex<Value>,
-    batch_running: AtomicBool,
+    /// Held for the whole of a training run (including its blocking part), so
+    /// runs never overlap and a dropped run can't leave it locked.
+    batch_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Parsed `settings.nightly_at`.
+    nightly_at: RwLock<chrono::NaiveTime>,
+    /// Suggestion counters changed since the last save (persisted on the journal flush).
+    sugg_dirty: AtomicBool,
     me: Weak<Learning>,
 }
 
@@ -227,6 +241,10 @@ impl Learning {
     /// Load state, register services, start the live loop and the nightly batch.
     pub async fn start(hub: Arc<Hub>, engine: Arc<Engine>) -> Arc<Self> {
         let settings: Settings = hub.storage.get(K_SETTINGS).ok().flatten().unwrap_or_default();
+        let nightly_at = settings.nightly_time().unwrap_or_else(|e| {
+            tracing::error!("learning: stored settings: {e:#}; training nightly at {} instead", nightly());
+            parse_nightly(&nightly()).expect("default nightly_at parses")
+        });
         let topo = topology_from_hub(&hub, &settings);
         let trained: Trained = hub.storage.get(K_MODEL).ok().flatten().unwrap_or_default();
         let me = Arc::new_cyclic(|me| Self {
@@ -241,7 +259,9 @@ impl Learning {
             notified: Mutex::new(HashMap::new()),
             published: Mutex::new(HashMap::new()),
             last_batch: Mutex::new(Value::Null),
-            batch_running: AtomicBool::new(false),
+            batch_lock: Arc::new(tokio::sync::Mutex::new(())),
+            nightly_at: RwLock::new(nightly_at),
+            sugg_dirty: AtomicBool::new(false),
             me: me.clone(),
             hub,
             engine,
@@ -254,7 +274,7 @@ impl Learning {
         let l = me.clone();
         let loaded = tokio::task::spawn_blocking(move || l.load_journal()).await.unwrap_or(0);
         tracing::info!("learning: journal has {loaded} events");
-        me.replay_live();
+        me.replay_live_blocking().await;
         let needs_batch = me.trained.read().last_trained.is_none_or(|t| Utc::now() - t > chrono::Duration::hours(26));
         let l = me.clone();
         tokio::spawn(async move { l.run(rx, needs_batch).await });
@@ -361,8 +381,15 @@ impl Learning {
         }
     }
 
-    /// Persist touched hour chunks + the dictionaries.
+    /// Persist touched hour chunks + the dictionaries (and suggestion counters).
     fn flush_journal(&self) {
+        if self.sugg_dirty.swap(false, Ordering::AcqRel) {
+            let snapshot = self.suggestions.lock().clone();
+            if let Err(e) = self.hub.storage.set(K_SUGG, &snapshot) {
+                self.sugg_dirty.store(true, Ordering::Release);
+                tracing::warn!("learning: saving suggestions: {e:#}");
+            }
+        }
         let (chunks, dict) = {
             let mut j = self.journal.lock();
             let hours: Vec<u32> = std::mem::take(&mut j.dirty_hours).into_iter().collect();
@@ -386,6 +413,14 @@ impl Learning {
         }
     }
 
+    /// [`Self::replay_live`] on a blocking thread (it walks the whole journal).
+    async fn replay_live_blocking(&self) {
+        let l = self.arc();
+        if let Err(e) = tokio::task::spawn_blocking(move || l.replay_live()).await {
+            tracing::warn!("learning: replaying the journal: {e}");
+        }
+    }
+
     /// Rebuild the incremental state by replaying the journal.
     fn replay_live(&self) {
         let topo = self.topo.read().clone();
@@ -394,11 +429,10 @@ impl Learning {
         {
             let j = self.journal.lock();
             for ev in &j.evs {
-                let name = j.dicts.entities.name(ev.e).to_owned();
                 if ev.t >= live.now + 60 {
                     live.tick(ev.t, &topo, &trained);
                 }
-                live.ingest(ev, &name, &topo, &trained);
+                live.ingest(ev, j.dicts.entities.name(ev.e), &topo, &trained);
             }
         }
         live.tick(now_t(), &topo, &trained);
@@ -414,6 +448,12 @@ impl Learning {
         let mut topo_refresh = tokio::time::interval(Duration::from_secs(300));
         let mut last_batch_day: Option<chrono::NaiveDate> = None;
         if needs_batch {
+            // This catch-up run counts as today's batch when today's slot already passed,
+            // so a restart after `nightly_at` doesn't train twice.
+            let local = self.hub.now_local();
+            if local.time() >= *self.nightly_at.read() {
+                last_batch_day = Some(local.date_naive());
+            }
             let l = self.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_secs(20)).await;
@@ -433,9 +473,8 @@ impl Learning {
                 _ = tick.tick() => {
                     if !self.settings.read().enabled { continue; }
                     self.tick_and_publish();
-                    let at = self.settings.read().nightly_at.clone();
                     let local = self.hub.now_local();
-                    let due = chrono::NaiveTime::parse_from_str(&at, "%H:%M").map(|t| local.time() >= t).unwrap_or(false);
+                    let due = local.time() >= *self.nightly_at.read();
                     if due && last_batch_day != Some(local.date_naive()) {
                         last_batch_day = Some(local.date_naive());
                         let l = self.clone();
@@ -471,7 +510,7 @@ impl Learning {
                 let mut c = self.ctx.lock();
                 if c.cause.is_auto(&ev.context) || (ev.context.parent_id.is_some() && ev.context.user_id.is_none()) {
                     c.cause.add(&ev.context.id);
-                    let target: crate::core::Target = serde_json::from_value(ev.data.get("target").cloned().unwrap_or(Value::Null)).unwrap_or_default();
+                    let target: crate::core::Target = ev.data.get("target").and_then(|v| crate::core::Target::deserialize(v).ok()).unwrap_or_default();
                     let mut ids = self.hub.resolve_target(&target);
                     if let Some(d) = ev.data.get("service_data").and_then(|d| d.get("entity_id")) {
                         ids.extend(crate::core::value_to_list(d));
@@ -524,10 +563,10 @@ impl Learning {
             if j.dicts.states.len() != before || e as usize + 1 == j.dicts.entities.len() {
                 j.dict_dirty = true;
             }
-            let ev = Ev { t, e, s, v, c: cause };
-            j.push(ev);
-            ev
+            j.push(Ev { t, e, s, v, c: cause })
         };
+        // the journal may have clamped `t` to stay monotonic: use its copy
+        let t = ev.t;
         c.live.ingest(&ev, &new.entity_id, &topo, &trained);
         // Override watching for accepted suggestions.
         if let Some((run_t, sid, expected)) = c.watch.get(&new.entity_id).cloned() {
@@ -556,9 +595,9 @@ impl Learning {
                 x.title, x.overrides, x.runs
             ));
         }
-        let snapshot = s.clone();
         drop(s);
-        let _ = self.hub.storage.set(K_SUGG, &snapshot);
+        // persisted by the periodic journal flush, not under the ctx lock here
+        self.sugg_dirty.store(true, Ordering::Release);
     }
 
     fn refresh_watch(&self) {
@@ -645,20 +684,11 @@ impl Learning {
     /// Run the nightly batch now (training + suggestion mining). Returns stats.
     pub async fn retrain(&self) -> Result<Value> {
         // A run already in flight (startup bootstrap, nightly): wait for it, then retrain.
-        let mut waited = 0;
-        while self.batch_running.swap(true, Ordering::SeqCst) {
-            if waited >= 600 {
-                bail!("a training run is already in progress");
-            }
-            waited += 1;
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        }
-        let res = self.retrain_inner().await;
-        self.batch_running.store(false, Ordering::SeqCst);
-        res
+        let guard = tokio::time::timeout(Duration::from_secs(60), self.batch_lock.clone().lock_owned()).await.map_err(|_| anyhow!("a training run is already in progress"))?;
+        self.retrain_inner(guard).await
     }
 
-    async fn retrain_inner(&self) -> Result<Value> {
+    async fn retrain_inner(&self, guard: tokio::sync::OwnedMutexGuard<()>) -> Result<Value> {
         let me = self.arc();
         let topo = topology_from_hub(&self.hub, &self.settings.read());
         *self.topo.write() = Arc::new(topo.clone());
@@ -666,7 +696,9 @@ impl Learning {
         let existing: Vec<String> = self.engine.list().iter().map(|a| serde_json::to_string(a).unwrap_or_default()).collect();
         let days = self.settings.read().history_days.clamp(14, 60);
         let mine_on = self.settings.read().suggestions;
-        let (trained, cands, stats) = tokio::task::spawn_blocking(move || {
+        // The guard rides along: if this future is dropped mid-run, the blocking
+        // part still owns it and releases it when done.
+        let (trained, cands, stats, _guard) = tokio::task::spawn_blocking(move || {
             let started = std::time::Instant::now();
             let cpu0 = thread_cpu_ms();
             let now = now_t();
@@ -700,7 +732,7 @@ impl Learning {
                 "routines": trained.routines.len(),
                 "candidates": cands.len(),
             });
-            (trained, cands, stats)
+            (trained, cands, stats, guard)
         })
         .await?;
         // Validate drafts against the automation model (and blueprints).
@@ -719,7 +751,7 @@ impl Learning {
         let _ = self.hub.storage.set(K_MODEL, &trained);
         *self.trained.write() = Arc::new(trained);
         self.refresh_watch();
-        self.replay_live();
+        self.replay_live_blocking().await;
         self.published.lock().clear();
         self.tick_and_publish();
         let l = self.arc();
@@ -907,7 +939,7 @@ impl Learning {
     pub fn pending_summary(&self) -> Value {
         let sugg = self.suggestions();
         let mut new: Vec<&Suggestion> = sugg.iter().filter(|s| s.state == "new").collect();
-        new.sort_by(|a, b| b.confidence.partial_cmp(&a.confidence).unwrap_or(std::cmp::Ordering::Equal));
+        new.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
         let attention: Vec<&Suggestion> = sugg.iter().filter(|s| s.attention.is_some() && s.state == "accepted").collect();
         let anomalies = self.anomalies.lock().clone();
         let house = self.hub.states.get("sensor.learned_house_state");
@@ -1025,8 +1057,8 @@ impl Learning {
             s.history_days = (d as u32).clamp(14, 60);
         }
         if let Some(t) = data.get("nightly_at").and_then(Value::as_str) {
-            chrono::NaiveTime::parse_from_str(t, "%H:%M").map_err(|_| anyhow!("nightly_at must be HH:MM"))?;
-            s.nightly_at = t.to_owned();
+            parse_nightly(t)?;
+            s.nightly_at = t.trim().to_owned();
         }
         s.exclude_entities.sort();
         s.exclude_entities.dedup();
@@ -1034,8 +1066,10 @@ impl Learning {
         s.exclude_areas.dedup();
         let changed = s != self.settings();
         if changed {
+            let nightly = s.nightly_time()?;
             self.hub.storage.set(K_SETTINGS, &s)?;
             *self.settings.write() = s.clone();
+            *self.nightly_at.write() = nightly;
             let topo = topology_from_hub(&self.hub, &s);
             // Privacy: forget recorded events of newly excluded entities.
             let purged = {

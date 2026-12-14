@@ -647,11 +647,14 @@ impl ClimateScheduler {
                 if ev.data["domain"] != "climate" || !matches!(ev.data["service"].as_str(), Some("set_temperature" | "set_hvac_mode" | "set_preset_mode" | "turn_on" | "turn_off" | "toggle")) {
                     return;
                 }
-                let target: Target = serde_json::from_value(ev.data["target"].clone()).unwrap_or_default();
-                for id in self.hub.resolve_target(&target) {
-                    if self.records.lock().contains_key(&id) {
-                        self.mark_override(&id, now);
-                    }
+                let target = Target::deserialize(&ev.data["target"]).unwrap_or_default();
+                let ids = self.hub.resolve_target(&target);
+                let ids: Vec<String> = {
+                    let recs = self.records.lock();
+                    ids.into_iter().filter(|id| recs.contains_key(id)).collect()
+                };
+                for id in ids {
+                    self.mark_override(&id, now);
                 }
             }
             EVENT_STATE_CHANGED => {

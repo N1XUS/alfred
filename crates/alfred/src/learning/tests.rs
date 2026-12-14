@@ -540,3 +540,34 @@ fn live_hub_dump() {
         println!("suggestion [{}] {} ({:.2}): {}", s.kind, s.title, s.confidence, s.why);
     }
 }
+
+/// A retrain future dropped mid-run must not leave the batch lock held.
+#[tokio::test]
+async fn dropped_retrain_releases_batch_lock() {
+    let (hub, _d) = test_hub();
+    let engine = Engine::new(hub.clone());
+    engine.start().await.unwrap();
+    let l = Learning::start(hub.clone(), engine.clone()).await;
+    // first poll takes the lock and parks on the blocking part; the timeout drops it
+    let r = tokio::time::timeout(Duration::from_micros(1), l.retrain()).await;
+    assert!(r.is_err(), "retrain finished within the first poll");
+    let st = tokio::time::timeout(Duration::from_secs(30), l.retrain()).await.expect("second retrain waited on a stuck lock").unwrap();
+    assert!(st["cpu_ms"].is_number(), "{st}");
+    assert!(l.batch_lock.try_lock().is_ok());
+}
+
+/// `nightly_at` is validated on save and kept parsed.
+#[tokio::test]
+async fn nightly_at_validated_and_parsed() {
+    let (hub, _d) = test_hub();
+    let engine = Engine::new(hub.clone());
+    engine.start().await.unwrap();
+    let l = Learning::start(hub.clone(), engine.clone()).await;
+    let set = |v: &str| l.update_settings(json!({ "nightly_at": v }).as_object().unwrap());
+    assert!(set("25:99").is_err());
+    assert!(set("soon").is_err());
+    assert_eq!(l.settings().nightly_at, "03:30");
+    set("04:15").unwrap();
+    assert_eq!(*l.nightly_at.read(), chrono::NaiveTime::from_hms_opt(4, 15, 0).unwrap());
+    assert!(Settings { nightly_at: "4pm".into(), ..Default::default() }.nightly_time().is_err());
+}
