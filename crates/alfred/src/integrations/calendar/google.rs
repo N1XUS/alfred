@@ -83,7 +83,7 @@ impl Integration for GoogleCalendar {
         let calendar_id = ctx.opt_str("calendar_id").filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "primary".into());
         let key = format!("google_calendar/{}", ctx.entry.entry_id);
         let cache: Cache = ctx.hub.storage.get(&key)?.unwrap_or_default();
-        let http = reqwest::Client::builder().timeout(Duration::from_secs(30)).connect_timeout(Duration::from_secs(8)).build()?;
+        let http = crate::integrations::public_http().clone();
         let src = Arc::new(Google { hub: ctx.hub.clone(), key, http, session, base, calendar_id, tz: ctx.hub.core_config().tz(), state: Mutex::new(cache) });
         // The entry's name, or the calendar's own name while the default is kept.
         let name = match ctx.entry.title.trim() {
@@ -149,7 +149,7 @@ impl Google {
     async fn call(&self, method: Method, url: &str, query: &[(&str, String)], body: Option<&Value>) -> Result<(StatusCode, Value)> {
         let (method, body) = (&method, &body);
         let send = |token: String| async move {
-            let mut rb = self.http.request(method.clone(), url).bearer_auth(&token).query(query);
+            let mut rb = self.http.request(method.clone(), url).timeout(Duration::from_secs(30)).bearer_auth(&token).query(query);
             if let Some(b) = body {
                 rb = rb.json(b);
             }

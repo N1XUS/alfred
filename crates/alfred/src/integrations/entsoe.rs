@@ -136,7 +136,7 @@ impl Integration for Entsoe {
         let (zone, eic) = ZONES.iter().find(|(z, _)| z.eq_ignore_ascii_case(wanted.trim())).copied().ok_or_else(|| anyhow!("unknown bidding zone '{wanted}'"))?;
         let calc = Calc { vat: ctx.opt_f64("vat_percent").unwrap_or(0.0), surcharge: ctx.opt_f64("surcharge").unwrap_or(0.0) };
         let feed = Arc::new(Api {
-            client: reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).build()?,
+            client: crate::integrations::public_http().clone(),
             base: ctx.opt_str("x_base_url").unwrap_or_else(|| API.into()),
             token,
             eic,
@@ -182,6 +182,7 @@ impl Api {
         let r = self
             .client
             .get(&self.base)
+            .timeout(std::time::Duration::from_secs(30))
             .query(&[
                 ("securityToken", self.token.as_str()),
                 ("documentType", "A44"),

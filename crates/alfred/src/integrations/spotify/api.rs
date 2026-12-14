@@ -82,14 +82,14 @@ pub struct Client {
 
 impl Client {
     pub fn new(api: &str) -> Self {
-        let http = crate::integrations::http_client(reqwest::Client::builder().timeout(Duration::from_secs(15)).connect_timeout(Duration::from_secs(8)), Some(Duration::from_secs(15)));
+        let http = crate::integrations::public_http().clone();
         Self { http, api: api.trim_end_matches('/').to_owned() }
     }
 
     /// One Web API request. `path` starts with `/v1/` and may carry a query.
     /// 204 / empty bodies are `None`.
     pub async fn call(&self, access: &str, method: reqwest::Method, path: &str, body: Option<&Value>) -> Result<Option<Value>> {
-        let mut req = self.http.request(method.clone(), format!("{}{}", self.api, path)).bearer_auth(access);
+        let mut req = self.http.request(method.clone(), format!("{}{}", self.api, path)).timeout(Duration::from_secs(15)).bearer_auth(access);
         match body {
             Some(b) => req = req.json(b),
             None if method != reqwest::Method::GET => req = req.header(reqwest::header::CONTENT_LENGTH, "0"),

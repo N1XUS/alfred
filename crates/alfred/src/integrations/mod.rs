@@ -345,6 +345,24 @@ pub fn http_client(b: reqwest::ClientBuilder, timeout: Option<std::time::Duratio
     http_client_or(b, f)
 }
 
+/// One pooled client for ordinary public HTTPS APIs (cloud services, prices,
+/// weather): a single connection pool and root store instead of one per
+/// integration. It has no overall timeout, so callers set one per request with
+/// `.timeout()`. LAN devices, self-signed certificates, `net_guard`-checked
+/// user URLs and anything needing its own redirect / proxy / cookie handling
+/// keep a client of their own.
+pub fn public_http() -> &'static reqwest::Client {
+    static CLIENT: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
+        let connect = std::time::Duration::from_secs(10);
+        let ua = concat!("alfred-hub/", env!("CARGO_PKG_VERSION"), " (self-hosted home hub)");
+        http_client_or(
+            reqwest::Client::builder().connect_timeout(connect).user_agent(ua).pool_idle_timeout(std::time::Duration::from_secs(60)),
+            reqwest::Client::builder().connect_timeout(connect).user_agent(ua).timeout(std::time::Duration::from_secs(60)),
+        )
+    });
+    &CLIENT
+}
+
 /// `v.clamp(a, b)` that never panics on device- or user-supplied bounds:
 /// bounds may come in either order; unordered (NaN) bounds leave `v` as is.
 pub fn clamp_between<T: PartialOrd + Copy>(v: T, a: T, b: T) -> T {

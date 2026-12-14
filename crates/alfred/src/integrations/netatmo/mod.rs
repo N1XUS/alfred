@@ -63,7 +63,7 @@ impl Integration for Netatmo {
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
         let session = Session::for_entry(&ctx.hub, &ctx.entry, spec())?;
         let api = Arc::new(Api {
-            http: reqwest::Client::builder().timeout(Duration::from_secs(20)).connect_timeout(Duration::from_secs(8)).build()?,
+            http: crate::integrations::public_http().clone(),
             base: ctx.opt_str("x_base_url").unwrap_or_else(|| API.into()).trim_end_matches('/').to_owned(),
             session,
         });
@@ -171,7 +171,7 @@ impl Api {
     async fn send(&self, method: Method, path: &str, query: &[(&str, String)]) -> Result<Value> {
         let method = &method;
         let send = |token: String| async move {
-            let r = self.http.request(method.clone(), format!("{}{path}", self.base)).bearer_auth(&token).query(query).send().await.map_err(|e| anyhow!("Netatmo unreachable: {e}"))?;
+            let r = self.http.request(method.clone(), format!("{}{path}", self.base)).timeout(Duration::from_secs(20)).bearer_auth(&token).query(query).send().await.map_err(|e| anyhow!("Netatmo unreachable: {e}"))?;
             let st = r.status();
             let v: Value = r.json().await.unwrap_or(Value::Null);
             Ok((st, v))

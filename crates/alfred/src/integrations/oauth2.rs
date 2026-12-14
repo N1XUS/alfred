@@ -172,8 +172,10 @@ fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
-fn http() -> reqwest::Client {
-    crate::integrations::http_client(reqwest::Client::builder().timeout(Duration::from_secs(20)).connect_timeout(Duration::from_secs(8)), Some(Duration::from_secs(20)))
+const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
+
+fn http() -> &'static reqwest::Client {
+    crate::integrations::public_http()
 }
 
 /// Error of a token request: `invalid_grant` means the grant is dead.
@@ -198,7 +200,7 @@ async fn token_request(token_url: &str, cred: &AppCredential, form: &[(&str, &st
     if !cred.client_secret.is_empty() {
         f.push(("client_secret", &cred.client_secret));
     }
-    let r = http().post(token_url).header("Accept", "application/json").form(&f).send().await.context("token endpoint unreachable")?;
+    let r = http().post(token_url).timeout(HTTP_TIMEOUT).header("Accept", "application/json").form(&f).send().await.context("token endpoint unreachable")?;
     let status = r.status();
     let body = r.bytes().await.unwrap_or_default();
     if !status.is_success() {
@@ -518,7 +520,7 @@ pub async fn device_start(hub: &Hub, domain: &str, spec: &Spec, entry_id: Option
     if !cred.client_secret.is_empty() {
         form.push(("client_secret", &cred.client_secret));
     }
-    let r = http().post(url).header("Accept", "application/json").form(&form).send().await.context("device authorization endpoint unreachable")?;
+    let r = http().post(url).timeout(HTTP_TIMEOUT).header("Accept", "application/json").form(&form).send().await.context("device authorization endpoint unreachable")?;
     let status = r.status();
     let v: Value = r.json().await.unwrap_or_default();
     if !status.is_success() {

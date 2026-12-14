@@ -44,7 +44,7 @@ impl Integration for Tibber {
         let token = ctx.opt_str("access_token").ok_or_else(|| anyhow!("access_token is required"))?;
         let quarter = ctx.opt_str("resolution").as_deref() != Some("hourly");
         let feed = Arc::new(Api {
-            client: reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)).build()?,
+            client: crate::integrations::public_http().clone(),
             base: ctx.opt_str("x_base_url").unwrap_or_else(|| API.into()),
             token,
             home: ctx.opt_str("home"),
@@ -77,7 +77,7 @@ impl Api {
     async fn query(&self) -> Result<(String, String, Vec<Slot>)> {
         let res = if self.quarter { "QUARTER_HOURLY" } else { "HOURLY" };
         let q = format!("{{ viewer {{ homes {{ id appNickname currentSubscription {{ priceInfo(resolution: {res}) {{ today {{ total startsAt currency }} tomorrow {{ total startsAt currency }} }} }} }} }} }}");
-        let r = self.client.post(&self.base).bearer_auth(&self.token).json(&json!({ "query": q })).send().await.map_err(|e| anyhow!("Tibber unreachable: {e}"))?;
+        let r = self.client.post(&self.base).timeout(std::time::Duration::from_secs(30)).bearer_auth(&self.token).json(&json!({ "query": q })).send().await.map_err(|e| anyhow!("Tibber unreachable: {e}"))?;
         let st = r.status();
         if st == reqwest::StatusCode::UNAUTHORIZED || st == reqwest::StatusCode::FORBIDDEN {
             bail!("Tibber refused the access token");

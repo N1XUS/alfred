@@ -57,7 +57,7 @@ struct Api {
 
 impl Api {
     async fn auth(&self) -> Result<String> {
-        let r = self.http.post(format!("{}/v1/auth", self.base)).header("Accept", "application/json").form(&[("login", self.login.as_str()), ("password", self.password.as_str())]).send().await?;
+        let r = self.http.post(format!("{}/v1/auth", self.base)).timeout(Duration::from_secs(20)).header("Accept", "application/json").form(&[("login", self.login.as_str()), ("password", self.password.as_str())]).send().await?;
         let v: Value = r.json().await.map_err(|_| anyhow!("unexpected answer from the Tenko login"))?;
         match (v["status"].as_str(), v["token"].as_str()) {
             (Some("ok"), Some(t)) if !t.is_empty() => Ok(t.to_owned()),
@@ -77,8 +77,8 @@ impl Api {
             };
             let url = format!("{}/{path}", self.base);
             let req = match body {
-                Some(b) => self.http.post(&url).json(b),
-                None => self.http.get(&url),
+                Some(b) => self.http.post(&url).timeout(Duration::from_secs(20)).json(b),
+                None => self.http.get(&url).timeout(Duration::from_secs(20)),
             };
             let r = req.header("Accept", "application/json").bearer_auth(&token).send().await?;
             let status = r.status();
@@ -154,7 +154,7 @@ impl Integration for Tenko {
         let login = ctx.opt_str("login").map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).ok_or_else(|| anyhow!("login is required"))?;
         let password = ctx.opt_str("password").filter(|s| !s.is_empty()).ok_or_else(|| anyhow!("password is required"))?;
         let api = Api {
-            http: reqwest::Client::builder().timeout(Duration::from_secs(20)).build()?,
+            http: crate::integrations::public_http().clone(),
             base: ctx.opt_str("x_base_url").unwrap_or_else(|| API.into()).trim_end_matches('/').to_owned(),
             login,
             password,
