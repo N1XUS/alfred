@@ -45,7 +45,7 @@ pub async fn send_magic_packet(mac: &str, broadcast: Option<&str>, port: Option<
     Ok(())
 }
 
-fn register_service(hub: &Arc<Hub>) {
+pub(crate) fn register_service(hub: &Arc<Hub>) {
     // Stateless and idempotent: registered by every entry, never torn down.
     if hub.services.handler("wake_on_lan", "send_magic_packet").is_some() {
         return;

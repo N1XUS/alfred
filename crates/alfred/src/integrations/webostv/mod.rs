@@ -481,7 +481,7 @@ pub(crate) fn register_domain_services(hub: &Arc<Hub>, domain: &'static str, spe
     }
 }
 
-fn register_services(hub: &Arc<Hub>) {
+pub(crate) fn register_services(hub: &Arc<Hub>) {
     let target = json!({ "description": "LG webOS TV media player or remote", "example": "media_player.lg_tv", "required": true });
     register_domain_services(
         hub,

@@ -1062,7 +1062,7 @@ async fn domain_service(hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
     }
 }
 
-fn register_services(hub: &Arc<Hub>) {
+pub(crate) fn register_services(hub: &Arc<Hub>) {
     let target = json!({ "description": "Z-Wave entity or device (or node_id)", "example": "light.hall_dimmer" });
     let node = json!({ "description": "Node id(s) instead of a target", "example": 5 });
     let specs: Vec<(&str, &str, &str, Value)> = vec![

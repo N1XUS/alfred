@@ -257,7 +257,7 @@ fn parse_when(call: &ServiceCall, k: &str, tz: Tz) -> Result<Option<DateTime<Utc
     }
 }
 
-fn register_services(hub: &Arc<Hub>, domain: &str) {
+pub(crate) fn register_services(hub: &Arc<Hub>, domain: &str) {
     if hub.services.handler(domain, "get_prices").is_some() {
         return;
     }

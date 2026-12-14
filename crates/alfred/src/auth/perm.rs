@@ -744,3 +744,5 @@ pub fn entity_values(hub: &Hub, v: &Value, out: &mut Vec<String>) {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod access_snapshot;

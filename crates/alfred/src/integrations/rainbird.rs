@@ -267,7 +267,7 @@ impl Integration for RainBird {
 
 /// `rainbird.start_irrigation` / `rainbird.set_rain_delay`: the HA service names, forwarded to the
 /// zone switch / rain-delay number of whichever controller owns the entity.
-fn register_services(hub: &Arc<Hub>) {
+pub(crate) fn register_services(hub: &Arc<Hub>) {
     if hub.services.handler(DOMAIN, "start_irrigation").is_some() {
         return;
     }

@@ -722,7 +722,7 @@ async fn device_command(hub: Arc<Hub>, call: ServiceCall) -> Result<Value> {
     Ok(if out.len() == 1 { out.pop().unwrap_or(Value::Null) } else { Value::Array(out) })
 }
 
-fn register_services(hub: &Arc<Hub>) {
+pub(crate) fn register_services(hub: &Arc<Hub>) {
     if hub.services.handler(DOMAIN, "device_command").is_some() {
         return;
     }

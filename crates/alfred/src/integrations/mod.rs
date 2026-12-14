@@ -564,7 +564,7 @@ impl IntegrationManager {
 
     /// `<domain>.scan_network` for integrations with an explicit LAN scan
     /// (callable by automations / the assistant; response: found devices).
-    fn register_scan_services(&self) {
+    pub(crate) fn register_scan_services(&self) {
         for i in self.integrations.values().filter(|i| i.can_scan()) {
             let i = i.clone();
             let desc = format!("One-shot LAN scan for {} devices (never periodic); returns host / name / model / mac and pre-filled options for adding an entry", i.name());

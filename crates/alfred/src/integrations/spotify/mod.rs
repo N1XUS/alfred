@@ -667,7 +667,7 @@ fn players(hub: &Hub) -> Vec<String> {
 /// `spotify.play_on` / `get_queue` / `skip` / `like` / `unlike`: domain
 /// services on a Spotify player (entity_id; optional with a single linked
 /// account). Registered once; handled by whichever entry owns the player.
-fn register_services(hub: &Arc<Hub>) {
+pub(crate) fn register_services(hub: &Arc<Hub>) {
     if hub.services.handler(DOMAIN, "play_on").is_some() {
         return;
     }
