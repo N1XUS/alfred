@@ -22,10 +22,11 @@ export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"
 
 ```bash
 (cd ui && npm ci && npm run build)   # optional: embeds the UI
-cargo run -p alfred -- -c ./data
+cargo run -p alfred -- -c ./data --demo   # --demo / ALFRED_DEMO=1: seed the demo house
 ```
 
 Open http://localhost:8123 and create the admin user. Or from the CLI: `alfred -c ./data user-add admin 'a-strong-password' --admin`.
+- Demo house (devices, floor plan) only with `--demo` or `ALFRED_DEMO=1`, and only on a fresh data dir; plain `alfred run` starts empty.
 
 ## Install on a Raspberry Pi (one line)
 
@@ -36,6 +37,15 @@ curl -fsSL https://github.com/N1XUS/alfred/releases/latest/download/install.sh |
 ```
 
 Downloads the build for the CPU (ARMv7 / ARM64 / x86_64), checks its SHA-256, creates the `alfred` user, installs the service and the no-sudo update helper, starts the hub and prints its address. Running it again upgrades in place (data in `/var/lib/alfred` is kept; a new version that does not come up is rolled back). Options after `sh -s --`: `--version X`, `--uninstall`, `--uninstall --purge`.
+
+First run:
+- Open the printed address; creating the first account from another machine needs the setup code: `sudo alfred setup-code` on the hub (or `journalctl -u alfred`).
+- Code kept in `/var/lib/alfred/setup-code` (0600) across restarts; deleted once the first account exists (then `setup-code` says onboarding is done).
+- `setup-code` config dir: `-c` / `ALFRED_CONFIG`, else `./data`, else `/var/lib/alfred` when `./data` has no code (sudo drops the environment).
+- Requests through a proxy or tunnel on the hub (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`, relay, Cloudflare) always need the code, even from loopback.
+- Set the home location (or "Use my location") on the welcome screen; left blank, Repairs shows "Home location not set" until Settings › General has it (sun, weather and the home zone use a placeholder until then).
+- Repairs also flags mDNS discovery off (UDP 5353 taken, e.g. by avahi-daemon, or devices on another VLAN); adding devices by IP still works.
+- Starts empty (no demo devices).
 
 Publishing a release (GitHub Releases):
 - Once: `cargo run -p alfred -- release-keygen --out ~/.config/alfred/release.key > deploy/release-key.pub`. Keep the secret key offline and backed up (whoever has it can publish updates every hub installs); commit `deploy/release-key.pub`.
@@ -82,6 +92,9 @@ sudo systemctl stop alfred
 sudo -u alfred alfred -c /var/lib/alfred restore alfred-backup-YYYYMMDD-HHMM.tar.gz
 sudo systemctl start alfred
 ```
+
+- The `alfred` user must be able to read the archive: copy it from a home directory first (`sudo install -m 0644 ~/alfred-backup-….tar.gz /tmp/`); the CLI says so on "permission denied".
+- Run as root instead: restored files are handed to the config dir's owner.
 
 ## Remote / mobile access
 
