@@ -106,5 +106,7 @@
   "toast.session_expired": "Sessione scaduta",
   "toast.sign_in_again": "Accedi di nuovo.",
   "toast.service_failed": "{service} non riuscito",
-  "toast.copy_failed": "Copia non riuscita: seleziona il testo e copialo manualmente"
+  "toast.copy_failed": "Copia non riuscita: seleziona il testo e copialo manualmente",
+  "admin_only.title": "Solo per amministratori",
+  "admin_only.body": "Se ti serve questa pagina, chiedi a un amministratore di questa casa."
 }

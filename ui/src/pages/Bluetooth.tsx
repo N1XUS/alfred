@@ -14,6 +14,7 @@ import { Switch as Toggle } from "@rivetjs/ui/switch";
 import { Table } from "@rivetjs/ui/table";
 import { Bluetooth as BluetoothIcon, BluetoothSearching, Check, Router, SearchX, Settings2, SignalHigh, SignalLow, SignalMedium, SignalZero, Usb } from "lucide";
 import { errorMessage } from "../api/client.ts";
+import { AdminOnlyPage } from "../components/AdminOnlyPage.tsx";
 import {
   bluetoothApi,
   byteCount,
@@ -110,7 +111,16 @@ function toRow(d: BtDevice): Row {
   };
 }
 
+/** The Bluetooth API is admin-only (Admin extractor): others see a notice instead of the page. */
 export function Bluetooth(_props: Record<string, never> = {}) {
+  return (
+    <AdminOnlyPage title="Bluetooth" subtitle={t("devices.bt.subtitle")}>
+      {() => <BluetoothPage />}
+    </AdminOnlyPage>
+  );
+}
+
+function BluetoothPage() {
   const status = signal<BluetoothStatus | null>(null);
   const error = signal<string | null>(null);
 
