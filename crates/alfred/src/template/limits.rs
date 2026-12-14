@@ -24,7 +24,7 @@ use std::cell::RefCell;
 use std::fmt::{self, Write as _};
 
 /// Limits of one render.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     /// Longest rendered result (bytes).
     pub output: usize,

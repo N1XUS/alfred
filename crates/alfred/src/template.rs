@@ -59,19 +59,29 @@ pub fn render_limited(hub: &Arc<Hub>, template: &str, vars: &Map<String, serde_j
     // `alfred:` names are the limit hooks; a variable may not shadow them.
     let mut ctx: std::collections::BTreeMap<String, Value> = vars.iter().filter(|(k, _)| !k.starts_with(limits::RESERVED)).map(|(k, v)| (k.clone(), Value::from_serialize(v))).collect();
     ctx.insert("states".into(), Value::from_object(StatesObj(hub.clone(), viewer)));
-    let name = "<string>";
-    let ast = parse(template, name, Default::default(), WhitespaceConfig::default()).map_err(|e| TemplateError::of(format!("template syntax: {e}"), &e))?;
-    if let Err(m) = limits::check_constants(&ast, &lim) {
-        return Err(TemplateError::limit(m, None));
-    }
-    let mut g = CodeGenerator::new(name, template);
-    g.compile_stmt(&ast);
-    let (code, blocks) = g.finish();
-    let code = limits::rewrite(&code);
-    let blocks = blocks.iter().map(|(k, b)| (*k, limits::rewrite(b))).collect();
+    let compiled = match cache::get(template, &lim) {
+        Some(c) => c,
+        None => {
+            let src: Arc<str> = template.into();
+            let name = "<string>";
+            let ast = parse(&src, name, Default::default(), WhitespaceConfig::default()).map_err(|e| TemplateError::of(format!("template syntax: {e}"), &e))?;
+            if let Err(m) = limits::check_constants(&ast, &lim) {
+                return Err(TemplateError::limit(m, None));
+            }
+            let mut g = CodeGenerator::new(name, &src);
+            g.compile_stmt(&ast);
+            let (code, blocks) = g.finish();
+            let code = limits::rewrite(&code);
+            let blocks = blocks.iter().map(|(k, b)| (*k, limits::rewrite(b))).collect();
+            // SAFETY: `code` and `blocks` borrow only from `src` (and the 'static name);
+            // `Compiled` keeps that `Arc<str>` alive and unchanged for as long as they live.
+            let c = unsafe { cache::Compiled::new(src.clone(), code, blocks) };
+            cache::put(src, lim, c)
+        }
+    };
     let guard = limits::Guard::new(lim);
     let mut out = String::new();
-    let r = Vm::new(&ENV).eval(&code, Value::from(ctx), &blocks, &mut minijinja::machinery::make_string_output(&mut out), minijinja::AutoEscape::None);
+    let r = Vm::new(&ENV).eval(compiled.code(), Value::from(ctx), compiled.blocks(), &mut minijinja::machinery::make_string_output(&mut out), minijinja::AutoEscape::None);
     let hit = guard.hit();
     drop(guard);
     match r {
@@ -88,6 +98,112 @@ pub fn render_limited(hub: &Arc<Hub>, template: &str, vars: &Map<String, serde_j
                 None => Err(TemplateError::of(format!("template error: {e}"), &e)),
             }
         }
+    }
+}
+
+/// Compiled templates by source: a small LRU, so templates rendered on every state
+/// change (automation triggers / conditions, template entities) are parsed and
+/// compiled once. An entry remembers the [`Limits`] its constants were checked
+/// against; other limits check (and compile) again.
+mod cache {
+    use super::Limits;
+    use minijinja::machinery::Instructions;
+    use parking_lot::Mutex;
+    use std::collections::{BTreeMap, HashMap};
+    use std::sync::Arc;
+
+    /// Entries kept (least recently used dropped first).
+    pub const SIZE: usize = 128;
+    /// Longer sources are not kept (one-off renders from the API / assistant).
+    const MAX_SOURCE: usize = 8 * 1024;
+
+    /// Bytecode that borrows its source. Fields drop in order: the borrowers first.
+    pub struct Compiled {
+        code: Instructions<'static>,
+        blocks: BTreeMap<&'static str, Instructions<'static>>,
+        _src: Arc<str>,
+    }
+
+    impl Compiled {
+        /// # Safety
+        /// `code` and `blocks` may borrow only from `src` and `'static` data.
+        pub unsafe fn new<'s>(src: Arc<str>, code: Instructions<'s>, blocks: BTreeMap<&'s str, Instructions<'s>>) -> Self {
+            // SAFETY (caller): the borrowed text is `src`'s heap buffer, which never moves
+            // and outlives both fields (dropped after them, and never handed out mutably).
+            unsafe {
+                Self {
+                    code: std::mem::transmute::<Instructions<'s>, Instructions<'static>>(code),
+                    blocks: std::mem::transmute::<BTreeMap<&'s str, Instructions<'s>>, BTreeMap<&'static str, Instructions<'static>>>(blocks),
+                    _src: src,
+                }
+            }
+        }
+        /// Borrows tied to `self`, never `'static`.
+        pub fn code(&self) -> &Instructions<'_> {
+            &self.code
+        }
+        pub fn blocks(&self) -> &BTreeMap<&str, Instructions<'_>> {
+            &self.blocks
+        }
+    }
+
+    struct Entry {
+        compiled: Arc<Compiled>,
+        checked: Vec<Limits>,
+        used: u64,
+    }
+
+    #[derive(Default)]
+    struct Lru {
+        map: HashMap<Arc<str>, Entry>,
+        tick: u64,
+    }
+
+    static CACHE: once_cell::sync::Lazy<Mutex<Lru>> = once_cell::sync::Lazy::new(Default::default);
+
+    pub fn get(src: &str, lim: &Limits) -> Option<Arc<Compiled>> {
+        let mut c = CACHE.lock();
+        c.tick += 1;
+        let tick = c.tick;
+        let e = c.map.get_mut(src)?;
+        if !e.checked.contains(lim) {
+            return None;
+        }
+        e.used = tick;
+        Some(e.compiled.clone())
+    }
+
+    pub fn put(src: Arc<str>, lim: Limits, compiled: Compiled) -> Arc<Compiled> {
+        let compiled = Arc::new(compiled);
+        if src.len() > MAX_SOURCE {
+            return compiled;
+        }
+        let mut c = CACHE.lock();
+        c.tick += 1;
+        let tick = c.tick;
+        if let Some(e) = c.map.get_mut(&*src) {
+            // Already there (checked against other limits): it passed these too.
+            e.checked.push(lim);
+            e.used = tick;
+            return e.compiled.clone();
+        }
+        if c.map.len() >= SIZE {
+            if let Some(old) = c.map.iter().min_by_key(|(_, e)| e.used).map(|(k, _)| k.clone()) {
+                c.map.remove(&old);
+            }
+        }
+        c.map.insert(src, Entry { compiled: compiled.clone(), checked: vec![lim], used: tick });
+        compiled
+    }
+
+    #[cfg(test)]
+    pub(super) fn contains(src: &str) -> bool {
+        CACHE.lock().map.contains_key(src)
+    }
+
+    #[cfg(test)]
+    pub(super) fn len() -> usize {
+        CACHE.lock().map.len()
     }
 }
 
@@ -448,6 +564,32 @@ fn build_env() -> Environment<'static> {
 mod tests {
     use super::*;
     use crate::core::Context;
+
+    #[test]
+    fn compiled_templates_are_cached_and_limits_still_apply() {
+        let (h, _d) = crate::testkit::hub();
+        h.set_state("sensor.cache_x", "4", Default::default(), Context::new());
+        let t = "{{ states('sensor.cache_x') | int * 2 }} cache-test";
+        assert_eq!(render(&h, t, &Map::new()).unwrap(), "8 cache-test");
+        assert!(cache::contains(t));
+        h.set_state("sensor.cache_x", "5", Default::default(), Context::new());
+        assert_eq!(render(&h, t, &Map::new()).unwrap(), "10 cache-test", "cached code, fresh state");
+        // Checked against the admin limits only: the stricter ones check again and refuse.
+        let big = "{{ ('a' * 2000000) | length }} cache-test";
+        assert_eq!(render_limited(&h, big, &Map::new(), None, limits::HUB).unwrap(), "2000000 cache-test");
+        assert!(render_limited(&h, big, &Map::new(), None, limits::UNTRUSTED).is_err());
+        assert!(render_limited(&h, big, &Map::new(), None, limits::UNTRUSTED).is_err());
+        // Errors are not cached; the work budget still stops a cached loop.
+        let spin = "{% for i in range(100000) %}{% for j in range(100000) %}{% endfor %}{% endfor %} cache-test";
+        for _ in 0..2 {
+            assert!(render(&h, spin, &Map::new()).is_err());
+        }
+        // Bounded.
+        for i in 0..(cache::SIZE + 20) {
+            assert_eq!(render(&h, &format!("{{{{ {i} }}}} cache-fill"), &Map::new()).unwrap(), format!("{i} cache-fill"));
+        }
+        assert!(cache::len() <= cache::SIZE);
+    }
     use serde_json::json;
 
     use crate::testkit::hub;
