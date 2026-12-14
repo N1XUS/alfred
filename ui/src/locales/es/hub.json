@@ -1078,5 +1078,10 @@
   "repairs.location.description": "Alfred usa una ubicación provisional (Ámsterdam), así que el amanecer y el atardecer, el tiempo y la zona de casa son incorrectos. Indica dónde está tu casa.",
   "repairs.fix.set_location": "Configurar ubicación",
   "repairs.mdns.title": "La detección de dispositivos (mDNS) no funciona",
-  "repairs.mdns.description": "Alfred no pudo abrir el puerto de red mDNS (UDP 5353), así que los dispositivos que se anuncian solos (ESPHome, Shelly, HomeKit, Chromecast…) no se encuentran automáticamente. Normalmente otro servicio mDNS del hub (avahi-daemon) ocupa el puerto, o el hub está en otra red o VLAN distinta de tus dispositivos. Añadir dispositivos por dirección IP sigue funcionando. Error: {error}"
+  "repairs.mdns.description": "Alfred no pudo abrir el puerto de red mDNS (UDP 5353), así que los dispositivos que se anuncian solos (ESPHome, Shelly, HomeKit, Chromecast…) no se encuentran automáticamente. Normalmente otro servicio mDNS del hub (avahi-daemon) ocupa el puerto, o el hub está en otra red o VLAN distinta de tus dispositivos. Añadir dispositivos por dirección IP sigue funcionando. Error: {error}",
+  "invites.error.invalid": "Este enlace de invitación no es válido, ha caducado o se ha revocado. Pide uno nuevo.",
+  "invites.error.too_many": "Demasiados intentos, vuelve a intentarlo en {s} s",
+  "onboarding.error.already": "Este hub ya está configurado. Inicia sesión.",
+  "onboarding.error.restoring": "Se está restaurando una copia de seguridad; el hub se reiniciará al terminar.",
+  "onboarding.error.setup_code": "Código de configuración incorrecto (ejecuta `sudo alfred setup-code` en el hub o revisa su registro)."
 }

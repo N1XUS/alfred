@@ -143,7 +143,7 @@ async fn health(State(s): State<AppState>, Query(q): Query<HashMap<String, Strin
 /// Onboarding from this machine needs no setup code. A tunnel (relay, cloudflared) or a
 /// reverse proxy on this machine connects from loopback too: any forwarding header makes
 /// the request remote, even when the proxy is not in `trusted_proxies`.
-fn onboarding_local(ip: &ClientIp, headers: &axum::http::HeaderMap) -> bool {
+pub(super) fn onboarding_local(ip: &ClientIp, headers: &axum::http::HeaderMap) -> bool {
     ip.is_loopback() && !super::via_relay(headers) && !["x-forwarded-for", "forwarded", "x-real-ip"].iter().any(|h| headers.contains_key(*h))
 }
 
@@ -174,6 +174,8 @@ struct OnboardReq {
     longitude: Option<f64>,
     time_zone: Option<String>,
     unit_system: Option<String>,
+    /// UI language picked in the first step: the owner's language and the hub default.
+    language: Option<String>,
 }
 
 async fn onboard(State(s): State<AppState>, ip: ClientIp, headers: axum::http::HeaderMap, Json(r): Json<OnboardReq>) -> Result<Json<Value>, MsgApiError> {
@@ -187,15 +189,25 @@ async fn onboard(State(s): State<AppState>, ip: ClientIp, headers: axum::http::H
     if r.latitude.is_some_and(|v| !(-90.0..=90.0).contains(&v)) || r.longitude.is_some_and(|v| !(-180.0..=180.0).contains(&v)) {
         return Err(MsgApiError::msg(StatusCode::BAD_REQUEST, crate::i18n::Msg::new("config.error.coordinates")));
     }
+    let language = crate::i18n::normalize_opt(r.language.as_deref()).map_err(|e| MsgApiError(StatusCode::BAD_REQUEST, e))?;
     let auth = s.auth.clone();
     let local = onboarding_local(&ip, &headers);
+    // Wrong setup codes are throttled per address (the code is short enough to guess at).
+    s.auth.check_setup_code(r.setup_code.as_deref(), local, &ip.0).map_err(setup_code_err)?;
     let (username, password, name, code) = (r.username.clone(), r.password.clone(), r.name.clone(), r.setup_code.clone());
     let u = tokio::task::spawn_blocking(move || auth.onboard(&username, &password, &name, code.as_deref(), local))
         .await
         .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| {
             let m = format!("{e:#}");
-            ApiError(if m.contains("already onboarded") || m.contains("setup code") { StatusCode::FORBIDDEN } else { StatusCode::BAD_REQUEST }, m)
+            let status = if crate::i18n::msg_of(&e).is_some_and(|m| m.key == "onboarding.error.restoring") {
+                StatusCode::CONFLICT
+            } else if m.contains("already onboarded") || m.contains("setup code") {
+                StatusCode::FORBIDDEN
+            } else {
+                StatusCode::BAD_REQUEST
+            };
+            MsgApiError(status, e)
         })?;
     let mut c = s.hub.core_config();
     if let Some(v) = r.location_name {
@@ -210,9 +222,22 @@ async fn onboard(State(s): State<AppState>, ip: ClientIp, headers: axum::http::H
     if let Some(v) = r.unit_system {
         c.unit_system = v;
     }
+    if language.is_some() {
+        c.language = language.clone();
+    }
     s.hub.set_core_config(c)?;
+    let u = match language {
+        Some(l) => s.auth.set_language(&u.id, Some(&l))?,
+        None => u,
+    };
     let token = s.auth.issue(&u.id, "Onboarding", TokenKind::Session)?;
     Ok(Json(json!({ "token": token, "user": u })))
+}
+
+/// A refused setup code (onboarding, restore before onboarding): 429 while throttled, else 403.
+pub(super) fn setup_code_err(e: anyhow::Error) -> MsgApiError {
+    let throttled = crate::i18n::msg_of(&e).is_some_and(|m| m.key == "invites.error.too_many");
+    MsgApiError(if throttled { StatusCode::TOO_MANY_REQUESTS } else { StatusCode::FORBIDDEN }, e)
 }
 
 #[derive(Deserialize)]

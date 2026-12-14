@@ -1078,5 +1078,10 @@
   "repairs.location.description": "Alfred używa lokalizacji zastępczej (Amsterdam), więc wschód i zachód słońca, pogoda i strefa domu są błędne. Ustaw, gdzie jest Twój dom.",
   "repairs.fix.set_location": "Ustaw lokalizację",
   "repairs.mdns.title": "Wykrywanie urządzeń (mDNS) nie działa",
-  "repairs.mdns.description": "Alfred nie mógł otworzyć portu sieciowego mDNS (UDP 5353), więc urządzenia, które same się ogłaszają (ESPHome, Shelly, HomeKit, Chromecast…), nie są wykrywane automatycznie. Zwykle port zajmuje inna usługa mDNS na hubie (avahi-daemon) albo hub jest w innej sieci lub VLAN niż Twoje urządzenia. Dodawanie urządzeń po adresie IP nadal działa. Błąd: {error}"
+  "repairs.mdns.description": "Alfred nie mógł otworzyć portu sieciowego mDNS (UDP 5353), więc urządzenia, które same się ogłaszają (ESPHome, Shelly, HomeKit, Chromecast…), nie są wykrywane automatycznie. Zwykle port zajmuje inna usługa mDNS na hubie (avahi-daemon) albo hub jest w innej sieci lub VLAN niż Twoje urządzenia. Dodawanie urządzeń po adresie IP nadal działa. Błąd: {error}",
+  "invites.error.invalid": "Ten link z zaproszeniem jest nieprawidłowy, wygasł lub został cofnięty. Poproś o nowy.",
+  "invites.error.too_many": "Zbyt wiele prób, spróbuj ponownie za {s} s",
+  "onboarding.error.already": "Ten hub jest już skonfigurowany. Zaloguj się.",
+  "onboarding.error.restoring": "Trwa przywracanie kopii zapasowej; hub uruchomi się ponownie po zakończeniu.",
+  "onboarding.error.setup_code": "Nieprawidłowy kod konfiguracji (uruchom `sudo alfred setup-code` na hubie lub sprawdź jego dziennik)."
 }

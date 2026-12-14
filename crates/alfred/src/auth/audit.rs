@@ -41,6 +41,9 @@ pub mod kind {
     pub const LINK_CREATE: &str = "guest_link_create";
     pub const LINK_REDEEM: &str = "guest_link_redeem";
     pub const LINK_REVOKE: &str = "guest_link_revoke";
+    pub const INVITE_CREATE: &str = "invite_create";
+    pub const INVITE_ACCEPT: &str = "invite_accept";
+    pub const INVITE_REVOKE: &str = "invite_revoke";
     pub const USER_CREATE: &str = "user_create";
     pub const USER_UPDATE: &str = "user_update";
     pub const USER_DELETE: &str = "user_delete";
@@ -60,7 +63,7 @@ pub mod kind {
 
     pub const ALL: &[&str] = &[
         SIGN_IN, SIGN_OUT, TOKEN_CREATE, TOKEN_REVOKE, PASSWORD_CHANGE, MFA_CHANGE, LINK_CREATE, LINK_REDEEM, LINK_REVOKE, USER_CREATE, USER_UPDATE, USER_DELETE, GUEST_CLEANUP, OWNERSHIP, GRANT_ADD, GRANT_REMOVE,
-        GRANT_EXPIRED, SERVICE, APPROVAL, CAMERA, STEP_UP, DENIED, SETTINGS, RESET,
+        GRANT_EXPIRED, SERVICE, APPROVAL, CAMERA, STEP_UP, DENIED, SETTINGS, RESET, INVITE_CREATE, INVITE_ACCEPT, INVITE_REVOKE,
     ];
 }
 

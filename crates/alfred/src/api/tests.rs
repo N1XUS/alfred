@@ -1280,6 +1280,8 @@ async fn plugin_install_and_registries_are_owner_only() {
 
 mod cloudflare;
 mod guests;
+/// Member invites; restoring a backup before onboarding.
+mod invites;
 mod reset;
 /// Dashboard resources (custom cards).
 mod resources;

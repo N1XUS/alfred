@@ -1078,5 +1078,10 @@
   "repairs.location.description": "Alfred एक अस्थायी स्थान (एम्स्टर्डम) का उपयोग कर रहा है, इसलिए सूर्योदय और सूर्यास्त, मौसम और होम ज़ोन गलत हैं। अपने घर का स्थान सेट करें।",
   "repairs.fix.set_location": "स्थान सेट करें",
   "repairs.mdns.title": "डिवाइस खोज (mDNS) काम नहीं कर रही है",
-  "repairs.mdns.description": "Alfred mDNS नेटवर्क पोर्ट (UDP 5353) नहीं खोल सका, इसलिए खुद की घोषणा करने वाले डिवाइस (ESPHome, Shelly, HomeKit, Chromecast…) अपने आप नहीं मिलते। आमतौर पर हब पर कोई दूसरी mDNS सेवा (avahi-daemon) पोर्ट को पकड़े रहती है, या हब आपके डिवाइसों से अलग नेटवर्क या VLAN पर है। IP पते से डिवाइस जोड़ना अब भी काम करता है। त्रुटि: {error}"
+  "repairs.mdns.description": "Alfred mDNS नेटवर्क पोर्ट (UDP 5353) नहीं खोल सका, इसलिए खुद की घोषणा करने वाले डिवाइस (ESPHome, Shelly, HomeKit, Chromecast…) अपने आप नहीं मिलते। आमतौर पर हब पर कोई दूसरी mDNS सेवा (avahi-daemon) पोर्ट को पकड़े रहती है, या हब आपके डिवाइसों से अलग नेटवर्क या VLAN पर है। IP पते से डिवाइस जोड़ना अब भी काम करता है। त्रुटि: {error}",
+  "invites.error.invalid": "यह आमंत्रण लिंक अमान्य है, समाप्त हो गया है या रद्द कर दिया गया है। नया लिंक माँगें।",
+  "invites.error.too_many": "बहुत अधिक प्रयास, {s} सेकंड बाद फिर कोशिश करें",
+  "onboarding.error.already": "यह हब पहले से सेट है। साइन इन करें।",
+  "onboarding.error.restoring": "बैकअप बहाल किया जा रहा है; पूरा होने पर हब फिर से शुरू होगा।",
+  "onboarding.error.setup_code": "गलत सेटअप कोड (हब पर `sudo alfred setup-code` चलाएँ, या उसका लॉग देखें)।"
 }

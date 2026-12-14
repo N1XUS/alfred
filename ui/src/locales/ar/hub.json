@@ -1078,5 +1078,10 @@
   "repairs.location.description": "يستخدم Alfred موقعًا مؤقتًا (أمستردام)، لذا فإن الشروق والغروب والطقس ومنطقة المنزل غير صحيحة. اضبط موقع منزلك.",
   "repairs.fix.set_location": "ضبط الموقع",
   "repairs.mdns.title": "اكتشاف الأجهزة (mDNS) لا يعمل",
-  "repairs.mdns.description": "تعذّر على Alfred فتح منفذ شبكة mDNS ‏(UDP 5353)، لذا لا يتم العثور تلقائيًا على الأجهزة التي تُعلن عن نفسها (ESPHome وShelly وHomeKit وChromecast…). عادةً تحجز خدمة mDNS أخرى على المحور (avahi-daemon) المنفذ، أو يكون المحور على شبكة أو VLAN مختلفة عن أجهزتك. لا تزال إضافة الأجهزة بعنوان IP تعمل. الخطأ: {error}"
+  "repairs.mdns.description": "تعذّر على Alfred فتح منفذ شبكة mDNS ‏(UDP 5353)، لذا لا يتم العثور تلقائيًا على الأجهزة التي تُعلن عن نفسها (ESPHome وShelly وHomeKit وChromecast…). عادةً تحجز خدمة mDNS أخرى على المحور (avahi-daemon) المنفذ، أو يكون المحور على شبكة أو VLAN مختلفة عن أجهزتك. لا تزال إضافة الأجهزة بعنوان IP تعمل. الخطأ: {error}",
+  "invites.error.invalid": "رابط الدعوة هذا غير صالح أو منتهي الصلاحية أو أُلغي. اطلب رابطًا جديدًا.",
+  "invites.error.too_many": "محاولات كثيرة جدًا، حاول مرة أخرى بعد {s} ث",
+  "onboarding.error.already": "هذا المحور مُعدّ بالفعل. سجّل الدخول بدلًا من ذلك.",
+  "onboarding.error.restoring": "تجري استعادة نسخة احتياطية؛ سيُعاد تشغيل المحور عند الانتهاء.",
+  "onboarding.error.setup_code": "رمز إعداد خاطئ (شغّل `sudo alfred setup-code` على المحور، أو راجع سجله)."
 }

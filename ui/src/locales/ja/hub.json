@@ -1078,5 +1078,10 @@
   "repairs.location.description": "Alfred は仮の位置（アムステルダム）を使っているため、日の出・日の入り、天気、自宅ゾーンが正しくありません。自宅の位置を設定してください。",
   "repairs.fix.set_location": "位置を設定",
   "repairs.mdns.title": "デバイス検出（mDNS）が動作していません",
-  "repairs.mdns.description": "Alfred は mDNS のネットワークポート（UDP 5353）を開けなかったため、自分自身を告知するデバイス（ESPHome、Shelly、HomeKit、Chromecast…）を自動で見つけられません。多くの場合、ハブ上の別の mDNS サービス（avahi-daemon）がポートを使用しているか、ハブがデバイスと異なるネットワークまたは VLAN にあります。IP アドレスでのデバイス追加は引き続き使えます。エラー: {error}"
+  "repairs.mdns.description": "Alfred は mDNS のネットワークポート（UDP 5353）を開けなかったため、自分自身を告知するデバイス（ESPHome、Shelly、HomeKit、Chromecast…）を自動で見つけられません。多くの場合、ハブ上の別の mDNS サービス（avahi-daemon）がポートを使用しているか、ハブがデバイスと異なるネットワークまたは VLAN にあります。IP アドレスでのデバイス追加は引き続き使えます。エラー: {error}",
+  "invites.error.invalid": "この招待リンクは無効、期限切れ、または取り消されています。新しいリンクを依頼してください。",
+  "invites.error.too_many": "試行回数が多すぎます。{s} 秒後にもう一度お試しください",
+  "onboarding.error.already": "このハブはセットアップ済みです。サインインしてください。",
+  "onboarding.error.restoring": "バックアップを復元しています。完了するとハブが再起動します。",
+  "onboarding.error.setup_code": "セットアップコードが違います（ハブで `sudo alfred setup-code` を実行するか、ログを確認してください）。"
 }

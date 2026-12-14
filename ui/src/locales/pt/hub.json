@@ -1078,5 +1078,10 @@
   "repairs.location.description": "O Alfred está a usar uma localização provisória (Amesterdão), por isso o nascer e o pôr do sol, a meteorologia e a zona de casa estão errados. Defina onde fica a sua casa.",
   "repairs.fix.set_location": "Definir localização",
   "repairs.mdns.title": "A deteção de dispositivos (mDNS) não está a funcionar",
-  "repairs.mdns.description": "O Alfred não conseguiu abrir a porta de rede mDNS (UDP 5353), por isso os dispositivos que se anunciam sozinhos (ESPHome, Shelly, HomeKit, Chromecast…) não são encontrados automaticamente. Normalmente outro serviço mDNS no hub (avahi-daemon) ocupa a porta, ou o hub está numa rede ou VLAN diferente dos seus dispositivos. Adicionar dispositivos por endereço IP continua a funcionar. Erro: {error}"
+  "repairs.mdns.description": "O Alfred não conseguiu abrir a porta de rede mDNS (UDP 5353), por isso os dispositivos que se anunciam sozinhos (ESPHome, Shelly, HomeKit, Chromecast…) não são encontrados automaticamente. Normalmente outro serviço mDNS no hub (avahi-daemon) ocupa a porta, ou o hub está numa rede ou VLAN diferente dos seus dispositivos. Adicionar dispositivos por endereço IP continua a funcionar. Erro: {error}",
+  "invites.error.invalid": "Esta ligação de convite é inválida, expirou ou foi revogada. Peça uma nova.",
+  "invites.error.too_many": "Demasiadas tentativas, tente de novo dentro de {s} s",
+  "onboarding.error.already": "Este hub já está configurado. Inicie sessão.",
+  "onboarding.error.restoring": "Está a ser restaurada uma cópia de segurança; o hub reinicia quando terminar.",
+  "onboarding.error.setup_code": "Código de configuração errado (execute `sudo alfred setup-code` no hub ou consulte o respetivo registo)."
 }

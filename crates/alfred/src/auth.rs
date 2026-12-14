@@ -15,12 +15,14 @@ use std::collections::HashMap;
 pub mod actor;
 pub mod audit;
 pub mod guest;
+pub mod invites;
 pub mod perm;
 pub mod security;
 pub mod totp;
 pub use actor::Actor;
 pub use audit::{AccessEntry, AccessLog};
 pub use guest::{GuestLink, LinkSession, NewGuestLink};
+pub use invites::{AcceptInvite, Invite, NewInvite};
 pub use perm::{Principal, Role, Scope, TempGrant, TempKind};
 pub use security::SecuritySettings;
 pub use totp::Totp;
@@ -353,6 +355,8 @@ pub struct Auth {
     epoch: std::sync::atomic::AtomicU64,
     /// Wakes the temporary-grant expiry timer when grants change.
     grants_changed: tokio::sync::Notify,
+    /// A backup is being restored before onboarding: onboarding is refused meanwhile.
+    restoring: std::sync::atomic::AtomicBool,
 }
 
 const K_SCHEMA: &str = "auth/schema";
@@ -471,6 +475,7 @@ impl Auth {
             step_ups: Mutex::new(HashMap::new()),
             epoch: Default::default(),
             grants_changed: tokio::sync::Notify::new(),
+            restoring: Default::default(),
             storage,
         };
         if let Err(e) = a.migrate() {
@@ -623,6 +628,9 @@ impl Auth {
         if !self.needs_onboarding() {
             bail!("already onboarded");
         }
+        if self.restoring.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(crate::i18n::error(crate::i18n::Msg::new("onboarding.error.restoring")));
+        }
         if !trusted_local {
             // Ensure a code exists (and is logged) even if boot didn't generate one.
             if self.setup_code.lock().is_none() {
@@ -637,6 +645,56 @@ impl Auth {
         *self.setup_code.lock() = None;
         self.remove_setup_code_file();
         Ok(u)
+    }
+
+    /// Check the onboarding setup code for a pre-onboarding request (restore from a backup)
+    /// from `client`: required unless `trusted_local`, like [`Self::onboard`]. Wrong codes are
+    /// throttled per client address with the login backoff.
+    pub fn check_setup_code(&self, code: Option<&str>, trusted_local: bool, client: &str) -> Result<()> {
+        if trusted_local {
+            return Ok(());
+        }
+        let key = format!("setup:{client}");
+        let wait = self.wait_secs(&key, FREE_FAILURES_PAIR);
+        if wait > 0 {
+            return Err(crate::i18n::error(crate::i18n::Msg::new("invites.error.too_many").p("s", wait)));
+        }
+        let missing = self.setup_code.lock().is_none();
+        // Generated (and logged / saved) on first use, like `onboard`; none once onboarded.
+        if missing && self.onboarding_setup_code().is_none() {
+            return Err(crate::i18n::error(crate::i18n::Msg::new("onboarding.error.already")));
+        }
+        if !code.is_some_and(|c| self.setup_code_ok(c)) {
+            self.fail(&key);
+            tracing::warn!("wrong onboarding setup code from {client}");
+            return Err(crate::i18n::error(crate::i18n::Msg::new("onboarding.error.setup_code")));
+        }
+        Ok(())
+    }
+
+    /// Start restoring a backup before onboarding: refused once any account exists or while
+    /// another restore runs. While it is held, onboarding is refused; [`Self::end_restore`]
+    /// releases it when the restore failed (a staged restore keeps it until the restart).
+    pub fn begin_restore(&self) -> Result<()> {
+        let _g = self.create_lock.lock();
+        if !self.needs_onboarding() {
+            return Err(crate::i18n::error(crate::i18n::Msg::new("onboarding.error.already")));
+        }
+        if self.restoring.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return Err(crate::i18n::error(crate::i18n::Msg::new("onboarding.error.restoring")));
+        }
+        Ok(())
+    }
+
+    /// Still no account (checked again once the upload is in: onboarding may have won the race).
+    pub fn restore_still_allowed(&self) -> bool {
+        let _g = self.create_lock.lock();
+        self.needs_onboarding()
+    }
+
+    /// A pre-onboarding restore failed: onboarding is possible again.
+    pub fn end_restore(&self) {
+        self.restoring.store(false, std::sync::atomic::Ordering::SeqCst);
     }
 
     pub fn users(&self) -> Vec<User> {
@@ -876,6 +934,7 @@ impl Auth {
         self.bump();
         self.perms.write().remove(id);
         self.drop_links_of(id);
+        self.drop_invites_of(id);
         for (k, t) in self.tokens_raw() {
             if t.user_id == id {
                 self.storage.delete(&k)?;

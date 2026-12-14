@@ -8,6 +8,7 @@ mod diagnostics;
 mod discovery;
 mod flows;
 mod guests;
+mod invites;
 mod heating;
 mod homekit;
 mod house;
@@ -122,6 +123,7 @@ pub fn router(state: AppState) -> axum::Router {
         .merge(discovery::routes())
         .merge(flows::routes())
         .merge(guests::routes())
+        .merge(invites::routes())
         .merge(heating::routes())
         .merge(homekit::routes())
         .merge(house::routes())

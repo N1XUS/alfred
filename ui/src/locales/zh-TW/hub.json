@@ -1078,5 +1078,10 @@
   "repairs.location.description": "Alfred 正在使用暫定位置（阿姆斯特丹），因此日出日落、天氣和住家區域都不正確。請設定您家的位置。",
   "repairs.fix.set_location": "設定位置",
   "repairs.mdns.title": "裝置探索（mDNS）無法運作",
-  "repairs.mdns.description": "Alfred 無法開啟 mDNS 網路連接埠（UDP 5353），因此會自行廣播的裝置（ESPHome、Shelly、HomeKit、Chromecast…）不會被自動找到。通常是中樞上的另一個 mDNS 服務（avahi-daemon）佔用了該連接埠，或中樞與您的裝置不在同一個網路或 VLAN。以 IP 位址新增裝置仍可使用。錯誤：{error}"
+  "repairs.mdns.description": "Alfred 無法開啟 mDNS 網路連接埠（UDP 5353），因此會自行廣播的裝置（ESPHome、Shelly、HomeKit、Chromecast…）不會被自動找到。通常是中樞上的另一個 mDNS 服務（avahi-daemon）佔用了該連接埠，或中樞與您的裝置不在同一個網路或 VLAN。以 IP 位址新增裝置仍可使用。錯誤：{error}",
+  "invites.error.invalid": "此邀請連結無效、已過期或已被撤銷。請索取新的連結。",
+  "invites.error.too_many": "嘗試次數過多，請在 {s} 秒後重試",
+  "onboarding.error.already": "此中樞已設定完成，請直接登入。",
+  "onboarding.error.restoring": "正在還原備份；完成後中樞會重新啟動。",
+  "onboarding.error.setup_code": "設定碼錯誤（在中樞上執行 `sudo alfred setup-code`，或查看其記錄）。"
 }
