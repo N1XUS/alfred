@@ -47,16 +47,20 @@ export function SensorGraph(props: WidgetProps) {
     api
       .history([id], new Date(end - h * 3600_000).toISOString(), new Date(end).toISOString())
       .then((res) => {
-        const vals = (res[id] ?? []).map((p) => Number(p.state)).filter(Number.isFinite);
-        stats.set(
-          vals.length
-            ? {
-                min: Math.min(...vals),
-                max: Math.max(...vals),
-                mean: vals.reduce((a, b) => a + b, 0) / vals.length,
-              }
-            : null,
-        );
+        // One pass (no `Math.min(...vals)`: a week of history can exceed the argument limit and throw RangeError).
+        let min = Infinity;
+        let max = -Infinity;
+        let sum = 0;
+        let n = 0;
+        for (const p of res[id] ?? []) {
+          const v = Number(p.state);
+          if (!Number.isFinite(v)) continue;
+          if (v < min) min = v;
+          if (v > max) max = v;
+          sum += v;
+          n++;
+        }
+        stats.set(n ? { min, max, mean: sum / n } : null);
       })
       .catch(() => stats.set(null));
   });
