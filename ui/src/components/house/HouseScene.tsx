@@ -9,7 +9,7 @@ import { ref, Show } from "@rivetjs/runtime/dom";
 import { Flame, Navigation2, Snowflake, User, Wind } from "lucide";
 import type { DEmitter, DEquipment, DOpening, DRoom, Emitter, Equipment, HouseResponse, Pt } from "../../api/house.ts";
 import { fmtPower, fmtTemp, heating } from "../../api/heating.ts";
-import { entityName } from "../../api/store.ts";
+import { entityName, isAdmin } from "../../api/store.ts";
 import { entity } from "../../api/ws.ts";
 import { resolvedTheme } from "../../lib/theme.ts";
 import {
@@ -154,6 +154,8 @@ export function HouseScene(props: SceneProps) {
                 data={data}
                 drag={drag}
                 toPlan={toPlan}
+                // Moving a device is a house edit (admin-only on the hub): only with a handler, and only for admins.
+                canMove={() => !!props.onMove && isAdmin()}
                 onMove={async (eid, x, y) => {
                   await props.onMove?.(eid, g.floorId, x, y);
                   drag.set(null);
@@ -740,6 +742,7 @@ function Devices(props: {
   data: HouseResponse;
   drag: ReturnType<typeof signal<{ id: string; x: number; y: number; moved: boolean } | null>>;
   toPlan: (e: PointerEvent) => Pt | null;
+  canMove: () => boolean;
   onMove: (entityId: string, x: number, y: number) => void;
   onTap: (entityId: string) => void;
   lod: boolean;
@@ -750,7 +753,7 @@ function Devices(props: {
   return (
     <g>
       {list.map((p) => (
-        <Device id={props.id} g={g} z={z} p={p} drag={props.drag} toPlan={props.toPlan} onMove={props.onMove} onTap={props.onTap} lod={props.lod} />
+        <Device id={props.id} g={g} z={z} p={p} drag={props.drag} toPlan={props.toPlan} canMove={props.canMove} onMove={props.onMove} onTap={props.onTap} lod={props.lod} />
       ))}
     </g>
   );
@@ -763,6 +766,7 @@ function Device(props: {
   p: { entity_id: string; x: number; y: number; height_m: number };
   drag: ReturnType<typeof signal<{ id: string; x: number; y: number; moved: boolean } | null>>;
   toPlan: (e: PointerEvent) => Pt | null;
+  canMove: () => boolean;
   onMove: (entityId: string, x: number, y: number) => void;
   onTap: (entityId: string) => void;
   lod: boolean;
@@ -807,7 +811,7 @@ function Device(props: {
       }}
       onPointerMove={(e) => {
         const dr = props.drag();
-        if (!dr || dr.id !== eid || !start) return;
+        if (!dr || dr.id !== eid || !start || !props.canMove()) return;
         if (!dr.moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 6) return;
         const q = props.toPlan(e);
         if (q) props.drag.set({ id: eid, x: q[0], y: q[1], moved: true });
