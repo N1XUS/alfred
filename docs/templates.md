@@ -29,6 +29,7 @@ Jinja templates, Home Assistant flavour, rendered by the hub (`crates/alfred/src
 - Literal-only operations (`'x' * 10**8`, `[0] * 10**8`) are folded by minijinja while compiling → sizes estimated from the syntax tree first
 - Growing builtin filters estimated before they run: `join`, `replace`, `indent`, `format` (every number in the format string counts as a width), `tojson` (indent ≤64), `pprint`, `string`, `escape`, `batch` / `slice` (count), `split` / `lines` (pieces); every builtin filter's result checked (string length, list length)
 - Hook names start with `alfred:` (not a valid identifier); variables with that prefix are dropped
+- Compiled bytecode cached (LRU 128 by source, ≤8 KiB sources); an entry is reused only for limits its constants already passed; errors never cached (docs/event-pipeline.md)
 - Error keys: `template.limit.work` (fuel, checks) · `output` · `memory` · `value` · `items` · `nesting` · `recursion` · `source` · `busy` (HTTP 429) · `timeout`
 
 ## Reference endpoint

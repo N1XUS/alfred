@@ -168,6 +168,7 @@ Created 2026-12-06. Source: `docs/ha-gap-analysis.md`. Status: ⏳ in progress �
 - ◐ Backups: ✅ scheduled, retention, encrypted, folder/WebDAV targets, upload + restore from UI; ☐ S3, partial restore
 - ✅ Repairs (failed/needs-login integrations, offline devices, batteries, backups, disk, clock, failing automations; ignore-until-changed, one-tap retry) + Settings panel + home glance row; ✅ failed integrations auto-retry with back-off; ✅ diagnostics download
 - ☐ Data export: Prometheus `/metrics`, InfluxDB, MQTT statestream; recorder include/exclude UI
+- ✅ Event pipeline speed-up (2026-12-14, docs/event-pipeline.md): typed `state_changed` (shared `Arc<State>`, lazy JSON, wire format pinned), websocket serializes once per event, automation listeners filter by entity first, template compile cache, MQTT payload parsed once, recorder snapshot only on change, range purge; MQTT trigger topic leak + spring-forward time trigger fixed
 
 ## Stage 7 — security + cloud
 - ◐ Auth: ✅ MFA/TOTP, trusted networks, per-area/entity permissions (roles); ☐ local-only users, IP ban list
