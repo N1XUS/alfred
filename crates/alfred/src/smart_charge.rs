@@ -41,10 +41,6 @@ const MIN_GAIN_PER_KWH: f64 = 0.01;
 /// After our own switch-off, ignore "on" for this long (cloud chargers confirm late).
 const SETTLE_MIN: i64 = 3;
 
-pub fn is_admin_only(service: &str) -> bool {
-    matches!(service, "set" | "remove")
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Charger {

@@ -731,7 +731,9 @@ impl Integration for Mqtt {
             }
         });
 
-        ctx.add_service(
+        // Raw MQTT reaches every device on the broker, past entity permissions: sensitive.
+        ctx.add_service_access(
+            crate::core::Access::Sensitive,
             "mqtt",
             "publish",
             "Publish",

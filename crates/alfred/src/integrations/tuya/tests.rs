@@ -800,7 +800,6 @@ async fn cloud_import_ignores_base_url_from_call_data() {
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(hits.load(Ordering::SeqCst), 0);
     // Cloud services are admin-only (they return local keys).
-    assert!(crate::api::is_admin_only_service("tuya", "cloud_import"));
-    assert!(crate::api::is_admin_only_service("tuya", "refresh_keys"));
-    assert!(!crate::api::is_admin_only_service("tuya", "send_command"));
+    assert!(crate::auth::perm::service_admin_only(&h, "tuya", "cloud_import"));
+    assert!(crate::auth::perm::service_admin_only(&h, "tuya", "refresh_keys"));
 }

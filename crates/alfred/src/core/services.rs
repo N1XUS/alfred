@@ -69,9 +69,9 @@ impl ServiceRegistry {
     }
 
     /// Who may call `domain.service`: what its registration declared; services
-    /// without a registered handler are routed to the entities they target (`Control`).
+    /// without a registered handler: [`unregistered_access`].
     pub fn access(&self, domain: &str, service: &str) -> Access {
-        self.handlers.get(&(domain.to_owned(), service.to_owned())).map_or(Access::Control, |h| h.1.access)
+        self.handlers.get(&(domain.to_owned(), service.to_owned())).map_or_else(|| unregistered_access(domain, service), |h| h.1.access)
     }
 
     pub fn has(&self, domain: &str, service: &str) -> bool {
@@ -108,11 +108,36 @@ impl ServiceRegistry {
                     name: desc.0.to_owned(),
                     description: entity_service_description(d, svc).to_owned(),
                     fields: fields_map(desc.1),
-                    access: Access::Control,
+                    access: unregistered_access(d, svc),
                 });
             }
         }
         out.into_values().collect()
+    }
+}
+
+/// Who may call a service nobody registered. Such a call is routed to the owners of
+/// the entities it targets, so entity permissions decide (`Control`), except:
+/// - entity services that change configuration rather than operate a device
+///   (`Configure`): reloading (`timer.reload` reaches the timer's owner), switching
+///   automations on / off, `homeassistant` housekeeping;
+/// - names the hub reserves for reaching outside the home's entity model (network
+///   requests, shell, raw MQTT, device networks, restarting the hub): `Sensitive`.
+///   Their real handlers declare it where they register (`rest.call`, `mqtt.publish`,
+///   `zwave_js.*`…); this covers the same names before (or without) a handler.
+///
+/// Also the floor for plugin-declared levels (a plugin cannot declare `reload` or
+/// `shell_command.*` member-callable).
+pub fn unregistered_access(domain: &str, service: &str) -> Access {
+    match (domain, service) {
+        ("ai", "ask") => Access::Control,
+        ("rest" | "rest_command" | "shell_command" | "command_line" | "python_script" | "ai" | "zwave_js" | "matter" | "system", _)
+        | ("mqtt", "publish" | "dump")
+        | ("scene", "create")
+        | ("homeassistant", "restart" | "stop" | "reload_all" | "reload_core_config") => Access::Sensitive,
+        ("homeassistant", "turn_on" | "turn_off" | "toggle" | "update_entity") => Access::Control,
+        (_, "reload") | ("automation", "turn_on" | "turn_off" | "toggle") | ("scene", "apply") | ("homeassistant", _) => Access::Configure,
+        _ => Access::Control,
     }
 }
 

@@ -726,7 +726,9 @@ pub(crate) fn register_services(hub: &Arc<Hub>) {
     if hub.services.handler(DOMAIN, "device_command").is_some() {
         return;
     }
-    hub.register_service(
+    // Raw Matter cluster commands, past entity permissions: sensitive.
+    hub.register_service_access(
+        crate::core::Access::Sensitive,
         DOMAIN,
         "device_command",
         "Device command",

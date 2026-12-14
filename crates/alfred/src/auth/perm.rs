@@ -232,81 +232,14 @@ pub fn audited_action(entity_id: &str, service: &str, state: Option<&State>) -> 
     !matches!(domain_of(entity_id), "person" | "device_tracker") && sensitive(entity_id, service, state)
 }
 
-/// Services that reach outside the home's entity model (network requests, raw MQTT,
-/// shell, persistent config). Admins only; the AI never calls them unless
-/// `ai.allow_sensitive` is set (and then only for admins).
-pub fn is_sensitive_service(domain: &str, service: &str) -> bool {
-    matches!(
-        (domain, service),
-        ("rest", _)
-            | ("rest_command", _)
-            | ("shell_command", _)
-            | ("command_line", _)
-            | ("python_script", _)
-            | ("mqtt", "publish")
-            | ("mqtt", "dump")
-            | ("scene", "create")
-            | ("ai", _)
-            | ("zwave_js", _)
-            | ("matter", _)
-            | ("system", _)
-            | ("homeassistant", "restart" | "stop" | "reload_all" | "reload_core_config")
-    )
-}
-
-/// Configuration services that need an admin but are not "sensitive" (the AI
-/// may call them for admins without `allow_sensitive`).
-pub fn is_admin_only_service(domain: &str, service: &str) -> bool {
-    (domain == crate::integrations::heating::DOMAIN && crate::integrations::heating::is_admin_only(service)) || (domain == crate::integrations::wifi_sensing::DOMAIN && crate::integrations::wifi_sensing::is_admin_only(service))
-        || crate::integrations::router_presence::is_router_domain(domain)
-        // setup interview rebuilds the house plan; brief undo/pause/keep act on automations' work
-        || (domain == "onboarding" && service != "get")
-        || (domain == "brief" && matches!(service, "undo" | "pause" | "keep" | "set_evening" | "send_evening"))
-        || (domain == crate::smart_charge::DOMAIN && crate::smart_charge::is_admin_only(service))
-        || (domain == crate::smart_mow::DOMAIN && crate::smart_mow::is_admin_only(service))
-        || (domain == crate::savings::DOMAIN && matches!(service, "analyze" | "add_rule"))
-        // cloud calls return device local keys
-        || (domain == crate::integrations::tuya::DOMAIN && crate::integrations::tuya::is_admin_only(service))
-        // rewrites Zigbee2MQTT's configuration.yaml (MQTT server and credentials, frontend auth)
-        || (domain == "zigbee2mqtt" && service == "set_options")
-        // the shared inbox for everyone; members dismiss / mark read for themselves via the API
-        || (domain == "persistent_notification" && matches!(service, "dismiss" | "dismiss_all" | "mark_read"))
-}
-
-/// Services that change configuration rather than operate a device (`configure`):
-/// switching automations on / off, reloads, applying arbitrary scene states,
-/// homeassistant housekeeping.
-pub fn is_configure_service(domain: &str, service: &str) -> bool {
-    service == "reload"
-        || (domain == "automation" && matches!(service, "turn_on" | "turn_off" | "toggle"))
-        || (domain == "scene" && service == "apply")
-        || (domain == "homeassistant" && !matches!(service, "turn_on" | "turn_off" | "toggle" | "update_entity"))
-}
-
-/// The service needs an admin whatever it targets, by the tables above (`ai.ask`
-/// excepted: it runs the assistant as the caller, whose own grant applies). The
-/// registry's declaration counts too: see [`service_access`].
-pub fn service_needs_admin(domain: &str, service: &str) -> bool {
-    (is_sensitive_service(domain, service) || is_admin_only_service(domain, service) || is_configure_service(domain, service)) && !(domain == "ai" && service == "ask")
-}
-
 /// Who may call `domain.service`: the level declared where the service was
-/// registered (deny by default: undeclared registered services are admin-only;
-/// services without a handler act on their targets), raised by the tables above.
+/// registered (deny by default: a registered service that declares nothing is
+/// admin-only); services nobody registered:
+/// [`crate::core::services::unregistered_access`]. Whether a service also acts on
+/// sensitive entities (unlocking, disarming, opening the garage) depends on its
+/// targets: [`sensitive`], checked per entity in [`Principal::check_call`].
 pub fn service_access(hub: &Hub, domain: &str, service: &str) -> Access {
-    if domain == "ai" && service == "ask" {
-        return Access::Control;
-    }
-    let table = if is_sensitive_service(domain, service) {
-        Access::Sensitive
-    } else if is_admin_only_service(domain, service) {
-        Access::Admin
-    } else if is_configure_service(domain, service) {
-        Access::Configure
-    } else {
-        Access::Control
-    };
-    table.max(hub.services.access(domain, service))
+    hub.services.access(domain, service)
 }
 
 /// The service is admin-only ([`service_access`]).

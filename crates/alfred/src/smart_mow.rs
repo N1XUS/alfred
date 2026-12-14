@@ -36,10 +36,6 @@ const RAINY: [&str; 6] = ["rainy", "pouring", "lightning-rainy", "hail", "snowy"
 /// Forecast refresh interval.
 const FORECAST_MIN: i64 = 10;
 
-pub fn is_admin_only(service: &str) -> bool {
-    matches!(service, "set" | "remove")
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Mower {

@@ -38,12 +38,6 @@ const CMD_TIMEOUT: Duration = Duration::from_secs(10);
 const K_ENTRY: &str = "config_entries/";
 pub const DOMAIN: &str = "tuya";
 
-/// Cloud services return device local keys (and sign requests with the
-/// project secret): admins only.
-pub fn is_admin_only(service: &str) -> bool {
-    matches!(service, "cloud_import" | "refresh_keys")
-}
-
 // ------------------------------------------------------------------ device config
 
 #[derive(Debug, Clone)]
@@ -639,7 +633,9 @@ fn register_services(ctx: &mut SetupCtx, inner: Arc<Inner>) {
         }),
     );
     let i = inner.clone();
-    ctx.add_service(
+    // Cloud calls return device local keys (and sign with the project secret): admins only.
+    ctx.add_service_access(
+        crate::core::Access::Admin,
         "tuya",
         "refresh_keys",
         "Refresh local keys",
@@ -671,7 +667,9 @@ fn register_services(ctx: &mut SetupCtx, inner: Arc<Inner>) {
         }),
     );
     let i = inner.clone();
-    ctx.add_service(
+    // Cloud calls return device local keys (and sign with the project secret): admins only.
+    ctx.add_service_access(
+        crate::core::Access::Admin,
         "tuya",
         "cloud_import",
         "Import from cloud (preview)",

@@ -85,11 +85,6 @@ pub fn runtime() -> Option<Arc<Runtime>> {
     RUNTIME.get()?.lock().upgrade()
 }
 
-/// Services that change heating configuration (admin-only).
-pub fn is_admin_only(service: &str) -> bool {
-    services::ADMIN_ONLY.contains(&service)
-}
-
 /// Register an owner for every zone's `climate.heating_<zone>` and every cylinder's `water_heater.<id>`.
 pub fn sync_entities(rt: &Arc<Runtime>) {
     let cfg = rt.config();

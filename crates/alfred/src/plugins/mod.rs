@@ -645,7 +645,10 @@ impl PluginManager {
         Ok(status.to_string())
     }
 
-    fn register_plugin_service(&self, id: &str, d: ServiceDesc) -> Result<()> {
+    fn register_plugin_service(&self, id: &str, mut d: ServiceDesc) -> Result<()> {
+        // A plugin cannot declare a reserved name (`*.reload`, `shell_command.*`…)
+        // below the hub's level for it.
+        d.access = d.access.max(crate::core::services::unregistered_access(&d.domain, &d.service));
         // Entity-domain services are routed by ownership; registering them
         // globally would hijack every entity of that domain.
         if entity_service_desc(&d.domain, &d.service).is_some() {

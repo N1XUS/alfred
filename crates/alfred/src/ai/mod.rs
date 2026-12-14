@@ -209,6 +209,15 @@ fn ai_sensitive_entity_domain(d: &str) -> bool {
 /// Service domains the assistant must not call unless `allow_sensitive` is set.
 const SENSITIVE_SERVICE_DOMAINS: &[&str] = &["lock", "alarm_control_panel", "automation", "rest", "rest_command", "notify", "mqtt", "shell_command", "command_line", "scene"];
 
+/// Services the assistant treats as sensitive by their name, registered or not: the
+/// names the hub reserves for reaching outside the home
+/// ([`crate::core::services::unregistered_access`]) and the assistant itself (`ai.*`).
+/// Registered services also count when they declare [`crate::core::Access::Sensitive`]
+/// ([`crate::auth::perm::service_sensitive`]; callers with a hub check both).
+pub fn sensitive_service_name(domain: &str, service: &str) -> bool {
+    domain == "ai" || crate::core::services::unregistered_access(domain, service) == crate::core::Access::Sensitive
+}
+
 /// Is this AI-requested action sensitive (needs `allow_sensitive`)? Also looks at the
 /// resolved target entities, so `homeassistant.turn_on` on a lock counts too.
 pub fn ai_sensitive_action(domain: &str, service: &str, entity_domains: &[&str]) -> bool {
@@ -216,7 +225,7 @@ pub fn ai_sensitive_action(domain: &str, service: &str, entity_domains: &[&str])
     SENSITIVE_SERVICE_DOMAINS.contains(&domain)
         // undo puts back any state (a lock, a cover); pause turns an automation off; send_evening messages outside
         || (domain == "brief" && matches!(service, "undo" | "pause" | "send_evening"))
-        || crate::api::is_sensitive_service(domain, service)
+        || sensitive_service_name(domain, service)
         || (domain == crate::integrations::wifi_sensing::DOMAIN && crate::integrations::wifi_sensing::needs_confirmation(service))
         || (matches!(domain, "cover" | "valve") && opening(service))
         || entity_domains.iter().any(|d| ai_sensitive_entity_domain(d) || (matches!(*d, "cover" | "valve") && opening(service)))

@@ -290,8 +290,6 @@ pub fn bearer(parts: &Parts) -> Option<String> {
     parts.uri.query().and_then(|q| url::form_urlencoded::parse(q.as_bytes()).find(|(k, _)| k == "access_token").map(|(_, v)| v.into_owned()))
 }
 
-pub use crate::auth::perm::{is_admin_only_service, is_sensitive_service};
-
 /// The single service-call gate for REST / WS ([`crate::auth::Principal::check_call`]).
 pub fn check_call(p: &Principal, hub: &Hub, domain: &str, service: &str, target: &crate::core::Target, data: &serde_json::Map<String, serde_json::Value>) -> Result<(), ApiError> {
     p.check_call(hub, domain, service, target, data).map_err(|d| ApiError(StatusCode::FORBIDDEN, d.0))

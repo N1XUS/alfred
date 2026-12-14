@@ -1097,7 +1097,8 @@ pub(crate) fn register_services(hub: &Arc<Hub>) {
         if hub.services.handler(DOMAIN, svc).is_some() {
             continue;
         }
-        hub.register_service(DOMAIN, svc, name, desc, fields, Arc::new(|hub: Arc<Hub>, call: ServiceCall| Box::pin(domain_service(hub, call)) as futures::future::BoxFuture<'static, Result<Value>>));
+        // Raw Z-Wave commands and configuration parameters, past entity permissions: sensitive.
+        hub.register_service_access(crate::core::Access::Sensitive, DOMAIN, svc, name, desc, fields, Arc::new(|hub: Arc<Hub>, call: ServiceCall| Box::pin(domain_service(hub, call)) as futures::future::BoxFuture<'static, Result<Value>>));
     }
 }
 

@@ -148,10 +148,15 @@ fn sensitive_table() {
     assert!(sensitive("valve.water_main", "open_valve", None));
     assert!(!sensitive("valve.water_main", "close_valve", None));
     assert!(!sensitive("light.hall", "turn_on", None));
-    // Service-level rules.
-    assert!(service_needs_admin("shell_command", "x") && service_needs_admin("automation", "turn_off") && service_needs_admin("script", "reload") && service_needs_admin("scene", "apply"));
-    assert!(service_needs_admin("persistent_notification", "dismiss_all"));
-    assert!(!service_needs_admin("ai", "ask") && !service_needs_admin("automation", "trigger") && !service_needs_admin("homeassistant", "turn_on"));
+    // Services nobody registered (routed to their targets): configuration and reserved names stay admin.
+    let (hub, _d, ..) = home();
+    for (d, s) in [("shell_command", "x"), ("automation", "turn_off"), ("script", "reload"), ("scene", "apply"), ("homeassistant", "restart")] {
+        assert!(service_admin_only(&hub, d, s), "{d}.{s}");
+    }
+    assert_eq!(service_access(&hub, "homeassistant", "restart"), Access::Sensitive);
+    for (d, s) in [("ai", "ask"), ("automation", "trigger"), ("homeassistant", "turn_on")] {
+        assert!(!service_admin_only(&hub, d, s), "{d}.{s}");
+    }
 }
 
 #[test]
@@ -279,10 +284,14 @@ fn registered_services_are_admin_only_unless_declared() {
     assert!(call(&m, &hub, "notify.notify", Target::default()).is_ok());
     assert!(call(&m, &hub, "light.turn_on", Target::entities(["light.hall".to_string()])).is_ok());
     assert_eq!(service_access(&hub, "light", "turn_on"), Access::Control);
-    // The tables still raise the level (a handler declared Control cannot lower it).
-    hub.register_service_access(Access::Control, "mqtt", "publish", "", "", json!({}), noop_service());
+    // Reserved names are sensitive before anything registers them; the registration's
+    // declaration is the level afterwards (no table on top).
+    assert_eq!(service_access(&hub, "mqtt", "publish"), Access::Sensitive);
+    hub.register_service_access(Access::Sensitive, "mqtt", "publish", "", "", json!({}), noop_service());
     assert_eq!(service_access(&hub, "mqtt", "publish"), Access::Sensitive);
     assert!(call(&m, &hub, "mqtt.publish", Target::default()).is_err());
+    hub.register_service("p", "reload", "", "", json!({}), noop_service());
+    assert_eq!(service_access(&hub, "p", "reload"), Access::Admin);
     // ai.ask runs the assistant as the caller.
     assert_eq!(service_access(&hub, "ai", "ask"), Access::Control);
 }

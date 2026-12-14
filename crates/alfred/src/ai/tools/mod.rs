@@ -888,7 +888,7 @@ fn step_sensitive(engine: &Engine, step: &Value, seen: &mut std::collections::Ha
         let expanded = engine.hub.resolve_target(&step_area_device_target(o));
         let acted = crate::auth::perm::acted_on(&engine.hub, domain, service, &ids, &expanded);
         let doms: Vec<&str> = acted.iter().filter_map(|e| split_entity_id(e).map(|x| x.0)).collect();
-        if super::ai_sensitive_action(domain, service, &doms) {
+        if super::ai_sensitive_action(domain, service, &doms) || crate::auth::perm::service_sensitive(&engine.hub, domain, service) {
             return Some(svc.to_owned());
         }
         // A called script runs its own steps.

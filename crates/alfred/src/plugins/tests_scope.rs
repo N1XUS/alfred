@@ -105,6 +105,18 @@ async fn plugin_may_call_its_own_services() {
     assert_eq!(r.hub.services.access("test", "wipe"), Access::Admin);
 }
 
+/// #6: a plugin's declared level never drops below the hub's level for a reserved name.
+#[tokio::test]
+async fn plugin_access_keeps_the_floor_of_reserved_names() {
+    let r = Rig::new("");
+    r.call("register_service", json!({ "domain": "scoped", "service": "reload", "access": "control" })).await.unwrap();
+    assert_eq!(r.hub.services.access("scoped", "reload"), Access::Configure);
+    r.call("register_service", json!({ "domain": "shell_command", "service": "run", "access": "control" })).await.unwrap();
+    assert_eq!(r.hub.services.access("shell_command", "run"), Access::Sensitive);
+    r.call("register_service", json!({ "domain": "scoped", "service": "refresh", "access": "control" })).await.unwrap();
+    assert_eq!(r.hub.services.access("scoped", "refresh"), Access::Control);
+}
+
 #[tokio::test]
 async fn fire_event_needs_a_declaration_and_never_core_types() {
     let r = Rig::new("fire_events = [\"scoped_pressed\"]\n");

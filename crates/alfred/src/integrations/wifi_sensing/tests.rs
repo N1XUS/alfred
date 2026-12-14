@@ -362,8 +362,8 @@ async fn placement_flow_with_confirmation_gate() {
     // Agents need the user's confirmation; non-admins may not.
     assert!(crate::ai::ai_sensitive_action("wifi_sensing", "accept_placement", &[]));
     assert!(!crate::ai::ai_sensitive_action("wifi_sensing", "propose_placements", &[]));
-    assert!(crate::api::is_admin_only_service("wifi_sensing", "accept_placement"));
-    assert!(!crate::api::is_admin_only_service("wifi_sensing", "presence"));
+    assert!(crate::auth::perm::service_admin_only(&h, "wifi_sensing", "accept_placement"));
+    assert!(!crate::auth::perm::service_admin_only(&h, "wifi_sensing", "presence"));
     // Accept (as the confirmed call would) → area + house placement.
     let r = call(&h, "wifi_sensing", "accept_placement", json!({"device": "thermo"})).await.unwrap().response;
     assert_eq!(r["area"], "bed2", "{r}");

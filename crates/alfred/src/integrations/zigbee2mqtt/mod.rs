@@ -768,6 +768,9 @@ impl Integration for Zigbee2Mqtt {
         };
         bridge.set_entities(ents);
 
+        // Every bridge service is admin-only (the default): they pair, remove and
+        // reflash devices; set_options rewrites configuration.yaml (MQTT server and
+        // credentials, frontend auth).
         for (svc, name, desc, fields) in service_specs() {
             ctx.add_service(
                 DOMAIN,

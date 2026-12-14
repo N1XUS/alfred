@@ -169,6 +169,8 @@ fn register_persistent_notification_services(hub: &Arc<Hub>) {
             Ok(json!({ "notification_id": n.notification_id }))
         }),
     );
+    // Dismiss / mark read act on the shared inbox for everyone: admins (members
+    // dismiss and mark read for themselves through the notifications API).
     hub.register_service(
         "persistent_notification",
         "dismiss",

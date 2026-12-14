@@ -719,7 +719,9 @@ impl Engine {
         let me = self.me.clone();
         let sid = s.id.clone();
         self.hub.services.register(
-            crate::core::ServiceDesc { domain: "script".into(), service: s.id.clone(), name: s.alias.clone(), description: s.description.clone(), fields: s.fields.clone(), access: crate::core::Access::Control },
+            // Scripts are member-callable (their steps' targets are checked); one named
+            // `reload` keeps that name's configure level.
+            crate::core::ServiceDesc { domain: "script".into(), service: s.id.clone(), name: s.alias.clone(), description: s.description.clone(), fields: s.fields.clone(), access: crate::core::services::unregistered_access("script", &s.id) },
             Arc::new(move |_hub, call: ServiceCall| {
                 let me = me.clone();
                 let sid = sid.clone();
@@ -897,7 +899,9 @@ impl Engine {
 
     fn register_services(&self) {
         let me = self.me.clone();
-        self.hub.register_service(
+        // Snapshots any entity's state into a scene anyone may later apply: sensitive.
+        self.hub.register_service_access(
+            crate::core::Access::Sensitive,
             "scene",
             "create",
             "Create scene",

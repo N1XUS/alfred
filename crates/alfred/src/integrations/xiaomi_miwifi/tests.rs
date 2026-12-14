@@ -124,12 +124,6 @@ fn track_option_parsing() {
     assert!(parse_track_option(None).is_empty());
 }
 
-#[test]
-fn admin_only_services() {
-    assert!(crate::api::is_admin_only_service(DOMAIN, "list_clients"));
-    assert!(crate::api::is_admin_only_service(DOMAIN, "track"));
-}
-
 // ---------------------------------------------------------------- mock router
 
 struct MockState {
@@ -221,6 +215,10 @@ async fn auto_login_tracks_presence_and_relogs_in() {
     let (h, _d) = hub();
     let mut c = ctx(&h, json!({"host": host, "password": FAKE_PASS, "track": format!("{IPHONE}=Anna's phone"), "consider_home": 0}));
     let rt = setup_router(&mut c).await.unwrap();
+    // Every router service reveals or changes LAN client data: admins only.
+    for s in ["list_clients", "track", "untrack", "status"] {
+        assert!(crate::auth::perm::service_admin_only(&h, DOMAIN, s), "{s}");
+    }
     // Auto mode: SHA-1 rejected, SHA-256 accepted and remembered.
     assert_eq!(m.lock().logins, vec![false, true]);
     assert_eq!(rt.source.luci.hash(), Some(Hash::Sha256));

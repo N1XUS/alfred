@@ -26,13 +26,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Router domains: every service of theirs reveals or changes LAN client data (admin only).
-pub const DOMAINS: &[&str] = &["xiaomi_miwifi", "unifi", "fritz", "openwrt"];
-
-pub fn is_router_domain(domain: &str) -> bool {
-    DOMAINS.contains(&domain)
-}
-
 pub const DEFAULT_INTERVAL_S: f64 = 30.0;
 pub const MIN_INTERVAL_S: f64 = 15.0;
 /// Router unreachable this long → trackers turn `unavailable`.
@@ -676,11 +669,15 @@ pub fn spawn_poll_loop<S: Source>(ctx: &mut SetupCtx, rt: Arc<Router<S>>) {
     });
 }
 
+/// Every router service reveals or changes LAN client data: admins only.
+const ADMIN: crate::core::Access = crate::core::Access::Admin;
+
 fn register_services<S: Source>(ctx: &mut SetupCtx, rt: &Arc<Router<S>>) {
     let domain = rt.brand.domain;
     let label = rt.brand.label;
     let r = rt.clone();
-    ctx.add_service(
+    ctx.add_service_access(
+        ADMIN,
         domain,
         "list_clients",
         "List router clients",
@@ -692,7 +689,8 @@ fn register_services<S: Source>(ctx: &mut SetupCtx, rt: &Arc<Router<S>>) {
         }),
     );
     let r = rt.clone();
-    ctx.add_service(
+    ctx.add_service_access(
+        ADMIN,
         domain,
         "track",
         "Track device",
@@ -711,7 +709,8 @@ fn register_services<S: Source>(ctx: &mut SetupCtx, rt: &Arc<Router<S>>) {
         }),
     );
     let r = rt.clone();
-    ctx.add_service(
+    ctx.add_service_access(
+        ADMIN,
         domain,
         "untrack",
         "Stop tracking device",
@@ -729,7 +728,8 @@ fn register_services<S: Source>(ctx: &mut SetupCtx, rt: &Arc<Router<S>>) {
         }),
     );
     let r = rt.clone();
-    ctx.add_service(
+    ctx.add_service_access(
+        ADMIN,
         domain,
         "status",
         "Router status",

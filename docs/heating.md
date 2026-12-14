@@ -44,7 +44,7 @@ Examples:
 | `hot_water_now` | Charge one cylinder (`id`) or all now, whatever the tariff; ends when hot | anyone |
 
 - Admin-only tools are listed in `services::ADMIN_ONLY` and enforced in three places:
-  - REST / WS: `api::is_admin_only_service`
+  - REST / WS: declared `Access::Admin` at registration (`perm::service_access`)
   - AI agent tools: `ai/tools`
   - MCP tool listing for non-admin grants (they are hidden)
 - Admin-only tools are not "sensitive": the assistant may call them for an admin without `allow_sensitive`.

@@ -448,7 +448,7 @@ pub fn gate_for(hub: &Arc<Hub>, cfg: &crate::ai::AiConfig, caller: &Caller) -> c
         // The user's (or satellite's) own permissions first: the same gate as the app.
         if let Some(h) = hub.upgrade() {
             who.check_call(&h, domain, service, &Target::entities(ids.iter().cloned()), &Map::new()).map_err(|d| d.0)?;
-        } else if crate::api::is_sensitive_service(domain, service) && !who.is_admin() {
+        } else if crate::ai::sensitive_service_name(domain, service) && !who.is_admin() {
             return Err(format!("{domain}.{service} requires an admin"));
         }
         let mut doms: Vec<String> = ids.iter().filter_map(|i| split_entity_id(i).map(|d| d.0.to_owned())).collect();

@@ -75,11 +75,6 @@ pub fn runtime() -> Option<Arc<Runtime>> {
     RUNTIME.get()?.lock().upgrade()
 }
 
-/// Services that change configuration or move devices (admin-only).
-pub fn is_admin_only(service: &str) -> bool {
-    services::ADMIN_ONLY.contains(&service)
-}
-
 /// Agent actions that need the user's confirmation (existing confirmation flow).
 pub fn needs_confirmation(service: &str) -> bool {
     service == "accept_placement"

@@ -324,7 +324,9 @@ impl Integration for RestCommand {
     }
 
     async fn setup(&self, ctx: &mut SetupCtx) -> Result<()> {
-        ctx.add_service(
+        // Any HTTP request from inside the network: sensitive.
+        ctx.add_service_access(
+            crate::core::Access::Sensitive,
             "rest",
             "call",
             "Call REST endpoint",

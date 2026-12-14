@@ -220,16 +220,16 @@ fn zone_air_roles_bias_and_min_guard() {
     assert!((a - 17.5).abs() < 1e-9, "{a}");
 }
 
-#[test]
-fn weather_curve_and_admin_only_services() {
+#[tokio::test]
+async fn weather_curve_and_admin_only_services() {
     let src = SourceCfg { control: Control::EmsEsp, flow_min: 30.0, flow_max: 70.0, ..Default::default() };
     assert_eq!(runtime::flow_temp(&src, 0.0, 21.0), 25.0 + 1.2 * 21.0);
     assert_eq!(runtime::flow_temp(&src, 20.0, 21.0), 30.0);
-    assert!(crate::api::is_admin_only_service("heating", "apply_template"));
-    assert!(crate::api::is_admin_only_service("heating", "set_topology"));
-    assert!(!crate::api::is_admin_only_service("heating", "status"));
-    assert!(!crate::api::is_admin_only_service("heating", "boost"));
-    assert!(!crate::api::is_sensitive_service("heating", "apply_template"));
+    let r = rig();
+    let access = |s: &str| crate::auth::perm::service_access(&r.h, "heating", s);
+    use crate::core::Access;
+    assert_eq!((access("apply_template"), access("set_topology")), (Access::Admin, Access::Admin));
+    assert_eq!((access("status"), access("boost")), (Access::Control, Access::Control));
 }
 
 // ---------------------------------------------------------------------------

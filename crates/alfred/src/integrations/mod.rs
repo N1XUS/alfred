@@ -39,9 +39,6 @@ pub mod wifi_sensing; // Wi-Fi CSI presence + RSSI placement (integrations/wifi_
 #[cfg(not(feature = "wifi-sensing"))]
 pub mod wifi_sensing {
     pub const DOMAIN: &str = "wifi_sensing";
-    pub fn is_admin_only(_service: &str) -> bool {
-        false
-    }
     pub fn needs_confirmation(_service: &str) -> bool {
         false
     }

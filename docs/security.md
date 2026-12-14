@@ -6,7 +6,13 @@ Roles, scopes and sensitive grants: `docs/design/user-roles.md`. This page: who 
 - `ServiceDesc.access` (`core::Access`): `control` (members, own scope) · `configure` · `admin` (default) · `sensitive` (admin + step-up / confirmation)
 - `hub.register_service` / `SetupCtx::add_service`: admin, unless the name is a well-known entity service (`light.turn_on`…) → control
 - `register_service_access` / `add_service_access(Access::Control, …)`: opt in for member use; plugins: `access` in the service description (Python `service(..., access="control")`, Node `opts.access`)
-- Effective level = stricter of the declaration and the legacy tables in `auth/perm.rs` (`service_access`)
+- Declaration = effective level (`perm::service_access` = `hub.services.access`); no tables on top (#6: moved into the registrations; `auth/perm/access_snapshot.json` + `service_access_never_loosens` guard that no level dropped)
+- Sensitive at registration: `rest.call`, `mqtt.publish`, `scene.create`, `zwave_js.*`, `matter.device_command`; admin (explicit / default): router presence (`xiaomi_miwifi` / `unifi` / `fritz` / `openwrt`), `tuya.cloud_import` / `refresh_keys`, every `zigbee2mqtt.*`, heating / wifi_sensing config (`services::ADMIN_ONLY`), onboarding answers, brief undo / pause / keep / evening, smart charge / mow `set` / `remove`, `savings.analyze` / `add_rule`, `persistent_notification.dismiss*` / `mark_read`
+- No handler (routed to the targeted entities of that domain): `core::services::unregistered_access` — `control`, except configuration (`*.reload`, `automation.turn_on/off/toggle`, `scene.apply`, `homeassistant.*` housekeeping → `configure`) and reserved outside-the-home names (`rest*`, `shell_command`, `command_line`, `python_script`, `mqtt.publish/dump`, `scene.create`, `ai.*` but `ask`, `zwave_js`, `matter`, `system`, `homeassistant.restart/stop/reload_all/reload_core_config` → `sensitive`)
+- Plugins: declared `access` raised to at least `unregistered_access` (no member-callable `*.reload`, `shell_command.*`…); scripts: `control` (one named `reload` → `configure`)
+- Target-dependent sensitivity (unlock, disarm, opening entry covers / valves, cameras, presence): per entity, `perm::sensitive` in `check_call`, not per service
+- Assistant: `ai::sensitive_service_name` (reserved names + `ai.*`) or a declared `sensitive` level → needs `ai.allow_sensitive`
+- Member UI audit (#6): member screens call only `control` services; config screens gate on `isAdmin()`. Exception: Home floor plan lets anyone drag a device (`house.move_device`, admin → 403 for members)
 - Admin-only entities: `update.*` (firmware), Zigbee2MQTT permit-join switch (`AdminOnlyOwner`) — non-admins cannot operate them via any path
 - Same check everywhere: REST, WS, AI / MCP tools (`call_service`, `svc_*` listing), voice, scripts started by users
 
