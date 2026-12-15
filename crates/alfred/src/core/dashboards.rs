@@ -440,11 +440,11 @@ impl std::error::Error for YamlError {}
 
 /// Parse a raw dashboard config (YAML / JSON; anchors and `<<` merge keys applied).
 pub fn from_yaml(text: &str) -> Result<Value> {
-    let err = |e: serde_yaml::Error| {
+    let err = |e: serde_yaml_ng::Error| {
         let loc = e.location();
         anyhow::Error::new(YamlError { message: e.to_string(), line: loc.as_ref().map(|l| l.line()), column: loc.as_ref().map(|l| l.column()) })
     };
-    let mut y: serde_yaml::Value = serde_yaml::from_str(text).map_err(err)?;
+    let mut y: serde_yaml_ng::Value = serde_yaml_ng::from_str(text).map_err(err)?;
     y.apply_merge().map_err(err)?;
     let v = serde_json::to_value(y).map_err(|e| anyhow::Error::new(YamlError { message: e.to_string(), line: None, column: None }))?;
     if !v.is_object() {
@@ -467,21 +467,21 @@ fn key_rank(k: &str) -> (usize, &str) {
     }
 }
 
-fn yaml_of(v: &Value) -> serde_yaml::Value {
+fn yaml_of(v: &Value) -> serde_yaml_ng::Value {
     match v {
-        Value::Null => serde_yaml::Value::Null,
-        Value::Bool(b) => serde_yaml::Value::Bool(*b),
-        Value::Number(n) => serde_yaml::to_value(n).unwrap_or(serde_yaml::Value::Null),
-        Value::String(s) => serde_yaml::Value::String(s.clone()),
-        Value::Array(a) => serde_yaml::Value::Sequence(a.iter().map(yaml_of).collect()),
+        Value::Null => serde_yaml_ng::Value::Null,
+        Value::Bool(b) => serde_yaml_ng::Value::Bool(*b),
+        Value::Number(n) => serde_yaml_ng::to_value(n).unwrap_or(serde_yaml_ng::Value::Null),
+        Value::String(s) => serde_yaml_ng::Value::String(s.clone()),
+        Value::Array(a) => serde_yaml_ng::Value::Sequence(a.iter().map(yaml_of).collect()),
         Value::Object(o) => {
             let mut keys: Vec<&String> = o.keys().collect();
             keys.sort_by(|a, b| key_rank(a).cmp(&key_rank(b)));
-            let mut m = serde_yaml::Mapping::new();
+            let mut m = serde_yaml_ng::Mapping::new();
             for k in keys {
-                m.insert(serde_yaml::Value::String(k.clone()), yaml_of(&o[k]));
+                m.insert(serde_yaml_ng::Value::String(k.clone()), yaml_of(&o[k]));
             }
-            serde_yaml::Value::Mapping(m)
+            serde_yaml_ng::Value::Mapping(m)
         }
     }
 }
@@ -510,7 +510,7 @@ pub fn for_viewer(d: &mut Value, can_view: &dyn Fn(&str) -> bool) {
 }
 
 pub fn to_yaml(d: &Value) -> String {
-    serde_yaml::to_string(&yaml_of(d)).unwrap_or_default()
+    serde_yaml_ng::to_string(&yaml_of(d)).unwrap_or_default()
 }
 
 /// The stored dashboard from a raw (YAML) save: HA shapes mapped, `id` from the URL, `title` kept from before when

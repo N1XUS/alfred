@@ -102,7 +102,7 @@ pub fn list_option(v: Option<&Value>) -> Result<Vec<Map<String, Value>>> {
         Some(Value::String(s)) => match serde_json::from_str::<Value>(s) {
             Ok(Value::Array(a)) => a,
             Ok(_) => bail!("devices must be a list"),
-            Err(_) => match serde_yaml::from_str::<Value>(s).map_err(|e| anyhow!("devices: invalid JSON/YAML: {e}"))? {
+            Err(_) => match serde_yaml_ng::from_str::<Value>(s).map_err(|e| anyhow!("devices: invalid JSON/YAML: {e}"))? {
                 Value::Array(a) => a,
                 Value::Null => vec![],
                 _ => bail!("devices must be a list"),

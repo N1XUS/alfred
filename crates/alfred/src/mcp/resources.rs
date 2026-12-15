@@ -144,7 +144,7 @@ pub async fn read(cx: &Cx, params: &Value) -> Result<Value, RpcError> {
         u if u.starts_with("alfred://entity/") => ("application/json", run("get_state", json!({ "entity_id": &u["alfred://entity/".len()..] })).await.map_err(internal)?.to_string()),
         u => {
             let a = cx.st.engine.get(&u["alfred://automations/".len()..]).ok_or_else(|| not_found(cx, u))?;
-            ("application/yaml", serde_yaml::to_string(&a).map_err(|e| RpcError(super::INTERNAL, e.to_string(), None))?)
+            ("application/yaml", serde_yaml_ng::to_string(&a).map_err(|e| RpcError(super::INTERNAL, e.to_string(), None))?)
         }
     };
     Ok(json!({ "contents": [{ "uri": uri, "mimeType": mime, "text": text }] }))

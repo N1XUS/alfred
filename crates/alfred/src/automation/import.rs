@@ -49,8 +49,8 @@ fn skipped(id: &str, alias: &str, kind: &str) -> Value {
 }
 
 /// YAML → JSON, replacing HA tags with their plain value and recording a warning.
-fn yaml_to_json(v: serde_yaml::Value, warnings: &mut Warnings) -> Value {
-    use serde_yaml::Value as Y;
+fn yaml_to_json(v: serde_yaml_ng::Value, warnings: &mut Warnings) -> Value {
+    use serde_yaml_ng::Value as Y;
     match v {
         Y::Null => Value::Null,
         Y::Bool(b) => json!(b),
@@ -62,7 +62,7 @@ fn yaml_to_json(v: serde_yaml::Value, warnings: &mut Warnings) -> Value {
             for (k, v) in m {
                 let k = match k {
                     Y::String(s) => s,
-                    other => serde_yaml::to_string(&other).unwrap_or_default().trim().to_owned(),
+                    other => serde_yaml_ng::to_string(&other).unwrap_or_default().trim().to_owned(),
                 };
                 o.insert(k, yaml_to_json(v, warnings));
             }
@@ -81,7 +81,7 @@ fn parse(text: &str, warnings: &mut Warnings) -> Result<Value> {
     if text.trim().is_empty() {
         return Ok(Value::Null);
     }
-    let y: serde_yaml::Value = serde_yaml::from_str(text).map_err(|e| anyhow!("invalid YAML: {e}"))?;
+    let y: serde_yaml_ng::Value = serde_yaml_ng::from_str(text).map_err(|e| anyhow!("invalid YAML: {e}"))?;
     Ok(yaml_to_json(y, warnings))
 }
 

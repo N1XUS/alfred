@@ -529,7 +529,7 @@ impl Discovery {
 /// (YAML/JSON text or array). The local key still has to be filled in.
 pub fn tuya_merge_device(options: &mut Map<String, Value>, f: &Found) -> Result<()> {
     let dev = f.options.get("devices").and_then(|d| match d {
-        Value::String(s) => serde_yaml::from_str::<Vec<Value>>(s).ok().and_then(|v| v.into_iter().next()),
+        Value::String(s) => serde_yaml_ng::from_str::<Vec<Value>>(s).ok().and_then(|v| v.into_iter().next()),
         Value::Array(a) => a.first().cloned(),
         _ => None,
     });
@@ -537,12 +537,12 @@ pub fn tuya_merge_device(options: &mut Map<String, Value>, f: &Found) -> Result<
     match options.get_mut("devices") {
         Some(Value::Array(a)) => a.push(dev),
         Some(Value::String(s)) if !s.trim().is_empty() => {
-            let mut list: Vec<Value> = serde_yaml::from_str(s).map_err(|e| anyhow!("existing devices option is not a YAML/JSON list: {e}"))?;
+            let mut list: Vec<Value> = serde_yaml_ng::from_str(s).map_err(|e| anyhow!("existing devices option is not a YAML/JSON list: {e}"))?;
             list.push(dev);
-            *s = serde_yaml::to_string(&list)?;
+            *s = serde_yaml_ng::to_string(&list)?;
         }
         _ => {
-            options.insert("devices".into(), Value::String(serde_yaml::to_string(&vec![dev])?));
+            options.insert("devices".into(), Value::String(serde_yaml_ng::to_string(&vec![dev])?));
         }
     }
     Ok(())

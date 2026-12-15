@@ -287,8 +287,8 @@ async fn suggestion_drafts_validate_and_run_in_engine() {
         let r = engine.resolve(&a).unwrap_or_else(|e| panic!("{}: {e:#}", c.title));
         crate::automation::model::validate(&r).unwrap_or_else(|e| panic!("{}: {e:#}", c.title));
         // YAML round trip.
-        let yaml = serde_yaml::to_string(&c.automation).unwrap();
-        let back: crate::automation::Automation = serde_yaml::from_str(&yaml).unwrap();
+        let yaml = serde_yaml_ng::to_string(&c.automation).unwrap();
+        let back: crate::automation::Automation = serde_yaml_ng::from_str(&yaml).unwrap();
         assert_eq!(back.triggers, a.triggers);
     }
     let hall = cands
