@@ -138,6 +138,7 @@ sudo systemctl start alfred
 
 ```bash
 cargo test --workspace
+cargo fmt --all --check                # run `cargo fmt --all` to fix
 cargo clippy --workspace --all-targets -- -D warnings
 (cd ui && npm run check && npm test)   # npm test includes the i18n check (npm run i18n:check for details)
 (cd ui && npm run i18n:todo)           # must list 0 hard-coded strings (CI fails otherwise)

@@ -9,6 +9,7 @@ default:
 
 # Lint everything (the CI gates without the tests).
 check:
+    cargo fmt --all --check
     cargo clippy --workspace --all-targets -- -D warnings
     cd ui && npm run check
     cd ui && npm run i18n:todo

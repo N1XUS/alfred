@@ -60,7 +60,7 @@ jobs:
       - run: python3 -m unittest discover -s sdk/testing
 
   rust:
-    name: Rust (clippy, test)
+    name: Rust (fmt, clippy, test)
     needs: ui
     runs-on: ubuntu-latest
     steps:
@@ -71,6 +71,7 @@ jobs:
           path: ui/dist
       # rust-toolchain.toml pins the compiler, clippy and the Pi target.
       - run: rustup toolchain install
+      - run: cargo fmt --all --check
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
